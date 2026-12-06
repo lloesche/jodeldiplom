@@ -174,9 +174,22 @@ pub fn plan(firsts: &[usize], prompts: Vec<String>) -> Plan {
 /// lines (lyrics changed under a plan kept, which their hash prevents)
 /// starts at the song's end.
 pub fn spans(song: &Song, plan: &Plan) -> Vec<(f64, f64)> {
+    let texts: Vec<String> = song.lines.iter().map(|l| l.text.clone()).collect();
+    spans_onto(song, plan, &texts)
+}
+
+/// [`spans`] of `plan`, made from the lines `then`, in `song` as it is
+/// timed now: each scene's first line found among the song's timed lines
+/// by its words, in order ([`same::place`]: the timer may have changed the
+/// text, a chorus sung again written out), each scene's span from that
+/// line's start.
+pub fn spans_onto(song: &Song, plan: &Plan, then: &[String]) -> Vec<(f64, f64)> {
+    let now: Vec<String> = song.lines.iter().map(|l| l.text.clone()).collect();
+    let firsts: Vec<usize> = plan.scenes.iter().map(|s| s.first_line).collect();
+    let placed = same::place(&firsts, then, &now);
     let start = |k: usize| match k {
         0 => 0.0,
-        k => (song.lines.get(plan.scenes[k].first_line)).map_or(song.duration, |l| l.start),
+        k => (placed[k].and_then(|at| song.lines.get(at))).map_or(song.duration, |l| l.start),
     };
     (0..plan.scenes.len())
         .map(|k| {

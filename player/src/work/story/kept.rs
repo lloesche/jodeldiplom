@@ -24,7 +24,9 @@ use std::path::Path;
 use crate::core::story::{same, Song};
 use crate::store::cache::{self, STORY_PLAN as SCHEMA};
 use crate::store::mover;
-use crate::store::pieces::registry::{LYRICS_TEXT, STORY_PLAN};
+use crate::store::pieces::registry::{
+    LYRICS_TEXT, PICTURES, SCENE_LAYERS, SCENE_SPANS, STORY_PLAN,
+};
 use crate::store::pieces::views::{lines, SongWorld, SUNG_LINES};
 use crate::store::pieces::{
     self, check, commit, view, Digest, Manifest, Piece, Source, State, Why,
@@ -40,11 +42,7 @@ pub fn piece() -> &'static Piece {
 /// The fingerprints of the plan's inputs for `song` in its folder
 /// `folder`, in the piece's order ([`check::digests`]).
 pub fn digests(folder: &Path, song: &Song) -> Vec<Option<Digest>> {
-    let world = SongWorld {
-        folder,
-        song: Some(song),
-    };
-    check::digests(piece(), &world)
+    check::digests(piece(), &SongWorld::of(folder).song(song))
 }
 
 /// What starts the line of the lines a plan was made from.
@@ -264,7 +262,10 @@ pub fn keep(folder: &Path, song: &Song, kept: &Kept, adopted: Option<&str>) -> i
 /// The story of the song's folder `folder` forgotten: its plan, and its
 /// pictures, their parts and their description (the pictures' seeds stay).
 pub fn purge(folder: &Path) -> io::Result<()> {
-    commit::remove(folder, STORY_PLAN)?;
+    // Downstream first: no manifest is left naming what is gone.
+    for id in [SCENE_LAYERS, SCENE_SPANS, PICTURES, STORY_PLAN] {
+        commit::remove(folder, id)?;
+    }
     let _ = mover::remove(&folder.join(crate::store::song::STORY));
     let scenes = folder.join(crate::store::song::SCENES);
     for name in mover::names(&scenes) {

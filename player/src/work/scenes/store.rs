@@ -36,15 +36,26 @@ pub const SEEDS: &str = "seeds.txt";
 /// from: [`SEEDS`] in its scenes' folder where there is one, else its key
 /// (its folder's name).
 pub fn seed_key(song: &Path) -> String {
+    seed_key_now(song).unwrap_or_else(|_| key_of(song))
+}
+
+/// [`seed_key`], an error where [`SEEDS`] is there but cannot be read now
+/// (never taken for the key then: the pictures would be others).
+pub fn seed_key_now(song: &Path) -> std::io::Result<String> {
     let seeds = song.join(crate::store::song::SCENES).join(SEEDS);
     match std::fs::read_to_string(crate::store::mover::locate(&seeds)) {
-        Ok(kept) => kept.trim().to_owned(),
-        Err(_) => song
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned(),
+        Ok(kept) => Ok(kept.trim().to_owned()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(key_of(song)),
+        Err(e) => Err(e),
     }
+}
+
+/// The key of the song whose folder is `song`: its folder's name.
+fn key_of(song: &Path) -> String {
+    song.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
 }
 
 impl SceneStore {
@@ -71,26 +82,33 @@ impl SceneStore {
         Scenes::read(&self.folder(song)?)
     }
 
-    /// The parts' file of the picture `picture`: beside it.
-    fn file(picture: &Path) -> PathBuf {
-        picture.with_extension("parts")
-    }
-
     /// The parts kept for the picture `picture` of `hash`, where made as
-    /// this player makes them.
+    /// this player makes them ([`parts_kept`]).
     pub fn load(&self, picture: &Path, hash: &str) -> Option<Derived> {
-        let bytes = std::fs::read(crate::store::mover::locate(&Self::file(picture))).ok()?;
-        let (made, parts) = from_bytes(&bytes)?;
-        (made == VERSION && parts.picture == hash).then_some(parts)
+        parts_kept(picture, hash)
     }
 
     /// Keeps `parts`, of the picture `picture`.
     pub fn keep(&self, picture: &Path, parts: &Derived) -> Result<(), String> {
-        let path = crate::store::mover::current(&Self::file(picture));
+        let path = crate::store::mover::current(&parts_file(picture));
         durable::write_atomic(&path, &to_bytes(VERSION, parts))
             .map_err(|e| format!("{}: {e}", path.display()))
     }
 }
+
+/// The parts' file of the picture `picture`: beside it.
+pub fn parts_file(picture: &Path) -> PathBuf {
+    picture.with_extension("parts")
+}
+
+/// The parts kept for the picture `picture` of `hash` (wherever they are
+/// now while the data folder moves), where made as this player makes them.
+pub fn parts_kept(picture: &Path, hash: &str) -> Option<Derived> {
+    let bytes = std::fs::read(crate::store::mover::locate(&parts_file(picture))).ok()?;
+    let (made, parts) = from_bytes(&bytes)?;
+    (made == VERSION && parts.picture == hash).then_some(parts)
+}
+
 /// Parts as kept ([`cache::frame`]d, `JDLS`): a text of what made them,
 /// the picture's hash, its split and heads (each number as it reads back
 /// exactly) and palette; then its nearness (16 bits), and where in layers

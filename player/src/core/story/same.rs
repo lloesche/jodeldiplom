@@ -100,28 +100,54 @@ pub fn same_song(then: &[String], now: &[String]) -> bool {
 /// it [`SAME_LINE`] or more, else at its share of the way through; scenes
 /// that find no line left are dropped. None for a plan with no scenes.
 pub fn carry(plan: &Plan, then: &[String], now: &[String]) -> Option<Plan> {
-    let mut scenes: Vec<Scene> = Vec::new();
-    for (k, scene) in plan.scenes.iter().enumerate() {
+    let firsts: Vec<usize> = plan.scenes.iter().map(|s| s.first_line).collect();
+    let scenes: Vec<Scene> = (plan.scenes.iter().zip(placed(&firsts, then, now)))
+        .map_while(|(scene, at)| {
+            Some(Scene {
+                first_line: at?,
+                prompt: scene.prompt.clone(),
+            })
+        })
+        .collect();
+    (!scenes.is_empty()).then_some(Plan { scenes })
+}
+
+/// Where each of the lines `firsts` of `then` (scenes' first lines, rising)
+/// falls among the lines `now`: the same line where the lines are the same;
+/// else the first line of `now` after the one before that is like it
+/// [`SAME_LINE`] or more, else at its share of the way through (the first
+/// at the first); none for those that find no line left.
+pub fn place(firsts: &[usize], then: &[String], now: &[String]) -> Vec<Option<usize>> {
+    if then == now {
+        return firsts.iter().map(|&f| Some(f)).collect();
+    }
+    placed(firsts, then, now)
+}
+
+/// [`place`] by likeness alone.
+fn placed(firsts: &[usize], then: &[String], now: &[String]) -> Vec<Option<usize>> {
+    let mut out = Vec::with_capacity(firsts.len());
+    let mut last: Option<usize> = None;
+    for (k, &first) in firsts.iter().enumerate() {
+        let from = last.map_or(0, |l| l + 1);
+        if k > 0 && from >= now.len() {
+            out.push(None);
+            continue;
+        }
         let at = if k == 0 {
             0
         } else {
-            let from = scenes.last().map_or(0, |s| s.first_line + 1);
-            if from >= now.len() {
-                break;
-            }
-            let old = then.get(scene.first_line).map(String::as_str).unwrap_or("");
+            let old = then.get(first).map(String::as_str).unwrap_or("");
             let found = (from..now.len()).find(|&n| line_likeness(old, &now[n]) >= SAME_LINE);
             found.unwrap_or_else(|| {
-                let share = scene.first_line * now.len() / then.len().max(1);
+                let share = first * now.len() / then.len().max(1);
                 share.clamp(from, now.len() - 1)
             })
         };
-        scenes.push(Scene {
-            first_line: at,
-            prompt: scene.prompt.clone(),
-        });
+        last = Some(at);
+        out.push(Some(at));
     }
-    (!scenes.is_empty()).then_some(Plan { scenes })
+    out
 }
 
 #[cfg(test)]

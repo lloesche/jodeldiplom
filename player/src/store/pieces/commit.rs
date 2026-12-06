@@ -62,15 +62,25 @@ pub fn found(song: &Path, id: PieceId) -> Found {
     }
 }
 
+/// What a manifest this player does not read is, as an error: left as it
+/// is, nothing made again over it.
+fn not_ours() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "a manifest this player does not read (a newer one's, or not whole): left as it is",
+    )
+}
+
 /// The committed piece `id` of the song's folder `song`: its manifest,
 /// where every output it names is there whole (its length and hash). None
-/// where there is none, or none this player reads, or an output is not
-/// whole; an error where a file could not be read now (nothing is to be
-/// made again for that).
+/// where there is none, or an output is not whole; an error where a file
+/// could not be read now, or the manifest is not one this player reads
+/// (nothing is to be made again for either).
 pub fn read(song: &Path, id: PieceId) -> io::Result<Option<Manifest>> {
     let m = match found(song, id) {
         Found::Parsed(m) => m,
-        Found::NotFound | Found::Unknown => return Ok(None),
+        Found::NotFound => return Ok(None),
+        Found::Unknown => return Err(not_ours()),
         Found::Failed(e) => return Err(e),
     };
     for o in &m.outputs {
@@ -91,29 +101,43 @@ static CHECKED: Mutex<Option<Checked>> = Mutex::new(None);
 /// hashes to `hash`: not where it is not there; an error where it could not
 /// be read now.
 fn verified(path: &Path, hash: Hash, bytes: u64) -> io::Result<bool> {
+    Ok(hashed(path, Some(bytes))?.is_some_and(|(_, h)| h == hash))
+}
+
+/// The length and hash of the file `path` names (wherever it is now),
+/// taken once a run while its length and time stay; none where it is not
+/// there (or, `bytes` given, not that long: not read); an error where it
+/// could not be read now.
+fn hashed(path: &Path, bytes: Option<u64>) -> io::Result<Option<(u64, Hash)>> {
     let at = mover::locate(path);
     let meta = match std::fs::metadata(&at) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         meta => meta?,
     };
-    if meta.len() != bytes {
-        return Ok(false);
+    let len = meta.len();
+    if bytes.is_some_and(|b| b != len) {
+        return Ok(None);
     }
     let time = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
     {
         let checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(&(len, when, h)) = checked.as_ref().and_then(|c| c.get(&at)) {
-            if (len, when) == (bytes, time) {
-                return Ok(h == hash);
+        if let Some(&(was, when, h)) = checked.as_ref().and_then(|c| c.get(&at)) {
+            if (was, when) == (len, time) {
+                return Ok(Some((len, h)));
             }
         }
     }
     let h = Hash::of(&std::fs::read(&at)?);
+    remember(at, len, time, h);
+    Ok(Some((len, h)))
+}
+
+/// Notes the hash `h` of the file at `at`, `len` long, of `time`.
+fn remember(at: PathBuf, len: u64, time: SystemTime, h: Hash) {
     let mut checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
     checked
         .get_or_insert_with(HashMap::new)
-        .insert(at, (bytes, time, h));
-    Ok(h == hash)
+        .insert(at, (len, time, h));
 }
 
 /// Marks the file `path` names (wherever it is now) as written now: an
@@ -123,10 +147,22 @@ fn verified(path: &Path, hash: Hash, bytes: u64) -> io::Result<bool> {
     reason = "an output taken again marked new: its modified time only, no bytes written"
 )]
 fn touch(path: &Path) -> io::Result<()> {
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(mover::locate(path))?
-        .set_modified(SystemTime::now())
+    let at = mover::locate(path);
+    let file = std::fs::OpenOptions::new().write(true).open(&at)?;
+    let now = SystemTime::now();
+    file.set_modified(now)?;
+    // Its hash stays: noted with its new time, so it is not read again.
+    let hash = {
+        let checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
+        checked
+            .as_ref()
+            .and_then(|c| c.get(&at))
+            .map(|&(len, _, h)| (len, h))
+    };
+    if let (Some((len, h)), Ok(time)) = (hash, file.metadata().and_then(|m| m.modified())) {
+        remember(at, len, time, h);
+    }
+    Ok(())
 }
 
 /// A piece being written: its song's folder, the piece, the inputs' views
@@ -185,6 +221,30 @@ impl Staging {
         Ok(path)
     }
 
+    /// Takes the file `name` (relative to the song's folder, wherever it is
+    /// now while the data folder moves) as an output as it is: a member of
+    /// a set its build wrote itself (a picture drawn), or a file kept
+    /// before manifests; marked new. False where it is not there.
+    pub fn take(&mut self, name: &str) -> io::Result<bool> {
+        let path = self.song.join(name);
+        let Some((bytes, hash)) = hashed(&path, None)? else {
+            return Ok(false);
+        };
+        touch(&path)?;
+        self.outputs.retain(|o| o.name != name);
+        self.outputs.push(OutputStamp {
+            name: name.to_owned(),
+            hash,
+            bytes,
+        });
+        Ok(true)
+    }
+
+    /// Whether it holds no output yet.
+    pub fn is_empty(&self) -> bool {
+        self.outputs.is_empty()
+    }
+
     /// Marks the piece as taken over from the files kept before manifests,
     /// as `how` says.
     pub fn adopted(&mut self, how: &str) {
@@ -192,11 +252,14 @@ impl Staging {
     }
 
     /// Writes the manifest (step 3, the commit): the new one, and the one
-    /// before it where there was one this player reads.
+    /// before it where there was one. Never over a manifest this player
+    /// does not read, nor one not read now (an error: left as it is).
     pub fn publish(self) -> io::Result<(Manifest, Option<Manifest>)> {
         let old = match found(&self.song, self.piece.id) {
             Found::Parsed(m) => Some(m),
-            _ => None,
+            Found::NotFound => None,
+            Found::Unknown => return Err(not_ours()),
+            Found::Failed(e) => return Err(e),
         };
         let new = Manifest::of(&self.piece, &self.digests, self.outputs, self.adopted);
         let file = mover::current(&manifest_path(&self.song, self.piece.id));
@@ -461,26 +524,72 @@ mod tests {
         let dir = jodel_testkit::TempDir::new("pieces-sweep-newer");
         let song = dir.to_path_buf();
         let m = commit(&song, b"a plan");
-        let output = song.join(&m.outputs[0].name);
-        age(&output, DAY * 2);
+        let kept = song.join(&m.outputs[0].name);
+        age(&kept, DAY * 2);
         let manifest = manifest_path(&song, STORY_PLAN);
         let text = std::fs::read_to_string(&manifest).unwrap();
         let newer = text.replace("jodeldiplom-piece 1", "jodeldiplom-piece 2");
         std::fs::write(&manifest, newer).unwrap();
         assert!(matches!(found(&song, STORY_PLAN), Found::Unknown));
-        assert_eq!(read_now(&song), None, "not one this player reads");
+        assert!(
+            read(&song, STORY_PLAN).is_err(),
+            "not one this player reads"
+        );
+        let mut over = begin(&song, &story(), &digests(3));
+        over.write(&output(), b"another plan").unwrap();
+        assert!(over.commit().is_err(), "never written over");
+        assert!(std::fs::read_to_string(&manifest)
+            .unwrap()
+            .starts_with("jodeldiplom-piece 2"));
         assert_eq!(sweep(&song, &PIECES, DAY), 0);
-        assert!(output.is_file());
+        assert!(kept.is_file());
         std::fs::write(&manifest, [0xff, 0xfe, 0x00]).unwrap();
         assert_eq!(sweep(&song, &PIECES, DAY), 0);
-        assert!(output.is_file());
+        assert!(kept.is_file());
         // A manifest that is a folder: not read now (an error, not none).
         std::fs::remove_file(&manifest).unwrap();
         std::fs::create_dir_all(&manifest).unwrap();
         assert!(matches!(found(&song, STORY_PLAN), Found::Failed(_)));
         assert!(read(&song, STORY_PLAN).is_err(), "not read now");
         assert_eq!(sweep(&song, &PIECES, DAY), 0);
-        assert!(output.is_file());
+        assert!(kept.is_file());
+    }
+
+    /// The first start after an upgrade: every file a song's pieces were
+    /// kept in before manifests (a day old and more, no manifest at all) is
+    /// left by the sweep; none is a leftover.
+    #[test]
+    fn pre_manifest_files_survive_the_first_sweep() {
+        let dir = jodel_testkit::TempDir::new("pieces-sweep-first");
+        let song = dir.to_path_buf();
+        let files = [
+            "stems.bin",
+            "beats.txt",
+            "beats.wave",
+            "stems.outlines.txt",
+            "lyrics.lrc",
+            "lyrics.none",
+            "lyrics.timed.lrc",
+            "lyrics.edited.lrc",
+            "story.txt",
+            "story.model.txt",
+            "shine.txt",
+            "loudness.txt",
+            "scenes/scenes.txt",
+            "scenes/seeds.txt",
+            "scenes/scene-00-0123456789abcdef.png",
+            "scenes/scene-00-0123456789abcdef.parts",
+        ];
+        for name in files {
+            let path = song.join(name);
+            durable::create_dir_all(path.parent().unwrap()).unwrap();
+            durable::write_atomic(&path, b"kept before manifests").unwrap();
+            age(&path, DAY * 30);
+        }
+        assert_eq!(sweep(&song, &PIECES, DAY), 0);
+        for name in files {
+            assert!(song.join(name).is_file(), "{name}");
+        }
     }
 
     /// An output a commit takes again (there whole already, a day old) is

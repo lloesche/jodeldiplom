@@ -3,7 +3,10 @@
 //! its true inputs, and moved onto manifests in its own stage
 //! (`docs/song-parts-plan.md`).
 
-use super::views::{AUDIO_KEY, LENGTH, STEMS_BYTES, SUNG_LINES, TITLE_ARTIST, WEIGHTS};
+use super::views::{
+    AUDIO_KEY, FIRST_LINES, LENGTH, LINE_STARTS, NAMES, PICTURE_HASHES, PROMPTS, SEED_KEY,
+    STEMS_BYTES, SUNG_LINES, TITLE_ARTIST, WEIGHTS,
+};
 use super::{
     no_params, Cost, Format, Input, Kind, Maker, Output, Outputs, Piece, PieceId, Source, View,
 };
@@ -227,8 +230,8 @@ pub static PIECES: [Piece; 12] = [
             params: picture_params,
         },
         inputs: &[
-            input(Source::Piece(STORY_PLAN), view("prompts")),
-            input(Source::Song, view("seed-key")),
+            input(Source::Piece(STORY_PLAN), PROMPTS),
+            input(Source::Song, SEED_KEY),
             model("text-encoder"),
             model("image"),
             model("style"),
@@ -239,7 +242,7 @@ pub static PIECES: [Piece; 12] = [
         },
         kind: Kind::Derived(Cost::Gpu),
         sides: &[],
-        committed: false,
+        committed: true,
         about: "a picture a scene, each from its prompt alone",
     },
     Piece {
@@ -251,10 +254,10 @@ pub static PIECES: [Piece; 12] = [
             params: no_params,
         },
         inputs: &[
-            input(Source::Piece(STORY_PLAN), view("first-lines")),
-            input(Source::Piece(WORD_TIMING), view("line-starts")),
+            input(Source::Piece(STORY_PLAN), FIRST_LINES),
+            input(Source::Piece(WORD_TIMING), LINE_STARTS),
             input(Source::Song, LENGTH),
-            input(Source::Piece(PICTURES), view("names")),
+            input(Source::Piece(PICTURES), NAMES),
         ],
         outputs: Outputs::Files(&[Output {
             dir: "scenes",
@@ -263,7 +266,7 @@ pub static PIECES: [Piece; 12] = [
         }]),
         kind: Kind::Derived(Cost::Cheap),
         sides: &[],
-        committed: false,
+        committed: true,
         about: "each scene's span in the song and its picture",
     },
     Piece {
@@ -275,7 +278,7 @@ pub static PIECES: [Piece; 12] = [
             params: layer_params,
         },
         inputs: &[
-            input(Source::Piece(PICTURES), view("picture-hashes")),
+            input(Source::Piece(PICTURES), PICTURE_HASHES),
             model("depth"),
             model("matte"),
             model("faces"),
@@ -286,7 +289,7 @@ pub static PIECES: [Piece; 12] = [
         },
         kind: Kind::Derived(Cost::Gpu),
         sides: &[],
-        committed: false,
+        committed: true,
         about: "each picture taken apart: depth, layers, heads",
     },
     Piece {

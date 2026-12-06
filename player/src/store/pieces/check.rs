@@ -58,10 +58,8 @@ pub trait World {
 /// `now` (each input's, in its order: none where it is not to be had).
 pub fn judge(piece: &Piece, manifest: Option<&Manifest>, now: &[Option<Digest>]) -> State {
     assert_eq!(now.len(), piece.inputs.len(), "{}", piece.id.0);
-    for (input, digest) in piece.inputs.iter().zip(now) {
-        if digest.is_none() && !input.optional {
-            return State::Waiting(input.from.label());
-        }
+    if let Some(input) = wanting(piece, now) {
+        return State::Waiting(input);
     }
     let Some(m) = manifest else {
         return State::Missing;
@@ -92,6 +90,24 @@ pub fn judge(piece: &Piece, manifest: Option<&Manifest>, now: &[Option<Digest>])
     } else {
         State::Stale(why)
     }
+}
+
+/// The first input of `piece` not to be had now (its source's label), of
+/// its inputs' fingerprints `now`: none where every one it needs is there.
+/// A piece is never made, nor committed, while one is wanting.
+pub fn wanting(piece: &Piece, now: &[Option<Digest>]) -> Option<String> {
+    (piece.inputs.iter().zip(now))
+        .find(|(input, digest)| digest.is_none() && !input.optional)
+        .map(|(input, _)| input.from.label())
+}
+
+/// `piece` as `world` has it now: its committed manifest where it stands
+/// ([`State::Current`]); none where it does not; an error where it cannot be
+/// read now.
+pub fn standing(piece: &Piece, world: &dyn World) -> io::Result<Option<Manifest>> {
+    let manifest = world.manifest(piece.id)?;
+    let state = judge(piece, manifest.as_ref(), &digests(piece, world));
+    Ok(manifest.filter(|_| state == State::Current))
 }
 
 /// The fingerprints of `piece`'s inputs now, as `world` has them, in the

@@ -22,6 +22,9 @@ pub(super) fn stands_of(song: &StorySong, ask: &Ask) -> Result<Stands, StoryFact
         None => return Ok(Stands::Plan(job)),
     };
     let drawing = Drawing::new(song.path.clone(), job.song(), &plan, job.folder());
+    // What was drawn for it before manifests, taken over (nothing drawn
+    // again for that).
+    drawing.adopt().map_err(StoryFact::NotNow)?;
     if !drawing.drawn() {
         if drawing.to_encode() > 0 {
             return Ok(Stands::Encode(drawing));

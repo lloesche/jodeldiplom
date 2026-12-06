@@ -18,6 +18,7 @@
 mod describe;
 mod faces;
 mod job;
+pub mod kept;
 mod layers;
 mod models;
 mod playing;
@@ -27,6 +28,7 @@ mod store;
 use image::RgbImage;
 
 pub use describe::{Scene, Scenes, FILE};
+pub(crate) use faces::WEIGHTS as FACES_WEIGHTS;
 pub use faces::{Face, FaceNet};
 pub use job::{prepare, take_apart, taken_apart, SceneNets, TakenApart, Took};
 pub use models::{
@@ -35,7 +37,9 @@ pub use models::{
 };
 pub use playing::PlayingStory;
 pub use split::{alphas, derive, half, Cuts, Derived, Head, Split};
-pub use store::{from_bytes, seed_key, to_bytes, SceneStore, SEEDS};
+pub use store::{
+    from_bytes, parts_file, parts_kept, seed_key, seed_key_now, to_bytes, SceneStore, SEEDS,
+};
 
 #[cfg(test)]
 pub(crate) use job::tests::{drawn, ByRed};

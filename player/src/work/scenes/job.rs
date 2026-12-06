@@ -114,9 +114,35 @@ pub fn take_apart(
         }
         let (parts, t) = derive(&picture, hash, nets)?;
         store.keep(&scene.picture, &parts)?;
+        commit_parts(scenes)?;
         took.push(Some(t));
     }
     Ok(TakenApart::All(took))
+}
+
+/// The parts kept of `scenes` committed as their song's piece
+/// ([`super::kept::commit`]); where they wait (their pictures not committed:
+/// drawn before manifests, not taken over yet) left as they are, said in
+/// the trace (no manifest: none of them is swept).
+fn commit_parts(scenes: &Scenes) -> Result<(), String> {
+    let Some(folder) = super::kept::song_folder(scenes) else {
+        return Ok(());
+    };
+    let pictures: Vec<_> = scenes.scenes.iter().map(|s| s.picture.clone()).collect();
+    match super::kept::commit(&folder, &pictures, None) {
+        Ok(true) => Ok(()),
+        Ok(false) => {
+            crate::trace::note(format_args!(
+                "scenes: {}: its parts kept, not committed: its pictures are not",
+                folder.display()
+            ));
+            Ok(())
+        }
+        Err(e) => Err(format!(
+            "{}: its parts not committed: {e}",
+            folder.display()
+        )),
+    }
 }
 
 /// `scenes` made ready for the backdrop from their parts kept in `store`;

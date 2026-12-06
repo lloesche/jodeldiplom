@@ -19,7 +19,7 @@ use jodel_rhythm::nn::weights::Weights;
 use super::layers::{Conv, Map};
 
 /// The weights, built in (`tools/convert_yunet.py`).
-static WEIGHTS: &[u8] = include_bytes!("../../../models/yunet.bin");
+pub(crate) static WEIGHTS: &[u8] = include_bytes!("../../../models/yunet.bin");
 
 /// The side the picture is looked at.
 const SIDE: usize = 640;

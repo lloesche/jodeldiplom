@@ -18,6 +18,11 @@
 //!   as soon as the song is no longer wanted; then [`Drawing::keep`]
 //!   describes them.
 //!
+//! Its pictures (`pictures`) and their spans (`scene-spans`) are pieces of
+//! the song ([`crate::store::pieces`]): each picture committed as it lands,
+//! the spans last. No picture is deleted here: those no plan names are
+//! the sweep's (`kept.rs`).
+//!
 //! The same plan always draws the same pictures: each picture's seed is
 //! the song's and the scene's ([`seed`]). A picture is kept in a file
 //! named by what made it ([`VERSION`], its seed, its size and its prompt),
@@ -44,6 +49,8 @@ use crate::store::{cache, mover};
 use crate::work::picture::codec::png;
 use crate::work::scenes::{Scene, Scenes};
 use crate::work::song_name;
+
+mod kept;
 
 /// What draws the pictures, as their files' names say it: the models
 /// (FLUX.2 [klein] 4B in BFL's FP8 release, four steps, in the house
@@ -153,12 +160,16 @@ pub struct Drawing {
     spans: Vec<(f64, f64)>,
     folder: PathBuf,
     pictures: Vec<Planned>,
+    song_folder: PathBuf,
+    song: Song,
+    plan: Plan,
 }
 
 impl Drawing {
     /// The drawing of `plan`, of `song` (the file at `path`, its scenes'
     /// spans from its lines as they are now), kept in its folder `folder`.
     pub fn new(path: PathBuf, song: &Song, plan: &Plan, folder: &Path) -> Drawing {
+        let song_folder = folder.to_path_buf();
         let key = crate::work::scenes::seed_key(folder);
         let folder = folder.join(crate::store::song::SCENES);
         let pictures = (plan.scenes.iter().enumerate())
@@ -180,6 +191,9 @@ impl Drawing {
             spans: story::spans(song, plan),
             folder,
             pictures,
+            song_folder,
+            song: song.clone(),
+            plan: plan.clone(),
         }
     }
 
@@ -232,12 +246,6 @@ impl Drawing {
         self.missing().len()
     }
 
-    /// Whether it is drawn: every picture in its folder, and described
-    /// there by what made the description as this plan has it.
-    pub fn drawn(&self) -> bool {
-        self.to_encode() == 0 && Scenes::read(&self.folder).is_some_and(|s| s.made == self.made())
-    }
-
     /// The text encoder's unit of work: the prompt of each picture still
     /// to draw, encoded by `encoder`, in order.
     pub fn encode(&self, encoder: &mut dyn Encoder) -> Result<Encoded, String> {
@@ -277,6 +285,9 @@ impl Drawing {
             let file = mover::current(&p.file);
             durable::write_atomic(&file, &png(|c| image.write_to(c, ImageFormat::Png)))
                 .map_err(|e| format!("{}: {e}", file.display()))?;
+            // Committed as it lands: never a leftover of the sweep's.
+            self.commit_pictures(None)
+                .map_err(|e| format!("{}: its pictures not committed: {e}", file.display()))?;
             crate::trace::note(format_args!(
                 "story: {}: scene {index} drawn in {:.1} s ({:.1} s painted)",
                 song_name(&self.path),
@@ -290,24 +301,6 @@ impl Drawing {
             });
         }
         Ok(Drawn::All)
-    }
-
-    /// The drawing step's last write: its scenes described in its folder
-    /// (every picture in it before), then the pictures no longer its own
-    /// let go, and their parts with them.
-    pub fn keep(&self) -> Result<(), String> {
-        self.described().write(&self.folder)?;
-        let folder = mover::current(&self.folder);
-        let own: Vec<_> = self.pictures.iter().map(|p| file_name(&p.file)).collect();
-        let stale = (std::fs::read_dir(&folder).into_iter().flatten().flatten())
-            .map(|e| e.path())
-            .filter(|f| f.extension().is_some_and(|x| x == "png") && !own.contains(&file_name(f)));
-        for file in stale {
-            let _ = std::fs::remove_file(file.with_extension("parts"));
-            let _ = std::fs::remove_file(file);
-        }
-        let _ = durable::sync_dir(&folder);
-        Ok(())
     }
 }
 

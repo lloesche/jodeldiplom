@@ -1,7 +1,7 @@
 # Song pieces: one system that knows when to make things again
 
 Status: being built in stages; the owner's decisions taken in (2026-12-06,
-"Decisions" below); stage 1 done (see "Stage 1 as built"). A temporary build plan: each stage gets a "Stage N as
+"Decisions" below); stages 1 and 2 done (see "Stage N as built"). A temporary build plan: each stage gets a "Stage N as
 built" section when it lands, as in `undo-plan.md`.
 The lasting description of the pieces is generated from the code
 (`docs/song-pieces.md`, below), not this file.
@@ -470,6 +470,40 @@ Landed on `parts-plan` (2026-12-06). Where it differs from section 3:
   input the registry no longer declares.
 - `work/story/worker.rs` split: where a song's story stands, its job and
   its icons' words moved to `worker/stand.rs`.
+## Stage 2 as built
+
+- `pictures` (a set, `scenes/*.png`, named as before by what draws them),
+  `scene-spans` (`scenes/scenes.<hash>.txt`, `STORY_SCENES` 3 as before)
+  and `scene-layers` (a set, `scenes/*.parts`) are committed pieces. Each
+  picture is committed as it lands (`draw/kept.rs`), the spans last
+  (`Drawing::keep`), the parts after each picture taken apart
+  (`scenes/kept.rs`). Which members stand stays each file's to say (a
+  picture's name, a part's own stamp); the manifest says which files are
+  the piece's. `Drawing::keep` deletes nothing: an old plan's pictures go
+  with the commit that leaves them unnamed (`tidy`) or with the sweep.
+- Views with producers: `prompts`, `seed-key` (none while `seeds.txt`
+  cannot be read), `first-lines`, `line-starts`, `names` and
+  `picture-hashes` (from the pictures' manifest), and `weights` for every
+  model the story reads (several files: the XXH3 of their pins; the face
+  detector: its built-in bytes). `SongWorld` carries the plan.
+- Spans map the plan's first lines onto the timed lines by their words,
+  in order (`same::place`, `story::spans_onto`); the same lines map as by
+  number.
+- Taken over in the worker's apply step (`Drawing::adopt`, from
+  `stands_of`), piece by piece where its manifest is not there: the
+  plan's pictures that are there, `scenes.txt` where its `made` is as the
+  plan describes it now, the `.parts` that stand. `Scenes::read` reads the
+  spans' manifest, else `scenes.txt` (read only).
+- Safety, generic: `commit::read` is an error for a manifest this player
+  does not read; `Staging::publish` never writes over one (nor over one
+  not read now). `Staging::take` commits a file the build wrote itself.
+  `kept::purge` removes the downstream manifests first.
+- Tests: `spans_follow_inserted_repeats`, `prompt_change_redraws_only_its_picture`,
+  `retiming_rewrites_spans_keeps_pictures`,
+  `pictures_and_parts_drawn_before_manifests_are_taken_over`,
+  `pre_manifest_files_survive_the_first_sweep`, rows for the text encoder,
+  matte and faces in `each_input_rebuilds_what_reads_it`.
+
 ## 6. Decisions (the owner, 2026-12-06)
 
 1. **No recovery from the model logs.** Stories that do not stand by

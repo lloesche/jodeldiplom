@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::store::cache;
+use crate::store::pieces::registry::SCENE_SPANS;
 
 /// The scenes' description's name in their folder.
 pub const FILE: &str = "scenes.txt";
@@ -70,14 +71,39 @@ impl Scenes {
         Some(Scenes { made, scenes })
     }
 
-    /// The scenes kept in `dir`, where there are.
+    /// The scenes kept in `dir` (a song's scenes' folder), where there are:
+    /// as their piece's manifest names them (`scene-spans`, in the song's
+    /// folder); where it has none yet, as described before manifests
+    /// ([`FILE`], read only: taken over by the story's worker).
     pub fn read(dir: &Path) -> Option<Scenes> {
-        let file = crate::store::mover::locate(&dir.join(FILE));
-        Scenes::from_text(&std::fs::read_to_string(file).ok()?, dir)
+        let song = dir.parent()?;
+        match crate::store::pieces::commit::read(song, SCENE_SPANS) {
+            Ok(Some(m)) => {
+                let bytes = crate::store::mover::read(&song.join(&m.outputs.first()?.name)).ok()?;
+                Scenes::from_text(std::str::from_utf8(&bytes).ok()?, dir)
+            }
+            Ok(None) => Scenes::legacy(dir).ok()?.map(|(_, s)| s),
+            Err(_) => None,
+        }
     }
 
-    /// Keeps them in `dir` (the drawing step's last write: the pictures
-    /// are there before).
+    /// The scenes described in `dir` before manifests ([`FILE`]), with the
+    /// file's bytes: none where there is no such file (or it is not one of
+    /// this layout); an error where it cannot be read now.
+    pub fn legacy(dir: &Path) -> std::io::Result<Option<(Vec<u8>, Scenes)>> {
+        let bytes = match crate::store::mover::read(&dir.join(FILE)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            bytes => bytes?,
+        };
+        let scenes = std::str::from_utf8(&bytes)
+            .ok()
+            .and_then(|t| Scenes::from_text(t, dir));
+        Ok(scenes.map(|s| (bytes, s)))
+    }
+
+    /// Keeps them in `dir` as described before manifests ([`FILE`]): read
+    /// until the story's worker takes it over (a song as an older player
+    /// left it, for tools and tests).
     pub fn write(&self, dir: &Path) -> Result<(), String> {
         let path = crate::store::mover::current(&dir.join(FILE));
         durable::write_atomic(&path, self.to_text(dir).as_bytes())

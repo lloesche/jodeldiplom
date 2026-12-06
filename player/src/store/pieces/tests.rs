@@ -144,7 +144,7 @@ fn ids(pieces: &[PieceId]) -> Vec<&'static str> {
 }
 
 /// Every piece declared after what it reads, under a name of its own; the
-/// story's plan alone kept through manifests yet; a fetched piece never due.
+/// pieces kept through manifests yet named; a fetched piece never due.
 #[test]
 fn the_registry_reads_upstream_only() {
     let mut seen = HashSet::new();
@@ -161,7 +161,10 @@ fn the_registry_reads_upstream_only() {
         .filter(|p| p.committed)
         .map(|p| p.id.0)
         .collect();
-    assert_eq!(committed, ["story-plan"]);
+    assert_eq!(
+        committed,
+        ["story-plan", "pictures", "scene-spans", "scene-layers"]
+    );
     let fetched: Vec<_> = (PIECES.iter())
         .filter(|p| p.kind == Kind::Fetched)
         .map(|p| p.id.0)
@@ -243,7 +246,11 @@ fn each_input_rebuilds_what_reads_it() {
         "stems",
         "waveforms",
     ];
-    let cases: [(&str, &str, &[&str]); 13] = [
+    let drawn = ["pictures", "scene-layers", "scene-spans"];
+    let cases: [(&str, &str, &[&str]); 16] = [
+        ("model:text-encoder", "weights/1", &drawn),
+        ("model:matte", "weights/1", &["scene-layers"]),
+        ("model:faces", "weights/1", &["scene-layers"]),
         ("song", "audio-key/1", &audio),
         ("song", "title-artist/1", &story),
         ("song", "length/1", &["scene-spans"]),

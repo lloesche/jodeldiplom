@@ -1219,3 +1219,6 @@ fn the_worker_takes_up_a_new_ask_while_a_song_rests() {
     );
     drop(worker);
 }
+
+/// The story's pieces after the plan: pictures, spans, parts.
+mod pieces;

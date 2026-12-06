@@ -4,25 +4,58 @@
 //!
 //! A view whose source is a piece not kept through manifests yet is
 //! declared with [`unbuilt`] (none: not to be had), and given its own
-//! producer in the stage that moves its piece.
+//! producer in the stage that moves its piece. A view of a committed piece
+//! reads that piece's manifest (never its files again: a picture by the
+//! hash its manifest gives it); a view that cannot be read now is none, so
+//! what reads it waits.
 
 use std::io;
 use std::path::Path;
 
 use super::check::World;
 use super::manifest::Manifest;
-use super::view::Digest;
+use super::registry::PICTURES;
+use super::view::{Digest, Hash};
 use super::{commit, Input, Piece, PieceId, Source, View, ViewBytes};
-use crate::core::story::Song;
+use crate::core::story::{Plan, Song};
 
-/// A song as its views are read: its folder, and the song as the story
-/// knows it (title, artist, length, sung lines) where it is read.
+/// A song as its views are read: its folder, and what the caller has of
+/// it (the song as the story knows it, its plan) where it is read.
 #[derive(Clone, Copy, Debug)]
 pub struct SongWorld<'a> {
     /// The song's folder.
     pub folder: &'a Path,
-    /// The song, where it is read.
+    /// The song (title, artist, length, sung lines), where it is read.
     pub song: Option<&'a Song>,
+    /// The story's plan, where it is read.
+    pub plan: Option<&'a Plan>,
+}
+
+impl<'a> SongWorld<'a> {
+    /// The song of the folder `folder`, nothing else read of it.
+    pub fn of(folder: &'a Path) -> SongWorld<'a> {
+        SongWorld {
+            folder,
+            song: None,
+            plan: None,
+        }
+    }
+
+    /// With the song as the story knows it.
+    pub fn song(self, song: &'a Song) -> SongWorld<'a> {
+        SongWorld {
+            song: Some(song),
+            ..self
+        }
+    }
+
+    /// With the story's plan.
+    pub fn plan(self, plan: &'a Plan) -> SongWorld<'a> {
+        SongWorld {
+            plan: Some(plan),
+            ..self
+        }
+    }
 }
 
 impl World for SongWorld<'_> {
@@ -40,23 +73,58 @@ pub fn unbuilt(_: &SongWorld, _: Source) -> Option<Digest> {
     None
 }
 
-/// The pinned SHA-256 of the model `name`, where it is known.
-fn pin(name: &str) -> Option<&'static str> {
+/// The SHA-256 sums of the files of the model `name`, as pinned; none for
+/// a model not known.
+fn pins(name: &str) -> Option<Vec<&'static str>> {
+    use crate::work::{lyrics::models as speech, scenes, story_models as story};
+    let sums = |files: &[(&str, u64, &'static str)]| files.iter().map(|f| f.2).collect();
     Some(match name {
-        "gemma" => crate::work::story_models::LANGUAGE_SHA256,
-        "style" => crate::work::story_models::STYLE_SHA256,
-        "depth" => crate::work::scenes::DEPTH_SHA256,
-        "matte" => crate::work::scenes::MATTE_SHA256,
+        "gemma" => vec![story::LANGUAGE_SHA256],
+        "style" => vec![story::STYLE_SHA256],
+        "text-encoder" => sums(&story::ENCODER_FILES),
+        "image" => {
+            let mut all: Vec<&str> = sums(&story::TRANSFORMER_FILES);
+            all.extend(sums(&story::PIPELINE_FILES));
+            all
+        }
+        "depth" => vec![scenes::DEPTH_SHA256],
+        "matte" => vec![scenes::MATTE_SHA256],
+        "speech" => vec![speech::MODEL_SHA256],
+        "recogniser" => sums(&speech::ASR_PARTS),
         _ => return None,
     })
 }
 
-/// A model's view: its pinned SHA-256.
+/// A model's fingerprint: its one file's pinned SHA-256; for a model of
+/// several files (or one made here from them, or built in) the XXH3 of what
+/// pins them.
+fn weights(name: &str) -> Option<Digest> {
+    match name {
+        // Built into the player: its bytes.
+        "faces" => return Some(Digest::Xxh3(Hash::of(crate::work::scenes::FACES_WEIGHTS))),
+        // Packed here from its checkpoint: the checkpoint's sums and the
+        // packing's version.
+        "recogniser" => {
+            let mark = crate::work::lyrics::models::asr_mark();
+            let bytes = ViewBytes::new(&WEIGHTS)
+                .text("packed", &mark)
+                .texts("files", &pins(name)?);
+            return Some(bytes.digest());
+        }
+        _ => {}
+    }
+    match &pins(name)?[..] {
+        [one] => Digest::sha256(one),
+        many => Some(ViewBytes::new(&WEIGHTS).texts("files", many).digest()),
+    }
+}
+
+/// A model's view: what pins its weights ([`weights`]).
 pub const WEIGHTS: View = View {
     name: "weights",
     version: 1,
     of: |_, from| match from {
-        Source::Model(name) => Digest::sha256(pin(name)?),
+        Source::Model(name) => weights(name),
         _ => None,
     },
 };
@@ -105,6 +173,93 @@ pub const STEMS_BYTES: View = View {
     name: "stems-bytes",
     version: 1,
     of: unbuilt,
+};
+
+/// What the pictures' seeds are drawn from ([`crate::work::scenes::seed_key`]);
+/// none where its file cannot be read now.
+pub const SEED_KEY: View = View {
+    name: "seed-key",
+    version: 1,
+    of: |w, _| {
+        let key = crate::work::scenes::seed_key_now(w.folder).ok()?;
+        Some(ViewBytes::new(&SEED_KEY).text("key", &key).digest())
+    },
+};
+
+/// The plan's scenes' prompts, in order: what each picture is drawn from.
+pub const PROMPTS: View = View {
+    name: "prompts",
+    version: 1,
+    of: |w, _| {
+        let prompts: Vec<&str> = (w.plan?.scenes.iter()).map(|s| s.prompt.as_str()).collect();
+        Some(ViewBytes::new(&PROMPTS).texts("prompts", &prompts).digest())
+    },
+};
+
+/// The plan's scenes' first lines: each one's number and words (the lines
+/// the plan was made from), in order.
+pub const FIRST_LINES: View = View {
+    name: "first-lines",
+    version: 1,
+    of: |w, _| {
+        let (plan, song) = (w.plan?, w.song?);
+        let firsts: Vec<String> = (plan.scenes.iter())
+            .map(|s| {
+                let words = song.lines.get(s.first_line).map_or("", |l| l.text.as_str());
+                format!("{} {words}", s.first_line)
+            })
+            .collect();
+        Some(
+            ViewBytes::new(&FIRST_LINES)
+                .texts("first", &firsts)
+                .digest(),
+        )
+    },
+};
+
+/// Each sung line's start (milliseconds) and words, in order: what the
+/// scenes' spans are set by.
+pub const LINE_STARTS: View = View {
+    name: "line-starts",
+    version: 1,
+    of: |w, _| {
+        let starts: Vec<String> = (w.song?.lines.iter())
+            .map(|l| format!("{} {}", (l.start * 1000.0).round() as i64, l.text))
+            .collect();
+        Some(
+            ViewBytes::new(&LINE_STARTS)
+                .texts("lines", &starts)
+                .digest(),
+        )
+    },
+};
+
+/// The pictures' names, in order, as their manifest has them.
+pub const NAMES: View = View {
+    name: "names",
+    version: 1,
+    of: |w, _| {
+        let m = commit::read(w.folder, PICTURES).ok()??;
+        let names: Vec<&str> = m.outputs.iter().map(|o| o.name.as_str()).collect();
+        Some(ViewBytes::new(&NAMES).texts("names", &names).digest())
+    },
+};
+
+/// The pictures' hashes, in order, as their manifest has them.
+pub const PICTURE_HASHES: View = View {
+    name: "picture-hashes",
+    version: 1,
+    of: |w, _| {
+        let m = commit::read(w.folder, PICTURES).ok()??;
+        let hashes: Vec<String> = (m.outputs.iter())
+            .map(|o| format!("{} {}", o.name, o.hash))
+            .collect();
+        Some(
+            ViewBytes::new(&PICTURE_HASHES)
+                .texts("pictures", &hashes)
+                .digest(),
+        )
+    },
 };
 
 /// The song's sung lines' text, in order.

@@ -198,6 +198,35 @@ fn first_lines_map_to_times() {
     }
     assert_eq!(spans(&song, &plan)[1], (45.5, 63.5));
 }
+
+/// The timer wrote out a chorus the text sang once (lines 4 and 5 again
+/// after line 5): each scene's first line is found among the timed lines by
+/// its words, in order, so the scenes after the repeat start where their
+/// lines are sung now, not where their numbers fall.
+#[test]
+fn spans_follow_inserted_repeats() {
+    let text = song();
+    let then: Vec<String> = text.lines.iter().map(|l| l.text.clone()).collect();
+    let prompts: Vec<String> = ["a", "b", "c", "d"].map(String::from).to_vec();
+    let plan = plan(&[0, 4, 6, 10], prompts);
+    let mut timed = text.clone();
+    let repeat: Vec<Line> = timed.lines[4..6].to_vec();
+    timed.lines.splice(6..6, repeat);
+    for (k, line) in timed.lines.iter_mut().enumerate() {
+        line.start = 8.0 + 9.0 * k as f64;
+        line.end = line.start + 7.5;
+    }
+    timed.duration = 140.0;
+    // Line 6 of the text is line 8 sung, line 10 is 12.
+    assert_eq!(
+        spans_onto(&timed, &plan, &then),
+        [(0.0, 44.0), (44.0, 80.0), (80.0, 116.0), (116.0, 140.0)]
+    );
+    // By number alone, the third scene would start on the repeat.
+    assert_eq!(spans(&timed, &plan)[2].0, 62.0);
+    // The same lines: as by number.
+    assert_eq!(spans_onto(&text, &plan, &then), spans(&text, &plan));
+}
 /// A picture's prompt is the house style's word and Gemma's prompt,
 /// nothing else.
 #[test]
