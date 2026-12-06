@@ -22,10 +22,10 @@ use jodel_lyrics::{Found, Lyrics, Source, Track};
 use super::finder::still_current;
 use super::WordTimer;
 use crate::store::cache;
-use crate::store::pieces::commit::{self, Found as Manifest};
-use crate::store::pieces::registry::{EDITED, LYRICS_TEXT, TIMED, WORD_TIMING};
+use crate::store::pieces::commit;
+use crate::store::pieces::registry::{piece, EDITED, LYRICS_TEXT, TIMED, WORD_TIMING};
 use crate::store::pieces::views::{SongWorld, TEXT_SCAFFOLD};
-use crate::store::pieces::{self, check, single, Digest, Output, Piece, PieceId, State, Why};
+use crate::store::pieces::{check, single, Digest, Output, State, Why};
 
 /// How long "nothing found" is believed before LRCLIB is asked again.
 pub const ASK_AGAIN: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -61,11 +61,6 @@ pub enum Kept {
     /// Kept, but not to be read now (its file held, or its manifest a
     /// newer player's): why. Never fetched again for that.
     NotNow(String),
-}
-
-/// The piece `id`.
-fn piece(id: PieceId) -> &'static Piece {
-    pieces::find(&pieces::PIECES, id).expect("a piece of the lyrics")
 }
 
 /// The file of the song's folder `song` that keeps its lyrics with
@@ -127,7 +122,7 @@ pub fn store_text_asked(song: &Path, lyrics: &Lyrics, track: Option<&Track>) -> 
     let piece = piece(LYRICS_TEXT);
     let text = cache::LYRICS_TEXT.wrap(&words.to_lrc());
     let output = Output::file("lyrics", "lrc");
-    let digests = check::digests(piece, &world);
+    let digests = check::digests(piece, &world)?;
     single::write(
         song,
         piece,
@@ -189,7 +184,7 @@ fn timing_file(edited: bool) -> (Output, &'static str) {
 
 /// The fingerprints of the word timing's inputs for the text `text` of the
 /// song's folder `song`.
-fn timing_digests(song: &Path, text: &Lyrics) -> Vec<Option<Digest>> {
+fn timing_digests(song: &Path, text: &Lyrics) -> io::Result<Vec<Option<Digest>>> {
     check::digests(piece(WORD_TIMING), &SongWorld::of(song).text(text))
 }
 
@@ -220,13 +215,15 @@ pub fn timing(
         return Ok(None);
     };
     let (of_this_text, made_so) = match &kept.manifest {
-        Some(m) => match check::judge(piece(WORD_TIMING), Some(m), &timing_digests(song, text)) {
+        Some(m) => match check::judge(piece(WORD_TIMING), Some(m), &timing_digests(song, text)?) {
             State::Current => (true, true),
             State::Stale(why) => {
+                // Of another text: timed again, not given. Made in another
+                // format or by another maker: given, standing not.
                 let other_text = why.iter().any(|w| match w {
                     Why::Input(_, view) => *view == TEXT_SCAFFOLD,
-                    Why::Format | Why::Dropped(..) => true,
-                    Why::Maker => false,
+                    Why::Dropped(..) => true,
+                    Why::Format | Why::Maker => false,
                 });
                 (!other_text, why.iter().all(|w| *w == Why::Maker))
             }
@@ -285,7 +282,7 @@ fn commit_timing(
     adopted: Option<&str>,
 ) -> io::Result<()> {
     let (output, before) = timing_file(edited);
-    let digests = timing_digests(song, text);
+    let digests = timing_digests(song, text)?;
     let piece = piece(WORD_TIMING);
     single::write(song, piece, &output, &digests, bytes, (before, adopted))
 }
@@ -337,41 +334,29 @@ pub fn adopt(
     text: Option<(&Lyrics, bool)>,
     timer: Option<&dyn WordTimer>,
 ) -> io::Result<()> {
-    let before = |name: &str| match crate::store::mover::read(&song.join(name)) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        bytes => bytes.map(Some),
-    };
-    match commit::found(song, LYRICS_TEXT) {
-        Manifest::NotFound => {
-            if let Some(bytes) = before(TEXT_BEFORE)? {
-                if found_in(&read_text(&bytes)).is_some() {
-                    let piece = piece(LYRICS_TEXT);
-                    let digests = check::digests(piece, &SongWorld::of(song));
-                    let output = Output::file("lyrics", "lrc");
-                    let how = Some("lyrics.lrc kept before manifests");
-                    single::write(song, piece, &output, &digests, &bytes, (TEXT_BEFORE, how))?;
-                }
-            }
-        }
-        Manifest::Failed(e) => return Err(e),
-        Manifest::Parsed(_) | Manifest::Unknown => {}
-    }
+    let reads = |b: &[u8]| found_in(&read_text(b)).is_some();
+    let file = (&Output::file("lyrics", "lrc"), TEXT_BEFORE);
+    let how = "lyrics.lrc kept before manifests";
+    single::adopt(
+        song,
+        piece(LYRICS_TEXT),
+        file,
+        &SongWorld::of(song),
+        reads,
+        how,
+    )?;
     let Some((text, edited)) = text else {
         return Ok(());
     };
-    match commit::found(song, WORD_TIMING) {
-        Manifest::NotFound => {
-            let (_, name) = timing_file(edited);
-            let stands = timing(song, text, edited, timer)?.is_some_and(|(_, stands)| stands);
-            if let (true, Some(bytes)) = (stands, before(name)?) {
-                let how = format!("{name} kept before manifests");
-                commit_timing(song, text, edited, &bytes, Some(&how))?;
-            }
-            Ok(())
+    if commit::absent(song, WORD_TIMING)? {
+        let (_, name) = timing_file(edited);
+        let stands = timing(song, text, edited, timer)?.is_some_and(|(_, stands)| stands);
+        if let (true, Some(bytes)) = (stands, single::file(song, name)?) {
+            let how = format!("{name} kept before manifests");
+            commit_timing(song, text, edited, &bytes, Some(&how))?;
         }
-        Manifest::Failed(e) => Err(e),
-        Manifest::Parsed(_) | Manifest::Unknown => Ok(()),
     }
+    Ok(())
 }
 
 /// What names the timing made with `edits` in the cache: their stamp

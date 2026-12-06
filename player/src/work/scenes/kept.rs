@@ -11,15 +11,15 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::{parts_file, parts_kept, picture_hash, Scenes};
+use super::{parts_file, parts_read, picture_hash, Scenes};
 use crate::store::mover;
 use crate::store::pieces::registry::SCENE_LAYERS;
 use crate::store::pieces::views::SongWorld;
-use crate::store::pieces::{self, check, commit, Piece};
+use crate::store::pieces::{check, commit, Piece};
 
 /// The pictures' parts' piece.
 pub fn piece() -> &'static Piece {
-    pieces::find(&pieces::PIECES, SCENE_LAYERS).expect("the scenes' parts are a piece")
+    crate::store::pieces::registry::piece(SCENE_LAYERS)
 }
 
 /// The folder of the song whose scenes are `scenes`: their pictures' folder's.
@@ -46,7 +46,7 @@ fn relative(folder: &Path, file: &Path) -> Option<String> {
 /// cannot be read now.
 pub fn commit(folder: &Path, pictures: &[PathBuf], adopted: Option<&str>) -> io::Result<bool> {
     let piece = piece();
-    let digests = check::digests(piece, &SongWorld::of(folder));
+    let digests = check::digests(piece, &SongWorld::of(folder))?;
     if check::wanting(piece, &digests).is_some() {
         return Ok(false);
     }
@@ -56,7 +56,9 @@ pub fn commit(folder: &Path, pictures: &[PathBuf], adopted: Option<&str>) -> io:
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
             bytes => bytes?,
         };
-        if parts_kept(picture, &picture_hash(&bytes)).is_none() {
+        // Parts not read now: not committed now (never left out to be
+        // swept and taken apart again).
+        if parts_read(picture, &picture_hash(&bytes))?.is_none() {
             continue;
         }
         if let Some(name) = relative(folder, &parts_file(picture)) {
@@ -76,11 +78,8 @@ pub fn commit(folder: &Path, pictures: &[PathBuf], adopted: Option<&str>) -> io:
 /// in `folder` that stand, where the piece has no manifest yet: nothing is
 /// taken apart again. Left alone where its manifest is there (read or not).
 pub fn adopt(folder: &Path, pictures: &[PathBuf]) -> io::Result<()> {
-    match commit::found(folder, SCENE_LAYERS) {
-        commit::Found::NotFound => {
-            commit(folder, pictures, Some("scene parts kept before manifests")).map(|_| ())
-        }
-        commit::Found::Failed(e) => Err(e),
-        commit::Found::Parsed(_) | commit::Found::Unknown => Ok(()),
+    if commit::absent(folder, SCENE_LAYERS)? {
+        commit(folder, pictures, Some("scene parts kept before manifests"))?;
     }
+    Ok(())
 }

@@ -290,8 +290,11 @@ impl Drawing {
             let file = mover::current(&p.file);
             durable::write_atomic(&file, &png(|c| image.write_to(c, ImageFormat::Png)))
                 .map_err(|e| format!("{}: {e}", file.display()))?;
-            // Committed as it lands: never a leftover of the sweep's.
+            // Committed as it lands: never a leftover of the sweep's (a
+            // commit that fails is tried once more, then the drawing stops:
+            // the picture is committed by the next round, which finds it).
             self.commit_pictures(None)
+                .or_else(|_| self.commit_pictures(None))
                 .map_err(|e| format!("{}: its pictures not committed: {e}", file.display()))?;
             crate::trace::note(format_args!(
                 "story: {}: scene {index} drawn in {:.1} s ({:.1} s painted)",

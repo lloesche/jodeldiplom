@@ -75,6 +75,15 @@ pub struct Manifest {
     pub adopted: Option<String>,
 }
 
+/// Whether `text` is a manifest of a newer version than this player's (its
+/// first line says so): kept as it is, never taken for a damaged one.
+pub fn is_newer(text: &str) -> bool {
+    let first = text.lines().next().unwrap_or("");
+    (first.strip_prefix(MARK).and_then(|r| r.strip_prefix(' ')))
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .is_some_and(|v| v > VERSION)
+}
+
 /// Whether `name` is a manifest's name: no spaces, no line ends, not empty.
 fn plain(name: &str) -> bool {
     !name.is_empty() && !name.contains(char::is_whitespace)

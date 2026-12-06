@@ -10,7 +10,7 @@
 use std::io;
 use std::path::Path;
 
-use super::commit::{self, Found};
+use super::commit;
 use super::manifest::Manifest;
 use super::view::Digest;
 use super::{check, Output, Piece, PieceId};
@@ -38,20 +38,16 @@ fn names(output: &Output, name: &str) -> bool {
 
 /// The file `output` of the piece `id` of the song's folder `song`: as its
 /// manifest names it (whole: its length and hash checked); where it has no
-/// manifest, the file `legacy` kept before manifests. None where there is
-/// neither, the manifest names another of its outputs, or its file is not
-/// whole; an error where a file cannot be read now or the manifest is not
-/// one this player reads.
+/// manifest (or a damaged one), the file `legacy` kept before manifests.
+/// None where there is neither, the manifest names another of its outputs,
+/// or its file is not whole; an error where a file cannot be read now or
+/// the manifest is a newer player's.
 pub fn read(song: &Path, id: PieceId, output: &Output, legacy: &str) -> io::Result<Option<Kept>> {
-    match commit::found(song, id) {
-        Found::NotFound => {
-            return Ok(file(song, legacy)?.map(|bytes| Kept {
-                bytes,
-                manifest: None,
-            }))
-        }
-        Found::Failed(e) => return Err(e),
-        Found::Unknown | Found::Parsed(_) => {}
+    if commit::absent(song, id)? {
+        return Ok(file(song, legacy)?.map(|bytes| Kept {
+            bytes,
+            manifest: None,
+        }));
     }
     let Some(m) = commit::read(song, id)? else {
         return Ok(None);
@@ -67,11 +63,56 @@ pub fn read(song: &Path, id: PieceId, output: &Output, legacy: &str) -> io::Resu
 
 /// The bytes of the file `name` of the song's folder `song` (wherever it is
 /// now while the data folder moves): none where it is not there.
-fn file(song: &Path, name: &str) -> io::Result<Option<Vec<u8>>> {
+pub fn file(song: &Path, name: &str) -> io::Result<Option<Vec<u8>>> {
     match mover::read(&song.join(name)) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         bytes => bytes.map(Some),
     }
+}
+
+/// [`read`], where it stands: by its manifest (made in this format, by
+/// this maker, from its inputs as `world` has them now); one kept before
+/// manifests is given as it is, its own stamps the caller's to judge.
+pub fn standing(
+    song: &Path,
+    piece: &Piece,
+    output: &Output,
+    legacy: &str,
+    world: &dyn check::World,
+) -> io::Result<Option<Kept>> {
+    let Some(kept) = read(song, piece.id, output, legacy)? else {
+        return Ok(None);
+    };
+    if let Some(m) = &kept.manifest {
+        if check::judge(piece, Some(m), &check::digests(piece, world)?) != check::State::Current {
+            return Ok(None);
+        }
+    }
+    Ok(Some(kept))
+}
+
+/// Takes over the file `legacy` the song's folder `song` kept `piece` in
+/// before manifests, as it is, where the piece has no manifest yet and
+/// `accept` takes its bytes (it stands by the rule it was kept by): committed
+/// as the file `output`, its inputs as `world` has them, `how` said. Whether
+/// it was.
+pub fn adopt(
+    song: &Path,
+    piece: &Piece,
+    (output, legacy): (&Output, &str),
+    world: &dyn check::World,
+    accept: impl Fn(&[u8]) -> bool,
+    how: &str,
+) -> io::Result<bool> {
+    if !commit::absent(song, piece.id)? {
+        return Ok(false);
+    }
+    let Some(bytes) = file(song, legacy)?.filter(|b| accept(b)) else {
+        return Ok(false);
+    };
+    let digests = check::digests(piece, world)?;
+    write(song, piece, output, &digests, &bytes, (legacy, Some(how)))?;
+    Ok(true)
 }
 
 /// Commits `bytes` as the file `output` of `piece` of the song's folder

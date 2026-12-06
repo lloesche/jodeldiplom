@@ -13,9 +13,10 @@ use jodel_rhythm::{Analysis, CandidateReport, Method, Region, VERSION};
 
 use crate::core::RhythmRecipe;
 use crate::store::cache;
+use crate::store::pieces::registry::piece;
 use crate::store::pieces::registry::{ANALYSIS, BEATS_FILE, WAVEFORMS, WAVE_FILE};
 use crate::store::pieces::views::SongWorld;
-use crate::store::pieces::{self, check, commit, single, Piece, PieceId, State};
+use crate::store::pieces::{check, single};
 use crate::store::song::{BEATS, WAVE};
 
 /// What made an analysis, `vVERSION METHODS`: the analysis version and the
@@ -192,40 +193,25 @@ pub fn from_text(key: &str, text: &str) -> Option<Analysis> {
     Some(a)
 }
 
-/// The piece `id`.
-fn piece(id: PieceId) -> &'static Piece {
-    pieces::find(&pieces::PIECES, id).expect("a piece of the analysis")
-}
-
-/// Whether `kept`, read for `id` by `recipe` in the song's folder `song`,
-/// stands by its manifest (one kept before manifests: by its own stamps,
-/// read by the caller).
-fn stands(song: &Path, id: PieceId, recipe: &RhythmRecipe, kept: &single::Kept) -> bool {
-    kept.manifest.as_ref().is_none_or(|m| {
-        let digests = check::digests(piece(id), &SongWorld::of(song).recipe(recipe));
-        check::judge(piece(id), Some(m), &digests) == State::Current
-    })
-}
-
 /// The analysis by `recipe` kept in the song's folder `song`, where it
 /// stands; an error where it cannot be read now.
 fn analysis_kept(song: &Path, recipe: &RhythmRecipe) -> io::Result<Option<Analysis>> {
-    let Some(kept) = single::read(song, ANALYSIS, &BEATS_FILE, BEATS)? else {
+    let world = SongWorld::of(song).recipe(recipe);
+    let Some(kept) = single::standing(song, piece(ANALYSIS), &BEATS_FILE, BEATS, &world)? else {
         return Ok(None);
     };
     let key = cache_key(&recipe.methods, recipe.stems);
-    let analysis = from_text(&key, &String::from_utf8_lossy(&kept.bytes));
-    Ok(analysis.filter(|_| stands(song, ANALYSIS, recipe, &kept)))
+    Ok(from_text(&key, &String::from_utf8_lossy(&kept.bytes)))
 }
 
 /// The waveforms kept in the song's folder `song` for `recipe`, where they
 /// stand; an error where they cannot be read now.
 fn waveform_kept(song: &Path, recipe: &RhythmRecipe) -> io::Result<Option<Waveform>> {
-    let Some(kept) = single::read(song, WAVEFORMS, &WAVE_FILE, WAVE)? else {
+    let world = SongWorld::of(song).recipe(recipe);
+    let Some(kept) = single::standing(song, piece(WAVEFORMS), &WAVE_FILE, WAVE, &world)? else {
         return Ok(None);
     };
-    let waveform = Waveform::from_bytes(&kept.bytes);
-    Ok(waveform.filter(|_| stands(song, WAVEFORMS, recipe, &kept)))
+    Ok(Waveform::from_bytes(&kept.bytes))
 }
 
 /// The analysis by `recipe` kept in the song's folder `song` and its
@@ -254,27 +240,21 @@ pub fn store(song: &Path, analysis: &Analysis, waveform: &Waveform) -> std::io::
         stems: analysis.stems,
     };
     let world = SongWorld::of(song).recipe(&recipe);
-    if waveform_kept(song, &recipe).ok().flatten().is_none() {
-        let digests = check::digests(piece(WAVEFORMS), &world);
+    if waveform_kept(song, &recipe)?.is_none() {
+        let digests = check::digests(piece(WAVEFORMS), &world)?;
         let bytes = waveform.to_bytes();
-        single::write(
-            song,
-            piece(WAVEFORMS),
-            &WAVE_FILE,
-            &digests,
-            &bytes,
-            (WAVE, None),
-        )?;
+        let waveforms = piece(WAVEFORMS);
+        single::write(song, waveforms, &WAVE_FILE, &digests, &bytes, (WAVE, None))?;
     }
-    let digests = check::digests(piece(ANALYSIS), &world);
+    let digests = check::digests(piece(ANALYSIS), &world)?;
     let text = to_text(&key, analysis);
-    let bytes = text.as_bytes();
+    let analysis = piece(ANALYSIS);
     single::write(
         song,
-        piece(ANALYSIS),
+        analysis,
         &BEATS_FILE,
         &digests,
-        bytes,
+        text.as_bytes(),
         (BEATS, None),
     )
 }
@@ -306,45 +286,27 @@ pub fn stored(song: &Path, recipe: &RhythmRecipe) -> Option<Analysis> {
 pub fn adopt(song: &Path, recipe: &RhythmRecipe) -> io::Result<()> {
     crate::store::stems::adopt(song)?;
     let world = SongWorld::of(song).recipe(recipe);
-    let before = |name: &str| match crate::store::mover::read(&song.join(name)) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        bytes => bytes.map(Some),
-    };
-    let unmade = |id| match commit::found(song, id) {
-        commit::Found::NotFound => Ok(true),
-        commit::Found::Failed(e) => Err(e),
-        commit::Found::Parsed(_) | commit::Found::Unknown => Ok(false),
-    };
-    if unmade(WAVEFORMS)? {
-        if let Some(bytes) = before(WAVE)?.filter(|b| Waveform::from_bytes(b).is_some()) {
-            let digests = check::digests(piece(WAVEFORMS), &world);
-            let how = Some("beats.wave kept before manifests");
-            single::write(
-                song,
-                piece(WAVEFORMS),
-                &WAVE_FILE,
-                &digests,
-                &bytes,
-                (WAVE, how),
-            )?;
-        }
-    }
-    if unmade(ANALYSIS)? {
-        let key = cache_key(&recipe.methods, recipe.stems);
-        let made = |b: &Vec<u8>| from_text(&key, &String::from_utf8_lossy(b)).is_some();
-        if let Some(bytes) = before(BEATS)?.filter(made) {
-            let digests = check::digests(piece(ANALYSIS), &world);
-            let how = Some("beats.txt kept before manifests");
-            single::write(
-                song,
-                piece(ANALYSIS),
-                &BEATS_FILE,
-                &digests,
-                &bytes,
-                (BEATS, how),
-            )?;
-        }
-    }
+    let reads = |b: &[u8]| Waveform::from_bytes(b).is_some();
+    let how = "beats.wave kept before manifests";
+    single::adopt(
+        song,
+        piece(WAVEFORMS),
+        (&WAVE_FILE, WAVE),
+        &world,
+        reads,
+        how,
+    )?;
+    let key = cache_key(&recipe.methods, recipe.stems);
+    let made = |b: &[u8]| from_text(&key, &String::from_utf8_lossy(b)).is_some();
+    let how = "beats.txt kept before manifests";
+    single::adopt(
+        song,
+        piece(ANALYSIS),
+        (&BEATS_FILE, BEATS),
+        &world,
+        made,
+        how,
+    )?;
     Ok(())
 }
 #[cfg(test)]

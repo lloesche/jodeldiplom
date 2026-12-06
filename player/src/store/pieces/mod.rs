@@ -125,7 +125,7 @@ pub struct View {
     /// The version of its bytes.
     pub version: u32,
     /// Its fingerprint of the input from a source, for a song.
-    pub of: fn(&views::SongWorld, Source) -> Option<Digest>,
+    pub of: fn(&views::SongWorld, Source) -> std::io::Result<Option<Digest>>,
 }
 
 impl PartialEq for View {

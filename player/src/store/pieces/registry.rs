@@ -38,6 +38,11 @@ pub const SHINE: PieceId = PieceId("shine");
 /// The loudness as the karaoke plays it.
 pub const LOUDNESS: PieceId = PieceId("loudness");
 
+/// The piece `id` of the registry.
+pub fn piece(id: PieceId) -> &'static Piece {
+    super::find(&PIECES, id).unwrap_or_else(|| panic!("{} is a piece", id.0))
+}
+
 /// The stems' file.
 pub const STEMS_FILE: Output = Output::file("stems", "bin");
 /// The beat analysis's file.

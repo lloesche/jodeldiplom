@@ -21,9 +21,9 @@ use jodel_playback::stems::{Stem, RATE};
 use jodel_rhythm::loudness::Meter;
 
 use crate::store::cache::LOUDNESS as SCHEMA;
-use crate::store::pieces::registry::{LOUDNESS, LOUDNESS_FILE};
+use crate::store::pieces::registry::{self, LOUDNESS, LOUDNESS_FILE};
 use crate::store::pieces::views::SongWorld;
-use crate::store::pieces::{self, check, single, Piece, State};
+use crate::store::pieces::{check, single, Piece};
 use crate::store::song::Songs;
 use crate::work::outbox::Notify;
 use crate::work::Latest;
@@ -86,7 +86,7 @@ pub fn from_text(text: &str) -> Option<Measured> {
 
 /// The loudness's piece.
 fn piece() -> &'static Piece {
-    pieces::find(&pieces::PIECES, LOUDNESS).expect("the loudness is a piece")
+    registry::piece(LOUDNESS)
 }
 
 /// The loudness kept in the song's folder `song` where it stands by its
@@ -95,14 +95,11 @@ fn piece() -> &'static Piece {
 /// manifests (to be taken over); an error where it cannot be read now.
 fn kept(song: &Path) -> std::io::Result<Option<(Measured, bool)>> {
     let before = crate::store::song::LOUDNESS;
-    let Some(kept) = single::read(song, LOUDNESS, &LOUDNESS_FILE, before)? else {
+    let world = SongWorld::of(song);
+    let Some(kept) = single::standing(song, piece(), &LOUDNESS_FILE, before, &world)? else {
         return Ok(None);
     };
-    let stands = kept.manifest.as_ref().is_none_or(|m| {
-        let digests = check::digests(piece(), &SongWorld::of(song));
-        check::judge(piece(), Some(m), &digests) == State::Current
-    });
-    let measured = from_text(&String::from_utf8_lossy(&kept.bytes)).filter(|_| stands);
+    let measured = from_text(&String::from_utf8_lossy(&kept.bytes));
     Ok(measured.map(|m| (m, kept.manifest.is_none())))
 }
 
@@ -115,7 +112,7 @@ pub fn load(song: &Path) -> Option<Measured> {
 /// `measured` kept in the song's folder `song`, durably: committed as the
 /// song's piece (taken over as `adopted` says, if it was).
 fn commit(song: &Path, measured: &Measured, adopted: Option<&str>) -> std::io::Result<()> {
-    let digests = check::digests(piece(), &SongWorld::of(song));
+    let digests = check::digests(piece(), &SongWorld::of(song))?;
     let text = to_text(measured);
     let before = (crate::store::song::LOUDNESS, adopted);
     single::write(
@@ -226,8 +223,11 @@ pub fn loudness_of(songs: Option<&Songs>, path: &Path) -> Result<Measured, Strin
     if let (Some((measured, before)), Some(song)) = (found.flatten(), song) {
         if current(&measured, stems_kept) {
             if before {
-                if let Err(e) = commit(song, &measured, Some("loudness.txt kept before manifests"))
-                {
+                let world = SongWorld::of(song);
+                let file = (&LOUDNESS_FILE, crate::store::song::LOUDNESS);
+                let how = "loudness.txt kept before manifests";
+                let stands = |b: &[u8]| from_text(&String::from_utf8_lossy(b)).is_some();
+                if let Err(e) = single::adopt(song, piece(), file, &world, stands, how) {
                     crate::trace::note(format!(
                         "loudness: not taken over for {}: {e}",
                         path.display()

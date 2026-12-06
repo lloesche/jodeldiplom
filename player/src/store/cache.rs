@@ -132,7 +132,9 @@ pub struct Schema {
 /// stems' outlines, the lyrics found and timed, the scenes' spans, the
 /// yardstick, the loudness), each named by its manifest; the files kept
 /// under the old names are read until each piece's worker takes them over.
-pub const LAYOUT: Schema = Schema::cache("layout", 10);
+/// A data mover's plan (`crate::store::rekey`) written under 9 is read as
+/// it is: its text did not change.
+pub const LAYOUT: Schema = Schema::cache("layout", 10).reads_as_is_from(9);
 
 /// The songs known ([`crate::store::song`]): a line a song, its key, its
 /// file's quick fingerprint ([`crate::store::song::fingerprint`]) and its

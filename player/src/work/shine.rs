@@ -23,9 +23,9 @@ use crate::core::shine::reference::Original;
 use crate::core::shine::Reference;
 use crate::core::singing::Notes;
 use crate::store::cache::SHINE as SCHEMA;
-use crate::store::pieces::registry::{SHINE, SHINE_FILE};
+use crate::store::pieces::registry::{self, SHINE, SHINE_FILE};
 use crate::store::pieces::views::SongWorld;
-use crate::store::pieces::{self, check, single, Piece};
+use crate::store::pieces::{check, single, Piece};
 use crate::store::song::Songs;
 use crate::work::outbox::Notify;
 use crate::work::Latest;
@@ -88,7 +88,7 @@ pub fn key(lyrics: &Lyrics, waveform: &Waveform) -> String {
 
 /// The yardstick's piece.
 fn piece() -> &'static Piece {
-    pieces::find(&pieces::PIECES, SHINE).expect("the yardstick is a piece")
+    registry::piece(SHINE)
 }
 
 /// The reference measured for `key` kept in the song's folder `song` (its
@@ -112,7 +112,7 @@ pub fn load(song: &Path, key: &str) -> Option<Reference> {
 /// `reference`, measured for `key`, kept in the song's folder `song`,
 /// durably: committed as the song's piece.
 pub fn store(song: &Path, key: &str, reference: &Reference) -> io::Result<()> {
-    let digests = check::digests(piece(), &SongWorld::of(song));
+    let digests = check::digests(piece(), &SongWorld::of(song))?;
     let text = to_text(key, reference);
     let before = (crate::store::song::SHINE, None);
     single::write(
@@ -126,19 +126,13 @@ pub fn store(song: &Path, key: &str, reference: &Reference) -> io::Result<()> {
 }
 
 /// The reference kept before manifests in the song's folder `song`, as it
-/// is (it stands: measured for these words and this melody), taken over.
-fn adopt(song: &Path, key: &str, reference: &Reference) -> io::Result<()> {
-    let digests = check::digests(piece(), &SongWorld::of(song));
-    let text = to_text(key, reference);
-    let how = Some("shine.txt kept before manifests");
-    single::write(
-        song,
-        piece(),
-        &SHINE_FILE,
-        &digests,
-        text.as_bytes(),
-        (crate::store::song::SHINE, how),
-    )
+/// is, where it stands (measured for `key`: these words and this melody),
+/// taken over.
+fn adopt(song: &Path, key: &str) -> io::Result<bool> {
+    let file = (&SHINE_FILE, crate::store::song::SHINE);
+    let stands = |b: &[u8]| from_text(key, &String::from_utf8_lossy(b)).is_some();
+    let how = "shine.txt kept before manifests";
+    single::adopt(song, piece(), file, &SongWorld::of(song), stands, how)
 }
 
 /// The voice of `path`, mono ([`crate::work::voice::voice`]):
@@ -184,7 +178,7 @@ pub fn reference_of(
     if let (Some((reference, before)), Some(song)) = (found.flatten(), &song) {
         if reference.phrases.len() == notes.lines.len() {
             if before {
-                if let Err(e) = adopt(song, &key, &reference) {
+                if let Err(e) = adopt(song, &key) {
                     crate::trace::note(format!(
                         "shine: not taken over for {}: {e}",
                         path.display()
@@ -328,13 +322,13 @@ mod tests {
         let legacy = song.join(crate::store::song::SHINE);
         durable::write_atomic(&legacy, to_text("k", &reference).as_bytes()).unwrap();
         assert_eq!(kept(&song, "other").unwrap(), None);
-        let (found, before) = kept(&song, "k").unwrap().unwrap();
+        let (_, before) = kept(&song, "k").unwrap().unwrap();
         assert!(before);
         assert!(
             !commit::found(&song, SHINE).is_parsed(),
             "reading took nothing over"
         );
-        adopt(&song, "k", &found).unwrap();
+        assert!(adopt(&song, "k").unwrap());
         let m = commit::read(&song, SHINE).unwrap().unwrap();
         assert!(m.adopted.is_some());
         assert!(!legacy.exists());

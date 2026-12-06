@@ -216,17 +216,17 @@ fn plan_ignores_times_and_untimed_lines() {
         (line.start, line.end) = (line.start + 0.25, line.end + 1.0);
     }
     assert_eq!(
-        kept::digests(Path::new("a"), &then),
-        kept::digests(Path::new("a"), &now)
+        kept::digests(Path::new("a"), &then).unwrap(),
+        kept::digests(Path::new("a"), &now).unwrap()
     );
     now.lines.remove(3);
     assert_ne!(
-        kept::digests(Path::new("a"), &then)[1],
-        kept::digests(Path::new("a"), &now)[1]
+        kept::digests(Path::new("a"), &then).unwrap()[1],
+        kept::digests(Path::new("a"), &now).unwrap()[1]
     );
     assert_eq!(
-        kept::digests(Path::new("a"), &then)[0],
-        kept::digests(Path::new("a"), &now)[0]
+        kept::digests(Path::new("a"), &then).unwrap()[0],
+        kept::digests(Path::new("a"), &now).unwrap()[0]
     );
 }
 

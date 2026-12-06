@@ -101,9 +101,18 @@ pub fn parts_file(picture: &Path) -> PathBuf {
 /// The parts kept for the picture `picture` of `hash` (wherever they are
 /// now while the data folder moves), where made as this player makes them.
 pub fn parts_kept(picture: &Path, hash: &str) -> Option<Derived> {
-    let bytes = std::fs::read(crate::store::mover::locate(&parts_file(picture))).ok()?;
-    let (made, parts) = from_bytes(&bytes)?;
-    (made == VERSION && parts.picture == hash).then_some(parts)
+    parts_read(picture, hash).ok().flatten()
+}
+
+/// [`parts_kept`], an error where their file is there but cannot be read
+/// now.
+pub fn parts_read(picture: &Path, hash: &str) -> std::io::Result<Option<Derived>> {
+    let bytes = match std::fs::read(crate::store::mover::locate(&parts_file(picture))) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        bytes => bytes?,
+    };
+    let parts = from_bytes(&bytes);
+    Ok(parts.and_then(|(made, parts)| (made == VERSION && parts.picture == hash).then_some(parts)))
 }
 
 /// Parts as kept ([`cache::frame`]d, `JDLS`): a text of what made them,

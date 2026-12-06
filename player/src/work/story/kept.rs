@@ -36,12 +36,12 @@ use super::Kept;
 
 /// The story's plan's piece.
 pub fn piece() -> &'static Piece {
-    pieces::find(&pieces::PIECES, STORY_PLAN).expect("the story's plan is a piece")
+    pieces::registry::piece(STORY_PLAN)
 }
 
 /// The fingerprints of the plan's inputs for `song` in its folder
 /// `folder`, in the piece's order ([`check::digests`]).
-pub fn digests(folder: &Path, song: &Song) -> Vec<Option<Digest>> {
+pub fn digests(folder: &Path, song: &Song) -> io::Result<Vec<Option<Digest>>> {
     check::digests(piece(), &SongWorld::of(folder).song(song))
 }
 
@@ -119,7 +119,7 @@ pub enum Judged {
 /// error where a file could not be read now, or an input of the plan is not
 /// to be had now (waiting: never planned again for that).
 pub fn judge(folder: &Path, song: &Song) -> io::Result<Judged> {
-    let digests = digests(folder, song);
+    let digests = digests(folder, song)?;
     let Some(manifest) = commit::read(folder, STORY_PLAN)? else {
         return without_manifest(folder, song);
     };
@@ -246,7 +246,7 @@ fn output(folder: &Path, manifest: &Manifest) -> io::Result<Option<(Vec<String>,
 /// once it is.
 pub fn keep(folder: &Path, song: &Song, kept: &Kept, adopted: Option<&str>) -> io::Result<()> {
     let piece = piece();
-    let mut staging = commit::begin(folder, piece, &digests(folder, song));
+    let mut staging = commit::begin(folder, piece, &digests(folder, song)?);
     let pieces::Outputs::Files([output]) = piece.outputs else {
         unreachable!("the story's plan is one file");
     };

@@ -19,7 +19,7 @@ use crate::store::pieces::registry::{
     OUTLINES_FILE, STEM_OUTLINES as STEM_OUTLINES_PIECE, WAVEFORMS, WAVE_FILE,
 };
 use crate::store::pieces::views::SongWorld;
-use crate::store::pieces::{self, check, single};
+use crate::store::pieces::{check, registry, single};
 
 /// How the outlines are made: another way raises it, and every song's are
 /// made again.
@@ -63,32 +63,27 @@ pub fn from_text(text: &str, stems: u64) -> Option<StemOutlines> {
 pub fn of(song: &Path) -> Option<StemOutlines> {
     let stems = crate::store::mover::locate(&crate::store::stems::file_in(song));
     let size = std::fs::metadata(&stems).ok()?.len();
-    let piece = pieces::find(&pieces::PIECES, STEM_OUTLINES_PIECE)?;
+    let piece = registry::piece(STEM_OUTLINES_PIECE);
     let outlines = crate::store::song::OUTLINES;
-    // Not read now: not made again for that.
-    let kept = single::read(song, STEM_OUTLINES_PIECE, &OUTLINES_FILE, outlines).ok()?;
-    let digests = check::digests(piece, &SongWorld::of(song));
+    let world = SongWorld::of(song);
     // Kept: where they stand (made for these stems, of the waveforms as
-    // they are now).
-    let stand = |m: &Option<pieces::Manifest>| {
-        m.as_ref()
-            .is_none_or(|m| check::judge(piece, Some(m), &digests) == pieces::State::Current)
-    };
-    if let Some(kept) = kept.filter(|k| stand(&k.manifest)) {
+    // they are now). Not read now: not made again for that.
+    let kept = single::standing(song, piece, &OUTLINES_FILE, outlines, &world).ok()?;
+    if let Some(kept) = kept {
         if let Some(found) = from_text(&String::from_utf8_lossy(&kept.bytes), size) {
             // Kept before manifests: taken over as they are.
             if kept.manifest.is_none() {
-                let how = Some("stems.outlines.txt kept before manifests");
-                let to = (outlines, how);
-                if let Err(e) =
-                    single::write(song, piece, &OUTLINES_FILE, &digests, &kept.bytes, to)
-                {
+                let how = "stems.outlines.txt kept before manifests";
+                let stands = |b: &[u8]| from_text(&String::from_utf8_lossy(b), size).is_some();
+                let file = (&OUTLINES_FILE, outlines);
+                if let Err(e) = single::adopt(song, piece, file, &world, stands, how) {
                     crate::trace::note(format_args!("outlines: {}: {e}", song.display()));
                 }
             }
             return Some(found);
         }
     }
+    let digests = check::digests(piece, &world).ok()?;
     let wave = single::read(song, WAVEFORMS, &WAVE_FILE, crate::store::song::WAVE).ok()?;
     let from_wave = wave.and_then(|k| Waveform::from_bytes(&k.bytes));
     let made = match from_wave.as_ref().and_then(of_waveform) {

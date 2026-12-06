@@ -32,11 +32,13 @@ impl World for Sim {
         Ok(self.made.get(&piece).map(|(m, _)| m.clone()))
     }
 
-    fn digest(&self, _: &Piece, input: &Input) -> Option<Digest> {
-        match input.from {
-            Source::Piece(up) => self.made.get(&up)?.1.get(input.view.name).cloned(),
+    fn digest(&self, _: &Piece, input: &Input) -> std::io::Result<Option<Digest>> {
+        Ok(match input.from {
+            Source::Piece(up) => (self.made.get(&up))
+                .and_then(|m| m.1.get(input.view.name))
+                .cloned(),
             _ => self.outside.get(&key(input)).cloned(),
-        }
+        })
     }
 }
 
@@ -77,7 +79,7 @@ impl Sim {
     fn build(&mut self, id: PieceId) {
         self.runs += 1;
         let piece = *super::find(&self.pieces, id).unwrap();
-        let now = check::digests(&piece, self);
+        let now = check::digests(&piece, self).unwrap();
         let manifest = Manifest::of(&piece, &now, Vec::new(), None);
         let old = self.made.remove(&id).map(|(_, v)| v).unwrap_or_default();
         let views = (self.views_of(id).into_iter())

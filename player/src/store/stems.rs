@@ -15,9 +15,9 @@ use std::time::SystemTime;
 use jodel_playback::stem_file::{StemFile, StemStore};
 
 use crate::store::pieces::commit::{self, Found};
-use crate::store::pieces::registry::{STEMS, STEMS_FILE};
+use crate::store::pieces::registry::{self, STEMS, STEMS_FILE};
 use crate::store::pieces::views::SongWorld;
-use crate::store::pieces::{self, check, Hash, Piece, State};
+use crate::store::pieces::{check, Hash, Piece, State};
 use crate::store::song::Songs;
 
 /// How much the stems may take on disk, at most (a four-minute song takes
@@ -59,7 +59,7 @@ pub fn crash_after_rename(on: bool) {
 
 /// The stems' piece.
 fn piece() -> &'static Piece {
-    pieces::find(&pieces::PIECES, STEMS).expect("the stems are a piece")
+    registry::piece(STEMS)
 }
 
 /// The stems file in the song's folder `song` (whether or not it is
@@ -77,33 +77,11 @@ pub fn file_in(song: &Path) -> PathBuf {
 }
 
 /// Whether the stems are kept in the song's folder `song` (whole: opened,
-/// its head, end and index read). A file under their name that is not a
-/// whole stems file (damaged: they are written under another name until
-/// they are) is removed, so that they are made again; one that cannot be
-/// opened now (held by another, say) is left, and not taken as kept.
+/// its head, end and index read). Only read: stems not whole are not kept,
+/// and the next separation's commit replaces them.
 pub fn is_kept(song: &Path) -> bool {
-    let file = file_in(song);
-    let at = crate::store::mover::locate(&file);
-    if !at.is_file() {
-        return false;
-    }
-    match StemFile::open(&at) {
-        Ok(_) => true,
-        Err(e) => {
-            use std::io::ErrorKind::{InvalidData, UnexpectedEof};
-            if matches!(e.kind(), InvalidData | UnexpectedEof) {
-                crate::trace::note(format_args!(
-                    "stems: {} is not whole ({e}): removed, made again",
-                    at.display()
-                ));
-                match commit::found(song, STEMS) {
-                    Found::Parsed(_) => drop(commit::remove(song, STEMS)),
-                    _ => drop(crate::store::mover::remove(&file)),
-                }
-            }
-            false
-        }
-    }
+    let at = crate::store::mover::locate(&file_in(song));
+    at.is_file() && StemFile::open(&at).is_ok()
 }
 
 /// The stems kept in the song's folder `song` where they stand (made from
@@ -115,8 +93,8 @@ pub fn is_kept(song: &Path) -> bool {
 pub fn standing(song: &Path) -> io::Result<Option<StemFile>> {
     let m = match commit::found(song, STEMS) {
         Found::Parsed(m) => m,
-        Found::NotFound => return Ok(None),
-        Found::Unknown => {
+        Found::NotFound | Found::Damaged => return Ok(None),
+        Found::Newer => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "the stems' manifest is a newer player's: left as it is",
@@ -124,7 +102,7 @@ pub fn standing(song: &Path) -> io::Result<Option<StemFile>> {
         }
         Found::Failed(e) => return Err(e),
     };
-    let digests = check::digests(piece(), &SongWorld::of(song));
+    let digests = check::digests(piece(), &SongWorld::of(song))?;
     if check::judge(piece(), Some(&m), &digests) != State::Current {
         return Ok(None);
     }
@@ -152,7 +130,7 @@ pub fn standing(song: &Path) -> io::Result<Option<StemFile>> {
 /// manifests goes once they are.
 fn commit_written(song: &Path, written: &Path, adopted: Option<&str>) -> io::Result<()> {
     // Its inputs first: nothing renamed where it is not to be committed.
-    let digests = check::digests(piece(), &SongWorld::of(song));
+    let digests = check::digests(piece(), &SongWorld::of(song))?;
     if let Some(what) = check::wanting(piece(), &digests) {
         return Err(io::Error::other(format!("its {what} is not to be had now")));
     }
@@ -345,7 +323,7 @@ pub fn prune(songs: &Path, budget: u64) {
         let gone = match commit::found(&song, STEMS) {
             Found::Parsed(_) => commit::remove(&song, STEMS).is_ok(),
             Found::NotFound => fs::remove_file(file_in(&song)).is_ok(),
-            Found::Unknown | Found::Failed(_) => false,
+            Found::Newer | Found::Damaged | Found::Failed(_) => false,
         };
         if gone {
             total -= len;
@@ -403,9 +381,9 @@ mod tests {
     }
 
     /// A stems file there but not whole (cut off, or garbage) is not taken
-    /// as kept: it is removed, so that the stems are made again.
+    /// as kept, and only read: the next separation replaces it.
     #[test]
-    fn stems_not_whole_are_not_kept_and_go() {
+    fn stems_not_whole_are_not_kept_and_are_replaced() {
         let dir = jodel_testkit::TempDir::new("stems-garbage");
         let track = dir.join("song.flac");
         fs::write(&track, b"a track").unwrap();
@@ -415,25 +393,30 @@ mod tests {
         let garbage: Vec<u8> = (0..4096u32).map(|i| (i * 31 % 256) as u8).collect();
         durable::write_atomic(&file, &garbage).unwrap();
         assert!(!is_kept(&song));
-        assert!(!file.exists(), "garbage removed");
-        // A whole one is kept; cut off, it is not, and goes.
-        let mut keeping = Keeping::create(&file, &track, 44_100, "a test").expect("made");
-        let frames = vec![0.25f32; 10_000];
-        let stem = [&frames[..], &frames[..]];
-        keeping
-            .push(jodel_playback::stems::PerStem([stem; 4]))
-            .unwrap();
-        keeping.finish().unwrap();
+        assert!(file.exists(), "only read: left");
+        // A whole one is kept; cut off, it is not (and left: the next
+        // separation's commit replaces it).
+        let separated = |level: f32| {
+            let mut keeping =
+                Keeping::create(&writing(&song), &track, 44_100, "a test").expect("made");
+            let frames = vec![level; 10_000];
+            let stem = [&frames[..], &frames[..]];
+            keeping
+                .push(jodel_playback::stems::PerStem([stem; 4]))
+                .unwrap();
+            keeping.finish().unwrap();
+        };
+        separated(0.25);
         assert!(is_kept(&song));
-        // Committed under their hash's name; cut off there, not kept, and
-        // forgotten (their manifest, then their file).
         let file = file_in(&song);
         assert_ne!(file, song.join(crate::store::song::STEMS));
         let whole = fs::read(&file).unwrap();
         fs::write(&file, &whole[..whole.len() / 2]).unwrap();
         assert!(!is_kept(&song));
-        assert!(!file.exists(), "cut off removed");
-        assert_eq!(file_in(&song), song.join(crate::store::song::STEMS));
+        assert!(file.exists(), "only read: left");
+        separated(0.5);
+        assert!(is_kept(&song));
+        assert!(!file.exists(), "replaced by the next separation's commit");
     }
     /// What wants a track's stems waits while its analysis separates them
     /// into their file, and for nothing else.

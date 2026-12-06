@@ -50,8 +50,9 @@ pub trait World {
     fn manifest(&self, piece: PieceId) -> io::Result<Option<Manifest>>;
 
     /// The fingerprint of `input`'s view of `piece` as it is now; none
-    /// where it is not to be had (an optional input: absent).
-    fn digest(&self, piece: &Piece, input: &Input) -> Option<Digest>;
+    /// where it is not to be had (an optional input: absent); an error
+    /// where it cannot be read now (what reads it waits).
+    fn digest(&self, piece: &Piece, input: &Input) -> io::Result<Option<Digest>>;
 }
 
 /// Where `piece` stands, made as `manifest` says, its inputs' views now
@@ -75,7 +76,11 @@ pub fn judge(piece: &Piece, manifest: Option<&Manifest>, now: &[Option<Digest>])
         why.push(Why::Maker);
     }
     for (input, digest) in piece.inputs.iter().zip(now) {
-        if m.input(&input.from.label(), &input.view.label()) != digest.as_ref() {
+        let then = m.input(&input.from.label(), &input.view.label());
+        // An optional input gone since (the stems pruned for room) is not
+        // a change of what was made: only one that came, or differs.
+        let gone = input.optional && digest.is_none();
+        if then != digest.as_ref() && !gone {
             why.push(Why::Input(input.from, input.view));
         }
     }
@@ -106,13 +111,14 @@ pub fn wanting(piece: &Piece, now: &[Option<Digest>]) -> Option<String> {
 /// read now.
 pub fn standing(piece: &Piece, world: &dyn World) -> io::Result<Option<Manifest>> {
     let manifest = world.manifest(piece.id)?;
-    let state = judge(piece, manifest.as_ref(), &digests(piece, world));
+    let state = judge(piece, manifest.as_ref(), &digests(piece, world)?);
     Ok(manifest.filter(|_| state == State::Current))
 }
 
 /// The fingerprints of `piece`'s inputs now, as `world` has them, in the
-/// piece's order.
-pub fn digests(piece: &Piece, world: &dyn World) -> Vec<Option<Digest>> {
+/// piece's order; an error where one cannot be read now (nothing is made
+/// nor judged stale for that).
+pub fn digests(piece: &Piece, world: &dyn World) -> io::Result<Vec<Option<Digest>>> {
     (piece.inputs.iter())
         .map(|input| world.digest(piece, input))
         .collect()
@@ -145,7 +151,7 @@ pub fn check(pieces: &[Piece], world: &dyn World) -> io::Result<Vec<(PieceId, St
             None => judge(
                 piece,
                 world.manifest(piece.id)?.as_ref(),
-                &digests(piece, world),
+                &digests(piece, world)?,
             ),
         };
         states.insert(piece.id, state.clone());

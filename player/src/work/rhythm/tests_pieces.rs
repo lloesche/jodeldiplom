@@ -260,3 +260,64 @@ fn a_taking_over_cut_short_keeps_the_stems() {
     assert_eq!(m.outputs[0].name, name);
     assert!(crate::store::stems::standing(&song).unwrap().is_some());
 }
+
+/// The stems pruned for room (their manifest, then their file): the
+/// analysis, the waveforms and the loudness made of them still stand (an
+/// optional input gone is no change of what was made); nothing is
+/// analysed again for it.
+#[test]
+fn pruned_stems_keep_the_analysis_waveforms_and_loudness() {
+    let (dir, track, song) = a_song("pieces-pruned");
+    stems(&crate::store::stems::writing(&song), &track, 0.5);
+    analysed(&track, &song);
+    let songs = crate::store::song::Songs::open(dir.join("songs"));
+    crate::work::loudness::loudness_of(Some(&songs), &track).unwrap();
+    assert!(crate::work::loudness::load(&song).is_some());
+    crate::store::stems::prune(songs.dir(), 0);
+    assert!(!manifest_path(&song, STEMS).exists(), "pruned");
+    assert!(
+        kept_now(&song).is_some(),
+        "the analysis and waveforms stand"
+    );
+    assert!(
+        crate::work::loudness::load(&song).is_some(),
+        "the loudness stands"
+    );
+}
+
+/// A manifest damaged (cut in half): taken as none, never "not now" for
+/// ever; the stems it named are taken over again whole (no GPU), the
+/// damaged manifest set aside. A manifest not read now (held) makes what
+/// reads its piece wait: an error, not a rebuild.
+#[test]
+fn a_damaged_manifest_is_set_aside_and_its_stems_taken_over() {
+    let (_dir, track, song) = a_song("pieces-damaged");
+    stems(&crate::store::stems::writing(&song), &track, 0.5);
+    analysed(&track, &song);
+    let file = manifest_path(&song, STEMS);
+    let name = commit::read(&song, STEMS).unwrap().unwrap().outputs[0]
+        .name
+        .clone();
+    let text = manifest(&song, STEMS);
+    durable::write_atomic(&file, &text.as_bytes()[..text.len() / 2]).unwrap();
+    assert!(matches!(
+        commit::found(&song, STEMS),
+        commit::Found::Damaged
+    ));
+    assert!(crate::store::stems::standing(&song).unwrap().is_none());
+    assert!(commit::absent(&song, STEMS).unwrap());
+    adopt(&song, &recipe()).unwrap();
+    let m = commit::read(&song, STEMS).unwrap().unwrap();
+    assert_eq!(m.outputs[0].name, name, "the same stems, taken over");
+    let mut aside = file.clone().into_os_string();
+    aside.push(commit::DAMAGED);
+    assert!(Path::new(&aside).is_file(), "set aside");
+    assert!(crate::store::stems::standing(&song).unwrap().is_some());
+    // Held: what reads the stems' view waits.
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir_all(&file).unwrap();
+    assert!(
+        kept(&song, &recipe()).is_err(),
+        "not now, never analysed again"
+    );
+}

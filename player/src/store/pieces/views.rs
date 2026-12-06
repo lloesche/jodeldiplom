@@ -2,19 +2,17 @@
 //! song as the views read it ([`SongWorld`], the checker's [`World`] in the
 //! player).
 //!
-//! A view whose source is a piece not kept through manifests yet is
-//! declared with [`unbuilt`] (none: not to be had), and given its own
-//! producer in the stage that moves its piece. A view of a committed piece
-//! reads that piece's manifest (never its files again: a picture by the
-//! hash its manifest gives it); a view that cannot be read now is none, so
-//! what reads it waits.
+//! A view of a committed piece reads that piece's manifest (never its files
+//! again: a picture by the hash its manifest gives it). A view is `Some`,
+//! absent (none), or not to be read now (an error): what reads one not
+//! read now waits, required or optional, and nothing is made for it.
 
 use std::io;
 use std::path::Path;
 
 use super::check::World;
 use super::manifest::Manifest;
-use super::registry::{PICTURES, STEMS, WAVEFORMS, WORD_TIMING};
+use super::registry::{PICTURES, STEMS};
 use super::view::{Digest, Hash};
 use super::{commit, Input, Piece, PieceId, Source, View, ViewBytes};
 use crate::core::story::{Plan, Song};
@@ -109,14 +107,15 @@ impl World for SongWorld<'_> {
         commit::read(self.folder, piece)
     }
 
-    fn digest(&self, _: &Piece, input: &Input) -> Option<Digest> {
+    fn digest(&self, _: &Piece, input: &Input) -> io::Result<Option<Digest>> {
         (input.view.of)(self, input.from)
     }
 }
 
-/// A view not to be had yet: its piece is not kept through manifests.
-pub fn unbuilt(_: &SongWorld, _: Source) -> Option<Digest> {
-    None
+/// A view of nothing (a test's).
+#[cfg(test)]
+pub fn unbuilt(_: &SongWorld, _: Source) -> io::Result<Option<Digest>> {
+    Ok(None)
 }
 
 /// The SHA-256 sums of the files of the model `name`, as pinned; none for
@@ -171,13 +170,19 @@ fn weights(name: &str) -> Option<Digest> {
     }
 }
 
+/// What a view's fingerprint is now: `Some`, absent (`None`), or not to be
+/// read now (an error: what reads it waits, nothing is made for it).
+type Now = io::Result<Option<Digest>>;
+
 /// A model's view: what pins its weights ([`weights`]).
 pub const WEIGHTS: View = View {
     name: "weights",
     version: 1,
-    of: |_, from| match from {
-        Source::Model(name) => weights(name),
-        _ => None,
+    of: |_, from| {
+        Ok(match from {
+            Source::Model(name) => weights(name),
+            _ => None,
+        })
     },
 };
 
@@ -186,8 +191,11 @@ pub const AUDIO_KEY: View = View {
     name: "audio-key",
     version: 1,
     of: |w, _| {
-        let key = w.folder.file_name()?.to_string_lossy().into_owned();
-        Some(ViewBytes::new(&AUDIO_KEY).text("key", &key).digest())
+        let key = w
+            .folder
+            .file_name()
+            .map(|k| k.to_string_lossy().into_owned());
+        Ok(key.map(|key| ViewBytes::new(&AUDIO_KEY).text("key", &key).digest()))
     },
 };
 
@@ -195,7 +203,7 @@ pub const AUDIO_KEY: View = View {
 pub const TITLE_ARTIST: View = View {
     name: "title-artist",
     version: 1,
-    of: |w, _| Some(title_artist(w.song?).digest()),
+    of: |w, _| Ok(w.song.map(|s| title_artist(s).digest())),
 };
 
 /// The song's length, milliseconds.
@@ -203,94 +211,81 @@ pub const LENGTH: View = View {
     name: "length",
     version: 1,
     of: |w, _| {
-        let song = w.song?;
-        Some(
+        Ok((w.song).map(|s| {
             ViewBytes::new(&LENGTH)
-                .millis("length", song.duration)
-                .digest(),
-        )
+                .millis("length", s.duration)
+                .digest()
+        }))
     },
 };
 
 /// The sung lines' text and their order: neither breaks nor backing lines,
-/// no times ([`sung_lines`]).
+/// no times ([`sung_lines`]). Of the lyrics as settled (the timing's text
+/// as sung where there is one); declared as of the lyrics' text, the label
+/// every story's manifest records (a relabelling would plan every story
+/// again).
 pub const SUNG_LINES: View = View {
     name: "sung-lines",
     version: 1,
-    of: |w, _| Some(sung_lines(w.song?).digest()),
+    of: |w, _| Ok(w.song.map(|s| sung_lines(s).digest())),
 };
 
-/// The hash of the one output of the committed piece `id` of the song in
-/// `folder`, as its manifest has it (never read again: a stems file is
-/// some 100 MB); none where it has none, or none read now.
-fn output_hash(folder: &Path, id: PieceId) -> Option<Hash> {
-    match commit::found(folder, id) {
-        commit::Found::Parsed(m) => m.outputs.first().map(|o| o.hash),
-        _ => None,
+/// The view every output view's bytes are written by.
+const OUTPUT: View = View {
+    name: "output",
+    version: 1,
+    of: output_of,
+};
+
+/// The view of a committed piece's one output, from its source's manifest:
+/// its recorded hash (the file never read again: a stems file is some
+/// 100 MB). Absent where the piece has none (or a damaged manifest), or
+/// where the recipe read asks for no stems; not now where the manifest
+/// cannot be read now or is a newer player's.
+fn output_of(w: &SongWorld, from: Source) -> Now {
+    let Source::Piece(id) = from else {
+        return Ok(None);
+    };
+    if id == STEMS && w.recipe.is_some_and(|r| !r.stems) {
+        return Ok(None);
+    }
+    let digest = |hash: Hash| {
+        ViewBytes::new(&OUTPUT)
+            .text("xxh3", &hash.to_string())
+            .digest()
+    };
+    match commit::found(w.folder, id) {
+        commit::Found::Parsed(m) => Ok(m.outputs.first().map(|o| digest(o.hash))),
+        commit::Found::NotFound | commit::Found::Damaged => Ok(None),
+        commit::Found::Newer => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{}'s manifest is a newer player's", id.0),
+        )),
+        commit::Found::Failed(e) => Err(e),
     }
 }
 
-/// A stems file's bytes, by its manifest's output hash; none where the
+/// An output view named `name`: [`output_of`].
+const fn output_view(name: &'static str) -> View {
+    View {
+        name,
+        version: 1,
+        of: output_of,
+    }
+}
+
+/// A stems file's bytes, by its manifest's output hash; absent where the
 /// recipe read asks for no stems.
-pub const STEMS_BYTES: View = View {
-    name: "stems-bytes",
-    version: 1,
-    of: |w, _| {
-        if w.recipe.is_some_and(|r| !r.stems) {
-            return None;
-        }
-        let hash = output_hash(w.folder, STEMS)?;
-        Some(
-            ViewBytes::new(&STEMS_BYTES)
-                .text("xxh3", &hash.to_string())
-                .digest(),
-        )
-    },
-};
-
-/// The words as timed: by the word timing's manifest's output hash (the
-/// yardstick's own file says which words it was measured for).
-pub const SUNG_WORDS: View = View {
-    name: "sung-words",
-    version: 1,
-    of: |w, _| {
-        let hash = output_hash(w.folder, WORD_TIMING)?;
-        Some(
-            ViewBytes::new(&SUNG_WORDS)
-                .text("xxh3", &hash.to_string())
-                .digest(),
-        )
-    },
-};
-
-/// The voice's melody: by the waveforms' manifest's output hash (they keep
-/// it).
-pub const MELODY: View = View {
-    name: "melody",
-    version: 1,
-    of: |w, _| {
-        let hash = output_hash(w.folder, WAVEFORMS)?;
-        Some(
-            ViewBytes::new(&MELODY)
-                .text("xxh3", &hash.to_string())
-                .digest(),
-        )
-    },
-};
-
-/// The vocal stem: by the stems' manifest's output hash.
-pub const VOCAL_BYTES: View = View {
-    name: "vocal-bytes",
-    version: 1,
-    of: |w, _| {
-        let hash = output_hash(w.folder, STEMS)?;
-        Some(
-            ViewBytes::new(&VOCAL_BYTES)
-                .text("xxh3", &hash.to_string())
-                .digest(),
-        )
-    },
-};
+pub const STEMS_BYTES: View = output_view("stems-bytes");
+/// The words as timed: by the timing's output hash (the yardstick's own
+/// file says which words it was measured for).
+pub const SUNG_WORDS: View = output_view("sung-words");
+/// The voice's melody: by the waveforms' output hash (they keep it).
+pub const MELODY: View = output_view("melody");
+/// The vocal stem: by the stems' output hash.
+pub const VOCAL_BYTES: View = output_view("vocal-bytes");
+/// The stems' levels the waveforms keep, by the waveforms' output hash.
+pub const STEM_LEVELS: View = output_view("stem-levels");
 
 /// The karaoke's voice level the loudness is measured at, in hundredths
 /// of a dB.
@@ -300,7 +295,7 @@ pub const VOICE_DB: View = View {
     of: |_, _| {
         let db = crate::work::loudness::default_voice_db();
         let bytes = ViewBytes::new(&VOICE_DB).number("centi-db", (db * 100.0).round() as i64);
-        Some(bytes.digest())
+        Ok(Some(bytes.digest()))
     },
 };
 
@@ -310,41 +305,28 @@ pub const RHYTHM_RECIPE: View = View {
     name: "rhythm-recipe",
     version: 1,
     of: |w, _| {
-        let r = w.recipe?;
-        let ids: Vec<&str> = r.methods.iter().map(|m| m.id()).collect();
-        let bytes = ViewBytes::new(&RHYTHM_RECIPE)
-            .texts("methods", &ids)
-            .number("stems", i64::from(r.stems));
-        Some(bytes.digest())
+        Ok(w.recipe.map(|r| {
+            let ids: Vec<&str> = r.methods.iter().map(|m| m.id()).collect();
+            let bytes = ViewBytes::new(&RHYTHM_RECIPE)
+                .texts("methods", &ids)
+                .number("stems", i64::from(r.stems));
+            bytes.digest()
+        }))
     },
 };
 
-/// The stems' levels the waveforms keep, by the waveforms' manifest's
-/// output hash (the file is small, and read whole by what reads them).
-pub const STEM_LEVELS: View = View {
-    name: "stem-levels",
-    version: 1,
-    of: |w, _| {
-        let hash = output_hash(w.folder, WAVEFORMS)?;
-        Some(
-            ViewBytes::new(&STEM_LEVELS)
-                .text("xxh3", &hash.to_string())
-                .digest(),
-        )
-    },
-};
-
-/// What the pictures' seeds are drawn from ([`crate::work::scenes::seed_key`]);
-/// none where its file cannot be read now.
+/// What the pictures' seeds are drawn from: as read once for the pictures'
+/// names ([`SongWorld::seed_key`]), else read now; not now where it cannot
+/// be read now.
 pub const SEED_KEY: View = View {
     name: "seed-key",
     version: 1,
     of: |w, _| {
         let key = match w.seed_key {
             Some(key) => key.to_owned(),
-            None => crate::work::scenes::seed_key_now(w.folder).ok()?,
+            None => crate::work::scenes::seed_key_now(w.folder)?,
         };
-        Some(ViewBytes::new(&SEED_KEY).text("key", &key).digest())
+        Ok(Some(ViewBytes::new(&SEED_KEY).text("key", &key).digest()))
     },
 };
 
@@ -353,8 +335,10 @@ pub const PROMPTS: View = View {
     name: "prompts",
     version: 1,
     of: |w, _| {
-        let prompts: Vec<&str> = (w.plan?.scenes.iter()).map(|s| s.prompt.as_str()).collect();
-        Some(ViewBytes::new(&PROMPTS).texts("prompts", &prompts).digest())
+        Ok(w.plan.map(|plan| {
+            let prompts: Vec<&str> = plan.scenes.iter().map(|s| s.prompt.as_str()).collect();
+            ViewBytes::new(&PROMPTS).texts("prompts", &prompts).digest()
+        }))
     },
 };
 
@@ -364,18 +348,20 @@ pub const FIRST_LINES: View = View {
     name: "first-lines",
     version: 1,
     of: |w, _| {
-        let (plan, song) = (w.plan?, w.song?);
+        let (Some(plan), Some(song)) = (w.plan, w.song) else {
+            return Ok(None);
+        };
         let firsts: Vec<String> = (plan.scenes.iter())
             .map(|s| {
                 let words = song.lines.get(s.first_line).map_or("", |l| l.text.as_str());
                 format!("{} {words}", s.first_line)
             })
             .collect();
-        Some(
+        Ok(Some(
             ViewBytes::new(&FIRST_LINES)
                 .texts("first", &firsts)
                 .digest(),
-        )
+        ))
     },
 };
 
@@ -385,14 +371,14 @@ pub const LINE_STARTS: View = View {
     name: "line-starts",
     version: 1,
     of: |w, _| {
-        let starts: Vec<String> = (w.song?.lines.iter())
-            .map(|l| format!("{} {}", (l.start * 1000.0).round() as i64, l.text))
-            .collect();
-        Some(
+        Ok(w.song.map(|song| {
+            let starts: Vec<String> = (song.lines.iter())
+                .map(|l| format!("{} {}", (l.start * 1000.0).round() as i64, l.text))
+                .collect();
             ViewBytes::new(&LINE_STARTS)
                 .texts("lines", &starts)
-                .digest(),
-        )
+                .digest()
+        }))
     },
 };
 
@@ -401,9 +387,10 @@ pub const NAMES: View = View {
     name: "names",
     version: 1,
     of: |w, _| {
-        let m = commit::read(w.folder, PICTURES).ok()??;
-        let names: Vec<&str> = m.outputs.iter().map(|o| o.name.as_str()).collect();
-        Some(ViewBytes::new(&NAMES).texts("names", &names).digest())
+        Ok(commit::read(w.folder, PICTURES)?.map(|m| {
+            let names: Vec<&str> = m.outputs.iter().map(|o| o.name.as_str()).collect();
+            ViewBytes::new(&NAMES).texts("names", &names).digest()
+        }))
     },
 };
 
@@ -412,15 +399,14 @@ pub const PICTURE_HASHES: View = View {
     name: "picture-hashes",
     version: 1,
     of: |w, _| {
-        let m = commit::read(w.folder, PICTURES).ok()??;
-        let hashes: Vec<String> = (m.outputs.iter())
-            .map(|o| format!("{} {}", o.name, o.hash))
-            .collect();
-        Some(
+        Ok(commit::read(w.folder, PICTURES)?.map(|m| {
+            let hashes: Vec<String> = (m.outputs.iter())
+                .map(|o| format!("{} {}", o.name, o.hash))
+                .collect();
             ViewBytes::new(&PICTURE_HASHES)
                 .texts("pictures", &hashes)
-                .digest(),
-        )
+                .digest()
+        }))
     },
 };
 
@@ -430,17 +416,16 @@ pub const TRACK_QUERY: View = View {
     name: "track-query",
     version: 1,
     of: |w, _| {
-        let t = w.track?;
-        let or_none = |s: &Option<String>| s.clone().unwrap_or_default();
-        let bytes = ViewBytes::new(&TRACK_QUERY)
-            .text("title", &or_none(&t.title))
-            .text("artist", &or_none(&t.artist))
-            .text("album", &or_none(&t.album))
-            .number(
-                "length",
-                t.duration.map_or(-1, |d| (d * 1000.0).round() as i64),
-            );
-        Some(bytes.digest())
+        Ok(w.track.map(|t| {
+            let or_none = |s: &Option<String>| s.clone().unwrap_or_default();
+            let length = t.duration.map_or(-1, |d| (d * 1000.0).round() as i64);
+            let bytes = ViewBytes::new(&TRACK_QUERY)
+                .text("title", &or_none(&t.title))
+                .text("artist", &or_none(&t.artist))
+                .text("album", &or_none(&t.album))
+                .number("length", length);
+            bytes.digest()
+        }))
     },
 };
 
@@ -448,9 +433,8 @@ pub const TRACK_QUERY: View = View {
 pub const TEXT_SCAFFOLD: View = View {
     name: "text-scaffold",
     version: 1,
-    of: |w, _| Some(text_scaffold(w.text?).digest()),
+    of: |w, _| Ok(w.text.map(|t| text_scaffold(t).digest())),
 };
-
 /// The bytes of the text `text` as the words are timed from it: its words,
 /// lines, stanzas and source as its text writes them, with when its source
 /// synced each line (the scaffold), and its edits' stamp (the words set by

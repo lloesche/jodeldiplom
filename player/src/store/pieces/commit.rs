@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
-use super::manifest::{Manifest, OutputStamp, DIR};
+use super::manifest::{self, Manifest, OutputStamp, DIR};
 use super::view::{Digest, Hash};
 use super::{Output, Outputs, Piece, PieceId};
 use crate::store::mover;
@@ -43,9 +43,11 @@ pub enum Found {
     NotFound,
     /// It is there, and this player reads it.
     Parsed(Manifest),
-    /// It is there, but this player does not read it: of a newer version,
-    /// or not whole.
-    Unknown,
+    /// It is there, of a newer version: hands off (a newer player's).
+    Newer,
+    /// It is there but not whole (cut off, changed, not text): taken as
+    /// none, and moved aside (`<piece>.txt.damaged`) by the next commit.
+    Damaged,
     /// It could not be read now (held by another, say).
     Failed(io::Error),
 }
@@ -62,10 +64,14 @@ pub fn found(song: &Path, id: PieceId) -> Found {
     match mover::read(&manifest_path(song, id)) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Found::NotFound,
         Err(e) => Found::Failed(e),
-        Ok(bytes) => (String::from_utf8(bytes).ok())
-            .and_then(|text| Manifest::from_text(&text))
-            .filter(|m| m.piece == id.0)
-            .map_or(Found::Unknown, Found::Parsed),
+        Ok(bytes) => {
+            let text = String::from_utf8_lossy(&bytes);
+            match Manifest::from_text(&text).filter(|m| m.piece == id.0) {
+                Some(m) => Found::Parsed(m),
+                None if manifest::is_newer(&text) => Found::Newer,
+                None => Found::Damaged,
+            }
+        }
     }
 }
 
@@ -74,18 +80,18 @@ pub fn found(song: &Path, id: PieceId) -> Found {
 fn not_ours() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
-        "a manifest this player does not read (a newer one's, or not whole): left as it is",
+        "a newer player's manifest: left as it is",
     )
 }
 
 /// Whether the piece `id` of the song's folder `song` has no manifest to
-/// keep to (none there): what may be taken over or made anew. A manifest
-/// this player does not read keeps its piece as it is; one not read now is
-/// an error.
+/// keep to (none there, or a damaged one): what may be taken over or made
+/// anew. A newer player's manifest keeps its piece as it is; one not read
+/// now is an error.
 pub fn absent(song: &Path, id: PieceId) -> io::Result<bool> {
     match found(song, id) {
-        Found::NotFound => Ok(true),
-        Found::Parsed(_) | Found::Unknown => Ok(false),
+        Found::NotFound | Found::Damaged => Ok(true),
+        Found::Parsed(_) | Found::Newer => Ok(false),
         Found::Failed(e) => Err(e),
     }
 }
@@ -98,8 +104,8 @@ pub fn absent(song: &Path, id: PieceId) -> io::Result<bool> {
 pub fn read(song: &Path, id: PieceId) -> io::Result<Option<Manifest>> {
     let m = match found(song, id) {
         Found::Parsed(m) => m,
-        Found::NotFound => return Ok(None),
-        Found::Unknown => return Err(not_ours()),
+        Found::NotFound | Found::Damaged => return Ok(None),
+        Found::Newer => return Err(not_ours()),
         Found::Failed(e) => return Err(e),
     };
     for o in &m.outputs {
@@ -252,9 +258,26 @@ impl Staging {
     /// a set its build wrote itself (a picture drawn), or a file kept
     /// before manifests; marked new. False where it is not there.
     pub fn take(&mut self, name: &str) -> io::Result<bool> {
+        self.take_with(name, None)
+    }
+
+    /// [`Staging::take`], the hash read where it is not given.
+    fn take_with(&mut self, name: &str, hash: Option<Hash>) -> io::Result<bool> {
         let path = self.song.join(name);
-        let Some((bytes, hash)) = hashed(&path, None)? else {
-            return Ok(false);
+        let at = mover::locate(&path);
+        let (bytes, hash) = match hash {
+            Some(hash) => match std::fs::metadata(&at) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+                meta => {
+                    let meta = meta?;
+                    remember(at, meta.len(), meta.modified()?, hash);
+                    (meta.len(), hash)
+                }
+            },
+            None => match hashed(&path, None)? {
+                Some(read) => read,
+                None => return Ok(false),
+            },
         };
         touch(&path)?;
         self.outputs.retain(|o| o.name != name);
@@ -271,21 +294,7 @@ impl Staging {
     /// a stems file is not read again); marked new. False where it is not
     /// there.
     pub fn take_hashed(&mut self, name: &str, hash: Hash) -> io::Result<bool> {
-        let path = self.song.join(name);
-        let at = mover::locate(&path);
-        let meta = match std::fs::metadata(&at) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
-            meta => meta?,
-        };
-        remember(at, meta.len(), meta.modified()?, hash);
-        touch(&path)?;
-        self.outputs.retain(|o| o.name != name);
-        self.outputs.push(OutputStamp {
-            name: name.to_owned(),
-            hash,
-            bytes: meta.len(),
-        });
-        Ok(true)
+        self.take_with(name, Some(hash))
     }
 
     /// Whether it holds no output yet.
@@ -306,7 +315,11 @@ impl Staging {
         let old = match found(&self.song, self.piece.id) {
             Found::Parsed(m) => Some(m),
             Found::NotFound => None,
-            Found::Unknown => return Err(not_ours()),
+            Found::Damaged => {
+                set_aside(&self.song, self.piece.id)?;
+                None
+            }
+            Found::Newer => return Err(not_ours()),
             Found::Failed(e) => return Err(e),
         };
         let new = Manifest::of(&self.piece, &self.digests, self.outputs, self.adopted);
@@ -330,6 +343,25 @@ impl Staging {
     }
 }
 
+/// The suffix a damaged manifest is kept under, set aside.
+pub const DAMAGED: &str = ".damaged";
+
+/// Moves the damaged manifest of `id` in `song` aside (`<piece>.txt` and
+/// [`DAMAGED`]), said in the trace: what it named is taken over or made
+/// anew, never read through it.
+fn set_aside(song: &Path, id: PieceId) -> io::Result<()> {
+    let from = mover::current(&manifest_path(song, id));
+    let mut to = from.clone().into_os_string();
+    to.push(DAMAGED);
+    durable::rename_durable(&from, Path::new(&to))?;
+    crate::trace::note(format_args!(
+        "pieces: {}: {}'s manifest is damaged: set aside",
+        song.display(),
+        id.0
+    ));
+    Ok(())
+}
+
 /// Removes, from the song's folder `song`, the outputs `old` named and
 /// `new` does not (step 4).
 pub fn tidy(song: &Path, old: &Manifest, new: &Manifest) {
@@ -344,7 +376,9 @@ pub fn remove(song: &Path, id: PieceId) -> io::Result<()> {
     let old = match found(song, id) {
         Found::Parsed(m) => Some(m),
         Found::Failed(e) => return Err(e),
-        Found::NotFound | Found::Unknown => None,
+        // A newer player's: left as it is, with all it names.
+        Found::Newer => return Ok(()),
+        Found::NotFound | Found::Damaged => None,
     };
     mover::remove_durable(&manifest_path(song, id))?;
     for o in old.iter().flat_map(|m| &m.outputs) {
@@ -365,7 +399,7 @@ fn unnamed(song: &Path, id: PieceId, name: &str, set: bool) -> bool {
     match found(song, id) {
         Found::NotFound => !set,
         Found::Parsed(m) => m.outputs.iter().all(|o| o.name != name),
-        Found::Unknown | Found::Failed(_) => false,
+        Found::Newer | Found::Damaged | Found::Failed(_) => false,
     }
 }
 
@@ -379,9 +413,9 @@ pub fn sweep(song: &Path, pieces: &[Piece], older_than: Duration) -> usize {
     let now = SystemTime::now();
     for piece in pieces.iter().filter(|p| p.committed) {
         match found(song, piece.id) {
-            Found::Unknown => {
+            Found::Newer | Found::Damaged => {
                 crate::trace::note(format_args!(
-                    "pieces: {}: {}'s manifest is not one this player reads: its files left",
+                    "pieces: {}: {}'s manifest is a newer player's or damaged: its files left",
                     song.display(),
                     piece.id.0
                 ));
@@ -578,7 +612,7 @@ mod tests {
         let text = std::fs::read_to_string(&manifest).unwrap();
         let newer = text.replace("jodeldiplom-piece 1", "jodeldiplom-piece 2");
         std::fs::write(&manifest, newer).unwrap();
-        assert!(matches!(found(&song, STORY_PLAN), Found::Unknown));
+        assert!(matches!(found(&song, STORY_PLAN), Found::Newer));
         assert!(
             read(&song, STORY_PLAN).is_err(),
             "not one this player reads"

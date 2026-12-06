@@ -19,16 +19,11 @@ use std::io;
 
 use super::Drawing;
 use crate::store::mover;
-use crate::store::pieces::commit::{self, Found};
-use crate::store::pieces::registry::{PICTURES, SCENE_SPANS};
+use crate::store::pieces::commit;
+use crate::store::pieces::registry::{piece, PICTURES, SCENE_SPANS};
 use crate::store::pieces::views::SongWorld;
-use crate::store::pieces::{self, check, Digest, Outputs, Piece, PieceId, State};
+use crate::store::pieces::{check, Digest, Outputs, Piece, PieceId, State};
 use crate::work::scenes::{self, Scenes};
-
-/// The piece `id`.
-fn piece(id: PieceId) -> &'static Piece {
-    pieces::find(&pieces::PIECES, id).expect("a piece of the story")
-}
 
 impl Drawing {
     /// The song as the views read it, with the plan.
@@ -42,7 +37,7 @@ impl Drawing {
     /// The fingerprints of `piece`'s inputs now; an error where one it
     /// needs is not to be had now (never committed then).
     fn digests(&self, piece: &Piece) -> io::Result<Vec<Option<Digest>>> {
-        let digests = check::digests(piece, &self.world());
+        let digests = check::digests(piece, &self.world())?;
         match check::wanting(piece, &digests) {
             Some(what) => Err(io::Error::other(format!(
                 "its {} waits: its {what} is not to be had now",
@@ -107,7 +102,10 @@ impl Drawing {
         let Ok(Some(m)) = commit::read(&self.song_folder, id) else {
             return false;
         };
-        let current = check::judge(piece, Some(&m), &check::digests(piece, &self.world()));
+        let Ok(now) = check::digests(piece, &self.world()) else {
+            return false;
+        };
+        let current = check::judge(piece, Some(&m), &now);
         let whole = id != PICTURES
             || (m.outputs.iter().map(|o| o.name.as_str()))
                 .eq(self.picture_names().iter().map(String::as_str));
@@ -139,22 +137,16 @@ impl Drawing {
     /// error where a file cannot be read now.
     pub fn adopt(&self) -> Result<(), String> {
         let adopted = (|| {
-            match commit::found(&self.song_folder, PICTURES) {
-                Found::NotFound => self.commit_pictures(Some("pictures drawn before manifests"))?,
-                Found::Failed(e) => return Err(e),
-                Found::Parsed(_) | Found::Unknown => {}
+            if commit::absent(&self.song_folder, PICTURES)? {
+                self.commit_pictures(Some("pictures drawn before manifests"))?;
             }
-            match commit::found(&self.song_folder, SCENE_SPANS) {
-                Found::NotFound if self.to_encode() == 0 => {
-                    if let Some((bytes, kept)) = Scenes::legacy(&self.folder)? {
-                        if kept.made == self.made() {
-                            let how = format!("{} as this plan describes it", scenes::FILE);
-                            self.commit_spans(Some(bytes), Some(&how))?;
-                        }
+            if commit::absent(&self.song_folder, SCENE_SPANS)? && self.to_encode() == 0 {
+                if let Some((bytes, kept)) = Scenes::legacy(&self.folder)? {
+                    if kept.made == self.made() {
+                        let how = format!("{} as this plan describes it", scenes::FILE);
+                        self.commit_spans(Some(bytes), Some(&how))?;
                     }
                 }
-                Found::Failed(e) => return Err(e),
-                Found::NotFound | Found::Parsed(_) | Found::Unknown => {}
             }
             let pictures: Vec<_> = self.pictures.iter().map(|p| p.file.clone()).collect();
             scenes::kept::adopt(&self.song_folder, &pictures)
