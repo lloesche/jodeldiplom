@@ -118,13 +118,6 @@ No test needs an audio device. The shared fixtures are in
 its `make.py` with FFmpeg) and two PCM FLAC files (`pcm`, made by its
 `make.py`).
 
-Some looks can be switched for trying out, without a rebuild, by an
-environment variable read once at start:
-
-- `JODEL_COMET_TWIST`: how the singer's comet tail's streaks twist at the
-  top rung of the multiplier: `helix` (the default), wound round its
-  middle, or `braid`, plaited in three.
-
 ## Crates
 
 | Crate | Folder | What it is |

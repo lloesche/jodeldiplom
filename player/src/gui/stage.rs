@@ -759,7 +759,6 @@ impl Stage {
             shown: self.run.arrow.shown,
             pill: p,
             unit,
-            twist: comet::Twist::chosen(),
         };
         self.run
             .comet

@@ -30,13 +30,12 @@
 //! [`LENGTH_TOP`] times as long and [`WIDTH_TOP`] times as wide at the top
 //! rung, easing there and back over about half a second of the song
 //! ([`EASE`]). At the top rung the streaks twist round the path's middle
-//! (as a helix or a three-way braid, [`Twist`]), turning with the song's
+//! (as a helix, [`strand`]), turning with the song's
 //! time: brighter and a little thicker where a streak passes in front,
 //! dimmer and thinner behind. The twist fades in and out the same way.
 
 use std::collections::VecDeque;
 use std::f32::consts::TAU;
-use std::sync::OnceLock;
 
 use iced::Color;
 use jodel_looks::math::smoothstep;
@@ -124,15 +123,6 @@ const SPIN: f64 = std::f64::consts::TAU * 0.7;
 const HELIX_RADIUS: f32 = 0.8;
 const DEPTH_LIGHT: f32 = 0.5;
 const DEPTH_WIDTH: f32 = 0.35;
-/// The braid: its strands (each two streaks, plied round each other), how
-/// far they swing across, how far apart a strand's two streaks are (the
-/// same share) and how often they ply round each other a turn of the braid
-/// (whole, so a turn of the braid ends where it began).
-const BRAID_STRANDS: usize = 3;
-const BRAID_RADIUS: f32 = 0.75;
-const BRAID_PLY: f32 = 0.14;
-const BRAID_PLY_TURNS: u32 = 2;
-const _: () = assert!(RAYS.len() == 2 * BRAID_STRANDS);
 /// The fan's half width, a share of a pill: by the head, and at its far
 /// end ([`GLOW_LONG`] back): a long spearhead, opening steadily.
 const FAN_NEAR: f32 = 0.18;
@@ -204,73 +194,26 @@ pub fn is_glow(i: &Instance) -> bool {
     i.is(Shape::Comet)
 }
 
-/// How the streaks twist at the top rung: round the path's middle as a
-/// helix, or plaited as a three-way braid. Chosen once at start by
-/// `JODEL_COMET_TWIST` (`helix`, the default, or `braid`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Twist {
-    /// Each streak a strand of one helix, evenly round it.
-    Helix,
-    /// The streaks in three strands of two, the outer strands crossing
-    /// over the middle in turn.
-    Braid,
+/// Streak `k` fully twisted round the path's middle as a helix, `s` of the
+/// way back along the tail, the twist turned `spin` (radians): where across
+/// (a share of the fan's half width) and how far in front (1) or behind
+/// (-1). As the shader's `comet_strand`.
+fn strand(k: usize, s: f32, spin: f32) -> (f32, f32) {
+    let along = TAU * TURNS * s - spin;
+    let a = TAU * k as f32 / RAYS.len() as f32 + along;
+    (HELIX_RADIUS * a.sin(), a.cos())
 }
 
-impl Twist {
-    /// The twist `JODEL_COMET_TWIST` asks for, read once.
-    pub fn chosen() -> Twist {
-        static ONCE: OnceLock<Twist> = OnceLock::new();
-        let read = || Twist::named(std::env::var("JODEL_COMET_TWIST").ok().as_deref());
-        *ONCE.get_or_init(read)
-    }
-
-    /// The twist `name`d (any case): the helix for none or any other.
-    fn named(name: Option<&str>) -> Twist {
-        match name.map(str::trim) {
-            Some(n) if n.eq_ignore_ascii_case("braid") => Twist::Braid,
-            _ => Twist::Helix,
-        }
-    }
-
-    /// Its number for the shader.
-    fn code(self) -> f32 {
-        match self {
-            Twist::Helix => 0.0,
-            Twist::Braid => 1.0,
-        }
-    }
-
-    /// Streak `k` fully twisted, `s` of the way back along the tail, the
-    /// twist turned `spin` (radians): where across (a share of the fan's
-    /// half width) and how far in front (1) or behind (-1). As the shader's
-    /// `comet_strand`.
-    fn strand(self, k: usize, s: f32, spin: f32) -> (f32, f32) {
-        let along = TAU * TURNS * s - spin;
-        match self {
-            Twist::Helix => {
-                let a = TAU * k as f32 / RAYS.len() as f32 + along;
-                (HELIX_RADIUS * a.sin(), a.cos())
-            }
-            Twist::Braid => {
-                let a = TAU * (k / 2) as f32 / BRAID_STRANDS as f32 + along;
-                let ply = if k.is_multiple_of(2) { 1.0 } else { -1.0 };
-                let plied = ply * BRAID_PLY * (BRAID_PLY_TURNS as f32 * a).cos();
-                (BRAID_RADIUS * a.sin() + plied, (2.0 * a).sin())
-            }
-        }
-    }
-
-    /// Streak `k` twisted by `w` (0: straight, as at the rungs below the
-    /// top; 1: fully): where across, and how bright and how thick (times
-    /// its own). As the shader's streaks.
-    fn streak(self, k: usize, s: f32, spin: f32, w: f32) -> (f32, f32, f32) {
-        let (across, depth) = self.strand(k, s, spin);
-        (
-            RAYS[k] + (across - RAYS[k]) * w,
-            1.0 + DEPTH_LIGHT * depth * w,
-            1.0 + DEPTH_WIDTH * depth * w,
-        )
-    }
+/// Streak `k` twisted by `w` (0: straight, as at the rungs below the
+/// top; 1: fully): where across, and how bright and how thick (times
+/// its own). As the shader's streaks.
+fn streak(k: usize, s: f32, spin: f32, w: f32) -> (f32, f32, f32) {
+    let (across, depth) = strand(k, s, spin);
+    (
+        RAYS[k] + (across - RAYS[k]) * w,
+        1.0 + DEPTH_LIGHT * depth * w,
+        1.0 + DEPTH_WIDTH * depth * w,
+    )
 }
 
 /// How far the twist has turned at `now` (the song's time), radians: it
@@ -323,10 +266,6 @@ pub fn wgsl() -> String {
         ("HELIX_RADIUS", HELIX_RADIUS),
         ("DEPTH_LIGHT", DEPTH_LIGHT),
         ("DEPTH_WIDTH", DEPTH_WIDTH),
-        ("BRAID_STRANDS", BRAID_STRANDS as f32),
-        ("BRAID_RADIUS", BRAID_RADIUS),
-        ("BRAID_PLY", BRAID_PLY),
-        ("BRAID_PLY_TURNS", BRAID_PLY_TURNS as f32),
         ("TAU", TAU),
     ];
     let mut s: String = (f.iter())
@@ -377,8 +316,6 @@ pub(super) struct Look {
     pub pill: f32,
     /// Pixels a point.
     pub unit: f32,
-    /// How its streaks twist at the top rung.
-    pub twist: Twist,
 }
 
 impl Comet {
@@ -495,7 +432,7 @@ impl Comet {
         out.push(
             Instance::of(Shape::Comet, quad, numbers)
                 .colors(rgba(cream, look.shown), rgba(COOL, 0.0))
-                .uv([head, y_now, look.twist.code(), 0.0])
+                .uv([head, y_now, 0.0, 0.0])
                 .strain([widen, lengthen, self.twist, spin]),
         );
     }
@@ -507,10 +444,10 @@ impl Comet {
     }
 
     /// Piece `n` (broken off on the `n`th step of [`GAP`] of the song) at
-    /// `now` on `lane`, the pills `p` high, in a streak twisted as
-    /// `twist` says; none where it never breaks off, has not yet or is
-    /// gone, or the path does not reach back to it.
-    fn crumb(&self, n: i64, now: f64, (lane, p, twist): (&Lane, f32, Twist)) -> Option<Crumb> {
+    /// `now` on `lane`, the pills `p` high, in a twisted streak; none
+    /// where it never breaks off, has not yet or is gone, or the path does
+    /// not reach back to it.
+    fn crumb(&self, n: i64, now: f64, (lane, p): (&Lane, f32)) -> Option<Crumb> {
         let seed = u32::try_from(n).ok()?;
         let r = |k: u32| rand(0x7a11, seed, k);
         // Clusters and gaps: a slow lump over the moments says how many
@@ -542,7 +479,7 @@ impl Comet {
         // In one of the streaks, straying a little from it.
         let s = behind / lane.moved(self.glow_long());
         let k = (r(4) * RAYS.len() as f32) as usize % RAYS.len();
-        let (ray, _, _) = twist.streak(k, s.clamp(0.0, 1.0), spin(now), self.twist);
+        let (ray, _, _) = streak(k, s.clamp(0.0, 1.0), spin(now), self.twist);
         let across = (ray + STRAY * (r(5) - 0.5)) * self.fan(s, p);
         let at = (x, y_path.unwrap_or(y_from) + across);
         // Smaller and fainter the further back, and the older.
@@ -584,7 +521,7 @@ impl Comet {
         let last = (now / GAP).floor() as i64;
         // Oldest first: the newest, biggest, over them, by the bead.
         for n in (last - (PIECE_LIFE / GAP).ceil() as i64 - 1).max(0)..=last {
-            let Some(c) = self.crumb(n, now, (lane, p, look.twist)) else {
+            let Some(c) = self.crumb(n, now, (lane, p)) else {
                 continue;
             };
             if c.half.0 < 0.25 || c.half.1 < 0.25 {
@@ -682,7 +619,6 @@ mod tests {
             shown: 1.0,
             pill: 30.0,
             unit: 1.0,
-            twist: Twist::Helix,
         };
         c.draw(&mut out, &mut paths, &lane(until), &look);
         (out, paths)
@@ -755,7 +691,6 @@ mod tests {
             shown: 1.0,
             pill: 30.0,
             unit: 1.0,
-            twist: Twist::Helix,
         };
         let mut counts = Vec::new();
         for _ in 0..3 {
@@ -786,7 +721,6 @@ mod tests {
             shown: 1.0,
             pill: 30.0,
             unit: 1.0,
-            twist: Twist::Helix,
         };
         let (mut out, mut paths) = (Vec::new(), Vec::new());
         c.draw(&mut out, &mut paths, &lane, &look);
@@ -875,7 +809,7 @@ mod tests {
             c.step(Some((f64::from(k) / 120.0, 100.0)), None);
         }
         let lane = lane(1.0);
-        let at = |now: f64, n: i64| c.crumb(n, now, (&lane, 30.0, Twist::Helix));
+        let at = |now: f64, n: i64| c.crumb(n, now, (&lane, 30.0));
         let mut seen = 0;
         let alive = ((0.9 - PIECE_LIFE) / GAP) as i64..(0.9 / GAP) as i64 + 1;
         for n in alive {
@@ -989,49 +923,44 @@ mod tests {
         assert_eq!(settled(Some(Tier::ALL[3])).0.strain[2], 0.0);
     }
 
-    /// Streak `k` with `twist` turned by `w` and `spin`, sampled down the
+    /// Streak `k` twisted by `w` and `spin`, sampled down the
     /// tail.
-    fn down(twist: Twist, k: usize, w: f32, spin: f32) -> Vec<(f32, f32, f32)> {
+    fn down(k: usize, w: f32, spin: f32) -> Vec<(f32, f32, f32)> {
         (0..=SAMPLES)
-            .map(|i| twist.streak(k, i as f32 / SAMPLES as f32, spin, w))
+            .map(|i| streak(k, i as f32 / SAMPLES as f32, spin, w))
             .collect()
     }
 
     /// How many places down the tail the tests look at.
     const SAMPLES: usize = 400;
 
-    /// At the top rung, either twist moves every streak across along the
+    /// At the top rung, the twist moves every streak across along the
     /// tail, brighter and thicker in front, dimmer and thinner behind, and
     /// each two cross at least once over its length; untwisted (below the
     /// top) they run straight, where they always were.
     #[test]
     fn at_the_top_the_streaks_twist_and_cross() {
-        for twist in [Twist::Helix, Twist::Braid] {
-            for spin in [0.0, 1.3, 4.0] {
-                let lines: Vec<_> = (0..RAYS.len()).map(|k| down(twist, k, 1.0, spin)).collect();
-                for (k, line) in lines.iter().enumerate() {
-                    let (lo, hi) =
-                        (line.iter()).fold((9.0f32, -9.0f32), |(a, b), q| (a.min(q.0), b.max(q.0)));
-                    assert!(hi - lo > 0.3, "{twist:?} {k}");
-                    assert!(line.iter().any(|q| q.1 > 1.3 && q.2 > 1.2));
-                    assert!(line.iter().any(|q| q.1 < 0.7 && q.2 < 0.8));
-                }
-                for a in 0..RAYS.len() {
-                    for b in a + 1..RAYS.len() {
-                        let side = |i: usize| (lines[a][i].0 - lines[b][i].0).signum();
-                        let crossings = (1..=SAMPLES).filter(|&i| side(i) != side(i - 1));
-                        assert!(crossings.count() >= 1, "{twist:?} {a} {b}");
-                    }
-                }
-                for (k, &ray) in RAYS.iter().enumerate() {
-                    let straight = down(twist, k, 0.0, spin);
-                    assert!(straight.iter().all(|q| *q == (ray, 1.0, 1.0)));
+        for spin in [0.0, 1.3, 4.0] {
+            let lines: Vec<_> = (0..RAYS.len()).map(|k| down(k, 1.0, spin)).collect();
+            for (k, line) in lines.iter().enumerate() {
+                let (lo, hi) =
+                    (line.iter()).fold((9.0f32, -9.0f32), |(a, b), q| (a.min(q.0), b.max(q.0)));
+                assert!(hi - lo > 0.3, "{k}");
+                assert!(line.iter().any(|q| q.1 > 1.3 && q.2 > 1.2));
+                assert!(line.iter().any(|q| q.1 < 0.7 && q.2 < 0.8));
+            }
+            for a in 0..RAYS.len() {
+                for b in a + 1..RAYS.len() {
+                    let side = |i: usize| (lines[a][i].0 - lines[b][i].0).signum();
+                    let crossings = (1..=SAMPLES).filter(|&i| side(i) != side(i - 1));
+                    assert!(crossings.count() >= 1, "{a} {b}");
                 }
             }
+            for (k, &ray) in RAYS.iter().enumerate() {
+                let straight = down(k, 0.0, spin);
+                assert!(straight.iter().all(|q| *q == (ray, 1.0, 1.0)));
+            }
         }
-        assert_eq!(Twist::named(None), Twist::Helix);
-        assert_eq!(Twist::named(Some(" Braid ")), Twist::Braid);
-        assert_eq!(Twist::named(Some("rope")), Twist::Helix);
     }
 
     /// The twist turns with the song's time: the same at 60 frames a second
@@ -1056,7 +985,6 @@ mod tests {
             shown: 1.0,
             pill: 30.0,
             unit: 1.0,
-            twist: Twist::Braid,
         };
         for k in 0..=60 {
             c.step(Some((f64::from(k) / 60.0, 150.0)), top);
@@ -1067,7 +995,6 @@ mod tests {
             let (mut out, mut paths) = (Vec::new(), Vec::new());
             c.draw(&mut out, &mut paths, &lane(1.0), &look);
             let fan = out.iter().find(|i| is_glow(i)).unwrap();
-            assert_eq!(fan.uv[2], 1.0);
             spins.push(fan.strain);
         }
         assert!(spins.windows(2).all(|w| w[0] == w[1]), "{spins:?}");

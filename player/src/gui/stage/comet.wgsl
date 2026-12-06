@@ -14,23 +14,16 @@ fn comet_soft(t: f32) -> f32 {
 
 // Streak `k` fully twisted, `s` of the way back, the twist turned `spin`:
 // where across (a share of the fan's half width) and how far in front (1)
-// or behind (-1); a helix, or (`braid`) a three-way braid of plied pairs.
-// As `Twist::strand`.
-fn comet_strand(k: u32, s: f32, spin: f32, braid: bool) -> vec2<f32> {
+// or behind (-1), as strands of one helix. As `strand` in `comet.rs`.
+fn comet_strand(k: u32, s: f32, spin: f32) -> vec2<f32> {
     let along = COMET_TAU * COMET_TURNS * s - spin;
-    if braid {
-        let a = COMET_TAU * f32(k / 2u) / COMET_BRAID_STRANDS + along;
-        let ply = select(-1.0, 1.0, k % 2u == 0u);
-        let plied = ply * COMET_BRAID_PLY * cos(COMET_BRAID_PLY_TURNS * a);
-        return vec2<f32>(COMET_BRAID_RADIUS * sin(a) + plied, sin(2.0 * a));
-    }
     let a = COMET_TAU * f32(k) / f32(COMET_RAY_COUNT) + along;
     return vec2<f32>(COMET_HELIX_RADIUS * sin(a), cos(a));
 }
 
 // The fan at `p`: `shape` its first point among `paths`, how many, a
-// pill's height and the fan's length (pixels); `uv.xy` the head, `uv.z`
-// the twist's kind (1: the braid); `strain` how many times as wide and as
+// pill's height and the fan's length (pixels); `uv.xy` the head (`uv.zw`
+// unused); `strain` how many times as wide and as
 // long as at no rung, how much it twists and how far the twist has turned;
 // `color` its warm light (alpha: how much of it shows), `color2` the cool
 // tail's.
@@ -91,7 +84,6 @@ fn comet_fan(o: Out, p: vec2<f32>) -> vec4<f32> {
     let u = across / wide;
     let width = max(COMET_RAY_WIDTH, COMET_RAY_LEAST * pill / wide);
     let twist = o.strain.z;
-    let braid = o.uv.z > 0.5;
     var rays = COMET_RAYS;
     var strong = COMET_RAY_STRONG;
     var streaks = 0.0;
@@ -102,7 +94,7 @@ fn comet_fan(o: Out, p: vec2<f32>) -> vec4<f32> {
         var bright = 1.0;
         var thick = 1.0;
         if twist > 0.0 {
-            let strand = comet_strand(k, s1, o.strain.w, braid);
+            let strand = comet_strand(k, s1, o.strain.w);
             place = mix(rays[k], strand.x, twist);
             bright = 1.0 + COMET_DEPTH_LIGHT * strand.y * twist;
             thick = 1.0 + COMET_DEPTH_WIDTH * strand.y * twist;
