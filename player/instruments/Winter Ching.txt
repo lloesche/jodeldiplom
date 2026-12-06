@@ -1,5 +1,7 @@
 # The register and the jackpot: a ring of sleigh bells shaken, many
 # little bells a moment apart, beating, the shake a tremolo.
+layer Winter Ching
+id 13950caf098584c8c07a59a0f177f4db
 engine modal
 envelope attack = 0
 envelope decay = 1

@@ -1,5 +1,7 @@
 # A small sine knock, sliding a little: the desk under a pen's tap, the
 # paper under a value landing, the sheet lying flat.
+layer Knock
+id 98e76bf7e865bf676eaaa408d8902efe
 engine analog
 envelope attack = 0
 envelope decay = 0.1

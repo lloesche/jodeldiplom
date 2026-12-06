@@ -1,4 +1,6 @@
 # The drawer sliding out.
+layer Drawer
+id 8293fa95c2a7285f09c1bca6619835b8
 engine noise
 envelope attack = 0.02
 envelope decay = 0

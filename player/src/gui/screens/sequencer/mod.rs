@@ -62,7 +62,9 @@ fn press(p: Press) -> Message {
     act(match p {
         Press::Ask(ask) => SeqAction::Ask(ask),
         Press::Confirm => SeqAction::Confirm,
-        Press::Cancel => SeqAction::Cancel,
+        // Never pressed: only a Save asked first has the other answer, and a
+        // jingle's Save never asks first (the default `Desk::save_ask`).
+        Press::Cancel | Press::Other => SeqAction::Cancel,
     })
 }
 

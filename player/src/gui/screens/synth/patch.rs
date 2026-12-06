@@ -1,5 +1,6 @@
 //! The Synth tab's middle: the instrument's layers (the one shown lit,
-//! one not as saved marked; a plain one's one) and under them the layer
+//! one not as saved marked; a plain one's one; beside them a tag of where
+//! the one shown comes from, where it is linked) and under them the layer
 //! actions (add, swap, take out; each faded where it does
 //! nothing, its key beside it) and a ▶ for the layer shown alone, and the
 //! shown layer's patch: its
@@ -16,7 +17,7 @@ use jodel_synth::params::{Kind, Spec};
 use crate::core::keymap::{self, Context};
 use crate::core::synth_tab::{LayerAsk, PickFor, SynthAction};
 use crate::core::Action;
-use crate::gui::look::{self, size, space};
+use crate::gui::look::{self, size, space, Tone};
 use crate::gui::pointer::Grab;
 use crate::gui::widgets;
 use crate::gui::window::Message;
@@ -125,10 +126,14 @@ fn layers<'a>(m: &SynthView) -> Element<'a, Message> {
     } else {
         "one layer: add one to strike more together"
     };
+    let mut strip = row![label("Layers"), chips.wrap()]
+        .spacing(space::M)
+        .align_y(Alignment::Center);
+    if let Some(link) = &m.link {
+        strip = strip.push(widgets::tag(link.clone(), Tone::Faint));
+    }
     column![
-        row![label("Layers"), chips.wrap()]
-            .spacing(space::M)
-            .align_y(Alignment::Center),
+        strip,
         row![
             Space::new().width(NAME - space::M),
             Element::from(solo),

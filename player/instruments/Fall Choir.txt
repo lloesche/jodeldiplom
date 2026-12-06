@@ -1,5 +1,7 @@
 # The choir: a warm hummed chord, mouths closed ("mmm" as an "oo"),
 # swelling in, a slow vibrato coming in late.
+layer Fall Choir
+id c3997320981383b5cf62a32ff19e8ff4
 engine formant
 envelope attack = 0.2
 envelope decay = 0.4

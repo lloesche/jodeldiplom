@@ -1,4 +1,6 @@
 # Glitter: a short bright sparkle.
+layer Glitter
+id 9dc2fc3848318a3bbbd1d52eb70a8f5a
 engine fm
 envelope attack = 0
 envelope decay = 0.2

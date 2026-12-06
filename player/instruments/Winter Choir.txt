@@ -1,5 +1,7 @@
 # The choir: carolers' "ahh", round and warm, a gentle vibrato coming
 # in, out in the cold under a starry sky.
+layer Winter Choir
+id 90846790a75b0749eba8b4e53a65d9ae
 engine formant
 envelope attack = 0.1
 envelope decay = 0.3

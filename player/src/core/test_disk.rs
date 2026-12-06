@@ -1,5 +1,6 @@
 //! The libraries in a folder of their own for the tabs' tests ([`Disk`]),
-//! their jobs done as the library's writer does them.
+//! their jobs done as the library's writer does them (the ids written
+//! after each, as it does: [`Libraries::write_ids`]).
 
 use super::{update, Action, Effect, Side, State};
 use crate::store::library::{Answered, Libraries};
@@ -17,8 +18,10 @@ impl Disk {
     pub fn new(name: &str) -> Disk {
         let dir = jodel_testkit::TempDir::new(name);
         let data = crate::store::dirs::Data(dir.join("data"));
+        let mut libraries = Libraries::open(&data);
+        libraries.note_ids();
         Disk {
-            libraries: Libraries::open(&data),
+            libraries,
             _dir: dir,
         }
     }
@@ -30,6 +33,7 @@ impl Disk {
             if let Effect::Library(job) = e {
                 let job = *job;
                 let done = job.clone().run(&mut self.libraries);
+                self.libraries.note_ids();
                 let mut fresh = self.libraries.reloaded();
                 fresh.answered = Some(Answered { job, done });
                 update(state, Action::LibraryChanged(Box::new(fresh)));

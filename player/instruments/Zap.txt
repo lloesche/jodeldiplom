@@ -1,5 +1,7 @@
 # The rescue shot: a synced saw diving two and a half octaves, an echo
 # after it.
+layer Zap
+id 614fcf5b14531cf5fe07f08beea31d78
 engine analog
 envelope attack = 0
 envelope decay = 0.25

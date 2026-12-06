@@ -3,6 +3,8 @@
 # slow sway on the long ones, the station's slapback round it. It calls
 # on the same beats and notes as ever (the conductor's): only its voice
 # is the theme's.
+layer Summer Singer
+id 51b6f01c5ca64ecbb0a47c66e933e944
 engine formant
 envelope attack = 0.015
 envelope decay = 0

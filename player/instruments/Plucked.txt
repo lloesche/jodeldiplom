@@ -1,4 +1,6 @@
 # A pluck ringing as long as its note.
+layer Plucked
+id 763428fb2b72c79dcba95cd0b84b4c7f
 engine analog
 envelope attack = 0.001
 envelope decay = 1.5

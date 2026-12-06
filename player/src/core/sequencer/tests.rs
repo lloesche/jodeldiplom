@@ -599,10 +599,7 @@ fn a_built_in_jingle_is_edited_saved_and_set_back() {
     assert_eq!(state.jingles.status("zap"), Status::Edited);
     let edited = jingle(&state).unwrap().clone();
     let fx = op(&mut state, Op::SeqLibrary(Ask::Save));
-    let save = LibraryJob::Jingle(ItemJob::Save {
-        name: "zap".into(),
-        item: edited.clone(),
-    });
+    let save = LibraryJob::Jingle(ItemJob::save("zap", edited.clone()));
     assert_eq!(jobs(&fx), [&save]);
     disk.run(&mut state, fx);
     assert_eq!(selected(&state).unwrap().origin, Origin::Edited);

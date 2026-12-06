@@ -1,4 +1,6 @@
 # The lever's thud: a sine falling an octave.
+layer Thud
+id 144aff7b80c0c58279cf2cf5532569e0
 engine analog
 envelope attack = 0
 envelope decay = 0.12

@@ -1,5 +1,7 @@
 # A sine sliding down an octave and more: a stamp's thunk, a seal's
 # thump.
+layer Thump
+id 63acb91393d985cd12a54e63c91468ef
 engine analog
 envelope attack = 0
 envelope decay = 0.35

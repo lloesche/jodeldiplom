@@ -1,5 +1,7 @@
 # The air a stamp pushes as it comes down, rising and swelling (as long
 # as it comes down: its note's own glide).
+layer Rush
+id 85217b636624fae111c679f0859aebeb
 engine noise
 envelope attack = 0.09
 envelope decay = 0.08

@@ -1,6 +1,7 @@
 # Brass: two saws and phase distortion together, opened by the envelope,
 # every note struck on both.
 layer BrassPd
+id d9857efb880e2b57dbba25c99c052a99
 engine phase
 envelope attack = 0.03
 envelope decay = 0.4
@@ -38,6 +39,7 @@ phase sub = 0
 line 2 line = mix
 line 2 detune = 7
 layer BrassSaw
+id 39bc235244a1998796c86a99aa145e5c
 engine analog
 envelope attack = 0.03
 envelope decay = 0.4

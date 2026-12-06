@@ -8,6 +8,8 @@
 
 use std::path::PathBuf;
 
+pub(crate) mod ids;
+
 use crate::core::book::{InstrumentBook, JingleBook};
 use crate::core::Action;
 use crate::instruments::Instrument;
@@ -22,13 +24,14 @@ use crate::work::outbox::Outbox;
 /// A change to one of the libraries' items.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ItemJob<T> {
-    /// An item kept as it is: an edit of the built-in one of its name, or
-    /// the user's own ([`Library::save`]).
+    /// Items kept as they are, each an edit of the built-in one of its
+    /// name or the user's own, all of them or none
+    /// ([`Library::save_all`]): one item ([`ItemJob::save`]), or a saved
+    /// instrument with the copies (or the original) of its sounds it
+    /// updates.
     Save {
-        /// Its name.
-        name: String,
-        /// It.
-        item: T,
+        /// Each one's name, and it.
+        items: Vec<(String, T)>,
     },
     /// An item kept under a name no item has ([`Library::save_as`]).
     SaveAs {
@@ -88,6 +91,13 @@ pub enum LibraryJob {
 }
 
 impl<T: Item> ItemJob<T> {
+    /// The item `item` kept as the item `name`.
+    pub fn save(name: &str, item: T) -> ItemJob<T> {
+        ItemJob::Save {
+            items: vec![(name.to_owned(), item)],
+        }
+    }
+
     /// Does it in `library`, a rename taking the lines naming the item in
     /// the user's themes along (`renamed`: from, to); what failed, said.
     fn run(
@@ -97,10 +107,14 @@ impl<T: Item> ItemJob<T> {
     ) -> Result<(), String> {
         let what = T::WHAT;
         let (done, failed) = match self {
-            ItemJob::Save { name, item } => (
-                library.save(&name, &item),
-                format!("The {what} {name} was not kept"),
-            ),
+            ItemJob::Save { items } => {
+                let names: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
+                let failed = match names.as_slice() {
+                    [one] => format!("The {what} {one} was not kept"),
+                    all => format!("The {what}s {} were not kept", all.join(", ")),
+                };
+                (library.save_all(&items), failed)
+            }
             ItemJob::SaveAs { name, item } => (
                 library.save_as(&name, &item),
                 format!("The {what} {name} was not kept"),
@@ -134,6 +148,8 @@ pub(crate) struct Libraries {
     pub(crate) jingles: Library<Jingle>,
     /// The user's themes' folder.
     themes: PathBuf,
+    /// The instruments' ids as the last pass left them.
+    ids: ids::IdLedger,
 }
 
 impl Libraries {
@@ -143,16 +159,55 @@ impl Libraries {
             instruments: Library::open(data.instruments()),
             jingles: Library::open(data.jingles()),
             themes: data.themes(),
+            ids: ids::IdLedger::default(),
         }
     }
 
+    /// Every sound's id the user's instruments read with but their files do
+    /// not hold written into its file, once ([`ids::IdLedger`]): at the
+    /// start, before anything reads the library, and after each job. What
+    /// it did, or what failed, said.
+    pub(crate) fn write_ids(&mut self) -> Result<ids::Pass, String> {
+        self.ids.pass(&mut self.instruments)
+    }
+
+    /// [`Libraries::write_ids`], what it did noted in the trace (a failure
+    /// is tried again after the next job; the ids read the same meanwhile).
+    pub(crate) fn note_ids(&mut self) {
+        let pass = match self.write_ids() {
+            Ok(pass) => pass,
+            Err(why) => {
+                crate::trace::note(format_args!("library: {why}"));
+                return;
+            }
+        };
+        if pass.written > 0 {
+            crate::trace::note(format_args!(
+                "library: ids written into {} instruments",
+                pass.written
+            ));
+        }
+        if !pass.left.is_empty() {
+            crate::trace::note(format_args!(
+                "library: ids not written into {} (they would not read back the same): \
+                 left as they are",
+                pass.left.join(", ")
+            ));
+        }
+        if !pass.refused.is_empty() {
+            crate::trace::note(format_args!(
+                "library: ids not written into {} (the library refuses the names)",
+                pass.refused.join(", ")
+            ));
+        }
+    }
     /// Everything they and the user's themes hold, as read now.
     pub(crate) fn reloaded(&self) -> Reloaded {
-        Reloaded::of(
-            &Themes::over(&self.themes),
-            self.instruments.items(),
-            self.jingles.items(),
-        )
+        let themes = Themes::over(&self.themes);
+        let (instruments, jingles) = (self.instruments.items(), self.jingles.items());
+        // The ids as the ledger decided them, not by the list's order: the
+        // same where its pass wrote them, and for a file it left too.
+        Reloaded::of_by(&themes, instruments, jingles, self.ids.ids().clone())
     }
 }
 
@@ -245,10 +300,22 @@ impl Reloaded {
         instruments: &Collection<Instrument>,
         jingles: &Collection<Jingle>,
     ) -> Reloaded {
+        Reloaded::of_by(themes, instruments, jingles, Default::default())
+    }
+
+    /// The same, the instruments' ids made apart from `ids` on (who holds
+    /// each as the library's writer decided it:
+    /// [`InstrumentBook::reloaded_by`]).
+    pub(crate) fn of_by(
+        themes: &Themes,
+        instruments: &Collection<Instrument>,
+        jingles: &Collection<Jingle>,
+        ids: crate::instruments::links::Ids,
+    ) -> Reloaded {
         let book = JingleBook::default().reloaded(jingles);
         let set = book.set_of(None);
         Reloaded {
-            instruments: InstrumentBook::default().reloaded(instruments),
+            instruments: InstrumentBook::default().reloaded_by(instruments, ids),
             catalog: Catalog::read(themes, instruments, (jingles, &set)),
             jingles: book,
             answered: None,
@@ -269,10 +336,13 @@ impl LibraryStore {
     /// A store in the data folder `data`, saying what it did to `outbox`.
     pub fn new(data: &Data, outbox: Outbox) -> LibraryStore {
         let mut libraries = Libraries::open(data);
+        // Before anything reads the library (the app reads it after).
+        libraries.note_ids();
         let told = outbox.clone();
         let writer = Writer::new(outbox, move |job: LibraryJob| {
             let asked = job.clone();
             let done = job.run(&mut libraries);
+            libraries.note_ids();
             let mut fresh = libraries.reloaded();
             fresh.answered = Some(Answered { job: asked, done });
             // Its failure goes with its answer, said there once.

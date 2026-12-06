@@ -1,4 +1,6 @@
 # The chimes' and stingers' bell: a steel pan.
+layer Summer Chime
+id b6bd5fb2cce80cdf302d4d3305c78bfd
 engine modal
 envelope attack = 0
 envelope decay = 1.1

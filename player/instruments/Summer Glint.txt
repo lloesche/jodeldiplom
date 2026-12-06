@@ -1,4 +1,6 @@
 # A marimba's bar, struck soft.
+layer Summer Glint
+id 4084ece003519e4dc8e261078460c8a0
 engine modal
 envelope attack = 0
 envelope decay = 0.4

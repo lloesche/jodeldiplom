@@ -1,4 +1,6 @@
 # A glass ornament clinking; each a little apart.
+layer Winter CoinC
+id 0136b4703f0a819433c8955650e676ec
 engine modal
 envelope attack = 0
 envelope decay = 0.3

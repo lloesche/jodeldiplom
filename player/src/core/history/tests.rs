@@ -23,11 +23,18 @@ fn plain(state: &State, name: &str) -> Option<Patch> {
     state.instruments.get(name)?.plain_patch()
 }
 
-/// The plain instrument `name` with Pop's patch at `level`.
+/// The plain instrument `name` with Pop's patch at `level` (its sound's id
+/// the same whatever its name: a rename keeps it).
 fn at(name: &str, level: f32) -> Snapshot {
     let mut patch = built("Pop");
     patch.level = level;
-    Instrument::snapshot(name, Instrument::plain(name, patch))
+    let pop = crate::instruments::Layer {
+        label: name.to_owned(),
+        patch,
+        id: crate::instruments::SoundId(0x9),
+        link: None,
+    };
+    Instrument::snapshot(name, Instrument::new(name, vec![pop]).unwrap())
 }
 
 /// A plain instrument `by` dB louder.

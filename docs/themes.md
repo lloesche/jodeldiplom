@@ -148,10 +148,15 @@ Instruments and jingles follow one set of rules (`player/src/library/`):
   events' lines along).
 - An instrument's layers are edited on the Synth tab, on any instrument
   (added, taken out, swapped). A layer taken from another instrument is a
-  copy of it as it was then: no instrument names another, so editing one
-  never changes another. Its file is `<name>.txt`: a plain one's patch
-  (`engine …`, then `KEY = VALUE` lines), else a section a layer, each its
-  line `layer <label>` and its patch; `#` lines say what it is.
+  copy of it as it was then, linked to its original: no instrument names
+  another, so editing one changes another only when it is saved and the
+  save's question is answered so (one hop: the original's direct copies,
+  or a copy's original and its other copies). Its file is `<name>.txt`, a
+  section a layer (a plain one's too), each its line `layer <label>`, its
+  sound's `id <32 hex characters>`, a copy's `from <its original's id>`
+  (and `own`, once it is kept as its instrument's own), then its patch
+  (`engine …`, then `KEY = VALUE` lines); `#` lines say what it is. A plain
+  file of a patch alone (an older player's) still reads.
 - Every change of a library's files goes through a journal in its folder
   (`change.journal`: every file's new and old bytes written down first,
   every write made before every removal, each made durable, then the

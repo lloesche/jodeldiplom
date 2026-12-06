@@ -764,10 +764,7 @@ mod tests {
         let mut pd = brass.layer("BrassPd").unwrap().patch;
         pd.level += 3.0;
         let history = &mut crate::core::history::History::default();
-        let without = vec![crate::instruments::Layer {
-            label: "BrassPd".to_owned(),
-            patch: pd,
-        }];
+        let without = vec![crate::instruments::Layer::new("BrassPd", pd)];
         let louder = Instrument::new("Brass", without.clone()).unwrap();
         assert_eq!(louder.labels(), ["Brass"], "one: labelled as it");
         book.set(history, "Brass", louder);
@@ -778,10 +775,10 @@ mod tests {
         );
         // Two layers, the saws gone, the other edited: that one heard edited.
         let mut two = without;
-        two.push(crate::instruments::Layer {
-            label: "Air".to_owned(),
-            patch: crate::instruments::built_in_patch("Air").unwrap(),
-        });
+        two.push(crate::instruments::Layer::new(
+            "Air",
+            crate::instruments::built_in_patch("Air").unwrap(),
+        ));
         book.set(history, "Brass", Instrument::new("Brass", two).unwrap());
         assert_eq!(book.sound_patch(&layer("BrassSaw")), Some(saws));
         assert_eq!(book.sound_patch(&layer("BrassPd")), Some(pd));

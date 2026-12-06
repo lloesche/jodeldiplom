@@ -282,7 +282,9 @@ impl Context {
             Context::LyricsText => "Lyrics editor, writing (after enter)",
             Context::Synth => "Synth tab",
             Context::SynthSearch => "Synth tab, searching the instruments (after /)",
-            Context::SynthName => "Synth tab, naming an instrument (or confirming a removal)",
+            Context::SynthName => {
+                "Synth tab, naming an instrument (or confirming a removal or a save)"
+            }
             Context::SynthPick => "Synth tab, choosing a layer (type to search the list)",
             Context::Themes => "Themes tab",
             Context::Sequencer => "Sequencer tab",

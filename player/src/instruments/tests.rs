@@ -19,10 +19,14 @@ fn patch(name: &str) -> Patch {
     built_in_patch(name).unwrap()
 }
 
-/// A layer labelled `label` of `patch`.
+/// A layer labelled `label` of `patch`, its id worked out from its label.
 fn layer(label: &str, patch: Patch) -> Layer {
-    let label = label.to_owned();
-    Layer { label, patch }
+    Layer {
+        id: SoundId::stable("", label),
+        label: label.to_owned(),
+        patch,
+        link: None,
+    }
 }
 
 /// The built-in instruments: one named like each atom (Brass of two
@@ -83,15 +87,19 @@ fn an_edit_stands_over_the_built_in_instrument() {
         .unwrap();
     let file = user.join("Chime.txt");
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.starts_with("jodeldiplom-cache patch 3") && !text.contains('\r'));
-    assert!(!text.contains("layer "), "a plain one's file is its patch");
+    assert!(text.starts_with("jodeldiplom-cache patch 4") && !text.contains('\r'));
+    assert_eq!(
+        text.matches("\nlayer ").count(),
+        1,
+        "a plain one's: one section"
+    );
     let instruments = library.items().clone();
     let chime = || instruments.get("Chime").unwrap().plain_patch();
     assert_eq!(chime(), Some(louder));
-    assert_eq!(
-        instruments.as_built("Chime"),
-        Some(Instrument::plain("Chime", built))
-    );
+    let as_built = instruments.as_built("Chime").unwrap();
+    assert_eq!(as_built.plain_patch(), Some(built));
+    let mine = instruments.get("Chime").unwrap();
+    assert_eq!(mine.layers()[0].id, SoundId::stable("Chime", "Chime"));
     assert_eq!(instruments.entry("Chime").unwrap().origin, Origin::Edited);
     // Its level alone; a file that does not read.
     put(
@@ -275,10 +283,10 @@ fn instruments_are_kept_and_found_while_the_data_folder_moves() {
 }
 
 /// An instrument reads back as it was written, over what it stands on: a
-/// plain one's file its patch alone, a layered one's a section a layer;
-/// what it is (`#` lines) read past, and a layer's own lines before its
-/// patch; version 1's theme and atom by [`from_v1_text`] alone, version
-/// 2's plain file as it is; a later version is not read.
+/// section a layer, a plain one's too; what it is (`#` lines) read past,
+/// and a layer's own lines before its patch that it does not know;
+/// version 1's theme and atom by [`from_v1_text`] alone, version 2's plain
+/// file as it is; a later version is not read.
 #[test]
 fn an_instrument_reads_back_as_it_was_written() {
     let built = Instrument::plain("Glint", patch("Glint"));
@@ -293,13 +301,16 @@ fn an_instrument_reads_back_as_it_was_written() {
     assert_eq!(from_v1_text(&text, Some(patch("Glint"))), Some(glint));
     let said = text.replacen("\nengine", "\n# A glint.\nengine", 1);
     assert_eq!(read(&said), Some(plain.clone()));
-    let v1 = text
-        .replacen("\nengine", "\ntheme classic\natom Glint\nengine", 1)
-        .replace("patch 3 by", "patch 1 by");
+    let v1 = format!(
+        "jodeldiplom-cache patch 1 by x\ntheme classic\natom Glint\n{}",
+        glint.to_text()
+    );
     assert_eq!(from_v1_text(&v1, Some(patch("Glint"))), Some(glint));
-    let v2 = text.replace("patch 3 by", "patch 2 by");
+    // An older plain file, its patch alone: its id the built-in layer's.
+    let v2 = format!("jodeldiplom-cache patch 2 by x\n{}", glint.to_text());
     assert_eq!(read(&v2), Some(plain));
-    let later = text.replace("patch 3 by", "patch 9 by");
+    let version = format!("patch {} by", cache::PATCH.version);
+    let later = text.replace(&version, "patch 9 by");
     assert_eq!(read(&later), None);
     assert_eq!(Instrument::from_text("K", "engine kazoo\n", None), None);
     // Two layers: in their order by label whatever the file's, each
@@ -311,9 +322,9 @@ fn an_instrument_reads_back_as_it_was_written() {
     .unwrap();
     assert_eq!(two.labels(), ["Air", "Zing"]);
     let text = two.to_text();
-    assert!(text.contains("\nlayer Air\nengine ") && text.contains("\nlayer Zing\nengine "));
+    assert!(text.contains("\nlayer Air\nid ") && text.contains("\nlayer Zing\nid "));
     assert_eq!(Instrument::from_text("Duo", &text, None), Some(two.clone()));
-    let from = text.replace("layer Zing\n", "layer Zing\nfrom Glint\n");
+    let from = text.replace("layer Zing\n", "layer Zing\nfrom Glint\ncolour blue\n");
     assert_eq!(Instrument::from_text("Duo", &from, None), Some(two));
 }
 

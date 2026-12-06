@@ -1,5 +1,7 @@
 # The stingers' and chimes' bell: a harp, a chord's notes rolled in one
 # after another like a glissando, each snapping up into its note.
+layer Spring Chime
+id 7a71498423042310d3f059c0443f8861
 engine string
 envelope attack = 0
 envelope decay = 1.6

@@ -1,5 +1,7 @@
 # A wind chime's tube; each a little apart in time and pitch, as the
 # breeze strikes them.
+layer Spring Glint
+id 7a2faa80de1e44826e173ac232ff9b03
 engine modal
 envelope attack = 0
 envelope decay = 1.4

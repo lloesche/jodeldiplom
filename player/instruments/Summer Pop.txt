@@ -1,5 +1,7 @@
 # A word's pop: a ukulele's string plucked near the bridge, bright and
 # short.
+layer Summer Pop
+id 3d6936e504bf772572daeed09f2b36d8
 engine string
 envelope attack = 0
 envelope decay = 0.25

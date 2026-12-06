@@ -1,5 +1,7 @@
 # The choir: a doo-wop group's "ooh", close and smooth, sliding up into
 # the chord, a slow, sweet vibrato, a little slapback.
+layer Summer Choir
+id 153152f1009ac6b6febcd9ce8be6c65c
 engine formant
 envelope attack = 0.08
 envelope decay = 0.3

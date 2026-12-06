@@ -19,6 +19,7 @@
 
 pub mod layers;
 mod library;
+mod sync;
 
 pub use layers::{LayerAsk, LayerChoice, LayerOption, PickFor, Picking};
 pub(crate) use library::InstrumentLibrary;
@@ -101,6 +102,9 @@ pub enum SynthAction {
     Ask(Ask),
     /// The prompt's answer: done as asked, if it can be.
     Confirm,
+    /// The prompt's other answer, where it has one (Save asked first: the
+    /// instrument saved alone).
+    ConfirmOther,
     /// The prompt closed, nothing done.
     Cancel,
     /// The instrument heard once (middle C).
@@ -294,6 +298,7 @@ pub fn act(state: &mut State, what: SynthAction, fx: &mut Vec<Effect>) {
             header::ask::<InstrumentLibrary>(state, ask, fx);
         }
         SynthAction::Confirm => header::confirm::<InstrumentLibrary>(state, fx),
+        SynthAction::ConfirmOther => header::confirm_other::<InstrumentLibrary>(state, fx),
         SynthAction::Cancel => state.synth.header.prompt = None,
         SynthAction::Tap => {
             if let Some(instrument) = selected(state).map(|e| e.name.clone()) {

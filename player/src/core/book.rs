@@ -23,7 +23,7 @@ use jodel_looks::{presets, Look};
 use jodel_synth::Patch;
 
 use super::history::{History, Recorded};
-use crate::instruments::{Instrument, Instruments};
+use crate::instruments::{links, Instrument, Instruments};
 use crate::jingle::{Jingle, JingleSet, Jingles};
 use crate::library::{next_revision, Collection, Item, Origin};
 use crate::sfx::conductor::Sound;
@@ -329,6 +329,20 @@ impl<V: Clone + PartialEq> Book<V> {
         true
     }
 
+    /// The item `name`, which has no edit, kept as `value`: written by a
+    /// change of another item (a sync of copied sounds), so that the book
+    /// holds the keep before the library is read again (as [`Book::keep`]
+    /// does for the item saved).
+    pub fn keep_as(&mut self, name: &str, value: V) {
+        let Some(page) = Arc::make_mut(&mut self.pages).get_mut(name) else {
+            return;
+        };
+        debug_assert!(page.edited.is_none(), "{name} has an edit");
+        page.kept = Some(value);
+        self.revision = next_revision();
+        self.stored_revision = next_revision();
+    }
+
     /// The item `name` kept as it is now: what to write, or where it stands
     /// when there is nothing to (as built, or kept already).
     pub fn keep(&mut self, name: &str) -> Result<V, Status> {
@@ -426,7 +440,34 @@ impl InstrumentBook {
     /// what this one has that is not on disk carried over
     /// ([`Book::carried_onto`]).
     pub fn reloaded(&self, instruments: &Instruments) -> InstrumentBook {
-        self.carried_onto(Book::load(instruments, Some))
+        self.reloaded_by(instruments, links::Ids::default())
+    }
+
+    /// The same, the ids made apart from `ids` on: who holds each id as the
+    /// library's writer decided it ([`crate::store::library::Libraries`]),
+    /// so that the book decides nothing of its own where the writer has.
+    pub fn reloaded_by(&self, instruments: &Instruments, ids: links::Ids) -> InstrumentBook {
+        let mut fresh = Book::load(instruments, Some);
+        fresh.ids_apart(instruments, ids);
+        self.carried_onto(fresh)
+    }
+
+    /// Every sound's id made apart from `ids` on ([`links::Ids`]): the
+    /// built-in sounds first, then each of the user's files in the list's
+    /// order, a sound read under an id another holds given another (the
+    /// same at every reading; the library's writer writes it in).
+    fn ids_apart(&mut self, instruments: &Instruments, mut ids: links::Ids) {
+        let pages = Arc::make_mut(&mut self.pages);
+        for (name, page) in pages.iter() {
+            if let Some(built) = &page.beneath {
+                ids.built_in(name, built);
+            }
+        }
+        for entry in instruments.list() {
+            if let Some(kept) = pages.get_mut(&entry.name).and_then(|p| p.kept.as_mut()) {
+                ids.apart(&entry.name, kept);
+            }
+        }
     }
 
     /// The patch the synth's slot of `sound` plays: the edited instrument's
@@ -437,6 +478,20 @@ impl InstrumentBook {
         let of = |i: &Instrument| i.layer(&sound.layer).map(|l| l.patch);
         (self.get(&sound.instrument).and_then(of))
             .or_else(|| self.stored(&sound.instrument).and_then(of))
+    }
+
+    /// Every instrument as a sync looks at it ([`links::Shelved`]): how it
+    /// is now, and whether it has edits not saved yet, in its names' order.
+    pub fn shelved(&self) -> Vec<links::Shelved<'_>> {
+        (self.pages.iter())
+            .filter_map(|(name, page)| {
+                Some(links::Shelved {
+                    name,
+                    now: page.edited.as_ref().or(page.stored())?,
+                    edited: page.edited.is_some(),
+                })
+            })
+            .collect()
     }
 
     /// The labels of the instrument `name`'s layers as stored (kept, or as

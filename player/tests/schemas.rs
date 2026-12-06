@@ -379,23 +379,34 @@ fn grid_files_are_pinned_and_every_version_is_read() {
 
 #[test]
 fn patch_files_are_pinned_and_every_version_is_read() {
-    use jodeldiplom::instruments::{built_in, built_in_patch, from_v1_text, Instrument, Layer};
+    use jodeldiplom::instruments::{
+        built_in, built_in_patch, from_v1_text, Instrument, Layer, Link, SoundId,
+    };
     // The bubble's pop edited (a longer decay, more reverb, mono), with
-    // the air under it as a second layer.
+    // the air under it as a second layer, copied from the built-in Air and
+    // kept as its own.
     let built = built_in_patch("Pop").unwrap();
     let mut pop = built;
     pop.adsr.decay = 0.25;
     pop.reverb = 0.3;
     pop.mono = true;
     let air = built_in_patch("Air").unwrap();
+    let air_id = built_in("Air").unwrap().layers()[0].id;
     let layers = vec![
         Layer {
             label: "Pop".into(),
             patch: pop,
+            id: SoundId(0x0123_4567_89ab_cdef_fedc_ba98_7654_3210),
+            link: None,
         },
         Layer {
             label: "Air".into(),
             patch: air,
+            id: SoundId(0x00ff_00ff_00ff_00ff_00ff_00ff_00ff_00ff),
+            link: Some(Link {
+                from: air_id,
+                own: true,
+            }),
         },
     ];
     let both = Instrument::new("Pop", layers).unwrap();
@@ -404,14 +415,16 @@ fn patch_files_are_pinned_and_every_version_is_read() {
     let under = built_in("Pop").unwrap();
     assert_eq!(
         Instrument::from_text("Pop", &kept, Some(&under)),
-        Some(both)
+        Some(both.clone())
     );
-    // A plain one's file of this version is its patch, as version 2's.
+    // A plain one's file of this version is one section.
     let plain = Instrument::plain("Pop", pop).to_text();
     assert_eq!(from_v1_text(&plain, Some(built)), Some(pop));
     // The user's work: every older version's sample is still read (version
-    // 1's theme and atom read past), and so is a file without a header.
-    for version in 1..cache::PATCH.version {
+    // 1's theme and atom read past; version 3's layers with the ids worked
+    // out from their names, or the built-in layer's beneath), and so is a
+    // file without a header.
+    for version in 1..cache::PATCH.version.min(3) {
         let text = std::fs::read_to_string(sample(&cache::PATCH, version, "txt")).unwrap();
         assert_eq!(
             from_v1_text(&text, Some(built)),
@@ -419,10 +432,15 @@ fn patch_files_are_pinned_and_every_version_is_read() {
             "version {version}"
         );
     }
-    assert_eq!(
-        from_v1_text(&headerless(plain.as_bytes()), Some(built)),
-        Some(pop)
-    );
+    let third = std::fs::read_to_string(sample(&cache::PATCH, 3, "txt")).unwrap();
+    let read = Instrument::from_text("Pop", &third, Some(&under)).unwrap();
+    let patches: Vec<_> = read.patches().collect();
+    assert_eq!(patches, both.patches().collect::<Vec<_>>());
+    assert_eq!(read.layer("Pop").unwrap().id, under.layers()[0].id);
+    assert_eq!(read.layer("Air").unwrap().id, SoundId::stable("Pop", "Air"));
+    assert!(read.layers().iter().all(|l| l.link.is_none()));
+    let second = std::fs::read(sample(&cache::PATCH, 2, "txt")).unwrap();
+    assert_eq!(from_v1_text(&headerless(&second), Some(built)), Some(pop));
 }
 
 #[test]

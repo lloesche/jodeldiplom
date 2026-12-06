@@ -1,4 +1,6 @@
 # A slam's drum: held far longer than it rings, so the drum ends itself.
+layer SlamClap
+id fe19e2957ac2ffe3579ef1f83a94b9c7
 engine drum
 envelope attack = 0
 envelope decay = 0

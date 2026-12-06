@@ -4,6 +4,8 @@
 # the least vibrato, a small room and no echo. It calls on the same
 # beats and notes as ever (the conductor's): only its voice is the
 # theme's.
+layer Fall Singer
+id 1b5fee34b583f76ed71c3ea7f0a7f1a3
 engine formant
 envelope attack = 0.015
 envelope decay = 0

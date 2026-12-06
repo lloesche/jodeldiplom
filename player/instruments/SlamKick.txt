@@ -1,4 +1,6 @@
 # A slam's drum: held far longer than it rings, so the drum ends itself.
+layer SlamKick
+id ce355d8e8171081901d40152d65a5a8d
 engine drum
 envelope attack = 0
 envelope decay = 0

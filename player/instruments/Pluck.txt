@@ -1,4 +1,6 @@
 # The arpeggios' pluck.
+layer Pluck
+id d0cd1cbeef21e4c6b4cba658fc0c8aee
 engine analog
 envelope attack = 0
 envelope decay = 0.3

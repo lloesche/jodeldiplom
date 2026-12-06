@@ -1,5 +1,7 @@
 # The register's bell: a bicycle bell's "brring", its little dome struck
 # over and over by its clapper.
+layer Spring Ching
+id 64f1d3c0917b83798653f61df50d9179
 engine modal
 envelope attack = 0
 envelope decay = 0.9

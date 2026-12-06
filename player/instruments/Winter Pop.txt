@@ -1,4 +1,6 @@
 # A word's pop: a sleigh bell's tick, a short shake of bright noise.
+layer Winter Pop
+id 28ddd5aee1e59abc35f9cd2ff62e820a
 engine noise
 envelope attack = 0
 envelope decay = 0.05

@@ -1,5 +1,7 @@
 # The pen's nib on paper: a grain of its scratch, rising over 12 ms (one
 # grain of the pen's), held as long as its note, let go over two.
+layer Nib
+id 05ea00f1dcaff322632d47be4d139e46
 engine noise
 envelope attack = 0.012
 envelope decay = 0

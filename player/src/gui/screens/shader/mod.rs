@@ -356,6 +356,7 @@ fn prompt(state: &State) -> Option<PromptView> {
         text: String::new(),
         problem: None,
         loss: state.looks.loss(&p.item, None),
+        save: None,
     })
 }
 
@@ -427,7 +428,9 @@ fn picture<'a>(state: &State, stage: &StageView) -> Element<'a, Message> {
                 op: |_| Op::ShaderDelete,
                 press: |p| match p {
                     Press::Confirm => act(ShaderAction::Confirm),
-                    Press::Cancel | Press::Ask(_) => act(ShaderAction::Cancel),
+                    // Never pressed: a look's prompt (`save: None`) has no
+                    // other answer.
+                    Press::Cancel | Press::Other | Press::Ask(_) => act(ShaderAction::Cancel),
                 },
             },
             Space::new().boxed(),

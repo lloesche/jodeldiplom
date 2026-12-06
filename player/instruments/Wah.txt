@@ -1,6 +1,8 @@
 # A sad trombone's "waaah": sliding down two semitones into its note,
 # its mute opening and closing ("wah-wah") and a wide, drooping vibrato
 # coming in as it is held; kind.
+layer Wah
+id ece6506b86fb774163144a5b1b10afb5
 engine analog
 envelope attack = 0.04
 envelope decay = 0.2

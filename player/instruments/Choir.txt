@@ -1,5 +1,7 @@
 # A gospel choir's "ahh": full voices scooping up into the chord, a
 # warm, wide vibrato coming in, ringing round a church.
+layer Choir
+id 7f1d8e44d03eed87c1658112790d0633
 engine formant
 envelope attack = 0.06
 envelope decay = 0.3

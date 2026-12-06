@@ -1,4 +1,6 @@
 # The streak lost: a steel pan's note sliding down a fifth as it rings.
+layer Summer Wah
+id 2975ba76d4f8420175620b48d8b39142
 engine modal
 envelope attack = 0.005
 envelope decay = 1.2

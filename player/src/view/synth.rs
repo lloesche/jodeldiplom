@@ -3,7 +3,8 @@
 //! selected marked, the user's own and an edited built-in one marked, one with
 //! edits not saved marked too), the instrument selected (its name, where it
 //! comes from, its layers as edited with the one shown lit and each one
-//! changed since saved marked, what each layer
+//! changed since saved marked, where the one shown comes from (a copy's
+//! original, or how many copies it has), what each layer
 //! action does, the list a layer is chosen from), what its header can do,
 //! the prompt while a name is written or a removal confirmed (why the name
 //! cannot be one said), the shown layer's patch (its engine, its envelope,
@@ -22,7 +23,7 @@ use crate::core::keymap::{self, Context, KeyCode, Op};
 use crate::core::synth_tab::{self, layers, Can, InstrumentLibrary, Search, KEYS, LOW};
 use crate::core::synth_tab::{LayerAsk, LayerChoice, LayerOption, PickFor};
 use crate::core::State;
-use crate::instruments::Layer;
+use crate::instruments::{links, Layer};
 use crate::library::Origin;
 
 use super::choices::{Entry, List, Mark};
@@ -43,6 +44,9 @@ pub struct SynthView {
     pub waiting: Option<String>,
     /// Its layers as edited (a plain one's one).
     pub layers: Vec<LayerChip>,
+    /// Where the layer shown comes from, said briefly (none: a sound no
+    /// other is linked with).
+    pub link: Option<String>,
     /// What each layer action does now, in [`LayerAsk::ALL`]'s order.
     pub layer_can: [bool; LayerAsk::ALL.len()],
     /// The list a layer is chosen from, while it is open.
@@ -230,6 +234,7 @@ impl SynthView {
                 .cloned()
                 .filter(|_| selected.is_none()),
             layers,
+            link: synth_tab::layer(state).and_then(|l| link_said(state, l)),
             layer_can: layers::can(state),
             picker: picker(state),
             patch: (chosen.zip(synth_tab::layer(state))).map(|(name, l)| patch(state, name, l)),
@@ -238,6 +243,31 @@ impl SynthView {
             keyboard: keyboard(state),
         }
     }
+}
+
+/// Where the layer `l` comes from, in a few words, as the book has the
+/// instruments now: a linked copy's original and its instrument ("copy of
+/// Chime · Chime"; one gone said), a copy kept as its own and where from
+/// ("own, copied from Chime"), how many linked copies it has elsewhere
+/// ("original of 2 copies"); none for a sound no other is linked with.
+fn link_said(state: &State, l: &Layer) -> Option<String> {
+    let all = state.instruments.shelved();
+    let mut said = Vec::new();
+    if let Some(from) = l.copied_from() {
+        let original = links::find(&all, from);
+        said.push(match (original, l.linked_to().is_some()) {
+            (Some((at, o)), true) => format!("copy of {} · {}", o.label, at.name),
+            (None, true) => "copy, its original gone".to_owned(),
+            (Some((at, _)), false) => format!("own, copied from {}", at.name),
+            (None, false) => "own copy".to_owned(),
+        });
+    }
+    match links::copies(&all, l.id).len() {
+        0 => {}
+        1 => said.push("original of 1 copy".to_owned()),
+        n => said.push(format!("original of {n} copies")),
+    }
+    (!said.is_empty()).then(|| said.join(" · "))
 }
 
 /// What a choice of the layers' list is, in a few words: a new layer's
@@ -413,6 +443,9 @@ impl fmt::Display for SynthView {
             let mark = if l.shown { ">" } else { " " };
             let unsaved = if l.unsaved { " (unsaved)" } else { "" };
             writeln!(f, "layer{mark} {}{unsaved}", l.name)?;
+        }
+        if let Some(link) = &self.link {
+            writeln!(f, "layer from: {link}")?;
         }
         let can: Vec<&str> = (LayerAsk::ALL.iter().zip(self.layer_can))
             .filter(|(_, can)| *can)

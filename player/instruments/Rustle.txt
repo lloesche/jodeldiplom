@@ -1,6 +1,8 @@
 # The sheet unrolling: the paper's rustle, its band rising as the sheet
 # goes (over the unroll: its note's own glide) and wandering (the
 # crinkles in it), as loud as its front is fast; and the air under it.
+layer Rustle
+id a84170e4b420c90b638b9b85162a089d
 engine noise
 envelope attack = 0.001
 envelope decay = 1.1

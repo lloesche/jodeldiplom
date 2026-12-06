@@ -1,4 +1,6 @@
 # An acorn dropping on a board, short; each a little apart.
+layer Fall CoinA
+id 2a84109e6ae366bf66c5d15876cfe958
 engine modal
 envelope attack = 0
 envelope decay = 0.12

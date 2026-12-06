@@ -1,4 +1,6 @@
 # A tiny burst of paper: a crinkle, a nib's click, a flick.
+layer Snap
+id f30ea1f3068abba97df55aea521a23ed
 engine noise
 envelope attack = 0
 envelope decay = 0.03

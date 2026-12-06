@@ -1,4 +1,6 @@
 # A bar chime: the stingers' bell, the tier chimes', the tremolo's.
+layer Chime
+id 8a8bd5419035155e14b8f7ef77833c70
 engine fm
 envelope attack = 0
 envelope decay = 1.2

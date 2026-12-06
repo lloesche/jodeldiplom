@@ -215,13 +215,15 @@ pub const STEM_OUTLINES: Schema = Schema::cache("stem-outlines", 1);
 pub const DELAYS: Schema = Schema::user("delays", 2);
 
 /// An instrument as kept on the Synth tab, in the user's instruments
-/// ([`crate::instruments`]): a plain one's patch (its engine, then each
-/// parameter that applies by its name), else a section a layer, each its
-/// `layer <label>` line and its patch. Version 1
-/// (`patches/<theme>-<atom>.txt`, before there were themes' folders) named
-/// its theme and atom first; version 2 held one patch alone (a version 3
-/// plain one's file is the same).
-pub const PATCH: Schema = Schema::user("patch", 3);
+/// ([`crate::instruments`]): a section a layer, a plain one's too, each its
+/// `layer <label>` line, its sound's `id`, a copy's `from` (and `own`),
+/// then its patch (its engine, then each parameter that applies by its
+/// name). Version 1 (`patches/<theme>-<atom>.txt`, before there were
+/// themes' folders) named its theme and atom first; version 2 held one
+/// patch alone; version 3 wrote a plain one's patch alone, else a section
+/// a layer without ids (read with ids worked out from the names:
+/// [`crate::instruments::SoundId::stable`]).
+pub const PATCH: Schema = Schema::user("patch", 4);
 
 /// A song's story planned for the karaoke ([`crate::work::story::kept`]):
 /// the sung lines it was made from, then the plan as JSON (each scene's

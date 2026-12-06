@@ -78,6 +78,9 @@ pub enum Op {
     Redo,
     /// Accept the filter or run the palette's selection.
     Accept,
+    /// A prompt's other answer, where it has one (Save asked first: the
+    /// instrument saved alone, its copies or original left as they are).
+    AcceptOther,
     /// Delete the last typed character.
     Erase,
     /// Paste the clipboard's text into the filter or the palette (on the
@@ -366,6 +369,7 @@ impl Op {
             Op::Undo => "Undo the last change on this tab",
             Op::Redo => "Redo the last change undone on this tab",
             Op::Accept => "Accept",
+            Op::AcceptOther => "The prompt's other answer",
             Op::Erase => "Delete a character",
             Op::Paste => "Paste",
             Op::ValueDown => "Previous value",
@@ -533,6 +537,7 @@ impl Op {
             Op::Up | Op::Down | Op::PageUp | Op::PageDown | Op::Top | Op::Bottom => (Global, Move),
             Op::ValueDown | Op::ValueUp => (Global, Move),
             Op::Accept | Op::Erase | Op::Paste | Op::Back | Op::Palette | Op::Open => (Global, Key),
+            Op::AcceptOther => (SynthName, Key),
             Op::JumpBar(_) | Op::JumpBarAtEnd(_) => (Global, Key),
             Op::PlayPause
             | Op::SeekBack

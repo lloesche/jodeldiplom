@@ -1,5 +1,7 @@
 # The streak lost: the wind howling, a band of noise on the note sinking
 # a little and wandering, swelling in and dying away.
+layer Winter Wah
+id 0a99f50aff1463b61673574987b661cc
 engine noise
 envelope attack = 0.2
 envelope decay = 0.5

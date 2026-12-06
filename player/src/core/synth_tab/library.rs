@@ -7,11 +7,14 @@
 //!
 //! - **Save** keeps the instrument's edits: an edit of a built-in instrument
 //!   becomes the user's file over it, the user's own instrument is written
-//!   again.
+//!   again. Where the save would reach the copies of its sounds elsewhere,
+//!   or a copied sound's original, it asks first ([`super::sync`]).
 //! - **Save as** keeps the instrument as it is now under a new name, the
-//!   user's own; the original's edits are dropped (they go with the copy),
-//!   and the copy is selected once the writer says it is written.
-//! - **New** makes an instrument of the engine shown at its defaults.
+//!   user's own, every layer a copy linked to its original; the original's
+//!   edits are dropped (they go with the copy), and the copy is selected
+//!   once the writer says it is written.
+//! - **New** makes an instrument of the engine shown at its defaults, a
+//!   sound of its own.
 //! - **As built** (a built-in instrument that is edited, or the user's file
 //!   over it) drops its edits and takes the user's file away: the
 //!   instrument as built again.
@@ -25,11 +28,11 @@
 use jodel_synth::engines::AnyParams;
 use jodel_synth::Patch;
 
-use super::{has_edits, layer, select, Op};
+use super::{has_edits, layer, select, sync, Op};
 use crate::core::book::Loss;
-use crate::core::header::{self, Ask, Desk, Header, Prompt, Search};
+use crate::core::header::{self, Ask, Desk, Header, Prompt, SaveAnswer, SaveAsk, Search};
 use crate::core::{Effect, State};
-use crate::instruments::{Instrument, Shelf};
+use crate::instruments::{Instrument, Layer, Shelf};
 use crate::library::Origin;
 use crate::store::library::{ItemJob, LibraryJob};
 
@@ -151,7 +154,9 @@ impl Desk for InstrumentLibrary {
         let Some(params) = AnyParams::of_engine(engine) else {
             return;
         };
-        let item = Instrument::plain(name, Patch::new(params));
+        let Some(item) = Instrument::new(name, vec![Layer::new(name, Patch::new(params))]) else {
+            return;
+        };
         let job = ItemJob::SaveAs {
             name: name.to_owned(),
             item,
@@ -162,10 +167,11 @@ impl Desk for InstrumentLibrary {
     }
 
     /// The instrument `from` as it is now saved as the user's own `name`
-    /// (a plain one's layer labelled `name`); its edits dropped (they go
+    /// (a plain one's layer labelled `name`), every layer a copy linked to
+    /// its original ([`Instrument::copied`]); its edits dropped (they go
     /// with the copy).
     fn save_as(state: &mut State, from: &str, name: &str, fx: &mut Vec<Effect>) {
-        let Some(item) = state.instruments.get(from).cloned() else {
+        let Some(item) = state.instruments.get(from).map(Instrument::copied) else {
             return;
         };
         let job = ItemJob::SaveAs {
@@ -198,25 +204,28 @@ impl Desk for InstrumentLibrary {
         state.info(format!("{name} as built"));
     }
 
-    /// The instrument `name`'s edits saved (`keep`) or dropped (nothing
-    /// written).
+    /// The instrument `name`'s edits saved (`keep`: nothing to ask first,
+    /// [`sync::save`]) or dropped (nothing written).
     fn edits(state: &mut State, name: &str, keep: bool, fx: &mut Vec<Effect>) {
         if keep {
-            if let Ok(item) = state.instruments.keep(name) {
-                let job = ItemJob::Save {
-                    name: name.to_owned(),
-                    item,
-                };
-                header::send::<InstrumentLibrary>(job, fx);
-            }
+            sync::save(state, name, SaveAnswer::Unasked, fx);
         } else {
             state.instruments.discard(&mut state.history, name);
+            state.info(format!("{name}: edits discarded"));
         }
-        let done = if keep { "saved" } else { "edits discarded" };
-        state.info(format!("{name}: {done}"));
     }
 
     fn shown(state: &mut State, _name: &str) {
         state.synth.layer = 0;
+    }
+
+    /// Saving the instrument `name` would update other instruments: their
+    /// copies of its sounds, or a copied sound's original ([`sync::ask`]).
+    fn save_ask(state: &State, name: &str) -> Option<SaveAsk> {
+        sync::ask(state, name)
+    }
+
+    fn save_answered(state: &mut State, name: &str, answer: SaveAnswer, fx: &mut Vec<Effect>) {
+        sync::save(state, name, answer, fx);
     }
 }

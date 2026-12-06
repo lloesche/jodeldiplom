@@ -1,5 +1,7 @@
 # A stop's burst ("t", "k", "d", "g"): a click of noise in a band on the
 # note.
+layer Burst
+id 7bc442419ec80241485a0b546514192a
 engine noise
 envelope attack = 0
 envelope decay = 0.035

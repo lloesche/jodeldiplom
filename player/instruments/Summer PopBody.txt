@@ -1,4 +1,6 @@
 # Its body: the same string's round middle, ringing on a little.
+layer Summer PopBody
+id 4a5f55c5757c10a976dd0be30842b417
 engine string
 envelope attack = 0
 envelope decay = 0.5

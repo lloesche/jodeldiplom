@@ -1,5 +1,7 @@
 # The cash register's "ching": its little bell struck hard by its
 # hammer, bright, its pairs of modes beating as it rings.
+layer Ching
+id b7fbd70f295877d88cefd43acdf9d4ce
 engine modal
 envelope attack = 0
 envelope decay = 1.1

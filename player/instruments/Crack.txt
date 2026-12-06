@@ -1,4 +1,6 @@
 # A short burst falling: a slap, a crack, the paper flapping.
+layer Crack
+id 8eda112cca54579a48e06fedff5f785b
 engine noise
 envelope attack = 0
 envelope decay = 0.25

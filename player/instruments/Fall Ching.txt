@@ -1,5 +1,7 @@
 # The register's bell: a handbell, rung bright, its pairs beating gently
 # as it rings.
+layer Fall Ching
+id 0574a276a9c5bfb1b4add29868b37f1e
 engine modal
 envelope attack = 0
 envelope decay = 1.5

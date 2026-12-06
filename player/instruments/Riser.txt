@@ -1,5 +1,7 @@
 # The riser: air in a band, rising two octaves and swelling into its
 # note, held as long as its note says.
+layer Riser
+id 2a73c7b1c66965a2b634c0664f5062b9
 engine noise
 envelope attack = 0.8
 envelope decay = 0

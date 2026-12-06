@@ -1,4 +1,6 @@
 # A glassy grain: a sparkle without the glitter's echo.
+layer Glass
+id 8471de2a356a903a0da4e5f243ed4a38
 engine fm
 envelope attack = 0.001
 envelope decay = 0.5

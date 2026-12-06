@@ -4,10 +4,9 @@
 //! old ones, then made file by file, every write before every removal (so
 //! each moment between holds all that was there or is to be), the folder
 //! made durable, the journal removed durably. Every change of the user's
-//! folder by [`super::Library`] goes through here. Each is of one file
-//! today; the journal is held for the planned sync of copied layers with
-//! the instruments they came from, which writes several instruments in one
-//! change (dropped, the journal goes with it).
+//! folder by [`super::Library`] goes through here. Most are of one file;
+//! a sync of copied sounds with their originals writes several
+//! instruments in one change ([`super::Library::save_all`]).
 //!
 //! - A failure on the way puts back what was made (the old bytes) and the
 //!   journal goes. A put-back that fails too leaves a journal of the

@@ -1,4 +1,6 @@
 # A roll of noise swelling under a fanfare.
+layer Roll
+id 865eb0bd27f15061ad17b0ffa98f6382
 engine noise
 envelope attack = 0.35
 envelope decay = 0.5

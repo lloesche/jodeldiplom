@@ -1,5 +1,7 @@
 # The streak lost: a balloon let go, squealing down as it flies off
 # deflating, fluttering.
+layer Spring Wah
+id 1e9c2780c7e77a9fd49f92f7f8ff722f
 engine analog
 envelope attack = 0.02
 envelope decay = 0.6

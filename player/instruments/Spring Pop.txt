@@ -1,5 +1,7 @@
 # A word's pop: a little bird's chirp, a sine whistling up into its note
 # with a quick trill in it.
+layer Spring Pop
+id c2b80834fd07f045ec8a9e5fc10b7dee
 engine analog
 envelope attack = 0
 envelope decay = 0.11

@@ -1,4 +1,6 @@
 # The choir: ghosts' "ooh", swooping up into the note, wobbling wide.
+layer Halloween Choir
+id 946bce3abcbf543d580f5a2429d37037
 engine formant
 envelope attack = 0.15
 envelope decay = 0.4

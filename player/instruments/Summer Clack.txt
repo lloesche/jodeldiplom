@@ -1,5 +1,7 @@
 # The register's lever: an ice cube dropped into a glass, a hard, high
 # clink of glass (its two clacks two cubes).
+layer Summer Clack
+id 45c3e3e65973f04371f76e4d6221be40
 engine modal
 envelope attack = 0
 envelope decay = 0.25

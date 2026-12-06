@@ -1,4 +1,6 @@
 # The register's bell: a church bell.
+layer Halloween Ching
+id e3d5306ba2588e85a75cb28b37cd3f40
 engine modal
 envelope attack = 0
 envelope decay = 1.6

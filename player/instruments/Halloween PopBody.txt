@@ -1,4 +1,6 @@
 # Its body: a skeleton's xylophone, a hard bar of bone.
+layer Halloween PopBody
+id b1bccb8f68ac42e6c4fd5db747ffc780
 engine modal
 envelope attack = 0
 envelope decay = 0.25

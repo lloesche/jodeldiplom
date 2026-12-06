@@ -1,5 +1,7 @@
 # A wind chime's tube; each a little apart in time and pitch, as the
 # breeze strikes them.
+layer Spring CoinC
+id cfe526761bfb8cd67342ad04bf8b487e
 engine modal
 envelope attack = 0
 envelope decay = 1.4

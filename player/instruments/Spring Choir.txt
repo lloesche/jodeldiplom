@@ -1,5 +1,7 @@
 # The choir: children singing "la", not quite together, sliding from the
 # "l" into the vowel, a light vibrato coming in.
+layer Spring Choir
+id 77dd65f1c20fcf4dd57cc20642f0cd4f
 engine formant
 envelope attack = 0.03
 envelope decay = 0.25

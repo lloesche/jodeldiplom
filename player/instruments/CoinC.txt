@@ -1,5 +1,7 @@
 # A coin: a small plate struck hard, here, so hard, ringing so long;
 # each note a little apart in pitch, level and time.
+layer CoinC
+id 65efe95e9edc1871b6f03b566ad1c27a
 engine modal
 envelope attack = 0
 envelope decay = 0.16

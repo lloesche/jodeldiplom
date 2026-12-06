@@ -1,12 +1,13 @@
 //! A library tab's header as the window shows it (the Synth tab's, the
 //! Sequencer tab's: [`crate::core::header`]): what it can do to the item
-//! selected, and the prompt while a name is written or a removal
-//! confirmed (why the name cannot be one said).
+//! selected, and the prompt while a name is written, a removal confirmed
+//! or a save that reaches other items asked (why the name cannot be one
+//! said).
 
 use std::fmt;
 
 use crate::core::book::Loss;
-use crate::core::header::{Ask, Can, Desk, Prompt};
+use crate::core::header::{Ask, Can, Desk, Prompt, SaveAsk};
 use crate::core::State;
 use crate::library::Origin;
 
@@ -24,6 +25,9 @@ pub struct PromptView {
     pub problem: Option<String>,
     /// What As built would take from the item.
     pub loss: Loss,
+    /// What Save asks first, where it reaches other items too (the
+    /// question and its two answers).
+    pub save: Option<SaveAsk>,
 }
 
 impl PromptView {
@@ -36,12 +40,26 @@ impl PromptView {
             text: p.text.clone(),
             problem: D::problem(state, p),
             loss: D::loss(state, &p.item),
+            save: p.save.clone(),
         }
     }
 
-    /// What it asks ([`Ask::question`]).
+    /// What it asks ([`Ask::question`]; Save's, [`SaveAsk`]'s).
     pub fn question(&self) -> String {
-        self.ask.question(self.what, &self.item, self.loss)
+        match &self.save {
+            Some(s) => s.question.clone(),
+            None => self.ask.question(self.what, &self.item, self.loss),
+        }
+    }
+
+    /// Its answer's words ([`Ask::answer`]; Save's, [`SaveAsk`]'s first).
+    pub fn answer(&self) -> &'static str {
+        self.save.as_ref().map_or(self.ask.answer(), |s| s.answer)
+    }
+
+    /// Its other answer's words, where it has one (Save asked first).
+    pub fn other(&self) -> Option<&'static str> {
+        self.save.as_ref().map(|s| s.other)
     }
 }
 
@@ -71,6 +89,9 @@ pub fn outline(f: &mut fmt::Formatter<'_>, can: Can, prompt: Option<&PromptView>
             p.item,
             p.text
         )?;
+        if let Some(s) = &p.save {
+            writeln!(f, "asks: {} [{} / {}]", s.question, s.answer, s.other)?;
+        }
     }
     Ok(())
 }

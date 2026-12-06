@@ -1,4 +1,6 @@
 # The lever's thud: the glass knocked on the bar, low and short.
+layer Summer Thud
+id 4194c81198403051cb2535d5fe76f6f4
 engine modal
 envelope attack = 0
 envelope decay = 0.15

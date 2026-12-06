@@ -1,5 +1,7 @@
 # The sheet's bells: a chime's partials, a ping dying soon, a bell
 # ringing on; each note as long as its sound holds it.
+layer Bell
+id 3ddee35ae353e3483abfaf688751ee96
 engine fm
 envelope attack = 0.001
 envelope decay = 2.5

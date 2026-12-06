@@ -1,5 +1,7 @@
 # The bubble's pop: a sine flicking up into its note, gone in a tenth of
 # a second.
+layer Pop
+id b9d93cfd6ed7dfa0e40223d3cb2a66f8
 engine analog
 envelope attack = 0
 envelope decay = 0.09

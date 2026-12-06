@@ -1,5 +1,7 @@
 # The streak lost: a branch creaking, its stick-slip clicks ringing in
 # the wood as it bends down to the note, wavering.
+layer Fall Wah
+id a253bd20bbfe89087fcc0d0277b9818b
 engine noise
 envelope attack = 0.05
 envelope decay = 0.5

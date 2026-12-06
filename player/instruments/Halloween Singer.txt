@@ -3,6 +3,8 @@
 # slow wobble on the long ones, echoing round a crypt. It calls on the
 # same beats and notes as ever (the conductor's): only its voice is the
 # theme's.
+layer Halloween Singer
+id 4a18e26b409a63d34f02198c8b38fb79
 engine formant
 envelope attack = 0.015
 envelope decay = 0

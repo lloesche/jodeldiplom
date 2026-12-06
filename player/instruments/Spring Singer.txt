@@ -2,6 +2,8 @@
 # quickly into each syllable and hopping to the next, a quick vibrato on
 # the long ones, a little echo. It calls on the same beats and notes as
 # ever (the conductor's): only its voice is the theme's.
+layer Spring Singer
+id 3ba83eccc3518a449d947932f59021ef
 engine formant
 envelope attack = 0.015
 envelope decay = 0

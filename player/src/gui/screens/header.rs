@@ -6,7 +6,7 @@
 //! it is typed and why the library would refuse it, or what the removal
 //! takes, with its answer and Cancel.
 
-use iced::widget::{container, mouse_area, row, text, Space};
+use iced::widget::{container, mouse_area, row, text, Row, Space};
 use iced::{Alignment, Background, Element, Fill, Length, Padding, Widget as _};
 
 use crate::core::header::{Ask, Can};
@@ -24,6 +24,8 @@ pub enum Press {
     Ask(Ask),
     /// The prompt's answer.
     Confirm,
+    /// The prompt's other answer, where it has one (Save asked first).
+    Other,
     /// The prompt closed.
     Cancel,
 }
@@ -57,6 +59,11 @@ pub fn action_id(prefix: &str, name: &str) -> String {
 /// The id of the prompt's answer on the tab of ids `prefix`.
 pub fn prompt_ok_id(prefix: &str) -> String {
     format!("{prefix}-prompt-ok")
+}
+
+/// The id of the prompt's other answer on the tab of ids `prefix`.
+pub fn prompt_other_id(prefix: &str) -> String {
+    format!("{prefix}-prompt-other")
 }
 
 /// The id of the prompt's Cancel on the tab of ids `prefix`.
@@ -106,11 +113,27 @@ fn actions<'a>(bar: &Bar<'_>) -> Element<'a, Message> {
 }
 
 /// The prompt: what it asks with the name typed (the caret after it) and
-/// why the library would refuse it, or what the removal takes; its answer
-/// (faded while the name would be refused) and Cancel.
+/// why the library would refuse it, what the removal takes, or what a
+/// save would update; its answer (faded while the name would be refused),
+/// a save's other answer, and Cancel.
 fn prompt<'a>(bar: &Bar<'_>, p: &PromptView) -> Element<'a, Message> {
     let middle = if p.ask.names() {
         name_field(p)
+    } else if p.other().is_some() {
+        // A save's question names what it would update: it takes the
+        // room, wrapped, a size down; made to fit three lines (its lists
+        // capped: `core::synth_tab::sync`), clipped to the header past them.
+        let question = text(p.question())
+            .size(size::LABEL)
+            .color(look::ink())
+            .width(Fill)
+            .wrapping(text::Wrapping::WordOrGlyph);
+        container(question)
+            .width(Fill)
+            .height(Fill)
+            .align_y(Alignment::Center)
+            .clip(true)
+            .boxed()
     } else {
         text(p.question())
             .size(size::BODY)
@@ -129,7 +152,7 @@ fn prompt<'a>(bar: &Bar<'_>, p: &PromptView) -> Element<'a, Message> {
             .boxed(),
     };
     let key = |op| keymap::hint(bar.prompt_keys, op);
-    let mut ok = (widgets::primary(p.ask.answer()).small())
+    let mut ok = (widgets::primary(p.answer()).small())
         .key(key(Op::Accept))
         .id(prompt_ok_id(bar.id));
     if p.problem.is_none() {
@@ -140,15 +163,23 @@ fn prompt<'a>(bar: &Bar<'_>, p: &PromptView) -> Element<'a, Message> {
         .key(key(Op::Back))
         .id(prompt_cancel_id(bar.id))
         .on_press((bar.press)(Press::Cancel));
-    row![
-        middle,
-        container(why).width(Fill),
-        Element::from(cancel),
-        Element::from(ok),
-    ]
-    .spacing(space::M)
-    .align_y(Alignment::Center)
-    .boxed()
+    let mut line = Row::<Element<'a, Message>>::new().push(middle);
+    if p.other().is_none() {
+        line = line.push(container(why).width(Fill).boxed());
+    }
+    line = line.push(Element::from(cancel));
+    if let Some(other) = p.other() {
+        let other = widgets::secondary(other)
+            .small()
+            .key(key(Op::AcceptOther))
+            .id(prompt_other_id(bar.id))
+            .on_press((bar.press)(Press::Other));
+        line = line.push(Element::from(other));
+    }
+    line.push(Element::from(ok))
+        .spacing(space::M)
+        .align_y(Alignment::Center)
+        .boxed()
 }
 
 /// The item selected as a header's title: its name and its marks (`extra`

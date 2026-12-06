@@ -1,5 +1,7 @@
 # A word's pop: a crunch of dry leaves, a burst of crackles high up,
 # gone in a few hundredths.
+layer Fall Pop
+id ebd37170062fae1bc17f2c2bde99da06
 engine noise
 envelope attack = 0
 envelope decay = 0.08

@@ -1,4 +1,6 @@
 # A short bright tick: a reel's, a count-up's.
+layer Tick
+id 574fcad10cdb213ba23f9ed60a98dd0f
 engine drum
 envelope attack = 0
 envelope decay = 0.03

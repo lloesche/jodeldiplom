@@ -1,4 +1,6 @@
 # The stingers' and chimes' bell: a deep bell tolling.
+layer Halloween Chime
+id c357580d860fdd21d84a282bd27ff4d1
 engine fm
 envelope attack = 0
 envelope decay = 1.8

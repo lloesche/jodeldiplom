@@ -1,4 +1,6 @@
 # The stingers' and chimes' bell: a kalimba's tine, ringing on.
+layer Fall Chime
+id 36e026f017f01d981a493422d419ebec
 engine modal
 envelope attack = 0
 envelope decay = 1.2

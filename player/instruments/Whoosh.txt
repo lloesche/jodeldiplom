@@ -1,4 +1,6 @@
 # A whoosh up into a payout.
+layer Whoosh
+id 0b5ea131a8fbb07dc36dcf53abcc34ec
 engine noise
 envelope attack = 0.4
 envelope decay = 0

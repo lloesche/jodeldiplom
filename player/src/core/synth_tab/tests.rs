@@ -4,7 +4,6 @@ use crate::core::header::Desk;
 use crate::core::keymap::{contexts, Context};
 use crate::core::test_disk::Disk;
 use crate::core::{update, Action};
-use crate::instruments::Instrument;
 use crate::library::Origin;
 use crate::store::library::{Answered, ItemJob, LibraryJob};
 
@@ -93,13 +92,12 @@ fn a_built_in_instrument_is_edited_saved_and_set_back() {
     assert_eq!(state.instruments.status("Pop"), Status::Edited);
     assert!(can(&state).does(Ask::Save) && can(&state).does(Ask::Discard));
     let edited = layer(&state).unwrap().patch;
+    let mut item = state.instruments.beneath("Pop").unwrap().clone();
+    *item.patch_mut(0).unwrap() = edited;
     let fx = op(&mut state, Op::SynthSave);
     assert_eq!(
         jobs(&fx),
-        [&LibraryJob::Instrument(ItemJob::Save {
-            name: "Pop".into(),
-            item: Instrument::plain("Pop", edited)
-        })]
+        [&LibraryJob::Instrument(ItemJob::save("Pop", item))]
     );
     disk.run(&mut state, fx);
     assert_eq!(
@@ -222,13 +220,18 @@ fn an_instrument_is_saved_as_a_copy_of_all_its_layers() {
     synth(&mut state, SynthAction::Ask(Ask::SaveAs));
     write(&mut state, "Horns");
     let fx = synth(&mut state, SynthAction::Confirm);
-    assert_eq!(
-        jobs(&fx),
-        [&LibraryJob::Instrument(ItemJob::SaveAs {
-            name: "Horns".into(),
-            item: edited.clone(),
-        })]
-    );
+    // Every layer a copy of its own, linked to the one it was copied from.
+    let [LibraryJob::Instrument(ItemJob::SaveAs { name, item })] = jobs(&fx)[..] else {
+        panic!("a copy asked");
+    };
+    assert_eq!(name, "Horns");
+    let copies = item.clone();
+    assert_eq!(copies.labels(), edited.labels());
+    assert!(copies.patches().eq(edited.patches()));
+    for (copy, was) in copies.layers().iter().zip(edited.layers()) {
+        assert_eq!(copy.linked_to(), Some(was.id));
+        assert_ne!(copy.id, was.id);
+    }
     assert_eq!(
         state.instruments.status("Brass"),
         Status::AsBuilt,
@@ -236,7 +239,7 @@ fn an_instrument_is_saved_as_a_copy_of_all_its_layers() {
     );
     disk.run(&mut state, fx);
     assert_eq!(selected_name(&state), Some("Horns"));
-    assert_eq!(state.instruments.get("Horns"), Some(&edited));
+    assert_eq!(state.instruments.get("Horns"), Some(&copies));
     assert!(can(&state).does(Ask::Delete) && can(&state).does(Ask::Rename));
     // A plain one's copy: its layer labelled as the copy.
     synth(&mut state, SynthAction::Pick("Pop".into()));
@@ -449,6 +452,7 @@ fn a_rename_to_its_own_name_is_refused_and_copies_wait_apart() {
         ask: Ask::Rename,
         item: "Air".into(),
         text: "Air".into(),
+        save: None,
     };
     assert_eq!(
         problem(&state, &prompt).as_deref(),

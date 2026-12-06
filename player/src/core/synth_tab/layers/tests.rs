@@ -141,10 +141,10 @@ fn a_layer_is_added_to_a_built_in_instrument_and_set_back_as_built() {
     let fx = op(&mut state, Op::SynthSave);
     assert_eq!(
         jobs(&fx),
-        [&LibraryJob::Instrument(ItemJob::Save {
-            name: "Brass".into(),
-            item: brass.clone(),
-        })]
+        [&LibraryJob::Instrument(ItemJob::save(
+            "Brass",
+            brass.clone()
+        ))]
     );
     disk.run(&mut state, fx);
     let items = disk.libraries.instruments.items();
@@ -213,7 +213,7 @@ fn a_layer_added_from_another_instrument_is_a_copy() {
 
 /// Taken out and swapped, each one step of the tab's history, the layer it
 /// changed shown; taken out down to one, the instrument is plain again
-/// (its layer labelled as it, its file a patch alone); the last layer
+/// (its layer labelled as it, its file one section); the last layer
 /// stays; Discard edits drops them all, one step too.
 #[test]
 fn layers_are_taken_out_and_swapped_one_undo_step_each() {
@@ -251,12 +251,12 @@ fn layers_are_taken_out_and_swapped_one_undo_step_each() {
     op(&mut state, Op::Redo);
     op(&mut state, Op::Redo);
     assert_eq!(shown_patch(&state), bell);
-    // Saved plain: its file a patch alone.
+    // Saved plain: its file one section.
     let fx = op(&mut state, Op::SynthSave);
     disk.run(&mut state, fx);
     let file = disk.libraries.instruments.folder().join("Brass.txt");
     let text = std::fs::read_to_string(file).unwrap();
-    assert!(!text.contains("layer "), "{text}");
+    assert_eq!(text.matches("\nlayer ").count(), 1, "{text}");
     assert_eq!(names(&state), ["Brass"]);
     assert_eq!(state.instruments.status("Brass"), Status::Kept);
     // Discard edits: as kept, one step.

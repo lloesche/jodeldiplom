@@ -1,4 +1,6 @@
 # A fricative's hiss ("s", "f", "th"), held as long as its note.
+layer Hiss
+id 6369e748573a6188d0d97ef54a8ea54a
 engine noise
 envelope attack = 0.015
 envelope decay = 0

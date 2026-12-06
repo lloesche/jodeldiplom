@@ -1,4 +1,6 @@
 # A boiled sweet clinking on glass; each a little apart.
+layer Halloween Glint
+id bcd052f0330d46f86c192fa38799cb37
 engine modal
 envelope attack = 0
 envelope decay = 0.18

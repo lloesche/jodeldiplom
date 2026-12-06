@@ -1,4 +1,6 @@
 # The register's lever clacking down.
+layer Clack
+id 6f7e5a2753fcc961dd26acfb2d519f8c
 engine noise
 envelope attack = 0
 envelope decay = 0.04

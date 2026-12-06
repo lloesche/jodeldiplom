@@ -1,4 +1,6 @@
 # Its body: a kalimba tine on the same note, so the pop is a note.
+layer PopBody
+id 2aa3ad8f0c23a20c7f69e7dde493ae72
 engine modal
 envelope attack = 0
 envelope decay = 0.3

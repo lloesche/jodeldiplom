@@ -200,7 +200,7 @@ impl Desk for JingleLibrary {
             state.jingles.discard(&mut state.history, name);
         } else if let Ok(item) = state.jingles.keep(name) {
             let name = name.to_owned();
-            header::send::<JingleLibrary>(ItemJob::Save { name, item }, fx);
+            header::send::<JingleLibrary>(ItemJob::save(&name, item), fx);
         }
         let done = if keep { "saved" } else { "edits discarded" };
         state.info(format!("{name}: {done}"));

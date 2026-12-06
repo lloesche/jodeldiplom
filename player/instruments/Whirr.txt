@@ -1,4 +1,6 @@
 # The reels' whirr running down: air sinking two octaves.
+layer Whirr
+id 27e535d19dd585b7f173e5f572d45a93
 engine noise
 envelope attack = 0.01
 envelope decay = 0.4

@@ -1,4 +1,6 @@
 # The streak lost: a theremin wailing down, its vibrato wide.
+layer Halloween Wah
+id 457a3ab2c8cfa6140c1f7b975a2b2503
 engine analog
 envelope attack = 0.06
 envelope decay = 0.35

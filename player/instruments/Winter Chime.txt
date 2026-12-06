@@ -1,4 +1,6 @@
 # The stingers' and chimes' bell: a celesta's glassy bell.
+layer Winter Chime
+id 89041f366a63aae6684bdc4668d80aa6
 engine fm
 envelope attack = 0
 envelope decay = 1.4

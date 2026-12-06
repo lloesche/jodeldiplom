@@ -1,4 +1,6 @@
 # A boiled sweet clinking on glass; each a little apart.
+layer Halloween CoinC
+id 82a115ebd49c3b4273aa1ca9db162743
 engine modal
 envelope attack = 0
 envelope decay = 0.18

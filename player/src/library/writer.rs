@@ -89,6 +89,12 @@ impl<T: Item> Library<T> {
         Ok(())
     }
 
+    /// Whether an item may be kept under `name` ([`Library::save`] refuses
+    /// what this refuses).
+    pub fn may_save(&self, name: &str) -> bool {
+        self.check_save(name).is_ok()
+    }
+
     /// Keeps `item` as the item `name`: an edit of the built-in one of that
     /// name, or the user's own (new, or kept again). A name that is another
     /// item's but for case is refused.
@@ -99,8 +105,33 @@ impl<T: Item> Library<T> {
     /// The same, the item written as `bytes` (its file as it was, changed
     /// where it changed: its remarks kept), which must read as it.
     pub fn save_text(&mut self, name: &str, bytes: &[u8]) -> Result<(), LibraryError> {
-        self.check_save(name)?;
-        let steps = self.steps(name, Some(bytes))?;
+        self.save_texts(&[(name.to_owned(), bytes.to_vec())])
+    }
+
+    /// Keeps each of `items` as the item of its name ([`Library::save`]),
+    /// all of them or none, through one journal: a sync of copied sounds
+    /// that writes several instruments in one change ([`Library::save_texts`]).
+    pub fn save_all(&mut self, items: &[(String, T)]) -> Result<(), LibraryError> {
+        let texts: Vec<(String, Vec<u8>)> = (items.iter())
+            .map(|(name, item)| (name.clone(), item.to_text().into_bytes()))
+            .collect();
+        self.save_texts(&texts)
+    }
+
+    /// Each of `files` (an item's name and its file's bytes, which must
+    /// read as it) kept, all of them or none, through one journal. A name
+    /// that is another item's but for case refuses the whole change,
+    /// nothing written; a name given twice is written once, the last.
+    pub fn save_texts(&mut self, files: &[(String, Vec<u8>)]) -> Result<(), LibraryError> {
+        let mut by_name: std::collections::BTreeMap<&str, &[u8]> = Default::default();
+        for (name, bytes) in files {
+            self.check_save(name)?;
+            by_name.insert(name, bytes);
+        }
+        let mut steps = Vec::new();
+        for (name, bytes) in by_name {
+            steps.extend(self.steps(name, Some(bytes))?);
+        }
         self.run(steps)
     }
 

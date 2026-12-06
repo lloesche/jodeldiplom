@@ -1,4 +1,6 @@
 # A soft chord's sines, swelling in, a slow vibrato coming in.
+layer Hum
+id 4da737d472afd7b394cebd70d777f13e
 engine analog
 envelope attack = 0.1
 envelope decay = 1.2

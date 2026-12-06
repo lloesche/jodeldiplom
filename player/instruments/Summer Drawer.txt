@@ -1,4 +1,6 @@
 # The drawer: the soda fizzing up over the ice.
+layer Summer Drawer
+id a2c2e475abf6f1ac60e88e09e069f3c3
 engine noise
 envelope attack = 0.02
 envelope decay = 0.35

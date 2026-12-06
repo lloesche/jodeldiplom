@@ -1833,8 +1833,8 @@ work on every instrument, built in or your own:
   after its engine) and every other instrument of the library. Another
   instrument's layers are **copied** in as they are now (a plain one's
   labelled after it, the brass's as its own two; a label taken is
-  numbered, `Chime 2`): editing that instrument later does not change the
-  copy. The first one added is shown. An instrument has 8 layers at most
+  numbered, `Chime 2`), each linked to its original (below). The first
+  one added is shown. An instrument has 8 layers at most
   (as many as the keyboard plays at once): one that would take it past
   that is refused, and why is said.
 - **Swap** (`L`) puts another choice of the same list in the place of the
@@ -1850,6 +1850,38 @@ one, a section a layer); As built takes a built-in instrument back as
 built; Discard edits drops them. No instrument is ever made for a layer,
 and no instrument names another. The keyboard and the ▶ play the layers
 as edited; the game plays them as saved.
+
+**Copies stay linked.** Every sound (layer) has an id of its own, kept
+in its instrument's file and never changed (renaming the instrument or
+the layer keeps it). A copied layer remembers the sound it was copied
+from, always an original: a copy of a copy links to the first one's
+original, so links are one step deep. Beside the layers a tag says where
+the one shown comes from: "copy of Chime · Chime" (its original's label
+and instrument), "own, copied from Chime", "original of 2 copies". A
+copy's edits stay its own until it is saved, and so do the original's;
+then Save asks first, one question for all of the instrument's layers:
+
+- Saving a sound whose copies elsewhere it changes: **Update copies**
+  (`enter`) writes each copy's patch into its instrument (its label and
+  id kept), **Only this one** (`shift+enter`) leaves them as they are.
+- Saving a copy whose original is still there: **Update original**
+  writes the original and the original's other copies, **Keep as own**
+  keeps the copy as this instrument's own (the link stays in its file,
+  but no sync touches it again, and a copy of it links to it).
+- Both at once: **Update all**, or **Only this one** (its copies kept as
+  its own).
+
+A sync goes one hop and stops, and writes every instrument at most once,
+all of them or none (one change through the library's journal). An
+instrument with edits not saved yet is passed over, and the notice after
+the save says so; a built-in instrument it reaches is written as your
+file over it, as its own Save would. Two layers copying one original,
+edited apart, withhold the update: the instrument is saved alone, and the
+notice says why.
+An older file's sounds get their ids written in once, the first time the
+player reads it (its remarks kept), so a rename never loses a link. A copy whose original was deleted
+stands alone and asks nothing. Save as makes every layer a copy linked
+to its original; New and New layer make sounds of their own.
 
 The header names the instrument and holds its actions, each faded where
 it does nothing to it: **New** (an instrument on the engine shown, at
@@ -1891,7 +1923,7 @@ the keys they play.
 | `w` `e` `t` `y` `u` `o` `p` | its black keys |
 | `z` `x` | the computer's keys an octave down, up |
 | `C` | a new instrument (its name asked) |
-| `K` | save the instrument's edits |
+| `K` | save the instrument's edits (asked first where it would update copies or an original: `enter` updates them, `shift+enter` saves it alone, `esc` leaves it) |
 | `A` | save the instrument as a new one (its name asked) |
 | `E` | rename your own instrument |
 | `U` | discard the edits not saved |

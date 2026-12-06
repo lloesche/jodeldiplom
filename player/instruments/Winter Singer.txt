@@ -2,6 +2,8 @@
 # each syllable from below and bouncing on a merry vibrato, ringing out
 # in a warm room. It calls on the same beats and notes as ever (the
 # conductor's): only its voice is the theme's.
+layer Winter Singer
+id 14da9bedb33e8478dd5341f9dcdabaab
 engine formant
 envelope attack = 0.015
 envelope decay = 0

@@ -1711,7 +1711,8 @@ really found, as its workers tell it: never a progress they did not tell.
   alone; a rename waits until its edits are saved or discarded; no delete
   while a jingle or a theme's swap plays it, which a rename takes along).
   Each acts on the instrument as a whole, its layers and their patches
-  together. A name is asked in the header's
+  together. Save asks first where it would update copies of its sounds or
+  a copied sound's original (Y8). A name is asked in the header's
   place (`enter` does it, `esc` or Cancel leaves it) and checked as it is
   written as the library checks it, case aside; Delete and As built are
   asked to be confirmed. What is made, copied or renamed is selected once
@@ -1752,8 +1753,10 @@ really found, as its workers tell it: never a progress they did not tell.
   - `playing_live_allocates_nothing_on_the_mixer_thread` (output)
 - **Y7.** An instrument is one to eight layers struck together, each a
   short label and a patch, all in the instrument's own file
-  (`<name>.txt`: a plain one's patch, else a section a layer, each
-  starting `layer <label>`); no instrument names another. The instrument
+  (`<name>.txt`: a section a layer, a plain one's too, each starting
+  `layer <label>`, then the sound's id and, for a copy, its link: Y8; a
+  plain file of a patch alone, an older player's, still reads); no
+  instrument names another. The instrument
   selected's layers show in the editor (a plain one's one), one not as
   saved marked, under them their actions, each faded where it does
   nothing, its key beside it, and a ▶ that plays the layer shown alone;
@@ -1763,8 +1766,9 @@ really found, as its workers tell it: never a progress they did not tell.
   patch on the engine shown at its defaults, labelled after its engine)
   and every other instrument of the library, whose layers are copied in
   as they are then (a plain one's labelled after it; a label taken
-  numbered): its later edits never reach the copy, and no instrument is
-  made for a layer. The first added is shown; the layers all sound
+  numbered), each linked to its original (Y8: an edit reaches the other
+  only through a save asked so), and no instrument is made for a layer.
+  The first added is shown; the layers all sound
   together, so they are kept in order by label; an instrument has 8
   layers at most (Add layer refused there, and a choice that would take it
   past refused, nothing changed; why said). Swap (`L`) puts a choice of
@@ -1801,6 +1805,81 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_journal_that_does_not_read_is_set_aside` (`library::journal`)
   - `a_change_cut_short_is_finished_before_the_library_is_read` (`app`)
   - `a_file_is_removed_durably_and_one_not_there_is_no_error` (durable)
+- **Y8.** Every sound (layer) has an id of its own, 128 random bits
+  written as 32 hex characters on its `id` line between its `layer` line
+  and its `engine` line, minted when it is made (New, New layer, a layer
+  copied in, Save as) and never changed (a rename or a relabel keeps it);
+  the built-in ones' are in their files, no two alike. A file without
+  ids (an older player's) reads with ids worked out from the instrument's
+  name and each layer's label (a layer over a built-in one: the built-in
+  layer's). Two sounds read with one id (a file copied by hand): the one
+  that held it keeps it and its links (the library remembers who held each
+  id from pass to pass, a file changed since keeping what it held; between
+  two files new to it, as at the start, the older by when it was made,
+  then by name; the book applies the same), the other is given another. Every id worked out so is
+  written into its file once, as the library is read (at the start, and
+  after each change, files new or changed since alone), in one change
+  through the journal, only the files that need it, their remarks kept;
+  one whose ids cannot be written in so that it reads back the same is
+  left as it is (never written whole), a name the library refuses passed
+  over, each noted in the trace; read again, nothing is written,
+  so no id depends on a name or the list's order again (a rename writes
+  the ids it had under its old name, and a theme migration over a built-in
+  instrument takes the built-in layer's). A copy
+  stores `from <id>`, always an original's: copying a linked copy links
+  to that copy's original; a copy kept as its own (`own`), or one linked
+  to its own id, counts as an original. The layer strip says where the
+  layer shown comes from ("copy of Chime · Chime", "own, copied from
+  Chime", "original of 2 copies"). Save of an instrument whose layers,
+  changed by this save, reach other instruments asks first, in the
+  header, one question for all of its layers: a sound with copies
+  elsewhere, Update copies (`enter`) or Only this one (`shift+enter`,
+  the copies left as they are); a linked copy whose original is there,
+  Update original (the original and its other copies) or Keep as own
+  (the copy marked `own`, its link kept, passed over by every later
+  sync); both, Update all or Only this one; `esc` or Cancel saves
+  nothing. A sync goes one hop and stops (a sound's direct copies; a
+  copy's original and the original's direct copies), so links a hand
+  edit made into a ring end there too; it writes each instrument at most
+  once, every file or none, through the library's journal; an instrument
+  with edits not saved yet is passed over, and the notice after the save
+  says so (nothing else left to update: nothing is asked); where it holds
+  the original, the original's other copies are left too. The question
+  names at most two instruments in a list, each name cut short (it fits
+  the header's three lines; past them it is clipped), and is kept as it
+  was asked, its choice first and what it is about after (a clip cuts
+  names, never the choice); the answer plans the save afresh. Two layers
+  of the instrument copying one original, edited apart, withhold the
+  update: it is saved alone, and the notice says why. A built-in instrument a sync reaches is written as the user's
+  file over it.
+  A copy whose original was deleted keeps its link and stands alone. Save
+  as makes every layer a copy linked to its original.
+  - `ids_links_and_own_are_written_and_read_back` (`instruments::links`)
+  - `an_old_file_reads_with_stable_ids` (`instruments::links`)
+  - `copies_link_to_an_original_one_step_deep` (`instruments::links`)
+  - `every_built_in_sound_has_an_id_of_its_own` (`instruments::links`)
+  - `a_sound_read_second_under_a_taken_id_is_given_another` (`instruments::links`)
+  - `a_save_reaches_copies_and_originals_one_hop` (`instruments::links`)
+  - `a_copy_of_a_deleted_original_stands_alone` (`instruments::links`)
+  - `a_ring_of_links_ends_after_one_hop` (`instruments::links`)
+  - `several_instruments_are_kept_whole_or_not_at_all` (`instruments::links`)
+  - `two_saved_layers_of_one_family_edited_apart_clash` (`instruments::links`)
+  - `an_original_with_unsaved_edits_leaves_its_family_and_is_named_only_where_written` (`instruments::links`)
+  - `ids_are_written_into_a_file_keeping_its_remarks` (`instruments::links`)
+  - `a_renamed_older_file_keeps_its_ids` (`instruments::links`)
+  - `ids_worked_out_on_read_are_written_once_and_kept_through_renames` (`instruments::links`)
+  - `a_partial_file_over_a_built_in_is_never_written_whole` (`instruments::links`)
+  - `a_hand_copy_gives_way_to_its_source` (`instruments::links`)
+  - `a_source_saved_after_its_hand_copy_keeps_its_id` (`instruments::links`)
+  - `copies_of_copies_link_to_the_originals_and_sync_both_ways` (`core::synth_tab::sync`)
+  - `copies_with_unsaved_edits_and_own_copies_are_passed_over` (`core::synth_tab::sync`)
+  - `a_copy_of_a_deleted_original_is_saved_alone` (`core::synth_tab::sync`)
+  - `a_copy_in_a_built_in_instrument_is_written_over_it` (`core::synth_tab::sync`)
+  - `the_question_at_its_longest_fits_the_header` (`core::synth_tab::sync`)
+  - `two_copies_of_one_original_edited_apart_save_alone` (`core::synth_tab::sync`)
+  - `the_prompt_keeps_its_question` (`core::synth_tab::sync`)
+  - `the_old_instruments_are_taken_into_the_instruments` (`themes::migrate`)
+  - `an_instrument_is_saved_as_a_copy_of_all_its_layers` (`core::synth_tab`)
 
 ## Sequencer
 

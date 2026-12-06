@@ -388,6 +388,7 @@ fn ask_removal(state: &mut State) {
                 ask,
                 item: id,
                 text: String::new(),
+                save: None,
             });
         }
         None => state.info(format!("{id} is as built")),

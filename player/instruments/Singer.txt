@@ -3,6 +3,8 @@
 # and gliding quickly to the next (each note's shape its vowel, "i" to
 # "u" round "a"), a showman's vibrato on a long one, the studio's
 # slapback echo and its hall round it.
+layer Singer
+id 006aaf5010715351e3a1c85ed44d89b6
 engine formant
 envelope attack = 0.015
 envelope decay = 0

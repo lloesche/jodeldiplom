@@ -201,6 +201,11 @@ fn check(data: &Data) {
     assert_eq!(halloween, "Nib = \"Halloween Nib\"\n");
     assert!(!data.themes().join("halloween").join(MANIFEST).exists());
     assert_eq!(played(data, "winter", "Brass").len(), 2, "as built");
+    // An edit of a built-in instrument is the same sound: its id the
+    // built-in layer's, in its file.
+    let nib = std::fs::read_to_string(data.instruments().join("Nib.txt")).unwrap();
+    let id = crate::instruments::built_in("Nib").unwrap().layers()[0].id;
+    assert!(nib.contains(&format!("\nid {id}\n")), "{nib}");
     // Whole patches where they were flattened.
     let nib = std::fs::read_to_string(data.instruments().join("Halloween Nib.txt")).unwrap();
     let read = crate::instruments::Instrument::from_text("Halloween Nib", &nib, None);

@@ -1,5 +1,7 @@
 # The register's bell: a steel pan rolled, its stick drumming fast on
 # the note (a tremolo of the strikes), dying away.
+layer Summer Ching
+id 33b02939bfb3d62f931c5f8327328b7b
 engine modal
 envelope attack = 0.01
 envelope decay = 1

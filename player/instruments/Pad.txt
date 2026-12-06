@@ -1,6 +1,8 @@
 # The held shimmer: a bright, airy pad high up, breathing in the song's
 # tempo; one voice a line (the tonic's, the fifth's), held as long as
 # its notes say.
+layer Pad
+id 1622837b1319adcf0a81f58638b6bf44
 engine supersaw
 envelope attack = 0.8
 envelope decay = 0

@@ -31,6 +31,7 @@ fn press(p: Press) -> Message {
     Message::Act(Action::Synth(match p {
         Press::Ask(ask) => SynthAction::Ask(ask),
         Press::Confirm => SynthAction::Confirm,
+        Press::Other => SynthAction::ConfirmOther,
         Press::Cancel => SynthAction::Cancel,
     }))
 }

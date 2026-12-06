@@ -10,10 +10,11 @@
 //!   **New layer** (a patch made new on the engine shown, at its defaults,
 //!   labelled after its engine), or another instrument of the library,
 //!   whose layers are copied in as they are now (a plain one's labelled
-//!   after it; a label taken numbered, `Chime 2`). A copy is the
-//!   instrument's own: an edit of the one it was copied from later is not
-//!   heard in it. Refused, and said, where the instrument would have more
-//!   than [`MOST_LAYERS`].
+//!   after it; a label taken numbered, `Chime 2`). A copy is a sound of
+//!   its own, linked to its original ([`crate::instruments::links`]): an
+//!   edit of either reaches the other only once it is saved and the save's
+//!   question is answered so ([`super::sync`]). Refused, and said, where
+//!   the instrument would have more than [`MOST_LAYERS`].
 //! - **Swap the layer** shown for another choice of the same list.
 //! - **Take out the layer** shown; the last one stays.
 //!
@@ -198,19 +199,22 @@ pub(super) fn open(state: &mut State, mode: PickFor) {
 }
 
 /// The layers `choice` adds to the instrument `of`, as the book has them
-/// now: a new patch on the engine shown, labelled after it, or a copy of
-/// another instrument's layers (a plain one's labelled as it is named);
-/// none if it is no longer there, or is `of` itself.
+/// now: a new sound on the engine shown, labelled after it, or a copy of
+/// another instrument's layers (a plain one's labelled as it is named),
+/// each a sound of its own linked to its original ([`Layer::copy`]); none
+/// if it is no longer there, or is `of` itself.
 fn copies(state: &State, of: &str, choice: &LayerChoice) -> Option<Vec<Layer>> {
     match choice {
         LayerChoice::New => {
             let engine = engine(state);
             let patch = Patch::new(AnyParams::of_engine(engine)?);
-            let label = engine.to_owned();
-            Some(vec![Layer { label, patch }])
+            Some(vec![Layer::new(engine, patch)])
         }
         LayerChoice::Instrument(n) if n == of => None,
-        LayerChoice::Instrument(n) => Some(state.instruments.get(n)?.layers().to_vec()),
+        LayerChoice::Instrument(n) => {
+            let from = state.instruments.get(n)?;
+            Some(from.layers().iter().map(Layer::copy).collect())
+        }
     }
 }
 

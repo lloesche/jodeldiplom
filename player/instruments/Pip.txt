@@ -1,4 +1,6 @@
 # A pip: a short dark pluck under a tick.
+layer Pip
+id 5d7d78e5e9320c62882e11e61d43f34c
 engine analog
 envelope attack = 0
 envelope decay = 0.07

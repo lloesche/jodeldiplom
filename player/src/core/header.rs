@@ -11,7 +11,10 @@
 //!   every action that writes is refused up front, with a notice.
 //! - A name is asked first ([`Prompt`]), checked as it is written exactly
 //!   as the library checks it ([`Desk::problem`]: why it cannot be one is
-//!   shown); a removal (Delete, As built) is asked to be confirmed.
+//!   shown); a removal (Delete, As built) is asked to be confirmed. Save
+//!   asks first only where the tab says saving reaches other items too
+//!   ([`Desk::save_ask`]: the Synth tab's copied sounds), with two answers
+//!   and Cancel ([`confirm`], [`confirm_other`]).
 //! - Each job goes to the library's writer
 //!   ([`crate::store::library::LibraryStore`], in the order asked); the item
 //!   a job names (a new one, a copy, a rename) is selected and shown once
@@ -126,6 +129,33 @@ pub struct Prompt {
     pub item: String,
     /// The name as written so far.
     pub text: String,
+    /// What Save asks, as it was when Save was pressed ([`Desk::save_ask`];
+    /// the answer plans the save afresh).
+    pub save: Option<SaveAsk>,
+}
+
+/// What Save asks first where saving reaches other items too
+/// ([`Desk::save_ask`]): the question, and its two answers' words (each
+/// saves; the first takes the edit to the others, the other does not).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SaveAsk {
+    /// The whole question.
+    pub question: String,
+    /// The first answer (`enter`): the others updated too.
+    pub answer: &'static str,
+    /// The other answer (`shift+enter`): this one saved alone.
+    pub other: &'static str,
+}
+
+/// How a Save was answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveAnswer {
+    /// Nothing was asked: it reaches no other item.
+    Unasked,
+    /// The first answer: the other items it reaches updated too.
+    Update,
+    /// The other answer: it saved alone.
+    Alone,
 }
 
 /// Why an action is refused.
@@ -277,6 +307,17 @@ pub(crate) trait Desk {
     fn edits(state: &mut State, name: &str, keep: bool, fx: &mut Vec<Effect>);
     /// The item `name` waited for is written and still selected.
     fn shown(_state: &mut State, _name: &str) {}
+    /// What Save asks first of the item `name`, where saving it reaches
+    /// other items too (none: it is saved at once).
+    fn save_ask(_state: &State, _name: &str) -> Option<SaveAsk> {
+        None
+    }
+    /// The item `name`'s edits saved as [`Desk::save_ask`] asked, answered
+    /// `answer`: the other items it reaches updated too, or left as they
+    /// are.
+    fn save_answered(state: &mut State, name: &str, _answer: SaveAnswer, fx: &mut Vec<Effect>) {
+        Self::edits(state, name, true, fx);
+    }
 }
 
 /// The items `page up` and `page down` step over.
@@ -461,12 +502,26 @@ pub(crate) fn ask<D: Desk>(state: &mut State, ask: Ask, fx: &mut Vec<Effect>) {
                 ask,
                 item: selected.unwrap_or_default(),
                 text,
+                save: None,
             });
         }
         Ok(None) => {
-            if let Some(name) = selected {
-                D::edits(state, &name, ask == Ask::Save, fx);
+            let Some(name) = selected else {
+                return;
+            };
+            let save = (ask == Ask::Save)
+                .then(|| D::save_ask(state, &name))
+                .flatten();
+            if save.is_some() {
+                D::header_mut(state).prompt = Some(Prompt {
+                    ask,
+                    item: name,
+                    text: String::new(),
+                    save,
+                });
+                return;
             }
+            D::edits(state, &name, ask == Ask::Save, fx);
         }
         Err(Refusal::Nothing(why)) => state.info(why),
         Err(Refusal::ReadOnly) => read_only(state, ask),
@@ -527,8 +582,27 @@ pub(crate) fn confirm<D: Desk>(state: &mut State, fx: &mut Vec<Effect>) {
         }
         Ask::Delete => delete::<D>(state, &p.item, fx),
         Ask::AsBuilt => D::as_built(state, &p.item, fx),
-        Ask::Save | Ask::Discard => {}
+        Ask::Save => D::save_answered(state, &p.item, SaveAnswer::Update, fx),
+        Ask::Discard => {}
     }
+}
+
+/// The prompt's other answer, where it has one (Save's, asked first: the
+/// item saved alone, the others it reaches left as they are); the item
+/// gone meanwhile, it closes.
+pub(crate) fn confirm_other<D: Desk>(state: &mut State, fx: &mut Vec<Effect>) {
+    let Some(p) = D::header(state).prompt.clone() else {
+        return;
+    };
+    if p.ask != Ask::Save {
+        return;
+    }
+    D::header_mut(state).prompt = None;
+    if origin::<D>(state, &p.item).is_none() {
+        state.info(format!("{} is no longer in the library", p.item));
+        return;
+    }
+    D::save_answered(state, &p.item, SaveAnswer::Alone, fx);
 }
 
 /// The user's own item `name` deleted, the next one listed selected.
@@ -567,12 +641,13 @@ pub(crate) fn typed<D: Desk>(state: &mut State, c: char) {
     }
 }
 
-/// A key while the prompt is open: `enter` does it, `backspace` takes a
-/// character of the name back, `esc` closes it; whether it was the
-/// prompt's.
+/// A key while the prompt is open: `enter` does it (`shift+enter` its
+/// other answer, where it has one), `backspace` takes a character of the
+/// name back, `esc` closes it; whether it was the prompt's.
 pub(crate) fn key<D: Desk>(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
     match op {
         Op::Accept => confirm::<D>(state, fx),
+        Op::AcceptOther => confirm_other::<D>(state, fx),
         Op::Erase => {
             if let Some(p) = D::header_mut(state).prompt.as_mut() {
                 p.text.pop();

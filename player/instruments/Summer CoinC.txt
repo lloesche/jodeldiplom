@@ -1,4 +1,6 @@
 # A marimba's bar, struck soft.
+layer Summer CoinC
+id bc9f551ab11a77e8793711c524995156
 engine modal
 envelope attack = 0
 envelope decay = 0.4

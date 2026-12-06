@@ -1,5 +1,7 @@
 # A word's pop: a bubble of a cauldron, a sine welling up an octave into
 # its note.
+layer Halloween Pop
+id 0ebd4a705ccd2c4ee5019ecc61fabe9d
 engine analog
 envelope attack = 0
 envelope decay = 0.12

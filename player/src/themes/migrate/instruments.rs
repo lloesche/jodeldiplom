@@ -219,6 +219,11 @@ fn take(
         let map = first.first().is_none_or(|m| m.value != name);
         (name, map)
     };
-    let bytes = Instrument::plain(&name, patch).to_text().into_bytes();
+    // Over a built-in instrument, its layer's id: the same sound, as a
+    // file of it without an id reads.
+    let built = library.as_built(&name);
+    let bytes = Instrument::plain_over(&name, patch, built.as_ref())
+        .to_text()
+        .into_bytes();
     Some((old_name, name, bytes, map))
 }

@@ -1,5 +1,7 @@
 # A shell clicking on another: small, hard and dry, with a scrape of
 # grit.
+layer Summer CoinA
+id f8ec465c2461913030f9b9450f37d206
 engine modal
 envelope attack = 0
 envelope decay = 0.12
