@@ -20,7 +20,7 @@ use crate::core::prep::StoryStand;
 use crate::core::text::{self, clock};
 use crate::core::{
     browser_rows, list_cursor, list_height, readiness, row_entry, Job, ListKind, LyricsFacts,
-    QueueFacts, Readiness, Rhythm, RhythmFacts, Row, Side, State,
+    QueueFacts, Readiness, Rhythm, RhythmFacts, Row, SettledLyrics, Side, State,
 };
 
 /// What the empty queue says, and how to fill it.
@@ -235,7 +235,7 @@ impl Fact {
 /// A fact as a queue row shows it: lit once it is known; the lyrics
 /// `heard` when no trusted source had them and machine learning heard
 /// them from the voice.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
     /// What.
     pub fact: Fact,
@@ -243,6 +243,35 @@ pub struct Status {
     pub lit: bool,
     /// Heard by machine learning.
     pub heard: bool,
+    /// What its icon says under the pointer: for the lyrics, where they
+    /// came from, how their words were timed and how well they fit the
+    /// song ([`lyrics_tip`]), once anything is known of them.
+    pub tip: Option<String>,
+}
+
+/// The id of the lyrics' icon on queue row `index`, which says what is
+/// known of them under the pointer ([`Status::tip`]).
+pub fn lyrics_id(index: usize) -> String {
+    format!("queue-lyrics-{index}")
+}
+
+/// What the lyrics' icon says under the pointer: what is known of them
+/// (`known` while Karaoke has them at hand, else as they were `settled`
+/// for the queue), and the warning with lyrics machine learning `heard`.
+fn lyrics_tip(
+    known: Option<&SongLyrics>,
+    settled: Option<&SettledLyrics>,
+    heard: bool,
+) -> Option<String> {
+    let mut tip = match known.filter(|k| !matches!(k, SongLyrics::Pending)) {
+        Some(known) => known.describe(),
+        None => settled.map(|s| s.said.clone()).filter(|s| !s.is_empty())?,
+    };
+    if heard {
+        tip.push('\n');
+        tip.push_str(crate::core::karaoke::HEARD_WARNING);
+    }
+    Some(tip)
 }
 
 /// A row of the queue.
@@ -484,7 +513,8 @@ fn facts(state: &State, path: &Path) -> Vec<Status> {
         lyrics,
         ..
     } = facts;
-    let lyrics = lyrics.map(|l| l.how);
+    let settled = lyrics;
+    let lyrics = settled.as_ref().map(|l| l.how);
     let known = state.karaoke.lyrics.get(path);
     let heard = lyrics == Some(LyricsFacts::Heard) || known.is_some_and(SongLyrics::heard);
     let lyrics = heard
@@ -494,6 +524,7 @@ fn facts(state: &State, path: &Path) -> Vec<Status> {
         fact,
         lit: lit == Some(true),
         heard: false,
+        tip: None,
     };
     // A job's last icon lights only once it is done (none of its work to
     // come, none under way): all lit, nothing is left for the track.
@@ -513,6 +544,7 @@ fn facts(state: &State, path: &Path) -> Vec<Status> {
                 fact: Fact::Lyrics,
                 lit: lyrics && done(job),
                 heard,
+                tip: lyrics_tip(known, settled.as_ref(), heard),
             }),
             Job::Story => {
                 let made = StoryStand::of(state, path) == StoryStand::Made;

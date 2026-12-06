@@ -204,8 +204,13 @@ stem keys are their mutes.
   open book: lit only once its scenes are drawn and taken apart) lights
   once that step is done and no worker is at it. A song no source
   has lyrics for is heard from its voice once a run, however often the
-  queue is got ready again, and its lyrics icon lights once it is.
+  queue is got ready again, and its lyrics icon lights once it is. Under
+  the pointer the lyrics icon says what is known of the song's lyrics:
+  where they came from, how their words were timed, how well they fit
+  the song (and the warning, for lyrics machine learning heard).
   - `a_queue_rows_icons_are_all_lit_only_when_nothing_is_left_for_it`
+  - `the_queue_lyrics_icon_says_what_is_known_of_them`
+  - `the_queue_lyrics_icon_shows_the_lyrics_on_hover`
   - `the_queue_is_got_ready_ahead_and_its_icons_light_up_in_turn`
   - `a_track_with_no_lyrics_found_is_heard_once_a_run`
 
@@ -587,7 +592,9 @@ really found, as its workers tell it: never a progress they did not tell.
   - `what_the_echo_canceller_learnt_carries_over_to_the_next_output` (output)
   - `the_microphone_is_open_while_karaoke_shows`
   - `the_faders_are_set_on_the_mixer_and_again_on_a_new_one`
-- **K6b.** The microphone's name (`another` where it is silent or did not
+- **K6b.** The microphone's row is the first on the Karaoke tab's card of
+  what it knows (no rows for the songs' lyrics there, no key hint under it,
+  no line of keys at the tab's foot: the help lists them). Its name (`another` where it is silent or did not
   open) opens the microphones' list: under it on the Karaoke tab, over
   the desk under the MIC strip's name while that strip listens, in the
   settings' device list's look. It is listed afresh in the background each
@@ -602,6 +609,8 @@ really found, as its workers tell it: never a progress they did not tell.
   while the microphone is open or did not open (not while it opens); a
   listing that comes after it closed, or a choice of an entry not there,
   changes nothing.
+  - `the_karaoke_panel_starts_with_the_mic_and_lists_no_next_songs`
+  - `the_karaoke_card_starts_with_the_mic`
   - `a_microphone_chosen_from_the_list_is_kept_as_i_keeps_one`
   - `a_microphone_chosen_from_the_list_that_does_not_open_says_why`
   - `a_microphone_gone_since_it_was_listed_says_why_when_chosen`

@@ -4,7 +4,7 @@
 //! seek bar's or a slider's), the spectrum, the icons, the covers, a
 //! list's rows and the tabs; a card's items that take a click and
 //! segmented controls, switches and checks, a value that opens a list
-//! and the list under it, key hints, links, a text
+//! and the list under it, key hints, tips under the pointer, links, a text
 //! field; keeping what the keys are on in view; an area that takes the
 //! pointer over what something else draws; an envelope's curve, a
 //! piano keyboard and a waveform with its beats; a moment's sequencer (its
@@ -36,6 +36,7 @@ pub mod sequencer;
 pub mod spectrum;
 pub mod switch;
 pub mod tabs;
+pub mod tip;
 pub mod track;
 pub mod wave;
 
@@ -58,5 +59,6 @@ pub use rows::list_row;
 pub use spectrum::spectrum;
 pub use switch::{check, switch};
 pub use tabs::{tabs, Tab};
+pub use tip::tip;
 pub use track::track;
 pub use wave::wave;

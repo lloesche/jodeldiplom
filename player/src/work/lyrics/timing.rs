@@ -228,6 +228,7 @@ pub(super) fn time_words(
                 let settled = SettledLyrics {
                     how: LyricsFacts::Untimed,
                     print: SettledLyrics::print(job.text()),
+                    said: crate::core::karaoke::describe_found(&job.text().source, job.text()),
                 };
                 (sinks.done)(&path, settled);
                 continue;

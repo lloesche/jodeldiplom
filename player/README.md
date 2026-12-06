@@ -429,7 +429,9 @@ as soon as the file is decoded), `▥` its stems (separated alongside, on
 the GPU), `♩` its tempo (decided last, from the beats and the stems),
 `¶` its lyrics (looked up and timed alongside, by another worker; a song
 no source has lyrics for is heard from its voice instead, once a run, and
-the icon lights once it is) and `§`, an open book, its karaoke story (its
+the icon lights once it is; under the pointer it says what is known of
+them: where they came from, how their words were timed and how well they
+fit the song) and `§`, an open book, its karaoke story (its
 scenes planned, drawn and taken apart in the background, by the GPU's
 models in turn; the game's backdrop). A step's last icon (the tempo, the
 lyrics, the story) lights only once that step is done, so with every icon
@@ -803,9 +805,12 @@ and a recording there are as in the mode; on other tabs that lane is at
 full again. Without a GPU only songs whose stems are kept have their
 voice turned down on the tab (and there is no Karaoke mode: it needs a
 GPU, below).
-`esc` on the tab does nothing. The tab also shows what was found of the
-lyrics of the song and the next two, and the microphone with a meter of
-the singer. Under it, where the other tabs have the spectrum, is the
+`esc` on the tab does nothing. The tab also shows the microphone, first
+on the card of what it knows, with a meter of the singer and its name
+taking the rest of the row (what was found of a song's lyrics is said
+on its lyrics icon in the queue). No line of keys at its foot: the help
+lists them (`enter` the mode, `↑` `↓` the row, `←` `→` its value, `s` sync,
+`i` the next microphone). Under it, where the other tabs have the spectrum, is the
 playing song's voice (its stem, as on the Transition tab's `vocals` lane) with
 its words on it as they are sung, the playhead a third of the way in, each
 word where it is sung. Its zoom is fixed for each song: the widest at which
@@ -885,7 +890,7 @@ some texts that fit (German heard as English, heavily processed voices).
 The file's own texts (tags, `.lrc`) are heard the same way, for their fit
 and to pin their words (below), but never swapped. The fit is kept with the
 timed lyrics (a `[fit:78]` line, `[fit:64 swapped]` for a text swapped in) and the
-Karaoke tab says it: `fits the song (78 % heard)`, `its first text did not
+song's lyrics icon in the queue says it under the pointer: `fits the song (78 % heard)`, `its first text did not
 fit the song, this one does`, or `may not fit the song (only 31 % heard)`. The result is cached as Enhanced LRC, with where each letter was heard (a `[#:letters ...]` line other players pass over; a song timed before that is timed again once). A word fills in Karaoke mode letter by letter as each is sung, so a held vowel holds the fill. A line is sung from its
 first word to its last as timed. Until a song is timed its first lines
 show, untimed. `cargo run --release -p jodeldiplom --example lyrics_align

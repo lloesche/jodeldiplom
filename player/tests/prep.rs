@@ -555,6 +555,7 @@ fn an_idle_preparation_view_rests() {
             Facts::Lyrics(SettledLyrics {
                 how: LyricsFacts::Timed,
                 print: 1,
+                said: String::new(),
             }),
         ),
         (

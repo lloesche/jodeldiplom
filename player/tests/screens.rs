@@ -2327,3 +2327,49 @@ fn the_controls_come_up_near_the_bottom_over_the_lines_with_a_seek_bar() {
         "{messages:?}"
     );
 }
+
+/// The lyrics' icon on a queue row says what is known of the song's
+/// lyrics while the pointer is over it, and not before.
+#[test]
+fn the_queue_lyrics_icon_shows_the_lyrics_on_hover() {
+    let mut state = common::karaoke_tab();
+    state.preparing.push(jodeldiplom::core::Job::Lyrics);
+    state.side = Side::Queue;
+    let said = "from LRCLIB, words timed (ctc:test); fits the song (81 % heard)";
+    state.karaoke.lyrics.clear();
+    for path in state.queue.paths.clone() {
+        state.facts.entry(path).or_default().lyrics = Some(jodeldiplom::core::SettledLyrics {
+            how: jodeldiplom::core::LyricsFacts::Timed,
+            print: 1,
+            said: said.to_owned(),
+        });
+    }
+    let Some(gui) = window(state) else {
+        return;
+    };
+    let mut sim = simulator(&gui);
+    assert!(sim.find(said).is_err(), "no tip before the pointer comes");
+    let id = jodeldiplom::view::list::lyrics_id(1);
+    let at = sim.find(Id::from(id)).unwrap().bounds().center();
+    sim.point_at(at);
+    sim.simulate([iced::Event::Mouse(mouse::Event::CursorMoved {
+        position: at,
+    })]);
+    assert!(sim.find(said).is_ok(), "the tip under the pointer");
+}
+
+/// The Karaoke tab's card of what is known starts with the microphone:
+/// no Lyrics or Next rows above it, no key hints under it.
+#[test]
+fn the_karaoke_card_starts_with_the_mic() {
+    let Some(gui) = window(common::karaoke_tab()) else {
+        return;
+    };
+    let mut sim = simulator(&gui);
+    for gone in ["Lyrics", "Next", "Undertow", "the next one"] {
+        assert!(sim.find(gone).is_err(), "{gone} on the tab");
+    }
+    let mic = sim.find("Mic").unwrap().bounds();
+    let words = sim.find("Words").unwrap().bounds();
+    assert!(mic.y < words.y, "{mic:?} over {words:?}");
+}

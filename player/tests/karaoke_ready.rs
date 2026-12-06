@@ -331,7 +331,11 @@ fn every_queued_song_is_wanted_for_its_story_once_its_lyrics_are_settled() {
             Action::Ready {
                 path: paths[k].clone(),
                 job: Job::Lyrics,
-                facts: Some(Facts::Lyrics(SettledLyrics { how, print })),
+                facts: Some(Facts::Lyrics(SettledLyrics {
+                    how,
+                    print,
+                    said: String::new(),
+                })),
             },
         )
     };
@@ -425,7 +429,13 @@ fn a_prepared_song_whose_lyrics_are_not_read_in_is_as_they_were_settled() {
             },
         );
     };
-    let settled = |how, print| Some(Facts::Lyrics(SettledLyrics { how, print }));
+    let settled = |how, print| {
+        Some(Facts::Lyrics(SettledLyrics {
+            how,
+            print,
+            said: String::new(),
+        }))
+    };
     let story = |lyrics, fact| Some(Facts::Story { lyrics, fact });
     for k in 0..paths.len() {
         ready(&mut state, k, Job::Rhythm, None);

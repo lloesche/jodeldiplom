@@ -5,11 +5,10 @@
 //! song with the button into the mode and the one into the lyrics editor,
 //! then the controls (the sliders,
 //! the sync's row under the delay; the game's switches) and what is known
-//! (the lyrics of the song and the next two, the microphone and its
-//! meter, its name the value that opens the microphones' list floating
-//! beside it ([`choices::dropdown`]), the echo canceller,
-//! the word timing; a few notes on the mode),
-//! side by side where there is room, the keys at the pane's foot. Under
+//! (the microphone first, its meter and its name the value that opens the
+//! microphones' list floating beside it ([`choices::dropdown`]), the echo
+//! canceller, the word timing; a few notes on the mode),
+//! side by side where there is room. Under
 //! the pane, where the voice's lane goes, what it says while it has
 //! nothing to show ([`voice`]). While a sync shows, its panel over the
 //! window ([`sync`]): only its buttons take a press.
@@ -30,7 +29,6 @@ use iced::{
     Widget as _,
 };
 
-use crate::core::karaoke::HEARD_WARNING;
 use crate::core::keymap::{self, Context, Op};
 use crate::core::Action;
 use crate::gui::look::{self, height, size, space};
@@ -38,9 +36,7 @@ use crate::gui::pointer::{Grab, WheelOn};
 use crate::gui::widgets::{self, choices, Icon};
 use crate::gui::window::Message;
 use crate::view::choices::List;
-use crate::view::karaoke::{
-    track_id, Control, Hint, LyricsRow, Mic, SliderRow, Switch, Tab, EDIT, ENTER, MEASURE,
-};
+use crate::view::karaoke::{track_id, Control, Mic, SliderRow, Switch, Tab, EDIT, ENTER, MEASURE};
 use crate::view::sync::{Dot, Panel, Said, HEARS, SAY, TITLE};
 
 /// The narrowest a column of the tab gets with another beside it.
@@ -57,8 +53,6 @@ const SWITCH: f32 = 104.0;
 const METER: f32 = 96.0;
 /// The microphones' list at least this wide.
 const MIC_LIST: f32 = 320.0;
-/// The line of keys at the pane's foot.
-const KEYS: f32 = 28.0;
 /// The sync's panel's widest.
 const PANEL: f32 = 480.0;
 /// A click's dot on the sync's panel.
@@ -132,7 +126,7 @@ pub fn view<'a>(
         ]
         .boxed()
     };
-    // Cut where the keys' line begins: a short pane shows what fits.
+    // Cut at the pane's foot: a short pane shows what fits.
     let content = container(
         container(column![head, body].spacing(space::L))
             .width(Fill)
@@ -142,27 +136,17 @@ pub fn view<'a>(
     .padding(Padding {
         top,
         right: pad,
-        bottom: PAD + KEYS,
+        bottom: PAD,
         left,
     })
     .width(Fill)
     .height(Fill);
-    let foot = container(hints(&tab.keys))
-        .padding(Padding {
-            left: PAD,
-            bottom: space::S,
-            ..Padding::ZERO
-        })
-        .width(Fill)
-        .height(Fill)
-        .align_y(Alignment::End);
     let mut layers = vec![ground];
     if cover.width > 0.0 {
         let shown = art.unwrap_or_else(|| placeholder(cover.width, cover.height));
         layers.push(pin(shown).x(cover.x).y(cover.y).boxed());
     }
     layers.push(content.boxed());
-    layers.push(foot.boxed());
     iced::widget::Stack::with_children(layers)
         .width(room.width)
         .height(room.height)
@@ -201,8 +185,7 @@ fn head<'a>(tab: &Tab, level: bool) -> Element<'a, Message> {
     }
     .leading(Icon::Lyrics)
     .on_press(Message::Act(Action::Op(Op::LyricsEditor)));
-    // Their keys on them where there is room (the line of keys at the
-    // pane's foot names them too).
+    // Their keys on them where there is room (the help lists them too).
     if level {
         enter = enter.key(keymap::hint(Context::Karaoke, tab.enter.op));
         edit = edit.key(keymap::hint(Context::Karaoke, Op::LyricsEditor));
@@ -394,27 +377,10 @@ fn busy<'a>(turn: f32) -> Element<'a, Message> {
         .into()
 }
 
-/// What is known, on a card: the lyrics of the song and the next two, the
-/// microphone, the echo canceller, the word timing; the notes under it.
+/// What is known, on a card: the microphone on top, the echo canceller,
+/// the word timing; the notes under it.
 fn known<'a>(tab: &Tab, turn: f32) -> Element<'a, Message> {
     let mut rows = Column::<Element<'a, Message>>::new().spacing(space::XS + 2.0);
-    for l in &tab.lyrics {
-        rows = rows.push(lyrics_row(l, turn));
-        if l.heard && l.playing {
-            rows = rows.push(
-                row![
-                    Space::new().width(NAME),
-                    widgets::icon(Icon::Alert).size(14.0).color(look::WARN),
-                    dim(HEARD_WARNING, look::WARN)
-                ]
-                .spacing(space::S)
-                .boxed(),
-            );
-        }
-    }
-    if !tab.lyrics.is_empty() {
-        rows = rows.push(Space::new().height(space::XS).boxed());
-    }
     rows = rows.push(mic(
         &tab.mic,
         tab.mic_opener.as_deref(),
@@ -453,52 +419,6 @@ fn known<'a>(tab: &Tab, turn: f32) -> Element<'a, Message> {
     .spacing(2.0)
     .padding(Padding::from([0.0, space::XS]));
     column![card, notes].spacing(space::M).boxed()
-}
-
-/// A song's lyrics: the song playing first ("Lyrics"), then the next two.
-fn lyrics_row<'a>(l: &LyricsRow, turn: f32) -> Element<'a, Message> {
-    let lead: Element<'a, Message> = if l.looking {
-        busy(turn)
-    } else {
-        widgets::icon(Icon::Lyrics)
-            .size(14.0)
-            .color(if l.what.is_empty() {
-                look::faint_ink()
-            } else if l.heard {
-                look::WARN
-            } else {
-                look::dim_ink()
-            })
-            .into()
-    };
-    let what_tone = if l.heard { look::WARN } else { look::dim_ink() };
-    let mut spans = vec![span::<()>(l.name.clone())
-        .color(look::ink())
-        .font(if l.playing {
-            look::font::label()
-        } else {
-            look::font::body()
-        })];
-    if !l.what.is_empty() {
-        spans.push(span(format!("  {}", l.what)).color(what_tone));
-    }
-    row![
-        name(if l.playing { "Lyrics" } else { "Next" }, look::dim_ink()),
-        lead,
-        rich_text(spans)
-            .size(size::LABEL)
-            .font(look::font::body())
-            .width(Fill)
-    ]
-    .spacing(space::S)
-    .align_y(Alignment::Center)
-    .boxed()
-}
-
-/// `keys` as key caps and what each does, in a line.
-fn hints<'a>(keys: &[Hint]) -> Element<'a, Message> {
-    let pairs: Vec<(String, &str)> = keys.iter().map(|h| (h.keys.clone(), h.what)).collect();
-    widgets::hints(&pairs).height(KEYS).boxed()
 }
 
 /// The microphone: its meter and name, opening, silent or not open; the
@@ -558,8 +478,7 @@ fn mic<'a>(m: &Mic, opener: Option<&str>, list: Option<&List>, turn: f32) -> Ele
                 );
         }
     }
-    // The value takes the rest of the line, shortened at its end; its key
-    // under it.
+    // The value takes the rest of the line, shortened at its end.
     if let Some(value) = opener {
         line = line.push(
             container(choices::dropdown(
@@ -579,13 +498,6 @@ fn mic<'a>(m: &Mic, opener: Option<&str>, list: Option<&List>, turn: f32) -> Ele
     let mut out = Column::<Element<'a, Message>>::new()
         .spacing(space::XS)
         .push(line.boxed());
-    if let Some(key) = m.key() {
-        out = out.push(
-            row![Space::new().width(NAME + space::S), hints(&[key])]
-                .align_y(Alignment::Center)
-                .boxed(),
-        );
-    }
     if let Some(hint) = under {
         out = out.push(
             row![

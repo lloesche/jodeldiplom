@@ -56,8 +56,8 @@ pub use countdown::{
 };
 use countdown::{in_lead, note_heard};
 pub use lyrics::{
-    lyrics_answered, lyrics_of, lyrics_settled, lyrics_wanted, ModelState, SongLyrics,
-    HEARD_WARNING,
+    describe_answer, describe_found, lyrics_answered, lyrics_of, lyrics_settled, lyrics_wanted,
+    ModelState, SongLyrics, HEARD_WARNING,
 };
 pub(crate) use lyrics::{lyrics_arrived, want_lyrics};
 pub use show::Show;

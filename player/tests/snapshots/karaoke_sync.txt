@@ -11,12 +11,8 @@
 [switch on] Game (g): your singing scored line by line against the original
 [switch on] Notes (p): the song's notes run by in the mode, for you to sing on
 [switch off] Keep: your singing is not saved
-[lyrics playing] Morning Light
-[lyrics] Undertow
-[lyrics] Glass Rooms
 [mic] Headset 0 %
 [open] Headset ▾
-[key] i the next one
 [echo] on, once music plays
 [words] not timed: the speech model is not in this build (make puts it there)
 [note] Here and in the mode the voice plays at its level, the rest as it is.
@@ -24,7 +20,6 @@
 [note] The microphone only listens: it is never played; the music stays as it is.
 [note] The music's echo is taken out of what it hears; your voice never is.
 [note] esc in the mode comes back here.
-[keys] say “ta” with each click · esc cancel
 [panel] Sync: how late your voice comes
 [bold] Say “ta” (or clap) with each click.
 [dim] The microphone hears you: this is the delay the scoring sees.

@@ -648,7 +648,6 @@ fn the_sync_panel_shows_the_clicks_and_the_delay_measured() {
             "Say “ta” (or clap) with each click.",
             "2 of 3 heard",
             "[button] Cancel (esc)",
-            "say “ta” with each click · esc cancel",
         ],
     );
     assert!(!text.contains("Keep (enter)"), "nothing to keep yet");
@@ -666,7 +665,6 @@ fn the_sync_panel_shows_the_clicks_and_the_delay_measured() {
             "Your delay: 152 ms",
             "[primary] Keep (enter)",
             "[button] Again (r)",
-            "enter keep · r again · esc cancel",
         ],
     );
     snapshot("karaoke_sync_done", &text);
@@ -1022,6 +1020,7 @@ fn the_queue_is_got_ready_ahead_and_its_icons_light_up_in_turn() {
             facts: Some(Facts::Lyrics(SettledLyrics {
                 how: LyricsFacts::Timed,
                 print: 1,
+                said: String::new(),
             })),
         },
     );
@@ -1035,6 +1034,7 @@ fn the_queue_is_got_ready_ahead_and_its_icons_light_up_in_turn() {
             facts: Some(Facts::Lyrics(SettledLyrics {
                 how: LyricsFacts::NotFound,
                 print: 1,
+                said: String::new(),
             })),
         },
     );
@@ -1071,6 +1071,7 @@ fn a_queue_rows_icons_are_all_lit_only_when_nothing_is_left_for_it() {
         Job::Lyrics => Facts::Lyrics(SettledLyrics {
             how: LyricsFacts::Timed,
             print: 1,
+            said: String::new(),
         }),
         Job::Story => Facts::Story {
             lyrics: 1,
@@ -1291,4 +1292,76 @@ fn setup_screen() {
     let empty = Screen::of(&jodeldiplom::setup::Status::default());
     assert!(empty.steps.is_empty());
     assert_eq!((empty.folded_done, empty.folded_to_come), (0, 0));
+}
+
+/// The Karaoke tab's card of what is known starts with the microphone
+/// (its name the value that opens the list): no rows for the lyrics of
+/// the song or the next two (the queue's lyrics icons say that), no key
+/// under the microphone, no line of keys at the pane's foot.
+#[test]
+fn the_karaoke_panel_starts_with_the_mic_and_lists_no_next_songs() {
+    let mut state = common::karaoke_tab();
+    state.karaoke.mic.name = Some("Headset".into());
+    let tab = view::karaoke::Tab::of(&state).to_string();
+    let lines: Vec<&str> = tab.lines().collect();
+    let switches = lines
+        .iter()
+        .rposition(|l| l.starts_with("[switch"))
+        .unwrap();
+    assert!(lines[switches + 1].starts_with("[mic] Headset"), "{tab}");
+    for gone in ["[lyrics", "[key]", "[keys]", "Undertow", "Glass Rooms"] {
+        assert!(!tab.contains(gone), "{gone} in\n{tab}");
+    }
+}
+
+/// The lyrics' icon on a queue row says what is known of the song's
+/// lyrics: as Karaoke has them while it shows, else as they were settled
+/// for the queue (every song's, whatever the tab): where they came from,
+/// how their words were timed, how well they fit the song; with lyrics
+/// machine learning heard, the warning too. Its other icons say nothing.
+#[test]
+fn the_queue_lyrics_icon_says_what_is_known_of_them() {
+    use jodeldiplom::core::{LyricsFacts, SettledLyrics};
+    use jodeldiplom::view::list::{Body, Fact};
+    let mut state = common::karaoke_tab();
+    state.preparing.push(jodeldiplom::core::Job::Lyrics);
+    state.side = Side::Queue;
+    let tips = |state: &State| -> Vec<Option<String>> {
+        let Body::Queue(q) = Pane::of(state, 960.0).body else {
+            panic!("the queue");
+        };
+        let mut others = q.rows[0].facts.iter().filter(|s| s.fact != Fact::Lyrics);
+        assert!(others.clone().count() > 0 && others.all(|s| s.tip.is_none()));
+        q.rows
+            .iter()
+            .map(|r| {
+                let lyrics = r.facts.iter().find(|s| s.fact == Fact::Lyrics);
+                lyrics.expect("the lyrics' icon").tip.clone()
+            })
+            .collect()
+    };
+    let found = "from LRCLIB, not timed yet".to_owned();
+    assert!(tips(&state).iter().all(|t| t.as_ref() == Some(&found)));
+    // Settled for the queue only (Karaoke has forgotten them).
+    let timed = "from LRCLIB, words timed (ctc:test); fits the song (81 % heard)";
+    let (first, second) = (state.queue.paths[0].clone(), state.queue.paths[1].clone());
+    state.karaoke.lyrics.clear();
+    let settle = |how, said: &str| SettledLyrics {
+        how,
+        print: 1,
+        said: said.to_owned(),
+    };
+    state.facts.entry(first).or_default().lyrics = Some(settle(LyricsFacts::Timed, timed));
+    state.facts.entry(second).or_default().lyrics = Some(settle(
+        LyricsFacts::Heard,
+        "heard from the voice by machine learning (no trusted source), not timed yet",
+    ));
+    let tips = tips(&state);
+    assert_eq!(tips[0].as_deref(), Some(timed));
+    let heard = tips[1].as_deref().unwrap();
+    assert!(
+        heard.ends_with(jodeldiplom::core::karaoke::HEARD_WARNING),
+        "{heard}"
+    );
+    assert!(tips[2..].iter().all(Option::is_none), "{tips:?}");
 }

@@ -74,41 +74,56 @@ impl SongLyrics {
         matches!(self, SongLyrics::Found { lyrics, .. } if matches!(lyrics.source, Source::Transcribed(_)))
     }
 
-    /// In a few words, for the tab.
+    /// In a few words, for the queue's lyrics icon ([`describe_found`]).
     pub fn describe(&self) -> String {
         match self {
             SongLyrics::Pending => "looking…".into(),
-            SongLyrics::Found { lyrics, shown, .. } => {
-                let from = match lyrics.source {
-                    Source::Tag => "from its tags",
-                    Source::Sidecar => "from its .lrc file",
-                    Source::Lrclib => "from LRCLIB",
-                    Source::Transcribed(_) => {
-                        "heard from the voice by machine learning (no trusted source)"
-                    }
-                    Source::Unknown => "found",
-                };
-                let timed = match (&shown.timing.by, shown.timing.detail) {
-                    (Some(by), Detail::Words) => format!("words timed ({})", by.name),
-                    _ => "not timed yet".into(),
-                };
-                // How well the text fit what the recogniser heard.
-                let fit = match shown.timing.fit {
-                    Some(f) if f.swapped => format!(
-                        "; its first text did not fit the song, this one does ({} % heard)",
-                        f.percent
-                    ),
-                    Some(f) if f.fits() => format!("; fits the song ({} % heard)", f.percent),
-                    Some(f) => format!("; may not fit the song (only {} % heard)", f.percent),
-                    None => String::new(),
-                };
-                format!("{from}, {timed}{fit}")
-            }
+            SongLyrics::Found { lyrics, shown, .. } => describe_found(&lyrics.source, shown),
             SongLyrics::Instrumental => "instrumental".into(),
             SongLyrics::NotFound => "none found".into(),
             SongLyrics::Failed(why) => format!("not looked up: {why}"),
         }
     }
+}
+
+/// What a look-up's `answer` is, in a few words: as [`SongLyrics::describe`]
+/// says it once delivered.
+pub fn describe_answer(answer: &Answer) -> String {
+    match answer {
+        Answer::Found { lyrics, timed, .. } => {
+            describe_found(&lyrics.source, timed.as_ref().unwrap_or(lyrics))
+        }
+        Answer::Instrumental => "instrumental".into(),
+        Answer::NotFound => "none found".into(),
+        Answer::Failed(why) => format!("not looked up: {why}"),
+    }
+}
+
+/// Lyrics found from `source`, `shown` as they are: where they came from,
+/// how their words were timed, how well the text fit what the recogniser
+/// heard (`from LRCLIB, words timed (ctc:…); fits the song (81 % heard)`).
+pub fn describe_found(source: &Source, shown: &Lyrics) -> String {
+    let from = match source {
+        Source::Tag => "from its tags",
+        Source::Sidecar => "from its .lrc file",
+        Source::Lrclib => "from LRCLIB",
+        Source::Transcribed(_) => "heard from the voice by machine learning (no trusted source)",
+        Source::Unknown => "found",
+    };
+    let timed = match (&shown.timing.by, shown.timing.detail) {
+        (Some(by), Detail::Words) => format!("words timed ({})", by.name),
+        _ => "not timed yet".into(),
+    };
+    let fit = match shown.timing.fit {
+        Some(f) if f.swapped => format!(
+            "; its first text did not fit the song, this one does ({} % heard)",
+            f.percent
+        ),
+        Some(f) if f.fits() => format!("; fits the song ({} % heard)", f.percent),
+        Some(f) => format!("; may not fit the song (only {} % heard)", f.percent),
+        None => String::new(),
+    };
+    format!("{from}, {timed}{fit}")
 }
 
 /// The songs whose lyrics are wanted: while the tab or the mode shows, the one

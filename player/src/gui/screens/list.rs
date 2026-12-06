@@ -33,8 +33,8 @@ use crate::gui::pointer::Grab;
 use crate::gui::widgets::{self, list_row, Icon, Tab};
 use crate::gui::window::Message;
 use crate::view::list::{
-    queue_hint, Body, Browser, BrowserRow, Fact, FilterLine, Kind, Known, Note, Pane, Place, Queue,
-    QueueRow, QUEUE_EMPTY,
+    lyrics_id, queue_hint, Body, Browser, BrowserRow, Fact, FilterLine, Kind, Known, Note, Pane,
+    Place, Queue, QueueRow, QUEUE_EMPTY,
 };
 
 /// The line at the panel's top saying where the browser is, in points.
@@ -558,7 +558,11 @@ fn queue_row<'a>(state: &State, r: &QueueRow, slot: usize, shown: usize) -> Elem
             (true, false) => Tone::Accent,
             (false, _) => Tone::Faint,
         };
-        facts = facts.push(widgets::icon(icon).size(FACT).color(color).into());
+        let glyph = widgets::icon(icon).size(FACT).color(color);
+        facts = facts.push(match &s.tip {
+            Some(tip) => widgets::tip(container(glyph).id(lyrics_id(r.index)).boxed(), tip.clone()),
+            None => glyph.into(),
+        });
     }
     // What its preparation does, or found just now (with its tick).
     let caption: Element<'a, Message> = match &r.caption {

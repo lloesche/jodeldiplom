@@ -1,12 +1,12 @@
 //! The Karaoke tab's model ([`Tab`]): the song (its title, its artist and
 //! the key it is in), the button into the mode (disabled with why beside
 //! it until the song can be sung), the sliders with the sync's row under the delay, the
-//! game's switches, what is known of the lyrics of the song and the next
-//! two, the microphone (its meter, or why it is not open; the value that
-//! opens the microphones' list, and the list while open), the echo
-//! canceller and the word timing, a few notes on the mode, what the
-//! voice's lane says while it has nothing to show, and the keys for the
-//! pane's foot; while a sync shows, its panel ([`crate::view::sync`]).
+//! game's switches, the microphone (its meter, or why it is not open; the
+//! value that opens the microphones' list, and the list while open), the
+//! echo canceller and the word timing, a few notes on the mode, and what
+//! the voice's lane says while it has nothing to show; while a sync shows,
+//! its panel ([`crate::view::sync`]). What is known of a song's lyrics is
+//! said on its lyrics icon in the queue ([`crate::view::list`]).
 //! The window draws it ([`crate::gui`]'s Karaoke tab) in the main
 //! screen's side pane.
 
@@ -53,12 +53,6 @@ impl Hint {
             what,
         }
     }
-
-    /// The first keys of `ops` on the Karaoke tab ([`keymap::keys`])
-    /// doing `what`.
-    pub fn of(ops: &[Op], what: &'static str) -> Hint {
-        Hint::new(keymap::keys(Context::Karaoke, ops), what)
-    }
 }
 
 impl fmt::Display for Hint {
@@ -69,16 +63,6 @@ impl fmt::Display for Hint {
             write!(f, "{} {}", self.keys, self.what)
         }
     }
-}
-
-/// The tab's keys, while no sync shows (from the keymap).
-fn keys() -> Vec<Hint> {
-    vec![
-        Hint::of(&[Op::KaraokeEnter], "Karaoke mode"),
-        Hint::of(&[Op::Up, Op::Down], "row"),
-        Hint::of(&[Op::SliderDown, Op::SliderUp], "its value"),
-        Hint::of(&[Op::KaraokeSync], "sync"),
-    ]
 }
 
 /// The button into the mode.
@@ -136,23 +120,6 @@ pub struct Switch {
     pub what: &'static str,
 }
 
-/// What is known of a song's lyrics: the song playing first, then the
-/// next [`karaoke::SONGS_AHEAD`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LyricsRow {
-    /// The song.
-    pub name: String,
-    /// What is known (nothing yet: empty).
-    pub what: String,
-    /// Still looked for.
-    pub looking: bool,
-    /// Heard from the voice by machine learning, no trusted source
-    /// having them: said in the warning's colour.
-    pub heard: bool,
-    /// The song playing (or the mode's first).
-    pub playing: bool,
-}
-
 /// The microphone.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Mic {
@@ -177,17 +144,6 @@ pub enum Mic {
     Failed(String),
 }
 
-impl Mic {
-    /// Its key, while it has one: `i` takes the next input.
-    pub fn key(&self) -> Option<Hint> {
-        match self {
-            Mic::Open { .. } => Some(Hint::of(&[Op::MicNext], "the next one")),
-            Mic::Failed(_) => Some(Hint::of(&[Op::MicNext], "another one")),
-            Mic::Opening | Mic::Silent { .. } => None,
-        }
-    }
-}
-
 /// The Karaoke tab as it is now.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tab {
@@ -204,9 +160,6 @@ pub struct Tab {
     pub controls: Vec<Control>,
     /// The game's settings.
     pub switches: Vec<Switch>,
-    /// What is known of the lyrics of the song and the next
-    /// [`karaoke::SONGS_AHEAD`].
-    pub lyrics: Vec<LyricsRow>,
     /// The microphone.
     pub mic: Mic,
     /// What the value that opens the microphones' list says, while it can
@@ -223,8 +176,6 @@ pub struct Tab {
     pub notes: Vec<&'static str>,
     /// What the voice's lane says while it has nothing to show.
     pub voice: Option<&'static str>,
-    /// The keys, for the pane's foot (the sync's while one shows).
-    pub keys: Vec<Hint>,
     /// The sync's panel, while one shows.
     pub sync: Option<Panel>,
 }
@@ -265,7 +216,6 @@ impl Tab {
                 .is_some_and(|l| matches!(l, SongLyrics::Found { .. })),
             controls: controls(state),
             switches: switches(state),
-            lyrics: lyrics(state),
             mic_opener: crate::core::mics::choosable(state).then(|| {
                 match &state.karaoke.mic.name {
                     Some(name) if !state.karaoke.mic.silent => name.clone(),
@@ -287,11 +237,6 @@ impl Tab {
             },
             notes: notes(state),
             voice: super::voice_note(state),
-            keys: if sync.is_some() {
-                sync::keys(state)
-            } else {
-                keys()
-            },
             sync,
         }
     }
@@ -370,27 +315,6 @@ fn switches(state: &State) -> Vec<Switch> {
             },
         },
     ]
-}
-
-/// What is known of the lyrics of the song and the next
-/// [`karaoke::SONGS_AHEAD`].
-fn lyrics(state: &State) -> Vec<LyricsRow> {
-    let Some(first) = karaoke::song_index(state) else {
-        return Vec::new();
-    };
-    (state.queue.paths.iter().enumerate().skip(first))
-        .take(1 + karaoke::SONGS_AHEAD)
-        .map(|(k, path)| {
-            let known = karaoke::lyrics_of(state, k);
-            LyricsRow {
-                name: crate::core::shown_title(state, path),
-                what: known.map(SongLyrics::describe).unwrap_or_default(),
-                looking: matches!(known, Some(SongLyrics::Pending)),
-                heard: known.is_some_and(SongLyrics::heard),
-                playing: k == first,
-            }
-        })
-        .collect()
 }
 
 /// The microphone: which, and how loud the singer is now; or why it is
@@ -501,26 +425,6 @@ impl fmt::Display for Tab {
                 .unwrap_or_default();
             writeln!(f, "[switch {on}] {}{key}: {}", s.label, s.what)?;
         }
-        for l in &self.lyrics {
-            let mut tone = String::from("lyrics");
-            if l.playing {
-                tone.push_str(" playing");
-            }
-            if l.looking {
-                tone.push_str(" looking");
-            }
-            if l.heard {
-                tone.push_str(" heard");
-            }
-            if l.what.is_empty() {
-                writeln!(f, "[{tone}] {}", l.name)?;
-            } else {
-                writeln!(f, "[{tone}] {}: {}", l.name, l.what)?;
-            }
-            if l.heard && l.playing {
-                writeln!(f, "[warn] {}", karaoke::HEARD_WARNING)?;
-            }
-        }
         match &self.mic {
             Mic::Opening => writeln!(f, "[mic] opening…")?,
             Mic::Open { name, level } => writeln!(f, "[mic] {name} {:.0} %", level * 100.0)?,
@@ -535,9 +439,6 @@ impl fmt::Display for Tab {
         if let Some(list) = &self.mics {
             write!(f, "{list}")?;
         }
-        if let Some(key) = self.mic.key() {
-            writeln!(f, "[key] {key}")?;
-        }
         if let Some(echo) = &self.echo {
             writeln!(f, "[echo] {echo}")?;
         }
@@ -548,7 +449,6 @@ impl fmt::Display for Tab {
         if let Some(voice) = self.voice {
             writeln!(f, "[voice] {voice}")?;
         }
-        writeln!(f, "[keys] {}", keys_line(&self.keys))?;
         if let Some(panel) = &self.sync {
             write!(f, "{panel}")?;
         }
@@ -611,9 +511,5 @@ mod tests {
             .collect();
         assert_eq!(rows, ["Voice", "Delay*", "sync", "Key!"]);
         assert!(matches!(&tab.controls[0], Control::Slider(s) if s.dim));
-        assert_eq!(
-            keys_line(&tab.keys),
-            "enter Karaoke mode · ↑ ↓ row · ← → its value · s sync"
-        );
     }
 }

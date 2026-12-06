@@ -77,13 +77,16 @@ pub enum LyricsFacts {
 
 /// A file's lyrics as settled: how, as the queue's icons show it, and
 /// which they are (a fingerprint of them as shown: settled again the same,
-/// the same fingerprint), what the story is made from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// the same fingerprint), what the story is made from; and what the
+/// queue's lyrics icon says of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SettledLyrics {
     /// How.
     pub how: LyricsFacts,
     /// Which: [`SettledLyrics::print`] of them as shown, 0 with none.
     pub print: u64,
+    /// In a few words ([`crate::core::karaoke::describe_answer`]).
+    pub said: String,
 }
 
 impl SettledLyrics {
@@ -99,6 +102,7 @@ impl SettledLyrics {
         SettledLyrics {
             how: LyricsFacts::of(answer),
             print,
+            said: crate::core::karaoke::describe_answer(answer),
         }
     }
 
@@ -198,8 +202,8 @@ impl QueueFacts {
                 self.analysed(&f);
                 Took::Done
             }
-            Facts::Lyrics(f) => match self.lyrics.replace(f) {
-                Some(was) if was.print != f.print => Took::Changed,
+            Facts::Lyrics(f) => match (f.print, self.lyrics.replace(f)) {
+                (print, Some(was)) if was.print != print => Took::Changed,
                 _ => Took::Done,
             },
             Facts::Story { lyrics, .. } if lyrics != self.lyrics_print() => Took::Stale,
@@ -217,7 +221,7 @@ impl QueueFacts {
     /// The fingerprint of the lyrics settled (0: none settled, or none
     /// found), what a story is made of.
     pub fn lyrics_print(&self) -> u64 {
-        self.lyrics.map_or(0, |l| l.print)
+        self.lyrics.as_ref().map_or(0, |l| l.print)
     }
 
     /// What `job` found, forgotten: it is to be done again.

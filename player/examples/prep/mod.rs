@@ -166,6 +166,7 @@ pub fn preparing(state: &State, step: &str) -> State {
         Facts::Lyrics(SettledLyrics {
             how: LyricsFacts::Timed,
             print: 1,
+            said: String::new(),
         }),
     );
     if step == "words" {

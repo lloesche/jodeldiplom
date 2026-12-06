@@ -11,9 +11,6 @@
 [switch on] Game (g): your singing scored line by line against the original
 [switch on] Notes (p): the song's notes run by in the mode, for you to sing on
 [switch off] Keep: your singing is not saved
-[lyrics playing] Morning Light: found, words timed (ctc:test)
-[lyrics] Undertow: found, words timed (ctc:test)
-[lyrics] Glass Rooms
 [mic] opening…
 [words] not timed: the speech model is not in this build (make puts it there)
 [note] Here and in the mode the voice plays at its level, the rest as it is.
@@ -21,7 +18,6 @@
 [note] The microphone only listens: it is never played; the music stays as it is.
 [note] The music's echo is taken out of what it hears; your voice never is.
 [note] esc in the mode comes back here.
-[keys] enter Karaoke mode · ↑ ↓ row · ← → its value · s sync
 [time] 1:23
 [seek] 34 %
 [time] 4:05

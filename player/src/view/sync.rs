@@ -1,7 +1,7 @@
 //! The sync on the Karaoke tab ([`crate::core::sync`]) as the window
 //! shows it: where the delay in force comes from ([`source_text`], said on
-//! the tab's sync row), the keys while a sync shows ([`keys`]), and its
-//! panel over the tab ([`Panel`]): what to do, the clicks as dots lighting
+//! the tab's sync row), and its panel over the tab ([`Panel`]): what to
+//! do, the clicks as dots lighting
 //! up as they play (in the accent once answered), how many were heard,
 //! and at the end the delay measured (or why there is none), with its
 //! buttons.
@@ -12,7 +12,6 @@ use crate::core::keymap::{self, Context, Op};
 use crate::core::sync::{Outcome, CLICKS};
 use crate::core::text::signed_ms;
 use crate::core::State;
-use crate::view::karaoke::Hint;
 
 /// The panel's title.
 pub const TITLE: &str = "Sync: how late your voice comes";
@@ -37,24 +36,6 @@ pub fn source_text(state: &State) -> String {
         None => String::new(),
     };
     format!("{}{corrected}{nudged}", lag.source.name())
-}
-
-/// The keys while a sync shows, for the pane's foot: keep only once there
-/// is a delay to keep, again once it has ended.
-pub fn keys(state: &State) -> Vec<Hint> {
-    let key = |op, what| Hint::new(keymap::hint(Context::Sync, op), what);
-    match state.karaoke.sync.as_ref().and_then(|s| s.outcome.as_ref()) {
-        None => vec![
-            Hint::new("", "say “ta” with each click"),
-            key(Op::Back, "cancel"),
-        ],
-        Some(Outcome::Measured(_)) => vec![
-            key(Op::SyncKeep, "keep"),
-            key(Op::SyncAgain, "again"),
-            key(Op::Back, "cancel"),
-        ],
-        Some(_) => vec![key(Op::SyncAgain, "again"), key(Op::Back, "cancel")],
-    }
 }
 
 /// A click, as its dot shows it.

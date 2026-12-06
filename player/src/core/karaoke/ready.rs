@@ -110,14 +110,17 @@ fn words(state: &State, index: usize, path: &Path) -> Words {
         Some(SongLyrics::Instrumental) => LyricsFacts::Instrumental,
         Some(SongLyrics::Failed(_)) => LyricsFacts::Failed,
         None | Some(SongLyrics::Pending) => {
-            let settled = state.facts.get(path).and_then(|f| f.lyrics);
+            let settled = state
+                .facts
+                .get(path)
+                .and_then(|f| f.lyrics.as_ref().map(|l| l.how));
             // The live list, never the one kept in `state.karaoke`: that
             // is brought up to date only after the action, so an action
             // that enters the mode and starts the song (the palette's
             // enter) would find the song not wanted yet and start it with
             // no lyrics read in.
             match settled {
-                Some(l) if !lyrics_wanted(state).iter().any(|p| p == path) => l.how,
+                Some(how) if !lyrics_wanted(state).iter().any(|p| p == path) => how,
                 _ => return Words::Coming,
             }
         }
