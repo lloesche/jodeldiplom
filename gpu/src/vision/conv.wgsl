@@ -14,7 +14,8 @@
 // column (dy·up + dx)·n/up² + c; a transposed convolution with its stride
 // as its size).
 // Flags: 1 add the bias, 2 add to dst, 4 ReLU on the input, 8 GELU on the
-// output, 16 ReLU on the output.
+// output, 16 ReLU on the output, 32 the padding reflects the edge (row -1
+// reads row 1) instead of zeros, 64 ELU on the output.
 // Tiles of 64 × 64 through k in steps of 16; each invocation keeps 4 rows ×
 // 4 columns in four vectors (`common.wgsl`'s tiles).
 
@@ -46,8 +47,16 @@ fn a_at(at: RowAt, ky: u32, kx: u32, ci: u32, valid: bool) -> f32 {
     if (!at.ok || !valid) {
         return 0.0;
     }
-    let y = at.y0 + i32(ky);
-    let x = at.x0 + i32(kx);
+    var y = at.y0 + i32(ky);
+    var x = at.x0 + i32(kx);
+    if ((p.f8 & 32u) != 0u) {
+        let h = i32(p.f12);
+        let w = i32(p.f11);
+        y = select(y, -y, y < 0);
+        y = select(y, 2 * h - 2 - y, y >= h);
+        x = select(x, -x, x < 0);
+        x = select(x, 2 * w - 2 - x, x >= w);
+    }
     if (y < 0 || x < 0 || y >= i32(p.f12) || x >= i32(p.f11)) {
         return 0.0;
     }
@@ -89,6 +98,9 @@ fn conv_store(r: u32, col: u32, value: f32) {
     }
     if ((p.f8 & 16u) != 0u) {
         v = max(v, 0.0);
+    }
+    if ((p.f8 & 64u) != 0u) {
+        v = select(v, exp_held(min(v, 0.0)) - 1.0, v < 0.0);
     }
     dst[at] = v;
 }

@@ -17,20 +17,25 @@
 //! [`net::Gpu`]) and run in short submissions that give way to the window
 //! ([`crate::pace`]).
 
+pub mod camera;
 pub mod check;
 mod depth;
+pub mod flash3d;
 mod net;
 mod ops;
 pub mod prep;
 #[cfg(test)]
 mod tests;
+pub mod unidepth;
 
-use jodel_tensors::SafeTensors;
+use jodel_tensors::Tensors;
 
 use crate::engine::{Access, Kernels};
 
 pub use depth::{Depth, GpuDepth};
+pub use flash3d::GpuFlash3d;
 pub(crate) use ops::Plan;
+pub use unidepth::GpuUniDepth;
 
 pub(crate) use crate::packer::{Named, Packer};
 
@@ -45,6 +50,8 @@ pub(crate) enum Kernel {
     Table,
     Bmm,
     Softmax,
+    DwConv,
+    MaxPool,
 }
 
 impl Kernels for Kernel {
@@ -57,6 +64,8 @@ impl Kernels for Kernel {
         Kernel::Table,
         Kernel::Bmm,
         Kernel::Softmax,
+        Kernel::DwConv,
+        Kernel::MaxPool,
     ];
     const PARAM_BYTES: u64 = 96;
     /// After the parameters: the second buffer read.
@@ -72,6 +81,8 @@ impl Kernels for Kernel {
             Kernel::Table => "table",
             Kernel::Bmm => "bmm",
             Kernel::Softmax => "softmax",
+            Kernel::DwConv => "dwconv",
+            Kernel::MaxPool => "maxpool",
         }
     }
 }
@@ -91,7 +102,7 @@ pub(crate) fn source() -> String {
 /// A checkpoint's tensors read into the packer by name, laid out as the
 /// vision kernels read them.
 impl Named {
-    pub(crate) fn vector(&mut self, t: &SafeTensors, name: &str, len: usize) -> Result<(), String> {
+    pub(crate) fn vector(&mut self, t: &dyn Tensors, name: &str, len: usize) -> Result<(), String> {
         let v = t.get(name, &[len])?;
         self.put(name, &v);
         Ok(())
@@ -107,7 +118,7 @@ impl Named {
     /// layer scale (`scale`, folded into it).
     pub(crate) fn linear(
         &mut self,
-        t: &SafeTensors,
+        t: &dyn Tensors,
         name: &str,
         (ins, outs): (usize, usize),
         bias: bool,
@@ -139,7 +150,7 @@ impl Named {
     /// A convolution (`name.weight` of `[outs][ins][k][k]`, its bias).
     pub(crate) fn conv(
         &mut self,
-        t: &SafeTensors,
+        t: &dyn Tensors,
         name: &str,
         (ins, outs, k): (usize, usize, usize),
         bias: bool,
@@ -156,7 +167,7 @@ impl Named {
     /// A transposed convolution, its stride its size `s`.
     pub(crate) fn deconv(
         &mut self,
-        t: &SafeTensors,
+        t: &dyn Tensors,
         name: &str,
         ch: usize,
         s: usize,

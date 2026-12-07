@@ -132,9 +132,9 @@ impl std::ops::DerefMut for Weights {
 }
 
 /// PyTorch's bicubic interpolation (A = −0.75, the corners not aligned) of
-/// a `GRID × GRID` table of `C` to `rows × cols`, its scale given as
+/// a `GRID × GRID` table of `c` channels (after a class token's) to `rows × cols`, its scale given as
 /// (n + 0.1) / 37 per side, as DINOv2 resizes its positions.
-fn bicubic_positions(table: &[f32], rows: usize, cols: usize) -> Vec<f32> {
+pub(super) fn bicubic_positions(table: &[f32], c: usize, rows: usize, cols: usize) -> Vec<f32> {
     const A: f32 = -0.75;
     let cc1 = |x: f32| ((A + 2.0) * x - (A + 3.0)) * x * x + 1.0;
     let cc2 = |x: f32| ((A * x - 5.0 * A) * x + 8.0 * A) * x - 4.0 * A;
@@ -152,21 +152,21 @@ fn bicubic_positions(table: &[f32], rows: usize, cols: usize) -> Vec<f32> {
     };
     let (ty, tx) = (taps(rows), taps(cols));
     let at = |v: i64| v.clamp(0, GRID as i64 - 1) as usize;
-    let mut out = vec![0.0f32; rows * cols * C];
+    let mut out = vec![0.0f32; rows * cols * c];
     for (y, (iy, wy)) in ty.iter().enumerate() {
         for (x, (ix, wx)) in tx.iter().enumerate() {
-            for c in 0..C {
+            for ch in 0..c {
                 // Along x for each of four rows, then along y, as PyTorch.
                 let mut sum = 0.0f32;
                 for (a, wa) in wy.iter().enumerate() {
                     let mut row = 0.0f32;
                     for (b, wb) in wx.iter().enumerate() {
                         let p = at(iy - 1 + a as i64) * GRID + at(ix - 1 + b as i64);
-                        row += wb * table[(1 + p) * C + c];
+                        row += wb * table[(1 + p) * c + ch];
                     }
                     sum += wa * row;
                 }
-                out[(y * cols + x) * C + c] = sum;
+                out[(y * cols + x) * c + ch] = sum;
             }
         }
     }
@@ -226,7 +226,7 @@ fn plan(w: &Weights, tail: &mut Packer, width: usize, height: usize) -> (Plan, u
     let (h0, w0) = (height / 14, width / 14);
     let n = 1 + h0 * w0;
     let consts = {
-        let pos = bicubic_positions(&w.pos, h0, w0);
+        let pos = bicubic_positions(&w.pos, C, h0, w0);
         let mut first: Vec<f32> = w.cls.clone();
         for (c, v) in first.iter_mut().enumerate() {
             *v += w.pos[c];

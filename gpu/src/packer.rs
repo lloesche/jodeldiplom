@@ -81,6 +81,8 @@ impl Packer {
 pub(crate) struct Named {
     pub(crate) packer: Packer,
     names: HashMap<String, usize>,
+    /// Every name at 0 ([`Named::stand_in`]).
+    any: bool,
 }
 
 impl Named {
@@ -103,8 +105,19 @@ impl Named {
         self.names.insert(name.to_owned(), at);
     }
 
+    /// A stand-in with every name at 0: to size a plan without its weights.
+    pub(crate) fn stand_in() -> Named {
+        Named {
+            any: true,
+            ..Named::default()
+        }
+    }
+
     /// Where `name` is.
     pub(crate) fn at(&self, name: &str) -> usize {
+        if self.any {
+            return 0;
+        }
         *self.names.get(name).unwrap_or_else(|| panic!("no {name}"))
     }
 

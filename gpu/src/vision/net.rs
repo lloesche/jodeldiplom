@@ -95,7 +95,11 @@ impl Net {
         let weights = guarded(&program.device, || {
             let mut upload = program.upload((base.len() * 4) as u64);
             let w = upload.storage(label, base.len() + tail, true)?;
-            upload.write(&w, 0, &bytes(base))?;
+            // In pieces: a large network's bytes are not held twice.
+            const PIECE: usize = 1 << 24;
+            for (i, piece) in base.chunks(PIECE).enumerate() {
+                upload.write(&w, (i * PIECE * 4) as u64, &bytes(piece))?;
+            }
             upload.finish()?;
             Ok(w)
         })?;

@@ -90,6 +90,18 @@ pub(crate) const ADD: u32 = 2;
 pub(crate) const RELU_IN: u32 = 4;
 pub(crate) const GELU: u32 = 8;
 pub(crate) const RELU: u32 = 16;
+/// The padding reflects the edge (a padding of one only).
+pub(crate) const REFLECT: u32 = 32;
+pub(crate) const ELU: u32 = 64;
+
+/// How a copy lands ([`Plan::copy_as`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Land {
+    Set,
+    Add,
+    /// The larger of what is there and what comes.
+    Max,
+}
 
 /// Where a token's 2-D rotary position comes from ([`Plan::rope`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -344,20 +356,26 @@ impl Plan {
         to: (usize, usize, [usize; 3]),
         add: bool,
     ) {
+        let land = if add { Land::Add } else { Land::Set };
+        self.copy_as(n, from, to, land);
+    }
+
+    /// A strided copy as [`Plan::copy`], landing as `land` says.
+    pub(crate) fn copy_as(
+        &mut self,
+        n: [usize; 4],
+        from: (usize, usize, [usize; 3]),
+        to: (usize, usize, [usize; 3]),
+        land: Land,
+    ) {
+        let mode = match land {
+            Land::Set => 0,
+            Land::Add => 1,
+            Land::Max => 2,
+        };
         let p = params(&[
-            n[0],
-            n[1],
-            n[2],
-            n[3],
-            from.1,
-            from.2[0],
-            from.2[1],
-            from.2[2],
-            to.1,
-            to.2[0],
-            to.2[1],
-            to.2[2],
-            usize::from(add),
+            n[0], n[1], n[2], n[3], from.1, from.2[0], from.2[1], from.2[2], to.1, to.2[0],
+            to.2[1], to.2[2], mode,
         ]);
         self.push(
             Kernel::Copy,
@@ -371,12 +389,52 @@ impl Plan {
 
     /// `out` (+)= `x`, image to image (the same shape).
     pub(crate) fn copy_img(&mut self, x: Img, out: Img, add: bool) {
+        let land = if add { Land::Add } else { Land::Set };
+        self.land_img(x, out, land);
+    }
+
+    /// `x` onto `out` (the same shape) as `land` says.
+    pub(crate) fn land_img(&mut self, x: Img, out: Img, land: Land) {
         assert_eq!((x.pixels(), x.c), (out.pixels(), out.c));
-        self.copy(
+        self.copy_as(
             [1, 1, x.pixels(), x.c],
             (x.buf, x.off, [0, 0, x.ld]),
             (out.buf, out.off, [0, 0, out.ld]),
-            add,
+            land,
+        );
+    }
+
+    /// `out` = `x` (its channels side by side) through a depthwise `k × k`
+    /// convolution (weights `[(ky·k + kx)][c]` at `w`, its bias at `b`),
+    /// zero padded to keep its size.
+    pub(crate) fn dwconv(&mut self, x: Img, (w, b, k): (usize, usize, usize), out: Img) {
+        assert_eq!((x.ld, out.ld), (x.c, out.c), "channels side by side");
+        assert_eq!((x.views, x.h, x.w, x.c), (out.views, out.h, out.w, out.c));
+        let p = params(&[x.views, x.c, x.h, x.w, k, x.off, w, b, out.off]);
+        self.push(
+            Kernel::DwConv,
+            x.buf,
+            SPARE,
+            out.buf,
+            p,
+            spread(x.pixels() * x.c),
+        );
+    }
+
+    /// `out` = the largest of each 3 × 3 of `x`, stride 2, padding 1.
+    pub(crate) fn maxpool(&mut self, x: Img, out: Img) {
+        assert_eq!((x.views, x.c), (out.views, out.c));
+        assert_eq!((out.h, out.w), ((x.h - 1) / 2 + 1, (x.w - 1) / 2 + 1));
+        let p = params(&[
+            x.views, x.c, x.h, x.w, out.h, out.w, x.off, out.off, x.ld, out.ld,
+        ]);
+        self.push(
+            Kernel::MaxPool,
+            x.buf,
+            SPARE,
+            out.buf,
+            p,
+            spread(out.pixels() * out.c),
         );
     }
 
@@ -509,5 +567,50 @@ impl Plan {
             );
             q0 += qs;
         }
+    }
+
+    /// Attention within each token, across its heads (each of `d`): a
+    /// token's `heads` queries against its own `heads` keys, an
+    /// `heads × heads` softmax, then its values; `tokens` of them, one
+    /// batch each, the scores scaled by 1/√d.
+    pub(crate) fn attend_heads(&mut self, a: &Attend) {
+        assert_eq!(a.nq, a.nk, "a token's own heads");
+        let (tokens, h, d) = (a.nq, a.heads, a.d);
+        let len = tokens * h * h;
+        let scores = match self.scores {
+            Some(buf) => buf,
+            None => {
+                let buf = self.buffer(len);
+                self.scores = Some(buf);
+                buf
+            }
+        };
+        self.grow(scores, len);
+        self.bmm(
+            (h, h, d),
+            tokens,
+            (a.q.buf, a.q.off, [a.q.ld, d]),
+            (a.k.buf, a.k.off, [a.k.ld, 1, d]),
+            (scores, 0, [h * h, h]),
+            a.scale,
+        );
+        let rows = tokens * h;
+        let x = rows.clamp(1, 65_535);
+        self.push(
+            Kernel::Softmax,
+            SPARE,
+            SPARE,
+            scores,
+            params(&[rows, h, 0]),
+            [x as u32, rows.div_ceil(x) as u32, 1],
+        );
+        self.bmm(
+            (h, d, h),
+            tokens,
+            (scores, 0, [h * h, h]),
+            (a.v.buf, a.v.off, [a.v.ld, d, 1]),
+            (a.out.buf, a.out.off, [a.out.ld, d]),
+            1.0,
+        );
     }
 }

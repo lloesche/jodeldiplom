@@ -7,7 +7,8 @@
 //! holds them ([`gguf`], the story's language model's); either file's
 //! bytes, mapped from it while it is read ([`Bytes`]); byte-pair encoding
 //! over a vocabulary's ids ([`bpe`], the story's tokenisers'); half floats
-//! ([`half`]); a small JSON reader ([`json`]); and what the CPU kernels
+//! ([`half`]); a small JSON reader ([`json`]); a PyTorch checkpoint's
+//! tensors as `torch.save` writes them ([`torch`]); and what the CPU kernels
 //! share ([`kernels`], [`fast!`]).
 //!
 //! A `.safetensors` file is an 8-byte length, a JSON header naming each
@@ -19,6 +20,7 @@ pub mod gguf;
 pub mod half;
 pub mod json;
 pub mod kernels;
+pub mod torch;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -26,6 +28,7 @@ use std::path::Path;
 pub use bytes::Bytes;
 use half::{bf16_to_f32, f16_to_f32};
 use json::Json;
+pub use torch::TorchFile;
 
 /// How a tensor's values are stored.
 #[derive(Clone, Debug, PartialEq, Eq)]

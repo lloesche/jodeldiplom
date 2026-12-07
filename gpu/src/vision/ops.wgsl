@@ -83,9 +83,10 @@ fn resize(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups
     dst[p.f7 + (view * per + oy * p.f5 + ox) * p.f9 + c] = v;
 }
 
-// ---- A strided copy: dst[d_off + i0·d0 + i1·d1 + i2·d2 + i3] (+)=
-// src[s_off + i0·s0 + i1·s1 + i2·s2 + i3]. f0..f3 the counts (n3 innermost),
-// f4 s_off, f5..f7 s0..s2, f8 d_off, f9..f11 d0..d2, f12 add.
+// ---- A strided copy: dst[d_off + i0·d0 + i1·d1 + i2·d2 + i3] =, += or
+// max= src[s_off + i0·s0 + i1·s1 + i2·s2 + i3]. f0..f3 the counts (n3
+// innermost), f4 s_off, f5..f7 s0..s2, f8 d_off, f9..f11 d0..d2, f12 the
+// mode (0 set, 1 add, 2 the larger of the two).
 @compute @workgroup_size(256)
 fn copy(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     let i = linear_id(gid, groups);
@@ -100,11 +101,84 @@ fn copy(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
     let i0 = r1 / p.f1;
     let v = src[p.f4 + i0 * p.f5 + i1 * p.f6 + i2 * p.f7 + i3];
     let at = p.f8 + i0 * p.f9 + i1 * p.f10 + i2 * p.f11 + i3;
-    if (p.f12 != 0u) {
+    if (p.f12 == 1u) {
         dst[at] += v;
+    } else if (p.f12 == 2u) {
+        dst[at] = max(dst[at], v);
     } else {
         dst[at] = v;
     }
+}
+
+// ---- A depthwise convolution: each channel by its own k × k weights
+// (aux[w_off + (ky·k + kx)·C + c]) plus its bias, stride 1, zero padding
+// (k - 1) / 2. f0 views, f1 C, f2 h, f3 w, f4 k, f5 src_off, f6 w_off, f7
+// b_off, f8 dst_off; both images' channels side by side.
+@compute @workgroup_size(256)
+fn dwconv(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = linear_id(gid, groups);
+    let c_n = p.f1;
+    let per = p.f2 * p.f3;
+    if (i >= p.f0 * per * c_n) {
+        return;
+    }
+    let c = i % c_n;
+    let pix = i / c_n;
+    let view = pix / per;
+    let y = i32((pix % per) / p.f3);
+    let x = i32(pix % p.f3);
+    let k = p.f4;
+    let half = i32(k / 2u);
+    var sum = aux[p.f7 + c];
+    for (var ky = 0u; ky < k; ky++) {
+        let yy = y + i32(ky) - half;
+        if (yy < 0 || yy >= i32(p.f2)) {
+            continue;
+        }
+        for (var kx = 0u; kx < k; kx++) {
+            let xx = x + i32(kx) - half;
+            if (xx < 0 || xx >= i32(p.f3)) {
+                continue;
+            }
+            let at = ((view * p.f2 + u32(yy)) * p.f3 + u32(xx)) * c_n + c;
+            sum += src[p.f5 + at] * aux[p.f6 + (ky * k + kx) * c_n + c];
+        }
+    }
+    dst[p.f8 + i] = sum;
+}
+
+// ---- Max pooling over 3 × 3, stride 2, padding 1 (the padding never the
+// largest). f0 views, f1 C, f2 in_h, f3 in_w, f4 out_h, f5 out_w, f6
+// src_off, f7 dst_off, f8 src pixel stride, f9 dst pixel stride.
+@compute @workgroup_size(256)
+fn maxpool(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = linear_id(gid, groups);
+    let c_n = p.f1;
+    let per = p.f4 * p.f5;
+    if (i >= p.f0 * per * c_n) {
+        return;
+    }
+    let c = i % c_n;
+    let pix = i / c_n;
+    let view = pix / per;
+    let oy = i32((pix % per) / p.f5);
+    let ox = i32(pix % p.f5);
+    var best = -3.0e38;
+    for (var dy = 0; dy < 3; dy++) {
+        let y = oy * 2 + dy - 1;
+        if (y < 0 || y >= i32(p.f2)) {
+            continue;
+        }
+        for (var dx = 0; dx < 3; dx++) {
+            let x = ox * 2 + dx - 1;
+            if (x < 0 || x >= i32(p.f3)) {
+                continue;
+            }
+            let at = (view * p.f2 + u32(y)) * p.f3 + u32(x);
+            best = max(best, src[p.f6 + at * p.f8 + c]);
+        }
+    }
+    dst[p.f7 + (view * per + u32(oy) * p.f5 + u32(ox)) * p.f9 + c] = best;
 }
 
 // ---- 2-D rotary positions on the queries and keys of a qkv buffer, in
