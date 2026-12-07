@@ -313,8 +313,8 @@ the downloads, put the `models` folder beside the executable.
 
 ## Screen
 One list pane with **Browser / Queue / Transition / Karaoke / Mixer /
-Synth / Sequencer / Themes / Shader** tabs on its top edge (click one or
-press `tab`, which goes round all nine in that order, `shift+tab` the other way round; the queue's tab
+Synth / Sequencer / Themes / Shader / Story** tabs on its top edge (click one or
+press `tab`, which goes round all ten in that order, `shift+tab` the other way round; the queue's tab
 carries its length); the browser shows where it
 is above its rows, and the filter line at their foot. The command
 palette (`:`) opens over everything, the window dimmed under it: a click
@@ -1726,7 +1726,7 @@ holding HE-AAC is listed with `?` and the reason (only AAC-LC plays).
 
 ### The Mixer tab
 
-The Mixer tab (`tab` to it, the fifth of the nine) shows the mixer as a desk,
+The Mixer tab (`tab` to it, the fifth of the ten) shows the mixer as a desk,
 the whole width: a channel strip for the player, a narrower one for each
 of its stems beside it (DRUMS, BASS, VOCALS, OTHER), one for the preview,
 one for the karaoke game's sound effects (EFFECTS, where the window is
@@ -2116,7 +2116,7 @@ it.
 
 ### The Shader tab
 
-The Shader tab (`tab` to it, after the Themes tab, the last of the nine)
+The Shader tab (`tab` to it, after the Themes tab, the ninth of the ten)
 is a workbench for Karaoke mode's looks ([`jodel-looks`](../looks),
 `docs/looks.md`). On the right the playing song's pictures are drawn
 (its story's scenes as Karaoke mode draws them, whether the game is on
@@ -2159,6 +2159,37 @@ A keep that cannot be written is said and stays an edit.
 | `U` | discard the look's edits not kept |
 | `del` | a preset as built, or your own look deleted (asked first: `enter` does it, `esc` leaves it) |
 | `ctrl+z`, `ctrl+shift+z` (`ctrl+y`) | undo the tab's last change (the look selected), redo it (`cmd` on a Mac) |
+### The Story tab
+
+The Story tab (`tab` to it, after the Shader tab, the last of the ten) is
+a workbench for the karaoke's generated stories. It shows the song the
+queue is about, or another queued song whose story is made (`pgup`
+`pgdn`), and only reads its files. On the left its scenes as a strip of
+thumbnails, the first at the top: a click (or `↑` `↓`) selects one. On
+the right, above, the scene's span, the lyric lines it covers, the story
+model's prompt for it and the picture's prompt as FLUX.2 klein was given
+it. Below, its views as tabs: the FLUX.2 klein picture, its depth (as the
+backdrop's parallax reads it), then each maker's Gaussians (Flash3D,
+SHARP: a maker added is a tab more). A maker's view is the karaoke
+backdrop's own scene drawing with its camera in your hands: drag to turn
+it about the scene's middle depth, right-drag to move it across, the
+wheel to move it in and out, `0` for the picture's own camera, `-` `=`
+for the sway's fullest (±2°, the most the game turns). It is never held
+to the sway's range; under the viewer the turn shows in sway units, green
+within it. `h` shows the Gaussians' holes in magenta, `g` Flash3D's
+Gaussians as kept (before the surface is made finer); the viewer says how
+many Gaussians there are, how long they took to read and the time
+between frames.
+
+| Key | Story tab |
+|---|---|
+| `↑` `↓`, `home` `end` | the scene above, below; the first, the last |
+| `pgup` `pgdn` | the queued song before, after whose story is made |
+| `[` `]` | the view before, after (picture, depth, each maker's Gaussians) |
+| `0` | the viewer's camera back at the picture's own |
+| `-` `=` | the camera at the sway's fullest, left or right |
+| `h` | the Gaussians' holes shown in magenta |
+| `g` | Flash3D's Gaussians as kept, or as the backdrop draws them |
 
 ## Code
 
@@ -2188,6 +2219,7 @@ A keep that cannot be written is said and stays an edit.
 | `themes` | the themes as data (`docs/themes.md`): a folder a theme, the built-in ones embedded from `player/themes/` and the user's in `themes/` in the data folder over them a file at a time, each on its base; its two tables read through the layers (`themes::table`): `themes::events` the jingle each event plays, `themes::swaps` the instruments it swaps; `themes::catalog` every theme with its tables and the libraries' lists as the tabs list them; `themes::migrate` the older layouts taken in once (`core::themes_tab` the Themes tab, `view::themes` its model, `gui::screens::themes` its widgets) |
 | `library` | a library of named things the user makes on top of the built-in ones, one set of rules for both (`library::Collection` read, `library::Library` written whole or not at all, `library::Shelf` as the window lists it): `instruments` (built in from `player/instruments/`, each one to eight layers, every one a patch as the synth writes it as text, in one file) and `jingle` (built in from `player/jingles/`); the writes and the themes' tables on one thread in `store::library`; `core::book` each as edited and kept; `core::header` the Synth and Sequencer tabs' header (New, Save, Save as, As built, Discard edits, Rename, Delete), one flow for both; `core::history` undo and redo, one history with a timeline per tab, each edit noted where the books keep it (the queue's where every change to it passes, `core::queue::edit`, and put back by an arrangement the engine answers, `core::queue::undo`; the lyrics editor's where every change of a song's lyrics passes, `core::lyric_edit`, and put back by the editor on that song) |
 | `store::looks` | the looks kept on the Shader tab (`looks/` in the data folder), a JSON file each (`core::shader_tab` the tab, `gui::screens::shader` its widgets, `gui::backdrop::song_look` the look over the backdrop on the GPU) |
+| `work::story::inspect` | a song's story read whole for the Story tab, only read: each scene's span, lines and prompts, its picture, depth and Gaussians (`core::story_tab` the tab, `gui::screens::story` its widgets, `gui::backdrop::viewer` its viewer, the backdrop's scene drawing with the tab's camera) |
 | `store::stems` | the tracks' stems kept (`stems.bin` in the song's folder): their files, the store the engine reads them from, pruning to 30 GB |
 | `gui` | the window, an iced application (`gui::window`); every screen but Karaoke mode in iced's widgets (`gui::screens`, the main screen laid out from the measures in `gui::metrics`; the Mixer tab `gui::mixer`; the covers `gui::widgets::cover`, the lanes `gui::lanes`); Karaoke mode in the window's own widgets too (`gui::screens::karaoke::mode`), its stage a widget of its own on the GPU (`gui::stage_view`, `gui::present`, `gui::stage`, `gui::stage::gpu`, a pipeline a group of shapes, `gui::stage::shapes` the shapes of its shader; what keeps it fast, held by tests, in PERFORMANCE.md) and its effects (`gui::fx`: an effect a module, registered by one line, its strength eased from the singing and moved by the music on a board, drawing at its points of the stage, its shaders held to its maths) |
 | `tiers` | the phrase tiers, one table: a row a tier, all it takes and shows (its bars, colours, glow, sounds, sticker and the effects it lists) |

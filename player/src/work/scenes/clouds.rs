@@ -57,6 +57,9 @@ impl Shared {
 pub struct Clouds {
     /// Whose Gaussians: Flash3D's, or SHARP's.
     maker: Maker,
+    /// Whether they are read as the backdrop draws them ([`as_drawn`]),
+    /// else as kept.
+    drawn: bool,
     sources: Vec<(PathBuf, String)>,
     shared: Arc<Shared>,
 }
@@ -78,7 +81,7 @@ impl Default for Clouds {
 
 impl PartialEq for Clouds {
     fn eq(&self, other: &Clouds) -> bool {
-        self.maker == other.maker && self.sources == other.sources
+        self.maker == other.maker && self.drawn == other.drawn && self.sources == other.sources
     }
 }
 
@@ -100,6 +103,18 @@ impl Clouds {
     pub fn of_maker(maker: Maker, sources: Vec<(PathBuf, String)>) -> Clouds {
         Clouds {
             maker,
+            drawn: true,
+            sources,
+            shared: Arc::default(),
+        }
+    }
+
+    /// [`Clouds::of_maker`], read as kept: Flash3D's surface not made finer
+    /// (the Story tab's look at them before that step).
+    pub fn as_kept(maker: Maker, sources: Vec<(PathBuf, String)>) -> Clouds {
+        Clouds {
+            maker,
+            drawn: false,
             sources,
             shared: Arc::default(),
         }
@@ -117,7 +132,7 @@ impl Clouds {
             state.read = None;
         }
         if !state.running && wanted.is_some_and(|i| i < self.sources.len()) {
-            let (maker, sources) = (self.maker, self.sources.clone());
+            let (maker, sources) = ((self.maker, self.drawn), self.sources.clone());
             let shared = Arc::clone(&self.shared);
             let started = std::thread::Builder::new()
                 .name("story gaussians".into())
@@ -163,9 +178,9 @@ impl Clouds {
     }
 }
 
-/// The story's thread: the scene asked for read where it is not, until the
-/// story is gone.
-fn work(shared: &Shared, maker: Maker, sources: &[(PathBuf, String)]) {
+/// The story's thread: the scene asked for read where it is not (as the
+/// backdrop draws it, or as kept), until the story is gone.
+fn work(shared: &Shared, (maker, drawn): (Maker, bool), sources: &[(PathBuf, String)]) {
     loop {
         let index = {
             let state = shared.state();
@@ -184,7 +199,14 @@ fn work(shared: &Shared, maker: Maker, sources: &[(PathBuf, String)]) {
             continue;
         };
         let read = (maker.kept(picture, hash))
-            .and_then(|s| cloud(&as_drawn(maker, s, picture)))
+            .map(|s| {
+                if drawn {
+                    as_drawn(maker, s, picture)
+                } else {
+                    s
+                }
+            })
+            .and_then(|s| cloud(&s))
             .map(Arc::new);
         let mut state = shared.state();
         if let Some(index) = index.filter(|&i| state.wanted == Some(i)) {

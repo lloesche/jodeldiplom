@@ -2185,6 +2185,42 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_look_forgotten_is_gone_and_the_others_stay` (`store::looks`)
   - `distinct_looks_are_kept_in_distinct_files` (`store::looks`)
 
+## Story
+
+- **ST1.** The Story tab is the tenth tab, after the Shader tab (`tab`
+  goes round to it). It is about the song the queue is about (the one
+  held, playing, current or selected), or another queued song whose
+  story is made (`pgup` `pgdn` go round those). It only reads the song's
+  files: its story is read whole once as the tab shows it (again once
+  its story is made); a story not made yet, or a song not known, says
+  why. On the left its scenes as thumbnails, the first at the top
+  (`↑` `↓` `home` `end`, or a click); on the right the scene selected's
+  span, the lyric lines it covers (from its first line to the next
+  scene's), the story model's prompt for it and the picture's prompt as
+  FLUX.2 klein was given it; under them its views as tabs, one each for
+  the picture, its depth and every maker's Gaussians (a maker added is a
+  tab more; `[` `]` go round them).
+  - `the_story_tab_is_last_in_the_cycle_and_its_views_follow_the_makers`
+  - `its_keys_step_scenes_and_views_and_set_the_camera`
+  - `the_songs_story_is_read_once_again_once_made_and_only_its_own_shown`
+  - `page_keys_go_through_the_songs_whose_story_is_made`
+  - `each_scene_covers_its_lines_and_says_its_prompts` (`work::story::inspect`)
+  - `a_real_story_is_read_whole` (with `JODEL_STORY_SONG`)
+- **ST2.** A maker's view is the karaoke backdrop's scene drawing (the
+  same passes, the Gaussians read as the backdrop reads them, the picture
+  until they are on the GPU), its camera the tab's instead of the Ken
+  Burns and the sway: at rest the picture's own, the picture filling the
+  viewer. The main button's drag turns it about the scene's middle depth
+  (across the viewer 30°, down it 20°), the secondary's moves it across,
+  the wheel moves it in and out; `0` puts it back, `-` `=` set it at the
+  sway's fullest (±2°). It is never held to the sway's range: under the
+  viewer it says the turn in sway units (±1 the sway's fullest), green
+  within what the game shows. `h` shows where the Gaussians leave a hole
+  in magenta; `g` shows Flash3D's as kept, before the surface is made
+  finer. It says how many Gaussians, how long they took to read and the
+  time between frames.
+  - `drags_turn_and_move_the_camera_and_the_wheel_moves_it_in_unheld`
+  - `the_free_camera_at_rest_is_the_pictures_own` (`gui::backdrop::splats`)
 ## Undo
 
 - **Z1.** One history for the player, a timeline per tab: each tab's

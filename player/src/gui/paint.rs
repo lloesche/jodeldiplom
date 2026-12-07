@@ -124,7 +124,7 @@ pub enum Showing {
     /// playhead while it does (the Karaoke tab's voice lane). Background
     /// GPU work gives way strictly there ([`jodel_gpu::pace::Tick::strict`]).
     Game,
-    /// The Shader tab's picture.
+    /// The Shader tab's picture, or the Story tab's viewer.
     Shader,
     /// Anything else (the queue, the prep view, the browser, the Mixer
     /// tab, the lyrics editor).
@@ -241,7 +241,7 @@ fn showing(app: &App) -> Showing {
     let transition = state.screen == Screen::Main && state.side == Side::Transition;
     if crate::core::karaoke::in_mode(state) || app.layer_moves() || (transition && playing) {
         Showing::Game
-    } else if crate::core::shader_tab::shows(state) {
+    } else if crate::core::shader_tab::shows(state) || crate::core::story_tab::viewer_shows(state) {
         Showing::Shader
     } else {
         Showing::Other
@@ -495,10 +495,12 @@ impl Paint {
             app.dispatch(Action::Fit(fit));
         }
         self.spectrum = app.spectrum();
-        // The Shader tab's picture: the mode's stage at the widget's size
-        // (half the window's before it is first drawn).
+        // The Shader tab's picture and the Story tab's viewer: the mode's
+        // stage at the widget's size (half the window's before it is first
+        // drawn).
         let tab = crate::core::shader_tab::shows(&app.state);
-        let size = if tab {
+        let viewer = crate::core::story_tab::viewer_shows(&app.state);
+        let size = if tab || viewer {
             (stage.drawn_size()).unwrap_or((place.size.0 / 2, place.size.1 / 2))
         } else {
             place.size
@@ -512,6 +514,11 @@ impl Paint {
                 ));
             }
         }
+        if let Some(r) = self.backdrop.viewer_readout() {
+            app.dispatch(Action::Story(crate::core::story_tab::StoryAction::Readout(
+                r,
+            )));
+        }
         self.last_backdrop = backdrop.is_some().then_some(drawing);
         let spots =
             super::screens::lane_spots(&app.state, place.points, place.scale, metrics, heard);
@@ -523,7 +530,12 @@ impl Paint {
             } else {
                 super::screens::karaoke::mode::bar_share(height)
             };
-            let picture = crate::view::karaoke::picture(&app.state, bar, heard);
+            // The viewer shows the scene alone: no lyrics, nothing sung.
+            let picture = if viewer {
+                crate::view::karaoke::KaraokePicture::blank()
+            } else {
+                crate::view::karaoke::picture(&app.state, bar, heard)
+            };
             // The result screen tinted by the palette of the story's scene
             // showing.
             let tint = Tint::of(backdrop.as_ref().map_or(&[][..], BackdropFrame::palette));

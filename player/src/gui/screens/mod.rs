@@ -8,7 +8,7 @@
 //! or the queue, [`list`]; the Transition tab, [`transition`]; the
 //! Karaoke tab, [`karaoke`]; the Mixer tab, [`super::mixer`]; the Synth
 //! tab, [`synth`]; the Sequencer tab, [`sequencer`]; the Themes tab,
-//! [`themes`]; the Shader tab, [`shader`]; the Synth and Sequencer tabs'
+//! [`themes`]; the Shader tab, [`shader`]; the Story tab, [`story`]; the Synth and Sequencer tabs'
 //! headers, [`header`]) with the
 //! right column beside it (the cover and the text under it, [`right`];
 //! the queue's selected song's preparation while it is got ready,
@@ -55,6 +55,7 @@ pub mod sequencer;
 pub mod settings;
 pub mod setup;
 pub mod shader;
+pub mod story;
 pub mod synth;
 pub mod themes;
 pub mod transition;
@@ -240,6 +241,7 @@ fn pane<'a>(
         (Side::Sequencer, _) => sequencer::view(state, size),
         (Side::Themes, _) => themes::view(state, size),
         (Side::Shader, _) => shader::view(state, size, parts.stage),
+        (Side::Story, _) => story::view(state, size, parts.stage),
         _ => list::view(state, size.width),
     }
 }

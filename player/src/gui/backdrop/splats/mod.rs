@@ -295,5 +295,66 @@ pub fn shot(plan: &Plan, cam: &Camera, (extent, window): ([f32; 2], (u32, u32)),
     }
 }
 
+/// A camera moved by hand (the Story tab's viewer): turned `yaw` and
+/// tipped `pitch` (radians: to its right, from above) about the point at
+/// the middle depth ahead, `dolly` in (a share of the way there), moved
+/// across so the scene moves `pan` on screen (shares of the picture at the
+/// middle depth).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Free {
+    /// The turn, radians.
+    pub yaw: f32,
+    /// The tip, radians.
+    pub pitch: f32,
+    /// The move across, shares of the picture.
+    pub pan: [f32; 2],
+    /// The move in, a share of the way to the middle depth.
+    pub dolly: f32,
+}
+
+/// `cloud`'s camera at `free`, the window of `window` pixels seeing
+/// `extent` of the picture: at rest the picture's own camera framing the
+/// picture as it fills the window (zoom 1, nothing moved).
+pub fn free_shot(
+    cloud: &Cloud,
+    free: Free,
+    (extent, window): ([f32; 2], (u32, u32)),
+) -> SplatCamera {
+    let (sy, cy) = free.yaw.sin_cos();
+    let (sp, cp) = free.pitch.sin_cos();
+    // The tip after the turn; each row a camera axis in the scene.
+    let rows = [
+        [cy, 0.0, sy],
+        [sp * sy, cp, -sp * cy],
+        [-cp * sy, sp, cp * cy],
+    ];
+    let r = cloud.middle * (1.0 - free.dolly);
+    let mut eye = [0, 1, 2].map(|k| [0.0, 0.0, cloud.middle][k] - r * rows[2][k]);
+    for i in 0..2 {
+        let across = free.pan[i] * cloud.middle / cloud.focal[i].max(1e-6);
+        for (k, e) in eye.iter_mut().enumerate() {
+            *e -= across * rows[i][k];
+        }
+    }
+    let (size, scale) = texture_size(extent, window, cloud.made_at);
+    let px = [size.0 as f32, size.1 as f32];
+    let mut k = [0.0; 4];
+    for i in 0..2 {
+        let per = px[i] / extent[i].max(1e-6);
+        k[i] = cloud.focal[i] * per;
+        k[2 + i] = px[i] / 2.0;
+    }
+    let row = |r: usize| {
+        let t = -(rows[r][0] * eye[0] + rows[r][1] * eye[1] + rows[r][2] * eye[2]);
+        [rows[r][0], rows[r][1], rows[r][2], t]
+    };
+    SplatCamera {
+        rows: [row(0), row(1), row(2)],
+        k,
+        size: [size.0, size.1, 0, 0],
+        widen: [LOW_PASS * scale.max(1.0).powi(2), 0.0, 0.0, 0.0],
+    }
+}
+
 #[cfg(test)]
 mod tests;

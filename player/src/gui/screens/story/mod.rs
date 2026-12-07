@@ -1,0 +1,403 @@
+//! The Story tab in iced's widgets ([`crate::core::story_tab`]), in the
+//! side pane under the tabs: on the left the song's scenes as a strip of
+//! thumbnails, the first at the top, a click selecting one; on the right,
+//! above, the scene selected's span, the lyric lines it covers and the
+//! prompts the story model wrote for it; below, its views as tabs
+//! ([`View::all`]: one for each maker more), the picture and its depth
+//! large, a maker's Gaussians in the viewer: Karaoke mode's stage
+//! ([`StageView`]) drawing the scene, the main button's drag turning the
+//! camera about the scene's middle, the secondary's moving it across
+//! ([`Grab::Scene`]), the wheel moving it in; what it measured under it
+//! with the sway's range for reference.
+
+use std::fmt::Write as _;
+
+use iced::widget::{column, container, opaque, row, scrollable, stack, text, Column, Space};
+use iced::{Alignment, ContentFit, Element, Fill, FillPortion, Padding, Size, Widget as _};
+
+use super::list;
+use crate::core::keymap::{self, Context, Op};
+use crate::core::story_tab::{self, StoryAction, View};
+use crate::core::{Action, State};
+use crate::gui::backdrop::scenes::SWAY_MOST_DEGREES;
+use crate::gui::look::{self, size, space};
+use crate::gui::pointer::{Grab, WheelOn};
+use crate::gui::stage_view::StageView;
+use crate::gui::widgets;
+use crate::gui::window::Message;
+use crate::work::scenes::splats::Maker;
+use crate::work::story::inspect::Inspected;
+
+/// The strip of thumbnails, in points.
+const STRIP_WIDTH: f32 = 200.0;
+
+/// The id of the scrollable the thumbnails are in.
+const STRIP: &str = "story-scenes";
+
+/// The id of scene `k`'s thumbnail.
+pub fn scene_id(k: usize) -> String {
+    format!("story-scene-{k}")
+}
+
+/// What keeps the scene selected in view.
+pub fn reveal(state: &State) -> widgets::Reveal {
+    widgets::Reveal::new(STRIP, scene_id(state.story_tab.scene))
+}
+
+fn act(a: StoryAction) -> Message {
+    Message::Act(Action::Story(a))
+}
+
+/// `t` seconds as minutes and seconds.
+fn clock(t: f64) -> String {
+    let s = t.max(0.0).round() as u64;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
+/// A caption over a group.
+fn caption<'a>(s: impl Into<String>) -> Element<'a, Message> {
+    text(s.into())
+        .size(size::CAPTION)
+        .font(look::font::label())
+        .color(look::faint_ink())
+        .boxed()
+}
+
+/// The tab in a pane of `size`: the strip, the scene's words, its views.
+pub fn view<'a>(state: &State, size: Size, stage: &StageView) -> Element<'a, Message> {
+    let song = story_tab::song(state).map(|p| crate::core::shown_title(state, p));
+    let title = song.unwrap_or_else(|| "No song".to_owned());
+    let body: Element<'a, Message> = match story_tab::inspected(state) {
+        Some(story) => row![
+            container(strip(state, story))
+                .width(STRIP_WIDTH)
+                .height(Fill),
+            container(main(state, story, stage))
+                .width(Fill)
+                .height(Fill),
+        ]
+        .spacing(space::L)
+        .boxed(),
+        None => text(story_tab::missing(state).unwrap_or_default())
+            .size(size::BODY)
+            .color(look::dim_ink())
+            .boxed(),
+    };
+    let key = |op| keymap::hint(Context::Story, op);
+    let head = row![
+        widgets::title(title, size::TITLE, look::ink()),
+        Space::new().width(Fill),
+        Element::from(
+            widgets::ghost("Song before")
+                .small()
+                .key(key(Op::PageUp))
+                .on_press(act(StoryAction::Song(-1)))
+        ),
+        Element::from(
+            widgets::ghost("Next song")
+                .small()
+                .key(key(Op::PageDown))
+                .on_press(act(StoryAction::Song(1)))
+        ),
+    ]
+    .spacing(space::S)
+    .align_y(Alignment::Center);
+    let body = container(column![head, body].spacing(space::M))
+        .padding(space::L)
+        .width(size.width)
+        .height(size.height);
+    opaque(
+        stack![list::ground(), body]
+            .width(size.width)
+            .height(size.height),
+    )
+    .boxed()
+}
+
+/// The scenes as thumbnails, the first at the top, each with its number
+/// and span.
+fn strip<'a>(state: &State, story: &Inspected) -> Element<'a, Message> {
+    let mut list = Column::<Element<'a, Message>>::new().spacing(space::XS);
+    for (k, (thumb, words)) in story.thumbs.iter().zip(&story.scenes).enumerate() {
+        let (from, to) = words.span;
+        // Sized here: iced reads a picture's size only once it is loaded.
+        let wide = STRIP_WIDTH - 4.0 * space::M;
+        let high = wide * thumb.height() as f32 / thumb.width().max(1) as f32;
+        let picture = iced::widget::Image::new(widgets::thumbs::handle(thumb))
+            .width(wide)
+            .height(high);
+        let label = text(format!("{}   {}–{}", k + 1, clock(from), clock(to)))
+            .size(size::LABEL)
+            .font(look::font::numbers());
+        let r = widgets::item(column![picture, label].spacing(space::XS).boxed())
+            .padding(space::S)
+            .selected(k == state.story_tab.scene)
+            .on_press(act(StoryAction::Scene(k)));
+        list = list.push(container(r).id(scene_id(k)).boxed());
+    }
+    widgets::panel(scrollable(list.padding(space::XS)).id(STRIP).height(Fill))
+        .padding(widgets::panel::ROWS_INSET)
+        .width(Fill)
+        .height(Fill)
+        .boxed()
+}
+
+/// The scene selected's words above, its views below.
+fn main<'a>(state: &State, story: &Inspected, stage: &StageView) -> Element<'a, Message> {
+    let k = state
+        .story_tab
+        .scene
+        .min(story.scenes.len().saturating_sub(1));
+    let Some(words) = story.scenes.get(k) else {
+        return Space::new().boxed();
+    };
+    let (from, to) = words.span;
+    let mut said = Column::<Element<'a, Message>>::new().spacing(space::S);
+    said = said.push(
+        text(format!(
+            "Scene {} of {}   {} – {}",
+            k + 1,
+            story.scenes.len(),
+            clock(from),
+            clock(to)
+        ))
+        .size(size::LABEL)
+        .font(look::font::label())
+        .color(look::ink())
+        .boxed(),
+    );
+    said = said.push(caption("LYRICS"));
+    if words.lines.is_empty() {
+        said = said.push(
+            text("(no lines)")
+                .size(size::BODY)
+                .color(look::faint_ink())
+                .boxed(),
+        );
+    }
+    for line in &words.lines {
+        said = said.push(
+            text(line.clone())
+                .size(size::BODY)
+                .color(look::ink())
+                .boxed(),
+        );
+    }
+    said = said.push(caption("STORY (GEMMA'S PROMPT)"));
+    said = said.push(
+        text(words.prompt.clone().unwrap_or_else(|| "(none)".into()))
+            .size(size::BODY)
+            .color(look::dim_ink())
+            .boxed(),
+    );
+    said = said.push(caption("PICTURE PROMPT (AS FLUX.2 KLEIN WAS GIVEN IT)"));
+    said = said.push(
+        text(
+            words
+                .picture_prompt
+                .clone()
+                .unwrap_or_else(|| "(none)".into()),
+        )
+        .size(size::BODY)
+        .color(look::dim_ink())
+        .boxed(),
+    );
+    let words = widgets::panel(
+        scrollable(said.padding(Padding::from([space::S, space::M])))
+            .id("story-words")
+            .height(Fill),
+    )
+    .width(Fill)
+    .height(FillPortion(1));
+    let shown = state.story_tab.view;
+    let tabs = widgets::segmented(View::all().into_iter().map(|v| {
+        widgets::segment(v.label())
+            .selected(v == shown)
+            .id(format!("story-view-{}", v.label()))
+            .on_press(act(StoryAction::View(v)))
+    }));
+    let key = keymap::hint(Context::Story, Op::StoryView(1));
+    let tabs = row![
+        tabs,
+        Space::new().width(Fill),
+        caption(format!("{key} for the next view"))
+    ]
+    .align_y(Alignment::Center);
+    let pane: Element<'a, Message> = match shown {
+        View::Picture => picture(&story.pictures[k]),
+        View::Depth => picture(&story.depths[k]),
+        View::Gaussians(maker) => viewer(state, maker, stage),
+    };
+    column![
+        words,
+        tabs,
+        container(pane).width(Fill).height(FillPortion(2)),
+    ]
+    .spacing(space::M)
+    .boxed()
+}
+
+/// A picture as large as it fits.
+fn picture<'a>(image: &std::sync::Arc<image::RgbaImage>) -> Element<'a, Message> {
+    container(
+        iced::widget::Image::new(widgets::thumbs::handle(image))
+            .content_fit(ContentFit::Contain)
+            .width(Fill)
+            .height(Fill),
+    )
+    .center(Fill)
+    .boxed()
+}
+
+/// The viewer: the stage drawing the scene from `maker`'s Gaussians, the
+/// pointer moving its camera; under it what it measured, the camera in
+/// sway units against the sway's range, and its keys.
+fn viewer<'a>(state: &State, maker: Maker, stage: &StageView) -> Element<'a, Message> {
+    let tab = &state.story_tab;
+    let held = widgets::area()
+        .id("story-viewer")
+        .on_press(|bounds, at| {
+            Message::Grab(
+                Grab::Scene {
+                    pan: false,
+                    bounds,
+                    from: at,
+                },
+                at,
+            )
+        })
+        .on_right_press(|bounds, at| {
+            Message::Grab(
+                Grab::Scene {
+                    pan: true,
+                    bounds,
+                    from: at,
+                },
+                at,
+            )
+        })
+        .on_scroll(|_, _, delta| {
+            Message::Steps(
+                WheelOn::Scene,
+                delta,
+                Box::new((
+                    Action::Story(StoryAction::Dolly(1)),
+                    Action::Story(StoryAction::Dolly(-1)),
+                )),
+            )
+        });
+    let shown = container(stack![stage.view(), held])
+        .width(Fill)
+        .height(Fill)
+        .clip(true);
+    let r = &tab.readout;
+    let c = tab.camera;
+    let count = r.count.map_or_else(
+        || r.note.unwrap_or("").to_owned(),
+        |n| format!("{n} Gaussians"),
+    );
+    let read = r
+        .read_ms
+        .map_or(String::new(), |ms| format!("read in {ms:.0} ms"));
+    // Inside the sway's range: as the game can show it.
+    let within = c.sway().abs() <= 1.0 + 1e-4 && c.pitch == 0.0 && c.pan == [0.0; 2];
+    let camera = format!(
+        "sway {:+.2} (±1 = ±{SWAY_MOST_DEGREES}°)   tip {:+.1}°   across {:+.2}, {:+.2}   in {:+.2}",
+        c.sway(),
+        c.pitch,
+        c.pan[0],
+        c.pan[1],
+        c.dolly
+    );
+    let key = |op| keymap::hint(Context::Story, op);
+    let button = |label: &'static str, op: Op, a: StoryAction| {
+        Element::from(widgets::ghost(label).small().key(key(op)).on_press(act(a)))
+    };
+    let toggle = |label: &'static str, on: bool, op: Op, a: StoryAction| {
+        Element::from(
+            widgets::ghost(label)
+                .small()
+                .active(on)
+                .key(key(op))
+                .on_press(act(a)),
+        )
+    };
+    let mut controls = row![
+        button("Sway left", Op::StorySway(-1), StoryAction::Sway(-1)),
+        button("Picture's camera", Op::StoryReset, StoryAction::Reset),
+        button("Sway right", Op::StorySway(1), StoryAction::Sway(1)),
+        Space::new().width(Fill),
+        toggle("Holes", tab.holes, Op::StoryHoles, StoryAction::Holes),
+    ]
+    .spacing(space::S)
+    .align_y(Alignment::Center);
+    if maker == Maker::Flash3d {
+        controls = controls.push(toggle("As kept", tab.raw, Op::StoryRaw, StoryAction::Raw));
+    }
+    let numbers = row![
+        text(count).size(size::LABEL).color(look::ink()),
+        text(read).size(size::LABEL).color(look::dim_ink()),
+        text(format!("{:.1} ms a frame", r.frame_ms))
+            .size(size::LABEL)
+            .color(look::dim_ink()),
+        Space::new().width(Fill),
+        text(camera)
+            .size(size::LABEL)
+            .font(look::font::numbers())
+            .color(if within { look::GOOD } else { look::WARN }),
+    ]
+    .spacing(space::L)
+    .align_y(Alignment::Center);
+    column![
+        shown,
+        numbers,
+        controls,
+        caption("drag: turn about the middle depth   right-drag: move across   wheel: in and out"),
+    ]
+    .spacing(space::S)
+    .boxed()
+}
+
+/// The tab as an outline: the song, its scenes (the selected marked) with
+/// their spans, the selected one's words, the view and the camera.
+pub fn outline(state: &State) -> String {
+    let mut out = String::new();
+    let Some(story) = story_tab::inspected(state) else {
+        let _ = writeln!(out, "{}", story_tab::missing(state).unwrap_or_default());
+        return out;
+    };
+    if let Some(p) = story_tab::song(state) {
+        let _ = writeln!(out, "song {}", crate::core::shown_title(state, p));
+    }
+    for (k, s) in story.scenes.iter().enumerate() {
+        let mark = if k == state.story_tab.scene { ">" } else { " " };
+        let _ = writeln!(
+            out,
+            "{mark} {} {}-{}",
+            k + 1,
+            clock(s.span.0),
+            clock(s.span.1)
+        );
+    }
+    if let Some(s) = story.scenes.get(state.story_tab.scene) {
+        for l in &s.lines {
+            let _ = writeln!(out, "  | {l}");
+        }
+        let _ = writeln!(out, "  story: {}", s.prompt.as_deref().unwrap_or("-"));
+        let _ = writeln!(
+            out,
+            "  picture: {}",
+            s.picture_prompt.as_deref().unwrap_or("-")
+        );
+    }
+    let tab = &state.story_tab;
+    let views: Vec<String> = (View::all().into_iter())
+        .map(|v| {
+            let mark = if v == tab.view { "*" } else { "" };
+            format!("{mark}{}", v.label())
+        })
+        .collect();
+    let _ = writeln!(out, "views: {}", views.join(" | "));
+    let _ = writeln!(out, "camera: {:?}", tab.camera);
+    out
+}

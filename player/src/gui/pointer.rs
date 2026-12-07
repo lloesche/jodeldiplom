@@ -20,6 +20,7 @@ use crate::core::sequencer::grid::GridAction;
 use crate::core::sequencer::SeqAction;
 use crate::core::shader_tab::{KnobRef, ShaderAction};
 use crate::core::sliders::Slider;
+use crate::core::story_tab::StoryAction;
 use crate::core::synth_tab::{self, SynthAction};
 use crate::core::timeview::{self, PanInput, PanOf};
 use crate::core::transition::viewport;
@@ -106,6 +107,17 @@ pub enum Grab {
     /// The Synth tab's keyboard (its bounds): the key under the pointer
     /// sounds while it is held, the pointer sliding from key to key.
     Piano(Rectangle),
+    /// The Story tab's viewer (its bounds), pressed at rom: the camera
+    /// turned about the scene's middle (the main button) or moved across
+    /// (the secondary, pan) by how far the pointer is from there.
+    Scene {
+        /// Moved across, else turned.
+        pan: bool,
+        /// Where the viewer is.
+        bounds: Rectangle,
+        /// Where it was pressed.
+        from: Point,
+    },
 }
 
 impl Grab {
@@ -122,6 +134,8 @@ impl Grab {
             | Grab::ShaderKnob(..)
             | Grab::Piano(_) => MouseButton::Left,
             Grab::Pan { .. } => MouseButton::Right,
+            Grab::Scene { pan: true, .. } => MouseButton::Right,
+            Grab::Scene { pan: false, .. } => MouseButton::Left,
         }
     }
 
@@ -136,6 +150,7 @@ impl Grab {
             | Grab::ShaderKnob(..)
             | Grab::Piano(_) => self.moved(at, state),
             Grab::QueueRow { .. } => None,
+            Grab::Scene { pan, .. } => Some(Action::Story(StoryAction::Hold { pan })),
             Grab::Lanes { block, bounds } => Some(Action::TransitionPoint {
                 block,
                 time: lanes_time(state, block, bounds, at),
@@ -213,6 +228,10 @@ impl Grab {
                 let note = key.map(|k| synth_tab::key_note(state.synth.octave, k));
                 (note != state.synth.mouse).then_some(Action::Synth(SynthAction::Press(note)))
             }
+            Grab::Scene { bounds, from, .. } => Some(Action::Story(StoryAction::Drag([
+                (at.x - from.x) / bounds.width.max(1.0),
+                (at.y - from.y) / bounds.height.max(1.0),
+            ]))),
         }
     }
 
@@ -232,6 +251,7 @@ impl Grab {
             Grab::SeqKnob(..) => Some(Action::Sequencer(SeqAction::Grid(GridAction::KnobEnd))),
             Grab::ShaderKnob(..) => Some(Action::Shader(ShaderAction::SlideEnd)),
             Grab::Piano(_) => Some(Action::Synth(SynthAction::Press(None))),
+            Grab::Scene { .. } => Some(Action::Story(StoryAction::Release)),
         }
     }
 
@@ -249,6 +269,7 @@ impl Grab {
             Grab::SeqKnob(..) => state.sequencer.dragging.is_some(),
             Grab::ShaderKnob(..) => state.shader.dragging.is_some(),
             Grab::Piano(_) => state.synth.mouse.is_some(),
+            Grab::Scene { .. } => state.story_tab.held.is_some(),
         }
     }
 }
@@ -380,6 +401,8 @@ pub enum WheelOn {
     Slider(Slider),
     /// The lyrics editor's lane: zoomed, a step a line.
     Lyrics,
+    /// The Story tab's viewer: the camera in or out, a step a line.
+    Scene,
 }
 
 /// The wheel's turn not yet a whole step, for what it turns (a touchpad's

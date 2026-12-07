@@ -254,6 +254,8 @@ pub enum Context {
     /// Confirming As built or Delete on the Shader tab (the prompt takes
     /// the keys).
     ShaderConfirm,
+    /// The Story tab.
+    Story,
 }
 
 impl Context {
@@ -298,6 +300,7 @@ impl Context {
             Context::Shader => "Shader tab",
             Context::ShaderSearch => "Shader tab, searching the presets (after /)",
             Context::ShaderConfirm => "Shader tab, confirming As built or Delete",
+            Context::Story => "Story tab",
         }
     }
 
@@ -463,6 +466,7 @@ pub fn contexts(state: &State) -> Vec<Context> {
                 vec![Context::ShaderSearch]
             }
             Side::Shader => anywhere(&[Context::Shader]),
+            Side::Story => anywhere(&[Context::Story]),
             Side::Queue => anywhere(&[Context::Queue, Context::List]),
             Side::Browser => anywhere(&[Context::List]),
         },

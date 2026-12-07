@@ -152,6 +152,9 @@ impl App {
             || (core::karaoke::in_mode(state) && state.playing.state == PlayState::Playing)
             // The Shader tab's picture: its look moves by itself.
             || core::shader_tab::shows(state)
+            // The Story tab's viewer: its Gaussians come in from their
+            // thread, its readout counts the frames.
+            || core::story_tab::viewer_shows(state)
             // A paused song's count-in.
             || state.karaoke.resume_at.is_some()
             // Karaoke mode's controls fading in or out.

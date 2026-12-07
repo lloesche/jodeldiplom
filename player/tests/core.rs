@@ -2106,6 +2106,8 @@ fn tab_cycles_through_every_tab_in_order() {
     op(&mut state, Op::ToggleSide);
     assert_eq!(state.side, Side::Shader);
     op(&mut state, Op::ToggleSide);
+    assert_eq!(state.side, Side::Story);
+    op(&mut state, Op::ToggleSide);
     assert_eq!(state.side, Side::Browser);
 }
 
@@ -2118,6 +2120,7 @@ fn shift_tab_walks_the_tabs_backwards_and_wraps() {
         Some(Meaning::Op(Op::PreviousSide))
     );
     for want in [
+        Side::Story,
         Side::Shader,
         Side::Themes,
         Side::Sequencer,

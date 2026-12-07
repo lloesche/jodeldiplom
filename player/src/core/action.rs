@@ -484,6 +484,14 @@ pub enum Action {
     Themes(crate::core::themes_tab::ThemesAction),
     /// The pointer and the window on the Shader tab.
     Shader(crate::core::shader_tab::ShaderAction),
+    /// The pointer and the window on the Story tab.
+    Story(crate::core::story_tab::StoryAction),
+    /// A song's story read whole for the Story tab, or why not (for
+    /// [`Effect::ReadStory`]).
+    StoryRead(
+        PathBuf,
+        Result<Arc<crate::work::story::inspect::Inspected>, String>,
+    ),
     /// The pointer moved (Karaoke mode shows its pointer, and its controls
     /// while it is near the bottom).
     PointerMoved {
@@ -731,6 +739,9 @@ pub enum Effect {
     /// A look kept in the data folder, or one forgotten (the Shader tab's;
     /// answered with [`Action::LooksChanged`]).
     Look(crate::store::looks::LookJob),
+    /// Read a queued song's story whole for the Story tab, only reading
+    /// (answered with [`Action::StoryRead`]).
+    ReadStory(PathBuf),
     /// List the output devices (answered with [`Action::Devices`]).
     ListDevices,
     /// Play on this device from now on (`None`: the system default),

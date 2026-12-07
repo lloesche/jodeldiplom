@@ -121,6 +121,20 @@ impl App {
                     self.dispatch(Action::LooksChanged(Box::new(read)));
                 }
             },
+            Effect::ReadStory(song) => {
+                let store = self.scene_store.clone();
+                self.outbox.spawn(move || {
+                    let read = store
+                        .ok_or_else(|| "there is no data folder".to_owned())
+                        .and_then(|store| {
+                            let scenes = store.folder(&song).ok_or("the song is not known yet")?;
+                            let folder = scenes.parent().ok_or("no song folder")?.to_path_buf();
+                            crate::work::story::inspect::inspect(&folder)
+                        })
+                        .map(Arc::new);
+                    Action::StoryRead(song, read)
+                });
+            }
             Effect::Search { id, root, query } => {
                 self.cancel_search();
                 let cancel = Arc::new(AtomicBool::new(false));

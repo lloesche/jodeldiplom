@@ -224,6 +224,9 @@ pub struct App {
     /// The song playing's story, made ready for the backdrop
     /// ([`crate::work::scenes::PlayingStory`]): none without a data folder.
     playing_story: Option<crate::work::scenes::PlayingStory>,
+    /// Where the songs' scenes are kept, for the Story tab's reads (none
+    /// without a data folder).
+    scene_store: Option<crate::work::scenes::SceneStore>,
     /// The story's step of the preparation, every song of the queue's
     /// story planned, drawn and taken apart ([`crate::work::story::worker`]):
     /// none without a data folder or the story's and the scenes' models.
@@ -384,6 +387,7 @@ impl App {
         let scenes = (options.songs.clone()).map(crate::work::scenes::SceneStore::new);
         let playing_story =
             (scenes.clone()).map(|s| crate::work::scenes::PlayingStory::start(s, outbox.notify()));
+        let scene_store = scenes.clone();
         // A model gone or damaged while the player runs is said on the
         // status line.
         if let Some(repair) = &options.repair {
@@ -463,6 +467,7 @@ impl App {
             prep_art: ArtWorker::new(options.notify.clone()),
             awaited_art: ArtWorker::new(options.notify.clone()),
             playing_story,
+            scene_store,
             stories,
             started: options.clock.now(),
             clock: options.clock.clone(),

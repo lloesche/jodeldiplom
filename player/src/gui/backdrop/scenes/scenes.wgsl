@@ -24,7 +24,7 @@ struct Scene {
     // The theme's grade: its contrast, how bright; the lift; unused.
     curve: vec4<f32>,
     // Drawn from its Gaussians: the share of their texture the window
-    // shows; unused.
+    // shows; how far their holes show magenta (the Story tab's); unused.
     splat: vec4<f32>,
 };
 
@@ -47,7 +47,8 @@ fn fs(o: Out) -> @location(0) vec4<f32> {
 @fragment
 fn fs_splats(o: Out) -> @location(0) vec4<f32> {
     let uv = scene_view(o.uv, scene.view.xy, scene.view.zw, scene.cam.x);
-    let under = encode3(textureSample(picture, soft, uv).rgb);
+    // The Story tab shows where they leave a hole in magenta (splat.y).
+    let under = mix(encode3(textureSample(picture, soft, uv).rgb), vec3<f32>(1.0, 0.0, 1.0), scene.splat.y);
     let s = textureSample(splats, soft, (o.uv - vec2<f32>(0.5)) * scene.splat.x + vec2<f32>(0.5));
     let col = decode3(s.rgb + (1.0 - clamp(s.a, 0.0, 1.0)) * under);
     let shaded = col * vignette(o.uv.x, o.uv.y);

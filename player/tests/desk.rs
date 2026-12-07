@@ -207,6 +207,8 @@ fn the_keys_of_the_mixer_tab_leave_the_global_capitals_alone() {
     update(&mut s, Action::Op(Op::ToggleSide));
     assert_eq!(s.side, Side::Shader);
     update(&mut s, Action::Op(Op::ToggleSide));
+    assert_eq!(s.side, Side::Story);
+    update(&mut s, Action::Op(Op::ToggleSide));
     assert_eq!(s.side, Side::Browser);
 }
 

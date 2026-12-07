@@ -33,6 +33,8 @@
 //! timed (`gui-prep-words`), its story planned, its words typed over the
 //! cover (`gui-prep-plan`), and its scenes drawn over the cover's tiles
 //! (`gui-prep-story`); made-up results, as the workers would tell them.
+//! The Story tab on a real song (`gui-story*`, only where
+//! `JODEL_STORY_SONG` names its folder in a data folder: [`story_shots`]).
 //! The setup screen comes first, on a made-up web: under way
 //! (`gui-setup`) and stopped by a failure (`gui-setup-failed`), each with
 //! its outline as the text. The fonts are the player's own, as built in.
@@ -188,6 +190,45 @@ impl Shots {
         }
     }
 
+    /// `state` shown, its frames drawn until the Story tab's pictures are
+    /// loaded (iced loads them on a thread of its own) and its viewer has
+    /// its Gaussians on the GPU (read on their thread, then sent over a
+    /// share a frame; 30 s at the most), then saved as `shot` saves.
+    fn shot_story(&mut self, name: &str, state: &State, size: Size, scale: f32) {
+        self.show(state, size, scale);
+        let mut after = 0;
+        for i in 0..1500 {
+            std::thread::sleep(Duration::from_millis(20));
+            let _ = self.gui.update(Message::Frame(Instant::now()));
+            self.headless.frame(&self.gui, size);
+            // What the GPU is sent goes over as a frame is rendered.
+            if i % 10 == 9 {
+                let _ = self.headless.screenshot(scale);
+            }
+            let r = self.gui.state().map(|s| s.story_tab.readout.clone());
+            let viewer = self
+                .gui
+                .state()
+                .is_some_and(jodeldiplom::core::story_tab::viewer_shows);
+            let done = |r: jodeldiplom::core::story_tab::Readout| {
+                !viewer || r.count.is_some() || r.note == Some("none made for this scene")
+            };
+            if r.is_some_and(done) {
+                after += 1;
+                if after > 90 {
+                    break;
+                }
+            }
+        }
+        // A picture past iced's size for sending at once goes over on its
+        // thread once a frame is rendered: rendered once, then again.
+        let _ = self.headless.screenshot(scale);
+        std::thread::sleep(Duration::from_millis(300));
+        self.headless.frame(&self.gui, size);
+        self.headless.settled(&self.gui, size);
+        self.save(name, size, scale);
+    }
+
     /// `state` in a window of `cells` of the old cells, at a scale of 1.
     fn cells_shot(&mut self, name: &str, state: &State, cells: (u16, u16)) {
         self.shot(name, state, common::window(cells.0, cells.1), 1.0);
@@ -212,6 +253,7 @@ fn main_outline(state: &State, size: Size) -> String {
         }
         Side::Themes => out.push_str(&jodeldiplom::view::themes::ThemesView::of(state).to_string()),
         Side::Shader => out.push_str(&jodeldiplom::gui::shader::outline(state)),
+        Side::Story => out.push_str(&jodeldiplom::gui::story::outline(state)),
         Side::Browser | Side::Queue | Side::Mixer => {}
     }
     // The right column: a song's preparation while it shows, its cover
@@ -1351,6 +1393,9 @@ fn main() {
             }
         }
     }
+    if wanted("story") {
+        story_shots(&mut shots, &state, &wanted);
+    }
     // Last, as the cover stays gone: the main screen without art, the
     // CJK tags.
     if wanted("main-noart") {
@@ -1369,6 +1414,73 @@ fn main() {
     }
     // The player stops with the window's state.
     drop(shots);
+}
+
+/// The Story tab on the real song whose folder in a data folder
+/// `JODEL_STORY_SONG` names (only read; none named: no shots), as the queue's
+/// song: the picture of its third scene (`gui-story`), its depth
+/// (`gui-story-depth`), Flash3D's Gaussians in the viewer at the picture's
+/// camera (`gui-story-flash3d`), at the sway's fullest right
+/// (`gui-story-flash3d-sway`), turned, tipped and moved in by hand
+/// (`gui-story-flash3d-orbit`), there with the holes shown
+/// (`gui-story-flash3d-holes`), as kept (`gui-story-flash3d-kept`), and
+/// SHARP's (`gui-story-sharp`).
+fn story_shots(shots: &mut Shots, state: &State, wanted: &dyn Fn(&str) -> bool) {
+    use jodeldiplom::core::story_tab::{Orbit, View};
+    use jodeldiplom::work::scenes::splats::Maker;
+    let Some(folder) = std::env::var_os("JODEL_STORY_SONG").map(PathBuf::from) else {
+        return;
+    };
+    let story = jodeldiplom::work::story::inspect::inspect(&folder).expect("the story read");
+    let mut s = state.clone();
+    s.side = Side::Story;
+    let song = jodeldiplom::core::story_tab::song(&s)
+        .expect("a song queued")
+        .to_path_buf();
+    s.story_tab.asked = Some((song.clone(), false));
+    s.story_tab.read = Some((song, Ok(Arc::new(story))));
+    s.story_tab.scene = 2;
+    let at = |view: View, camera: Orbit, holes: bool, raw: bool| {
+        let mut s = s.clone();
+        s.story_tab.view = view;
+        s.story_tab.camera = camera;
+        s.story_tab.holes = holes;
+        s.story_tab.raw = raw;
+        s
+    };
+    let (size, scale) = (SIZES[0].1, SIZES[0].2);
+    let rest = Orbit::default();
+    let sway = Orbit { yaw: 2.0, ..rest };
+    let orbit = Orbit {
+        yaw: 12.0,
+        pitch: 6.0,
+        pan: [0.03, 0.0],
+        dolly: 0.25,
+    };
+    let flash = View::Gaussians(Maker::Flash3d);
+    for (name, shown) in [
+        ("story", at(View::Picture, rest, false, false)),
+        ("story-depth", at(View::Depth, rest, false, false)),
+    ] {
+        if wanted(name) {
+            shots.shot_story(name, &shown, size, scale);
+        }
+    }
+    for (name, shown) in [
+        ("story-flash3d", at(flash, rest, false, false)),
+        ("story-flash3d-sway", at(flash, sway, false, false)),
+        ("story-flash3d-orbit", at(flash, orbit, false, false)),
+        ("story-flash3d-holes", at(flash, orbit, true, false)),
+        ("story-flash3d-kept", at(flash, rest, false, true)),
+        (
+            "story-sharp",
+            at(View::Gaussians(Maker::Sharp), rest, false, false),
+        ),
+    ] {
+        if wanted(name) {
+            shots.shot_story(name, &shown, size, scale);
+        }
+    }
 }
 
 /// The Sequencer tab on the jingle `name`, then `then` done.

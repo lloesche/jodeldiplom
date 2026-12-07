@@ -327,6 +327,8 @@ impl Gui {
             Some(super::screens::themes::reveal(state))
         } else if state.keys_on(crate::core::Side::Shader) {
             Some(super::screens::shader::reveal(state))
+        } else if state.keys_on(crate::core::Side::Story) {
+            Some(super::screens::story::reveal(state))
         } else {
             None
         }

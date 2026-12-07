@@ -1,0 +1,247 @@
+//! The Story tab through the core: it is last in the tab cycle; its views
+//! are the picture, its depth and each maker's Gaussians; its keys step
+//! the scenes, the views and the songs whose story is made, and set the
+//! viewer's camera; the pointer's drags turn it and move it across, the
+//! wheel moves it in, never held to the sway's range; the song's story is
+//! asked to be read once (again once it is made), and a read for another
+//! song is not shown. Where `JODEL_STORY_SONG` names a real song's folder
+//! in a data folder, its story is read whole as the tab reads it, and its
+//! first scene's Gaussians as the backdrop and as kept.
+
+mod common;
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use jodeldiplom::core::keymap::{self, Key, Meaning, Op};
+use jodeldiplom::core::story_tab::{self, Orbit, StoryAction, View, PITCH_ACROSS, YAW_ACROSS};
+use jodeldiplom::core::{update, Action, Effect, Side, State, StoryFact};
+use jodeldiplom::work::scenes::splats::Maker;
+
+/// The Story tab shown, songs queued, the third playing.
+fn story_tab() -> State {
+    let mut state = common::playing_state(120, 36);
+    state.side = Side::Story;
+    state
+}
+
+/// The queued song at `i` with its story made.
+fn made(state: &mut State, i: usize) -> PathBuf {
+    let path = state.queue.paths[i].clone();
+    let facts = state.facts.entry(path.clone()).or_default();
+    facts.story = Some(StoryFact::Made);
+    path
+}
+
+fn act(state: &mut State, a: StoryAction) -> Vec<Effect> {
+    update(state, Action::Story(a))
+}
+
+fn reads(fx: &[Effect]) -> Vec<&PathBuf> {
+    (fx.iter())
+        .filter_map(|e| match e {
+            Effect::ReadStory(p) => Some(p),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_story_tab_is_last_in_the_cycle_and_its_views_follow_the_makers() {
+    assert_eq!(Side::ALL.last(), Some(&Side::Story));
+    assert_eq!(Side::Story.label(), "Story");
+    assert!(Side::Story.wide());
+    let views = View::all();
+    assert_eq!(views[..2], [View::Picture, View::Depth]);
+    let makers: Vec<Maker> = views[2..].iter().filter_map(|v| v.maker()).collect();
+    assert_eq!(makers, Maker::ALL);
+    assert_eq!(View::Picture.label(), "FLUX.2 klein");
+    assert_eq!(View::Gaussians(Maker::Flash3d).label(), "Flash3D");
+}
+
+#[test]
+fn its_keys_step_scenes_and_views_and_set_the_camera() {
+    let mut state = story_tab();
+    let key = |state: &State, k: Key| keymap::lookup(state, k);
+    assert_eq!(
+        key(&state, Key::ch(']')),
+        Some(Meaning::Op(Op::StoryView(1)))
+    );
+    assert_eq!(key(&state, Key::ch('0')), Some(Meaning::Op(Op::StoryReset)));
+    assert_eq!(
+        key(&state, Key::ch('=')),
+        Some(Meaning::Op(Op::StorySway(1)))
+    );
+    assert_eq!(key(&state, Key::ch('h')), Some(Meaning::Op(Op::StoryHoles)));
+    // The views go round.
+    let n = View::all().len();
+    for _ in 0..n - 1 {
+        update(&mut state, Action::Op(Op::StoryView(1)));
+    }
+    assert_eq!(state.story_tab.view, *View::all().last().unwrap());
+    update(&mut state, Action::Op(Op::StoryView(1)));
+    assert_eq!(state.story_tab.view, View::Picture);
+    update(&mut state, Action::Op(Op::StoryView(-1)));
+    assert_eq!(state.story_tab.view, *View::all().last().unwrap());
+    // The sway's fullest, then back at the picture's camera.
+    update(&mut state, Action::Op(Op::StorySway(1)));
+    assert_eq!(state.story_tab.camera.yaw, 2.0);
+    assert_eq!(state.story_tab.camera.sway(), 1.0);
+    update(&mut state, Action::Op(Op::StorySway(-1)));
+    assert_eq!(state.story_tab.camera.sway(), -1.0);
+    update(&mut state, Action::Op(Op::StoryReset));
+    assert_eq!(state.story_tab.camera, Orbit::default());
+    update(&mut state, Action::Op(Op::StoryHoles));
+    assert!(state.story_tab.holes);
+    // No story read: the scenes stay at the first.
+    update(&mut state, Action::Op(Op::Down));
+    assert_eq!(state.story_tab.scene, 0);
+}
+
+#[test]
+fn drags_turn_and_move_the_camera_and_the_wheel_moves_it_in_unheld() {
+    let mut state = story_tab();
+    act(&mut state, StoryAction::Hold { pan: false });
+    act(&mut state, StoryAction::Drag([0.5, 0.25]));
+    act(&mut state, StoryAction::Drag([1.0, 0.5]));
+    let c = state.story_tab.camera;
+    // Measured from the press, not added up; far past the sway's range.
+    assert_eq!(c.yaw, -YAW_ACROSS);
+    assert_eq!(c.pitch, 0.5 * PITCH_ACROSS);
+    assert!(c.sway().abs() > 1.0);
+    act(&mut state, StoryAction::Release);
+    act(&mut state, StoryAction::Drag([1.0, 1.0]));
+    assert_eq!(
+        state.story_tab.camera, c,
+        "a drag with nothing held moves nothing"
+    );
+    act(&mut state, StoryAction::Hold { pan: true });
+    act(&mut state, StoryAction::Drag([0.1, -0.2]));
+    act(&mut state, StoryAction::Release);
+    assert_eq!(state.story_tab.camera.pan, [0.1, -0.2]);
+    assert_eq!(state.story_tab.camera.yaw, c.yaw);
+    for _ in 0..3 {
+        act(&mut state, StoryAction::Dolly(1));
+    }
+    assert!((state.story_tab.camera.dolly - 0.15).abs() < 1e-6);
+    for _ in 0..100 {
+        act(&mut state, StoryAction::Dolly(1));
+    }
+    assert!(
+        state.story_tab.camera.dolly < 1.0,
+        "never past the middle depth"
+    );
+    act(&mut state, StoryAction::Dolly(-100));
+    assert!(state.story_tab.camera.dolly < -4.0, "back as far as asked");
+    // A drag held is let go of once the tab is left.
+    act(&mut state, StoryAction::Hold { pan: false });
+    update(&mut state, Action::ShowSide(Side::Queue));
+    assert!(state.story_tab.held.is_none());
+}
+
+#[test]
+fn the_songs_story_is_read_once_again_once_made_and_only_its_own_shown() {
+    let mut state = common::playing_state(120, 36);
+    // Not shown: nothing read.
+    let fx = update(&mut state, Action::Tick(1));
+    assert!(reads(&fx).is_empty());
+    let fx = update(&mut state, Action::ShowSide(Side::Story));
+    let song = story_tab::song(&state).unwrap().to_path_buf();
+    assert_eq!(reads(&fx), [&song]);
+    assert!(reads(&update(&mut state, Action::Tick(2))).is_empty());
+    let i = state.queue.paths.iter().position(|p| *p == song).unwrap();
+    made(&mut state, i);
+    assert_eq!(reads(&update(&mut state, Action::Tick(3))), [&song]);
+    // A read for another song is kept but not shown.
+    let other = state.queue.paths[(i + 1) % state.queue.paths.len()].clone();
+    update(
+        &mut state,
+        Action::StoryRead(other, Err("no scenes drawn for it".into())),
+    );
+    assert!(story_tab::inspected(&state).is_none());
+    assert_eq!(
+        story_tab::missing(&state).as_deref(),
+        Some("Reading its story...")
+    );
+    update(
+        &mut state,
+        Action::StoryRead(song, Err("no scenes drawn for it".into())),
+    );
+    assert_eq!(
+        story_tab::missing(&state).as_deref(),
+        Some("No story to show: no scenes drawn for it")
+    );
+}
+
+#[test]
+fn page_keys_go_through_the_songs_whose_story_is_made() {
+    let mut state = story_tab();
+    update(&mut state, Action::Op(Op::PageDown));
+    assert!(state.story_tab.picked.is_none(), "none made: none picked");
+    let a = made(&mut state, 0);
+    let b = made(&mut state, 3);
+    update(&mut state, Action::Op(Op::PageDown));
+    assert_eq!(story_tab::song(&state), Some(a.as_path()));
+    let fx = update(&mut state, Action::Op(Op::PageDown));
+    assert_eq!(story_tab::song(&state), Some(b.as_path()));
+    assert_eq!(reads(&fx), [&b]);
+    update(&mut state, Action::Op(Op::PageDown));
+    assert_eq!(story_tab::song(&state), Some(a.as_path()), "round");
+    update(&mut state, Action::Op(Op::PageUp));
+    assert_eq!(story_tab::song(&state), Some(b.as_path()));
+}
+
+/// A real song's story (`JODEL_STORY_SONG`: its folder), read as the tab
+/// reads it: every scene with its words and pictures, its first scene's
+/// Gaussians read as the backdrop draws them and as kept, the counts the
+/// viewer shows.
+#[test]
+fn a_real_story_is_read_whole() {
+    let Some(folder) = std::env::var_os("JODEL_STORY_SONG").map(PathBuf::from) else {
+        return;
+    };
+    let story = jodeldiplom::work::story::inspect::inspect(&folder).expect("read");
+    let n = story.scenes.len();
+    assert!(n > 0);
+    assert_eq!(
+        (story.pictures.len(), story.thumbs.len(), story.depths.len()),
+        (n, n, n)
+    );
+    assert_eq!(story.story.scenes.len(), n);
+    assert!(story
+        .scenes
+        .iter()
+        .any(|s| !s.lines.is_empty() && s.prompt.is_some()));
+    for s in &story.scenes {
+        assert!(s.span.1 > s.span.0, "{:?}", s.span);
+    }
+    for drawn in [true, false] {
+        let clouds = story.clouds(Maker::Flash3d, drawn).expect("Flash3D's");
+        clouds.want(Some(0));
+        let since = Instant::now();
+        let read = loop {
+            if let Some(read) = clouds.read_as(0) {
+                break read;
+            }
+            assert!(
+                since.elapsed() < Duration::from_secs(60),
+                "not read in a minute"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let cloud = read.expect("Flash3D's Gaussians kept for the first scene");
+        println!(
+            "drawn {drawn}: {} Gaussians in {:?}",
+            cloud.splats.len(),
+            since.elapsed()
+        );
+        assert!(!cloud.splats.is_empty());
+    }
+}
+
+#[test]
+fn a_song_without_a_story_folder_says_why() {
+    let dir = jodel_testkit::TempDir::new("story-none");
+    let why = jodeldiplom::work::story::inspect::inspect(&dir).unwrap_err();
+    assert_eq!(why, "no scenes drawn for it");
+}

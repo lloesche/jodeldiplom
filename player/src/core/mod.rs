@@ -46,6 +46,7 @@ pub mod singing;
 pub mod sliders;
 pub mod stems;
 pub mod story;
+pub mod story_tab;
 pub mod sync;
 pub mod synth_tab;
 #[cfg(test)]
@@ -209,11 +210,15 @@ pub enum Side {
     /// through a look, its presets, passes, knobs and drivers
     /// ([`shader_tab`]); the whole width too.
     Shader,
+    /// A song's generated story as a workbench: its scenes, their words,
+    /// pictures, depth and Gaussians in a viewer moved by the pointer
+    /// ([`story_tab`]); the whole width too.
+    Story,
 }
 
 impl Side {
     /// The tabs, in the order `tab` goes through them.
-    pub const ALL: [Side; 9] = [
+    pub const ALL: [Side; 10] = [
         Side::Browser,
         Side::Queue,
         Side::Transition,
@@ -223,6 +228,7 @@ impl Side {
         Side::Sequencer,
         Side::Themes,
         Side::Shader,
+        Side::Story,
     ];
 
     /// The list it is, if it is one (the browser, the queue); the other
@@ -237,7 +243,8 @@ impl Side {
             | Side::Synth
             | Side::Sequencer
             | Side::Themes
-            | Side::Shader => None,
+            | Side::Shader
+            | Side::Story => None,
         }
     }
 
@@ -253,6 +260,7 @@ impl Side {
             Side::Sequencer => "Sequencer",
             Side::Themes => "Themes",
             Side::Shader => "Shader",
+            Side::Story => "Story",
         }
     }
 
@@ -807,6 +815,8 @@ pub struct State {
     pub themes_tab: themes_tab::ThemesTab,
     /// The Shader tab: the look selected, the search, the pass selected.
     pub shader: shader_tab::ShaderTab,
+    /// The Story tab: the song and scene shown, the view, the camera.
+    pub story_tab: story_tab::StoryTab,
     /// The looks edited on the Shader tab, the presets beneath and the
     /// ones kept in the data folder over them or their own.
     pub looks: book::LookBook,
@@ -905,6 +915,7 @@ impl State {
             catalog: crate::themes::catalog::Catalog::default(),
             themes_tab,
             shader: shader_tab::ShaderTab::default(),
+            story_tab: story_tab::StoryTab::default(),
             looks: book::LookBook::default(),
             mic: None,
             drawn_heard: None,

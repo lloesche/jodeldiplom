@@ -50,6 +50,7 @@ pub mod splats;
 pub mod spotlights;
 pub mod summer;
 pub mod theme_shader;
+pub mod viewer;
 
 use std::sync::Arc;
 
@@ -148,11 +149,12 @@ impl Shows {
 }
 
 /// Whether the theme dresses the backdrop for `state`: in Karaoke mode;
-/// not on the Shader tab, whose look is seen on its own. One decision for
+/// not on the Shader tab, whose look is seen on its own, nor in the Story
+/// tab's viewer, which shows the scene alone. One decision for
 /// its shader ([`shader_for`]) and its things in felt and clay on the stage
 /// ([`crate::gui::stage::Song::backdrop`]).
 pub fn theme_shown(state: &crate::core::State) -> bool {
-    !crate::core::shader_tab::shows(state)
+    !crate::core::shader_tab::shows(state) && !crate::core::story_tab::viewer_shows(state)
 }
 
 /// The theme's shader over the backdrop for `state`: the theme in force's
@@ -285,6 +287,8 @@ pub struct Visualiser {
     /// The fade out of that cover once its song starts: the cover's
     /// ground, and the seconds since ([`FADE`]).
     fade: Option<(Ground, f32)>,
+    /// The Story tab's viewer.
+    viewer: viewer::Viewer,
 }
 
 impl Visualiser {
@@ -319,6 +323,13 @@ impl Visualiser {
         dt: f32,
     ) -> Option<BackdropFrame> {
         let state = &app.state;
+        if crate::core::story_tab::viewer_shows(state) {
+            return Some(self.viewer_frame(state, window, dt));
+        }
+        self.viewer.left();
+        if let Some(story) = crate::core::story_tab::inspected(state) {
+            story.all_clouds().for_each(|c| c.want(None));
+        }
         if !crate::core::karaoke::stage_shown(state) {
             // All let go but the look as it was made (coming back finds
             // its strength again only where it was not found yet).
@@ -397,6 +408,38 @@ impl Visualiser {
             backdrop: state.karaoke.backdrop,
         };
         Some(self.step(&cue, window, dt))
+    }
+
+    /// The Story tab's viewer's frame: the scene selected over the plain
+    /// gradient, nothing over it ([`viewer`]).
+    fn viewer_frame(
+        &mut self,
+        state: &crate::core::State,
+        window: (u32, u32),
+        dt: f32,
+    ) -> BackdropFrame {
+        let of = (Source::Gradient, window);
+        let ground = match self.ground.take() {
+            Some(g) if g.of == of => g,
+            _ => Ground {
+                of,
+                image: Arc::new(ground::small(None, window)),
+            },
+        };
+        self.ground = Some(ground.clone());
+        BackdropFrame {
+            ground,
+            scene: self.viewer.frame(state, window, dt),
+            theme: None,
+            look: None,
+            signals: jodel_looks::Signals::QUIET,
+            bright: 1.0,
+        }
+    }
+
+    /// What the Story tab's viewer measured, to tell it (once).
+    pub fn viewer_readout(&mut self) -> Option<crate::core::story_tab::Readout> {
+        self.viewer.take_readout()
     }
 
     /// `dt` seconds on with `cue`, in a `window` of pixels: the frame. The

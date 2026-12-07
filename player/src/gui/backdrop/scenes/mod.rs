@@ -158,7 +158,8 @@ pub struct SceneLook {
     /// ([`Felt::lift`]); unused.
     pub curve: [f32; 4],
     /// Drawn from its Gaussians: the share of their texture the window
-    /// shows across and down; unused.
+    /// shows; how far where they leave a hole shows magenta (0 to 1: the
+    /// Story tab's look at them, else 0); unused.
     pub splat: [f32; 4],
 }
 

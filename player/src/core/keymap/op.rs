@@ -24,7 +24,7 @@ pub enum Op {
     /// Stop playback.
     Stop,
     /// Switch the list pane: browser, queue, transition, karaoke, mixer,
-    /// synth, sequencer, themes, shader.
+    /// synth, sequencer, themes, shader, story.
     ToggleSide,
     /// Switch the list pane the other way round: the tab before this one.
     PreviousSide,
@@ -332,6 +332,17 @@ pub enum Op {
     /// Shader: a preset set back as built, or one of the user's own looks
     /// deleted (asked first).
     ShaderDelete,
+    /// Story: the view so many tabs on (back, when negative).
+    StoryView(i8),
+    /// Story: the viewer's camera back at the picture's own.
+    StoryReset,
+    /// Story: the viewer's camera at the sway's fullest, to the left (-1)
+    /// or right (1).
+    StorySway(i8),
+    /// Story: the Gaussians' holes shown in magenta, or not.
+    StoryHoles,
+    /// Story: Flash3D's Gaussians as kept, or as the backdrop draws them.
+    StoryRaw,
 }
 
 impl Op {
@@ -345,7 +356,7 @@ impl Op {
             Op::Previous => "Previous track",
             Op::Stop => "Stop",
             Op::ToggleSide => {
-                "Browser / queue / transition / karaoke / mixer / synth / sequencer / themes / shader"
+                "Browser / queue / transition / karaoke / mixer / synth / sequencer / themes / shader / story"
             }
             Op::PreviousSide => "Previous tab",
             Op::NowPlaying => "Now playing",
@@ -509,6 +520,11 @@ impl Op {
             Op::ShaderKeep => "Shader: keep the look's edits",
             Op::ShaderDiscard => "Shader: discard the look's edits",
             Op::ShaderDelete => "Shader: the preset as built, or your own look deleted",
+            Op::StoryView(_) => "Story: the next view",
+            Op::StoryReset => "Story: the camera back at the picture's own",
+            Op::StorySway(_) => "Story: the camera at the sway's fullest",
+            Op::StoryHoles => "Story: show the Gaussians' holes",
+            Op::StoryRaw => "Story: Flash3D's Gaussians as kept, or as drawn",
         }
     }
 
@@ -660,6 +676,8 @@ impl Op {
             Op::ShaderRemove | Op::ShaderKeep | Op::ShaderDiscard | Op::ShaderDelete => {
                 (Shader, Command)
             }
+            Op::StoryView(_) => (Story, Move),
+            Op::StoryReset | Op::StorySway(_) | Op::StoryHoles | Op::StoryRaw => (Story, Key),
         }
     }
 

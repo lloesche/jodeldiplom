@@ -444,6 +444,7 @@ fn the_tabs_keys_hide_none_bound_anywhere() {
         Context::ThemeEvents,
         Context::ThemeSwaps,
         Context::ThemePick,
+        Context::Story,
     ];
     let meant = |context: Context, key: &Key| {
         let arrow = matches!(key.code, KeyCode::Left | KeyCode::Right) && !key.ctrl && !key.alt;

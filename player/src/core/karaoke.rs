@@ -337,10 +337,10 @@ pub fn in_mode(state: &State) -> bool {
     state.screen == Screen::Karaoke
 }
 
-/// Whether the mode's stage is drawn: in the mode, or as the Shader tab's
-/// picture.
+/// Whether the mode's stage is drawn: in the mode, as the Shader tab's
+/// picture, or as the Story tab's viewer.
 pub fn stage_shown(state: &State) -> bool {
-    in_mode(state) || super::shader_tab::shows(state)
+    in_mode(state) || super::shader_tab::shows(state) || super::story_tab::viewer_shows(state)
 }
 
 /// Whether the song heard's story scenes are wanted behind the stage: in

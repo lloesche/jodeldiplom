@@ -87,7 +87,7 @@ impl Scope {
             Side::Sequencer => Some(Scope::Sequencer),
             Side::Shader => Some(Scope::Shader),
             Side::Browser | Side::Queue => Some(Scope::Queue),
-            Side::Transition | Side::Karaoke | Side::Mixer | Side::Themes => None,
+            Side::Transition | Side::Karaoke | Side::Mixer | Side::Themes | Side::Story => None,
         }
     }
 

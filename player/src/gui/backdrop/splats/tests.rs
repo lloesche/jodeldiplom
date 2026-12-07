@@ -1042,3 +1042,61 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
         }
     }
 }
+
+/// The Story tab's camera at rest is the picture's own, the picture filling
+/// the window: the scene's point under each share of the picture lands
+/// where the window shows that share. Turned or tipped, the middle depth's
+/// point ahead stays in the middle (it is what the camera turns about);
+/// tipped from above, what lies beyond the middle comes up; moved across, the middle
+/// moves by the share asked.
+#[test]
+fn the_free_camera_at_rest_is_the_pictures_own() {
+    let cloud = scene_like(Vec::new());
+    let extent = [1.0, 0.8];
+    let rest = free_shot(&cloud, Free::default(), (extent, WINDOW));
+    let px = [rest.size[0] as f32, rest.size[1] as f32];
+    // The point at the middle depth under share (u, v) of the picture.
+    let under = |u: f32, v: f32| {
+        let z = cloud.middle;
+        [
+            (u - 0.5) * z / cloud.focal[0],
+            (v - 0.5) * z / cloud.focal[1],
+            z,
+        ]
+    };
+    for (u, v) in [(0.5, 0.5), (0.2, 0.3), (0.9, 0.75)] {
+        let at = seen(&rest, under(u, v));
+        let want = [
+            (u - (0.5 - extent[0] / 2.0)) * px[0] / extent[0],
+            (v - (0.5 - extent[1] / 2.0)) * px[1] / extent[1],
+        ];
+        for i in 0..2 {
+            assert!((at[i] - want[i]).abs() < 0.01, "{u} {v}: {at:?} {want:?}");
+        }
+    }
+    let middle = under(0.5, 0.5);
+    for (yaw, pitch) in [(0.3, 0.0), (-0.2, 0.15), (0.0, -0.3)] {
+        let free = Free {
+            yaw,
+            pitch,
+            ..Free::default()
+        };
+        let at = seen(&free_shot(&cloud, free, (extent, WINDOW)), middle);
+        assert!((at[0] - px[0] / 2.0).abs() < 0.01 && (at[1] - px[1] / 2.0).abs() < 0.01);
+    }
+    // From above (up is -y), a point beyond the middle shows higher up.
+    let beyond = [0.0, 0.0, 2.0 * cloud.middle];
+    let above = Free {
+        pitch: 0.3,
+        ..Free::default()
+    };
+    let tipped = seen(&free_shot(&cloud, above, (extent, WINDOW)), beyond);
+    assert!(tipped[1] < seen(&rest, beyond)[1]);
+    let moved = Free {
+        pan: [0.1, -0.05],
+        ..Free::default()
+    };
+    let at = seen(&free_shot(&cloud, moved, (extent, WINDOW)), middle);
+    assert!((at[0] - (px[0] / 2.0 + 0.1 * px[0] / extent[0])).abs() < 0.01);
+    assert!((at[1] - (px[1] / 2.0 - 0.05 * px[1] / extent[1])).abs() < 0.01);
+}

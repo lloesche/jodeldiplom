@@ -35,6 +35,7 @@
 //! the models taking turns ([`worker`]).
 
 pub mod draw;
+pub mod inspect;
 pub mod kept;
 pub mod log;
 mod talk;

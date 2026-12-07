@@ -327,6 +327,26 @@ pub struct KaraokePicture {
     pub result: Option<ResultShown>,
 }
 
+impl KaraokePicture {
+    /// Nothing on the stage: no lines, count-in, controls, score or result
+    /// (the Story tab's viewer shows its scene alone).
+    pub fn blank() -> KaraokePicture {
+        KaraokePicture {
+            bar: 0.0,
+            reach: 0.0,
+            lines: Vec::new(),
+            count: None,
+            cue: None,
+            controls: None,
+            next: None,
+            before: Vec::new(),
+            moved: 0.0,
+            score: None,
+            result: None,
+        }
+    }
+}
+
 pub(super) fn line(text: impl Into<String>, fill: f64, kind: LineKind) -> LyricLine {
     LyricLine {
         text: text.into(),

@@ -97,6 +97,8 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         Action::Sequencer(what) => super::sequencer::act(state, what, &mut fx),
         Action::Themes(what) => super::themes_tab::act(state, what, &mut fx),
         Action::Shader(what) => super::shader_tab::act(state, what, &mut fx),
+        Action::Story(what) => super::story_tab::act(state, what),
+        Action::StoryRead(song, read) => super::story_tab::read(state, song, read),
         Action::PointerMoved { from_bottom } => {
             karaoke::controls::pointer_moved(state, from_bottom);
         }
@@ -228,6 +230,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
     super::sequencer::settle(state);
     super::themes_tab::settle(state);
     super::shader_tab::settle(state);
+    super::story_tab::settle(state, &mut fx);
     work::prepare(state, &mut fx);
     work::want_stories(state, &mut fx);
     karaoke::start_when_ready(state, &mut fx);
@@ -268,6 +271,7 @@ fn is_input(action: &Action) -> bool {
         | Action::Sequencer(_)
         | Action::Themes(_)
         | Action::Shader(_)
+        | Action::Story(_)
         | Action::LyricsEdit(_)
         | Action::SeekTo(_)
         | Action::SeekDrag(_)
@@ -312,6 +316,7 @@ fn is_input(action: &Action) -> bool {
         | Action::Failed(_)
         | Action::LibraryChanged(_)
         | Action::LooksChanged(_)
+        | Action::StoryRead(..)
         | Action::Info(_) => false,
     }
 }
@@ -381,6 +386,7 @@ fn shown_takes(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
             Side::Sequencer => super::sequencer::apply(state, op, fx),
             Side::Themes => super::themes_tab::apply(state, op, fx),
             Side::Shader => super::shader_tab::apply(state, op, fx),
+            Side::Story => super::story_tab::apply(state, op),
             Side::Browser | Side::Queue => false,
         },
         Screen::NowPlaying | Screen::Settings | Screen::Help => false,
