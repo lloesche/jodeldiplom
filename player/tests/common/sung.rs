@@ -119,7 +119,6 @@ pub fn one_scene(picture: &image::RgbImage) -> Arc<Showing> {
         shape: vec![128; (shape_size.0 * shape_size.1 * 4) as usize],
         focus: [0.5, 0.5],
         palette: palette(picture),
-        splats: None,
     };
     let story = Story::new(&["picture".to_owned()], vec![scene]);
     Arc::new(Showing::new(Arc::new(story), None))

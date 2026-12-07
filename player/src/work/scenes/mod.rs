@@ -16,6 +16,7 @@
 //! window no more than sending them over.
 
 pub mod cloud;
+pub mod clouds;
 mod derive;
 mod describe;
 mod faces;
@@ -31,7 +32,7 @@ use std::sync::Arc;
 
 use image::RgbImage;
 
-use self::cloud::Cloud;
+use self::clouds::Clouds;
 
 pub use describe::{Scene, Scenes, FILE};
 pub(crate) use faces::WEIGHTS as FACES_WEIGHTS;
@@ -91,8 +92,6 @@ pub struct Ready {
     pub focus: [f32; 2],
     /// Its main colours, the largest share first.
     pub palette: Vec<Swatch>,
-    /// Its Gaussians, where they are made (none: drawn as a picture).
-    pub splats: Option<Arc<Cloud>>,
 }
 
 impl Ready {
@@ -112,7 +111,6 @@ impl Ready {
             shape,
             focus: focus(parts),
             palette: parts.palette.clone(),
-            splats: None,
         }
     }
 }
@@ -150,13 +148,16 @@ fn focus(parts: &Derived) -> [f32; 2] {
     }
 }
 /// A song's scenes ready for the backdrop: which they are (a hash of
-/// their pictures' and their spans), and each scene, in the song's order.
+/// their pictures' and their spans), each scene, in the song's order, and
+/// their Gaussians, read as the backdrop asks for them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Story {
     /// Which they are: what tells two stories apart.
     pub id: u64,
     /// The scenes.
     pub scenes: Vec<Ready>,
+    /// Their Gaussians (none for a story made without: [`Story::new`]).
+    pub clouds: Arc<Clouds>,
 }
 
 impl Story {
@@ -169,6 +170,15 @@ impl Story {
         Story {
             id: jodel_dsp::fnv1a(which.as_bytes()),
             scenes,
+            clouds: Arc::default(),
+        }
+    }
+
+    /// It with its scenes' Gaussians read from `clouds`.
+    pub fn with_clouds(self, clouds: Clouds) -> Story {
+        Story {
+            clouds: Arc::new(clouds),
+            ..self
         }
     }
 }

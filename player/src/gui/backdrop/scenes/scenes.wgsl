@@ -23,6 +23,9 @@ struct Scene {
     tint: vec4<f32>,
     // The theme's grade: its contrast, how bright; the lift; unused.
     curve: vec4<f32>,
+    // Drawn from its Gaussians: the share of their texture the window
+    // shows; unused.
+    splat: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> scene: Scene;
@@ -45,7 +48,7 @@ fn fs(o: Out) -> @location(0) vec4<f32> {
 fn fs_splats(o: Out) -> @location(0) vec4<f32> {
     let uv = scene_view(o.uv, scene.view.xy, scene.view.zw, scene.cam.x);
     let under = encode3(textureSample(picture, soft, uv).rgb);
-    let s = textureSample(splats, soft, (o.uv - vec2<f32>(0.5)) * scene.curve.w + vec2<f32>(0.5));
+    let s = textureSample(splats, soft, (o.uv - vec2<f32>(0.5)) * scene.splat.x + vec2<f32>(0.5));
     let col = decode3(s.rgb + (1.0 - clamp(s.a, 0.0, 1.0)) * under);
     let shaded = col * vignette(o.uv.x, o.uv.y);
     return vec4<f32>(finish(shaded, scene.tint, scene.curve, o.pos.xy), 1.0);

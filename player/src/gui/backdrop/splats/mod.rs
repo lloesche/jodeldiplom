@@ -5,56 +5,92 @@
 //! clock ([`super::scenes::sway`]).
 //!
 //! The Ken Burns' push is part a dolly towards the scene's middle depth,
-//! part a zoom ([`DOLLY`]); its pan moves what the camera frames. The sway
-//! turns the camera about the middle depth, so the middle stays put and
-//! the near and far move against each other. The beat's push, the kick
-//! drum's thump and a cut's punch zoom the final picture as they always
-//! did. The window never sees past the Gaussians: those past the picture's
-//! edges (made from the ring of its edge pixels repeated) cover the frame
-//! at the sway's fullest, else the camera zooms in until they do
-//! ([`cover`]); where they still leave a hole, the picture shows.
+//! part a zoom ([`DOLLY`]), the dolly never more than a little of the way
+//! to the nearest surface ([`NEAR_DOLLY`]); its pan moves what the camera
+//! frames. The sway turns the camera about the middle depth, so the middle
+//! stays put and the near and far move against each other. The beat's
+//! push, the kick drum's thump and a cut's punch zoom the final picture as
+//! they always did.
 //!
-//! [`shot`] works out a frame's camera ([`SplatCamera`]), [`gpu`] draws the
-//! Gaussians with it into a texture of their own, near the picture's own
-//! resolution, which the scenes' shader reads as it reads the picture
+//! The window never sees past the Gaussians: those past the picture's
+//! edges (made from the ring of its edge pixels repeated) cover the frame
+//! at the sway's fullest. Whether they do is worked out once a scene
+//! ([`plan`]), over its whole Ken Burns: where they do not, the camera is
+//! zoomed in by the least that makes them, the same all through the
+//! scene; where that would be more than [`COVER_MOST`], the scene is drawn
+//! as its picture.
+//!
+//! [`shot`] works out a frame's camera ([`SplatCamera`]); [`gpu`] draws the
+//! Gaussians with it into a texture of their own, at up to twice the
+//! resolution they were made at ([`SHARPEST`]) and no more than the
+//! window shows, which the scenes' shader reads as it reads the picture
 //! (`scenes.wgsl`'s `fs_splats`: the picture itself under where the
 //! Gaussians leave a hole).
 
 pub mod gpu;
 pub mod sort;
 
-use super::scenes::{Camera, MARGIN, PARALLAX, SWAY_MOST_DEGREES};
-use crate::work::scenes::cloud::Cloud;
+use std::sync::Arc;
+
+use super::scenes::{camera, Camera, MARGIN, PARALLAX, SWAY_MOST_DEGREES};
+use crate::work::scenes::cloud::{Cloud, MADE_AT};
 
 /// The sway at its fullest either way, radians.
 pub const SWAY: f32 = SWAY_MOST_DEGREES * std::f32::consts::PI / 180.0;
 /// The share of the Ken Burns' push made by moving the camera in (the
 /// rest by zooming).
 pub const DOLLY: f32 = 0.5;
-/// How far inside the ring's outer edge the frame stays at the least, a
-/// share of the picture: its last Gaussians are half there.
+/// The most the camera moves in, a share of the way to the nearest
+/// surface: that grows by a ninth at the most.
+pub const NEAR_DOLLY: f32 = 0.1;
+/// How far inside the Gaussians' outer edge the frame stays at the least,
+/// a share of the picture: their last ones are half there.
 pub const COVER_ROOM: f32 = 0.02;
+/// The most a scene is zoomed in to keep the frame inside its Gaussians;
+/// past it the scene is drawn as its picture.
+pub const COVER_MOST: f32 = 1.25;
+/// The most the Gaussians' texture is enlarged over the resolution they
+/// were made at.
+pub const SHARPEST: f32 = 2.0;
+/// What every Gaussian is widened by at the resolution they were made at,
+/// pixels squared: none is thinner than about a pixel there, so the
+/// surface shows no gaps. Scaled with the texture's resolution.
+pub const LOW_PASS: f32 = 0.3;
+/// How long before its cut the next scene's Gaussians are read.
+pub const CLOUD_AHEAD: f64 = 8.0;
 
 /// A frame's camera as the Gaussians' shaders read it (`splats.wgsl`'s
-/// `View`): the turn from the scene to the camera, a row each, the move
-/// after it in the fourth; the focal lengths and middle in the texture's
-/// pixels; the texture's size (the count of Gaussians filled in as they
-/// are drawn).
+/// `View`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct SplatCamera {
-    /// The turn's rows, each with its part of the move.
+    /// The turn from the scene to the camera, a row each, the move after
+    /// it in the fourth.
     pub rows: [[f32; 4]; 3],
-    /// The focal lengths, then the middle, pixels.
+    /// The focal lengths, then the middle, the texture's pixels.
     pub k: [f32; 4],
-    /// The texture's width and height, the count, unused.
+    /// The texture's width and height; the count of Gaussians (filled in
+    /// as they are drawn); unused.
     pub size: [u32; 4],
+    /// What every Gaussian is widened by ([`LOW_PASS`] at the texture's
+    /// resolution); unused.
+    pub widen: [f32; 4],
+}
+
+/// How a scene is drawn from its Gaussians, decided as it starts: them,
+/// and how much the camera zooms in to keep inside them (1 or more).
+#[derive(Clone, Debug)]
+pub struct Plan {
+    /// The Gaussians.
+    pub cloud: Arc<Cloud>,
+    /// The zoom in for their cover.
+    pub cover: f32,
 }
 
 /// A frame of a scene drawn from its Gaussians: their camera, the zoom the
-/// picture under them is read at (the 2.5D one's, as the Gaussians frame
-/// it), and how much larger than their texture the window shows it (1 and
-/// up: the beat's push, the thump, the punch).
+/// picture under them is read at (as the Gaussians frame it), and how much
+/// larger than their texture the window shows it (1 and up: the beat's
+/// push, the thump, the punch).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shot {
     /// The Gaussians' camera.
@@ -67,7 +103,7 @@ pub struct Shot {
 
 /// The sway's turn at `at` seconds into the song, radians: the 2.5D
 /// picture's sway ([`super::scenes::sway`]) as the camera's yaw.
-pub fn sway(at: f64) -> f32 {
+pub fn sway_yaw(at: f64) -> f32 {
     super::scenes::sway(at)[0] / PARALLAX * SWAY
 }
 
@@ -81,23 +117,49 @@ fn pose(yaw: f32, middle: f32, dolly: f32) -> ([[f32; 3]; 3], [f32; 3]) {
     (rows, [r * s, 0.0, middle - r * c])
 }
 
-/// Whether the camera of `cloud`, swayed to either side at its fullest and
-/// its frame `centre` (the picture's shares) seeing `extent` of the
-/// picture at `zoom`, sees only what the Gaussians cover: every corner of
-/// its frame, at the surface's nearest and far away, inside the ring (less
-/// [`COVER_ROOM`]).
-pub fn covers(cloud: &Cloud, centre: [f32; 2], extent: [f32; 2], zoom: f32) -> bool {
+/// How the Gaussians' camera frames what the 2.5D camera at `cam` does:
+/// its zoom, how far it moves in, and the middle of its frame (shares of
+/// the picture as the move enlarges it about its middle).
+#[derive(Clone, Copy, Debug)]
+struct Framing {
+    zoom: f32,
+    dolly: f32,
+    centre: [f32; 2],
+}
+
+/// The Gaussians' framing of `cloud` for the 2.5D camera `cam`: the move
+/// in makes the middle depth as much larger as the zoom leaves out, and the
+/// frame's middle moves out with it, so the middle depth is framed as the
+/// 2.5D camera frames the picture.
+fn framing(cloud: &Cloud, cam: &Camera) -> Framing {
+    let push = (cam.base - MARGIN).max(0.0);
+    let wanted = cam.base / (MARGIN + (1.0 - DOLLY) * push);
+    let dolly = (cloud.middle * (1.0 - 1.0 / wanted)).min(NEAR_DOLLY * cloud.near);
+    let grow = cloud.middle / (cloud.middle - dolly);
+    Framing {
+        zoom: cam.base / grow,
+        dolly,
+        centre: [0, 1].map(|i| 0.5 + (cam.centre[i] - 0.5) * grow),
+    }
+}
+
+/// Whether the camera of `cloud` moved `dolly` in, swayed to either side
+/// at its fullest, its frame `centre` (the picture's shares) seeing
+/// `extent` of the picture at `zoom`, sees only what the Gaussians cover:
+/// every corner of its frame, at the surface's nearest and far away,
+/// inside them (less [`COVER_ROOM`]).
+pub fn covers(cloud: &Cloud, centre: [f32; 2], extent: [f32; 2], zoom: f32, dolly: f32) -> bool {
     let reach = [0, 1].map(|i| (0.5 + cloud.ring[i] - COVER_ROOM) / cloud.focal[i]);
     let tan =
         |i: usize, side: f32| (centre[i] + side * extent[i] / (2.0 * zoom) - 0.5) / cloud.focal[i];
     for yaw in [-SWAY, SWAY] {
-        let (rows, at) = pose(yaw, cloud.middle, 0.0);
+        let (rows, at) = pose(yaw, cloud.middle, dolly);
         for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
             let (tx, ty) = (tan(0, sx), tan(1, sy));
             // The ray through the corner, in the scene (the turn's rows are
             // the camera's axes).
             let dir = [0, 1, 2].map(|k| rows[0][k] * tx + rows[1][k] * ty + rows[2][k]);
-            if dir[2] <= 1e-3 {
+            if dir[2] <= 1e-3 || cloud.near <= at[2] {
                 return false;
             }
             let far = [dir[0] / dir[2], dir[1] / dir[2]];
@@ -116,58 +178,91 @@ pub fn covers(cloud: &Cloud, centre: [f32; 2], extent: [f32; 2], zoom: f32) -> b
     true
 }
 
-/// The least zoom of at least `zoom` at which the camera of `cloud`
-/// framing `centre` and `extent` [`covers`] (worked out to a hundred
-/// thousandth, so it moves smoothly with the frame).
-pub fn cover(cloud: &Cloud, centre: [f32; 2], extent: [f32; 2], zoom: f32) -> f32 {
-    if covers(cloud, centre, extent, zoom) {
-        return zoom;
+/// The least zoom in (1 or more, to a hundred thousandth) at which the
+/// camera of `cloud` [`covers`] at `framing`; none past [`COVER_MOST`].
+fn cover(cloud: &Cloud, framing: &Framing, extent: [f32; 2]) -> Option<f32> {
+    let fits = |k: f32| {
+        covers(
+            cloud,
+            framing.centre,
+            extent,
+            framing.zoom * k,
+            framing.dolly,
+        )
+    };
+    if fits(1.0) {
+        return Some(1.0);
     }
-    let (mut lo, mut hi) = (zoom, zoom * 4.0);
-    if !covers(cloud, centre, extent, hi) {
-        return hi;
+    if !fits(COVER_MOST) {
+        return None;
     }
+    let (mut lo, mut hi) = (1.0, COVER_MOST);
     while hi - lo > 1e-5 {
         let mid = 0.5 * (lo + hi);
-        if covers(cloud, centre, extent, mid) {
+        if fits(mid) {
             hi = mid;
         } else {
             lo = mid;
         }
     }
-    hi
+    Some(hi)
 }
 
-/// The texture the Gaussians of `cloud` are drawn into for a window seeing
-/// `extent` of the picture at zoom 1: the picture's own resolution over
-/// what the window sees at the least zoom ([`MARGIN`]).
-pub fn texture_size(cloud: &Cloud, extent: [f32; 2]) -> (u32, u32) {
-    let side = |i: usize, px: u32| ((px as f32 * extent[i] / MARGIN).round() as u32).max(16);
-    (side(0, cloud.picture.0), side(1, cloud.picture.1))
+/// How scene `index` of `cloud` is drawn from it at the camera's `speed`,
+/// its subject at `focus`, the window seeing `extent` of the picture at
+/// zoom 1: the most zoom in its frames need for the Gaussians to cover
+/// them, all through its Ken Burns; none where any needs more than
+/// [`COVER_MOST`] (drawn as the picture).
+pub fn plan(
+    cloud: &Arc<Cloud>,
+    (index, speed): (usize, f32),
+    (focus, extent): ([f32; 2], [f32; 2]),
+) -> Option<Plan> {
+    let mut most = 1.0f32;
+    for step in 0..=20 {
+        let e = step as f32 / 20.0;
+        // Long after the cut, no beat: the Ken Burns alone.
+        let cam = camera((index, e, 60.0), (0.0, 0.0, speed), (focus, extent));
+        most = most.max(cover(cloud, &framing(cloud, &cam), extent)?);
+    }
+    Some(Plan {
+        cloud: Arc::clone(cloud),
+        cover: most,
+    })
 }
 
-/// The frame of `cloud` at `at` seconds into the song, the 2.5D camera at
-/// `cam`, the window seeing `extent` of the picture at zoom 1.
-pub fn shot(cloud: &Cloud, cam: &Camera, extent: [f32; 2], at: f64) -> Shot {
-    let push = (cam.base - MARGIN).max(0.0);
-    let zoom = MARGIN + (1.0 - DOLLY) * push;
-    // The dolly makes the middle depth as much larger as the zoom left
-    // out; the frame's middle moves out from the picture's with it, so the
-    // middle depth is framed as the 2.5D camera frames it.
-    let grow = cam.base / zoom;
-    let dolly = cloud.middle * (1.0 - 1.0 / grow);
-    let centre = [0, 1].map(|i| 0.5 + (cam.centre[i] - 0.5) * grow);
-    let zoom = cover(cloud, centre, extent, zoom);
-    let base = zoom * grow;
-    let (rows, eye) = pose(sway(at), cloud.middle, dolly);
-    let size = texture_size(cloud, extent);
+/// The texture the Gaussians of `cloud` are drawn into for a `window` of
+/// pixels seeing `extent` of the picture at zoom 1, and its resolution
+/// against theirs: what the window sees at the least zoom ([`MARGIN`]) at
+/// the window's resolution, but no more than [`SHARPEST`] times theirs (and
+/// no less than a quarter of it).
+pub fn texture_size(extent: [f32; 2], window: (u32, u32)) -> ((u32, u32), f32) {
+    let made = [MADE_AT.0 as f32, MADE_AT.1 as f32];
+    let share = [0, 1].map(|i| made[i] * extent[i] / MARGIN);
+    let scale = (window.0 as f32 / share[0])
+        .min(window.1 as f32 / share[1])
+        .clamp(0.25, SHARPEST);
+    let side = |i: usize| ((share[i] * scale).round() as u32).max(16);
+    ((side(0), side(1)), scale)
+}
+
+/// The frame of `plan` at `at` seconds into the song, the 2.5D camera at
+/// `cam`, the window of `window` pixels seeing `extent` of the picture at
+/// zoom 1.
+pub fn shot(plan: &Plan, cam: &Camera, (extent, window): ([f32; 2], (u32, u32)), at: f64) -> Shot {
+    let cloud = &plan.cloud;
+    let framing = framing(cloud, cam);
+    let zoom = framing.zoom * plan.cover;
+    let base = cam.base * plan.cover;
+    let (rows, eye) = pose(sway_yaw(at), cloud.middle, framing.dolly);
+    let (size, scale) = texture_size(extent, window);
     let px = [size.0 as f32, size.1 as f32];
     let mut k = [0.0; 4];
     for i in 0..2 {
-        let scale = px[i] * zoom / extent[i];
-        let low = centre[i] - extent[i] / (2.0 * zoom);
-        k[i] = cloud.focal[i] * scale;
-        k[2 + i] = (0.5 - low) * scale;
+        let per = px[i] * zoom / extent[i];
+        let low = framing.centre[i] - extent[i] / (2.0 * zoom);
+        k[i] = cloud.focal[i] * per;
+        k[2 + i] = (0.5 - low) * per;
     }
     let row = |r: usize| {
         let t = -(rows[r][0] * eye[0] + rows[r][1] * eye[1] + rows[r][2] * eye[2]);
@@ -179,6 +274,7 @@ pub fn shot(cloud: &Cloud, cam: &Camera, extent: [f32; 2], at: f64) -> Shot {
             rows: [row(0), row(1), row(2)],
             k,
             size: [size.0, size.1, 0, 0],
+            widen: [LOW_PASS * scale.max(1.0).powi(2), 0.0, 0.0, 0.0],
         },
         zoom: total,
         enlarge: total / base,

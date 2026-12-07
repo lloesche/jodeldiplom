@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use super::gpu::{SplatPass, SplatScene};
+use super::gpu::SplatStage;
 use super::sort::Sorter;
 use super::*;
 use crate::gui::backdrop::scenes::camera;
@@ -48,16 +48,27 @@ fn seen(camera: &SplatCamera, p: [f32; 3]) -> [f32; 2] {
     ]
 }
 
+/// `cloud` planned as scene 0 at the camera's own speed, its subject in
+/// the middle.
+fn planned(cloud: Cloud, extent: [f32; 2]) -> Option<Plan> {
+    plan(&Arc::new(cloud), (0, 1.0), ([0.5; 2], extent))
+}
+
+/// A 1440p window.
+const WINDOW: (u32, u32) = (2560, 1440);
+
 #[test]
 fn the_camera_frames_the_middle_depth_as_the_picture_s_camera_frames_the_picture() {
-    let cloud = scene_like(Vec::new());
     let extent = [1.0, 0.964];
+    let plan = planned(scene_like(Vec::new()), extent).expect("planned");
+    assert_eq!(plan.cover, 1.0, "the ring covers it as it is");
+    let cloud = &plan.cloud;
     for (index, e) in [(0, 0.0), (1, 0.3), (2, 0.8), (3, 1.0)] {
         let cam = camera((index, e, 5.0), (0.0, 0.0, 1.0), ([0.6, 0.4], extent));
         // Unswayed (on the sway's zero), a point of the middle depth shows
         // where the 2.5D camera shows the picture's point it is in front
         // of.
-        let shot = shot(&cloud, &cam, extent, 0.0);
+        let shot = shot(&plan, &cam, (extent, WINDOW), 0.0);
         let size = [shot.camera.size[0] as f32, shot.camera.size[1] as f32];
         for share in [[0.3, 0.4], [0.5, 0.5], [0.62, 0.55]] {
             let p = [0, 1].map(|i| (share[i] - 0.5) / cloud.focal[i] * cloud.middle);
@@ -78,17 +89,17 @@ fn the_camera_frames_the_middle_depth_as_the_picture_s_camera_frames_the_picture
 
 #[test]
 fn the_camera_sways_about_the_middle_depth_once_in_forty_seconds() {
-    assert_eq!(sway(0.0), 0.0);
-    assert!((sway(10.0) - SWAY).abs() < 1e-6 && (sway(30.0) + SWAY).abs() < 1e-6);
-    assert!((sway(50.0) - sway(10.0)).abs() < 1e-6);
-    let cloud = scene_like(Vec::new());
+    assert_eq!(sway_yaw(0.0), 0.0);
+    assert!((sway_yaw(10.0) - SWAY).abs() < 1e-6 && (sway_yaw(30.0) + SWAY).abs() < 1e-6);
+    assert!((sway_yaw(50.0) - sway_yaw(10.0)).abs() < 1e-6);
     let extent = [1.0, 0.964];
+    let plan = planned(scene_like(Vec::new()), extent).expect("planned");
     let cam = camera((0, 0.5, 5.0), (0.0, 0.0, 1.0), ([0.5, 0.5], extent));
-    let still = shot(&cloud, &cam, extent, 0.0).camera;
-    let swayed = shot(&cloud, &cam, extent, 10.0).camera;
+    let still = shot(&plan, &cam, (extent, WINDOW), 0.0).camera;
+    let swayed = shot(&plan, &cam, (extent, WINDOW), 10.0).camera;
     // The middle depth's middle stays put, the near moves one way, the far
     // the other, each a few pixels.
-    let mid = [0.0, 0.0, cloud.middle];
+    let mid = [0.0, 0.0, plan.cloud.middle];
     let (a, b) = (seen(&still, mid), seen(&swayed, mid));
     assert!((a[0] - b[0]).abs() < 1e-3, "{a:?} {b:?}");
     let near = seen(&swayed, [0.0, 0.0, 2.5])[0] - seen(&still, [0.0, 0.0, 2.5])[0];
@@ -99,45 +110,92 @@ fn the_camera_sways_about_the_middle_depth_once_in_forty_seconds() {
     );
 }
 
+/// Every frame of a planned scene, its camera as drawn (moved in, swayed
+/// either way), sees only what the Gaussians cover; the zoom in for it is
+/// the same all through the scene; a scene whose Gaussians reach too
+/// little past the picture to cover it within [`COVER_MOST`] is drawn as
+/// its picture.
 #[test]
-fn the_frame_never_sees_past_the_ring() {
+fn the_frame_never_sees_past_the_gaussians() {
     let extent = [1.0, 0.964];
-    for near in [2.5, 1.0] {
-        let cloud = Cloud {
+    let mut zoomed = Vec::new();
+    for near in [2.5, 1.0, 0.6] {
+        let cloud = Arc::new(Cloud {
             near,
             ..scene_like(Vec::new())
-        };
+        });
         for index in 0..6 {
-            for step in 0..=10 {
-                let e = step as f32 / 10.0;
-                let cam = camera(
-                    (index, e, 1.0),
-                    (0.0, 0.0, 1.3),
-                    ([[0.0, 0.0], [1.0, 1.0], [0.5, 0.5]][index % 3], extent),
-                );
-                let shot = shot(&cloud, &cam, extent, 0.0);
-                // The zoom the frame was made at, from its focal length.
-                let zoom =
-                    shot.camera.k[0] / shot.camera.size[0] as f32 * extent[0] / cloud.focal[0];
-                let middle = [0, 1].map(|i| {
-                    let px = shot.camera.size[i] as f32;
-                    0.5 + (px / 2.0 - shot.camera.k[2 + i]) / shot.camera.k[i] * cloud.focal[i]
-                });
+            let focus = [[0.0, 0.0], [1.0, 1.0], [0.5, 0.5]][index % 3];
+            let Some(plan) = plan(&cloud, (index, 1.3), (focus, extent)) else {
+                continue;
+            };
+            zoomed.push(plan.cover);
+            for step in 0..=40 {
+                let e = step as f32 / 40.0;
+                let cam = camera((index, e, 60.0), (0.0, 0.0, 1.3), (focus, extent));
+                let f = framing(&cloud, &cam);
+                let zoom = f.zoom * plan.cover * 1.0001;
                 assert!(
-                    covers(&cloud, middle, extent, zoom * 1.0001),
+                    covers(&cloud, f.centre, extent, zoom, f.dolly),
                     "{near} {index} {e}"
                 );
             }
         }
     }
-    // A scene whose foreground comes very near is zoomed into further.
-    let far = scene_like(Vec::new());
-    let close = Cloud {
-        near: 0.6,
+    assert!(
+        zoomed.contains(&1.0) && zoomed.iter().any(|&z| z > 1.0),
+        "{zoomed:?}"
+    );
+    // No ring past the picture: the zoom in alone covers it while the
+    // sway turns little in front of it, not where a foreground is near.
+    let bare = |near| Cloud {
+        ring: [0.0; 2],
+        near,
         ..scene_like(Vec::new())
     };
-    let wide = [1.0, 0.5];
-    assert!(cover(&close, [0.5; 2], wide, MARGIN) > cover(&far, [0.5; 2], wide, MARGIN));
+    let far = planned(bare(5.0), extent).expect("covered by zooming in");
+    assert!(far.cover > 1.0 && far.cover <= COVER_MOST, "{}", far.cover);
+    assert!(
+        planned(bare(0.3), extent).is_none(),
+        "no room past the picture"
+    );
+}
+
+/// A foreground far nearer than the middle depth grows by no more than a
+/// ninth as the camera moves in; the zoom makes up the rest of the push.
+#[test]
+fn the_camera_moves_in_only_a_little_towards_a_near_foreground() {
+    let extent = [1.0, 0.964];
+    let cloud = Cloud {
+        near: 0.5,
+        middle: 10.0,
+        ..scene_like(Vec::new())
+    };
+    for e in [0.0, 0.5, 1.0] {
+        let cam = camera((0, e, 60.0), (0.0, 0.0, 1.3), ([0.5; 2], extent));
+        let f = framing(&cloud, &cam);
+        let grows = cloud.near / (cloud.near - f.dolly);
+        assert!((1.0..=1.112).contains(&grows), "{e}: {grows}");
+        // The middle depth framed as the 2.5D camera frames the picture.
+        let middle = f.zoom * cloud.middle / (cloud.middle - f.dolly);
+        assert!(
+            (middle - cam.base).abs() < 1e-4,
+            "{e}: {middle} {}",
+            cam.base
+        );
+    }
+}
+
+/// The texture: the window's share of the picture, at most twice the
+/// Gaussians' own resolution.
+#[test]
+fn the_texture_is_as_sharp_as_the_window_up_to_twice_the_gaussians() {
+    let extent = [1.0, 0.964];
+    let (big, k) = texture_size(extent, WINDOW);
+    assert_eq!(k, SHARPEST);
+    assert!(big.0 > 1300 && big.0 < 1400, "{big:?}");
+    let (small, k) = texture_size(extent, (640, 360));
+    assert!(k < 1.0 && small.0 <= 640, "{small:?} {k}");
 }
 
 /// `t` (its size `size`, half floats) read back: its pixels, four floats
@@ -201,21 +259,34 @@ fn half(h: u16) -> f32 {
     }
 }
 
+/// `cloud` sent over whole into `stage`, drawn by `camera`, read back.
+fn draw_into(
+    gpu: &(wgpu::Device, wgpu::Queue),
+    stage: &mut SplatStage,
+    cloud: &Arc<Cloud>,
+    camera: &SplatCamera,
+) -> Vec<[f32; 4]> {
+    let (device, queue) = (&gpu.0, &gpu.1);
+    let mut scene = stage.hold(device, None, Some(cloud)).expect("held");
+    while !scene.ready() {
+        scene.send(queue);
+    }
+    let mut encoder = device.create_command_encoder(&Default::default());
+    stage.render((device, queue), &mut encoder, &scene, camera);
+    queue.submit([encoder.finish()]);
+    read(device, queue, stage.texture().expect("drawn"))
+}
+
 /// `cloud` drawn by `camera` and read back.
 fn drawn(gpu: &(wgpu::Device, wgpu::Queue), cloud: Cloud, camera: &SplatCamera) -> Vec<[f32; 4]> {
-    let (device, queue) = (&gpu.0, &gpu.1);
-    let mut pass = SplatPass::new(device);
-    let mut scene = SplatScene::new(device, Arc::new(cloud));
-    while !scene.send(queue, 1 << 20) {}
-    let mut encoder = device.create_command_encoder(&Default::default());
-    pass.render((device, queue), &mut encoder, &scene, camera);
-    queue.submit([encoder.finish()]);
-    read(device, queue, pass.texture().expect("drawn"))
+    let mut stage = SplatStage::new(&gpu.0, &gpu.1);
+    draw_into(gpu, &mut stage, &Arc::new(cloud), camera)
 }
 
 /// The camera at the origin looking along +z into a texture of `size`,
-/// its focal length `f` pixels, its middle the texture's.
-fn straight(size: (u32, u32), f: [f32; 2]) -> SplatCamera {
+/// its focal length `f` pixels, its middle the texture's, widening each
+/// Gaussian by `widen`.
+fn straight(size: (u32, u32), f: [f32; 2], widen: f32) -> SplatCamera {
     SplatCamera {
         rows: [
             [1.0, 0.0, 0.0, 0.0],
@@ -224,9 +295,9 @@ fn straight(size: (u32, u32), f: [f32; 2]) -> SplatCamera {
         ],
         k: [f[0], f[1], size.0 as f32 / 2.0, size.1 as f32 / 2.0],
         size: [size.0, size.1, 0, 0],
+        widen: [widen, 0.0, 0.0, 0.0],
     }
 }
-
 /// A Gaussian for [`reference`]: its middle, covariance, opacity, colour.
 type Gauss = ([f32; 3], [f32; 6], f32, [f32; 3]);
 
@@ -277,6 +348,33 @@ fn reference(g: &[Gauss], size: (u32, u32), f: f32) -> Vec<[f32; 4]> {
         .collect()
 }
 
+/// Once drawn, the stage lets its texture and what it worked in go when
+/// cleared, and the scenes' shader reads its clear texel again.
+#[test]
+fn the_stage_lets_everything_go_when_cleared() {
+    let Some(gpu) = device() else {
+        return;
+    };
+    let cloud = Arc::new(scene_like(vec![GpuSplat::new(
+        [0.0, 0.0, 5.0],
+        [0.01, 0.0, 0.0, 0.01, 0.0, 0.01],
+        0.9,
+        [1.0, 0.5, 0.0],
+    )]));
+    let mut stage = SplatStage::new(&gpu.0, &gpu.1);
+    draw_into(
+        &gpu,
+        &mut stage,
+        &cloud,
+        &straight((64, 32), [60.0, 60.0], LOW_PASS),
+    );
+    assert!(stage.texture().is_some() && stage.works());
+    let generation = stage.generation();
+    stage.clear();
+    assert!(stage.texture().is_none() && !stage.works());
+    assert_ne!(stage.generation(), generation);
+}
+
 /// A few Gaussians drawn on the GPU as the reference's maths draws them:
 /// a red one in front of a blue one overlapping it, a green one stretched
 /// and turned, one faint one, one behind the camera (not drawn): each pixel
@@ -325,7 +423,7 @@ fn a_few_gaussians_draw_as_the_reference_draws_them() {
         1.0,
         [1.0; 3],
     ));
-    let got = drawn(&gpu, scene_like(splats), &straight(size, [f, f]));
+    let got = drawn(&gpu, scene_like(splats), &straight(size, [f, f], LOW_PASS));
     let want = reference(&g, size, f);
     let mut worst = 0.0f32;
     for (a, b) in got.iter().zip(&want) {
@@ -460,11 +558,27 @@ fn fixture(dir: &std::path::Path) -> (crate::work::scenes::splats::Splats, Vec<[
         .collect();
     (splats, picture)
 }
-/// A real scene's Gaussians drawn by the picture's own camera at its own
-/// size come back as the picture: PSNR over 30 dB (the research's
-/// renderer: 31.1). And a 1440p window's frames, each projected, sorted
-/// and drawn, timed (printed). Only where `JODEL_SPLAT_FIXTURE` names the
-/// folder.
+/// The peak signal-to-noise ratio of `got` against `picture`, in dB.
+fn psnr(got: &[[f32; 4]], picture: &[[f32; 3]]) -> f32 {
+    assert_eq!(got.len(), picture.len());
+    let mse = (got.iter().zip(picture))
+        .map(|(g, p)| {
+            (0..3)
+                .map(|c| (g[c].clamp(0.0, 1.0) - p[c]).powi(2))
+                .sum::<f32>()
+        })
+        .sum::<f32>()
+        / (3 * picture.len()) as f32;
+    -10.0 * mse.log10()
+}
+
+/// A real scene's Gaussians drawn by the picture's own camera come back as
+/// the picture: at the size they were made at, over 30 dB against what
+/// they were made from (the research's renderer: 31.1); at the full
+/// picture's size, widened as the backdrop widens them there, measured
+/// against the full picture. Then a 1080p and a 1440p window's frames,
+/// each moving the camera, so each projected, sorted and drawn, timed
+/// (printed). Only where `JODEL_SPLAT_FIXTURE` names the folder.
 #[test]
 fn a_real_scene_draws_back_into_its_picture() {
     let Some(dir) = std::env::var_os("JODEL_SPLAT_FIXTURE") else {
@@ -474,69 +588,102 @@ fn a_real_scene_draws_back_into_its_picture() {
     let Some(gpu) = device() else {
         return;
     };
-    let (splats, picture) = fixture(std::path::Path::new(&dir));
-    let cloud = crate::work::scenes::cloud::cloud(&splats).expect("a cloud");
+    let dir = std::path::Path::new(&dir);
+    let (splats, picture) = fixture(dir);
+    let cloud = Arc::new(crate::work::scenes::cloud::cloud(&splats).expect("a cloud"));
     eprintln!("{cloud:?}");
+    let mut stage = SplatStage::new(&gpu.0, &gpu.1);
+    let focal = |size: (u32, u32)| {
+        [
+            size.0 as f32 * cloud.focal[0],
+            size.1 as f32 * cloud.focal[1],
+        ]
+    };
     let size = cloud.picture;
-    let f = [
-        size.0 as f32 * cloud.focal[0],
-        size.1 as f32 * cloud.focal[1],
-    ];
-    let (device, queue) = (&gpu.0, &gpu.1);
-    let mut pass = SplatPass::new(device);
-    let cloud = Arc::new(cloud);
-    let mut scene = SplatScene::new(device, Arc::clone(&cloud));
-    while !scene.send(queue, super::gpu::SHARE) {}
-    let mut encoder = device.create_command_encoder(&Default::default());
-    pass.render((device, queue), &mut encoder, &scene, &straight(size, f));
-    queue.submit([encoder.finish()]);
-    let got = read(device, queue, pass.texture().expect("drawn"));
-    let mse = (got.iter().zip(&picture))
-        .map(|(g, p)| {
-            (0..3)
-                .map(|c| (g[c].clamp(0.0, 1.0) - p[c]).powi(2))
-                .sum::<f32>()
-        })
-        .sum::<f32>()
-        / (3 * picture.len()) as f32;
-    let psnr = -10.0 * mse.log10();
-    let holes = got.iter().filter(|p| p[3] < 0.5).count();
-    eprintln!("PSNR {psnr:.2} dB, {holes} holes");
-    assert!(psnr > 30.0, "PSNR {psnr:.2} dB");
-    // A 1440p window's frames, swaying, timed.
-    let extent = crate::gui::backdrop::scenes::look::fill((2560.0, 1440.0), (1344.0, 768.0));
-    let extent = [extent[0], extent[1]];
-    let frames = 60;
-    let start = std::time::Instant::now();
-    for k in 0..frames {
-        let at = f64::from(k) * 0.5;
-        let cam = camera(
-            (0, k as f32 / frames as f32, 1.0),
-            (0.0, 0.0, 1.0),
-            ([0.5; 2], extent),
-        );
-        let shot = shot(&cloud, &cam, extent, at);
-        let mut encoder = device.create_command_encoder(&Default::default());
-        pass.render((device, queue), &mut encoder, &scene, &shot.camera);
-        queue.submit([encoder.finish()]);
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .expect("the GPU done");
-    }
-    let each = start.elapsed().as_secs_f64() * 1000.0 / f64::from(frames);
-    eprintln!(
-        "{} Gaussians into {:?}: {each:.2} ms a frame (submitted and waited on)",
-        cloud.splats.len(),
-        texture_size(&cloud, extent)
+    let got = draw_into(
+        &gpu,
+        &mut stage,
+        &cloud,
+        &straight(size, focal(size), LOW_PASS),
     );
+    let holes = got.iter().filter(|p| p[3] < 0.5).count();
+    let made_at = psnr(&got, &picture);
+    eprintln!("at {size:?}: PSNR {made_at:.2} dB, {holes} holes");
+    assert!(made_at > 30.0, "PSNR {made_at:.2} dB");
+    // The full picture, as the research found it next to the folder.
+    let meta = std::fs::read_to_string(dir.join("meta.json")).expect("meta.json");
+    let file = meta
+        .split("\"scene_file\"")
+        .nth(1)
+        .and_then(|s| s.split('"').nth(1))
+        .expect("the scene's file");
+    let full = image::open(dir.parent().expect("a parent").join(file))
+        .expect("the full picture")
+        .to_rgb8();
+    let big = full.dimensions();
+    let scale = big.0 as f32 / size.0 as f32;
+    let full: Vec<[f32; 3]> = full
+        .pixels()
+        .map(|p| p.0.map(|c| f32::from(c) / 255.0))
+        .collect();
+    let widen = LOW_PASS * scale * scale;
+    let got = draw_into(&gpu, &mut stage, &cloud, &straight(big, focal(big), widen));
+    let holes = got.iter().filter(|p| p[3] < 0.5).count();
+    let sharp = psnr(&got, &full);
+    eprintln!("at {big:?}: PSNR {sharp:.2} dB against the full picture, {holes} holes");
+    assert!(holes == 0, "{holes} holes at the full size");
+    assert!(sharp > 25.0, "PSNR {sharp:.2} dB");
+    // A window's frames, swaying and pushing in, timed.
+    let (device, queue) = (&gpu.0, &gpu.1);
+    let mut scene = stage.hold(device, None, Some(&cloud)).expect("held");
+    while !scene.ready() {
+        scene.send(queue);
+    }
+    for window in [(1920u32, 1080u32), (2560, 1440)] {
+        let fill = crate::gui::backdrop::scenes::look::fill(
+            (window.0 as f32, window.1 as f32),
+            (1344.0, 768.0),
+        );
+        let extent = [fill[0], fill[1]];
+        let plan = plan(&cloud, (0, 1.0), ([0.5; 2], extent)).expect("planned");
+        let frames = 60;
+        let mut each = 0.0;
+        // The first frame (the pipelines' first use) left out.
+        for k in 0..=frames {
+            let cam = camera(
+                (0, k as f32 / frames as f32, 1.0),
+                (0.0, 0.0, 1.0),
+                ([0.5; 2], extent),
+            );
+            let shot = shot(&plan, &cam, (extent, window), f64::from(k) * 0.5);
+            let start = std::time::Instant::now();
+            let mut encoder = device.create_command_encoder(&Default::default());
+            stage.render((device, queue), &mut encoder, &scene, &shot.camera);
+            queue.submit([encoder.finish()]);
+            device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .expect("the GPU done");
+            if k > 0 {
+                each += start.elapsed().as_secs_f64() * 1000.0 / f64::from(frames);
+            }
+        }
+        eprintln!(
+            "{window:?}: {} Gaussians into {:?}: {each:.2} ms a frame (submitted and waited on)",
+            cloud.splats.len(),
+            texture_size(extent, window).0
+        );
+    }
 }
 
-/// Through the whole backdrop, as the window draws it: a scene with
-/// Gaussians shows them (orange, over a grey picture), all over the window
-/// at every point of the scene, the sway at both ends and the beat at its
-/// most; the next scene, without, shows its picture as before.
+/// Through the whole backdrop, as the window draws it: Gaussians read ahead
+/// of a scene's cut show from the cut on (orange, over a grey picture), all
+/// over the window at every point of the scene, the sway at both ends and
+/// the beat at its most; a scene without shows its picture as before; and
+/// Gaussians that come (with the story read again) while their scene
+/// shows wait for its next cut (here none: it stays its picture).
 #[test]
 fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
+    use crate::gui::backdrop::scenes::Showing;
     use crate::gui::backdrop::{music, pulse, BackdropFrame, Cue, Visualiser};
     use crate::work::scenes::{splats::Splats, Ready, Story};
     let Ok(mut gpu) = crate::gui::present::Offscreen::new(false) else {
@@ -569,21 +716,20 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
     };
     let cloud = Arc::new(crate::work::scenes::cloud::cloud(&splats).expect("a cloud"));
     let size = (192u32, 112u32);
-    let scene = |k: usize, splats| Ready {
-        span: (k as f64 * 40.0, k as f64 * 40.0 + 40.0),
+    let scene = |k: usize| Ready {
+        span: (k as f64 * 20.0, k as f64 * 20.0 + 20.0),
         size,
         picture: vec![[40u8, 40, 40, 255]; (size.0 * size.1) as usize].concat(),
         shape_size: (size.0 / 2, size.1 / 2),
         shape: vec![[128u8, 0, 0, 255]; (size.0 * size.1 / 4) as usize].concat(),
         focus: [0.5, 0.5],
         palette: Vec::new(),
-        splats,
     };
-    let story = Story::new(
-        &["a".into(), "b".into()],
-        vec![scene(0, Some(cloud)), scene(1, None)],
-    );
-    let showing = crate::gui::backdrop::scenes::Showing::new(Arc::new(story), None);
+    // The story as the song's preparation gives it, read again (its
+    // Gaussians kept since) as it gives it then.
+    let hashes: Vec<String> = ["a", "b", "c", "d"].map(String::from).into();
+    let story = || Arc::new(Story::new(&hashes, (0..4).map(scene).collect()));
+    let mut showing = Showing::new(story(), None);
     let felt = music::Felt {
         tier: 1.0,
         flare: 1.0,
@@ -596,9 +742,33 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
     };
     let window = (256u32, 144u32);
     let base = Visualiser::default().step(&Cue::default(), window, 1.0 / 60.0);
-    for at in [0.0, 10.0, 20.0, 30.0, 39.9, 50.0] {
+    // Each moment, whether it shows the Gaussians, and where the story is
+    // read again just after it, the scenes it asks for then and those with
+    // Gaussians kept by then: scene 1's ahead of its cut, scene 2's while
+    // it shows, scene 3's ahead of its cut.
+    type Again = Option<(&'static [usize], &'static [usize])>;
+    let moments: [(f64, bool, Again); 13] = [
+        (0.0, false, None),
+        (15.0, false, Some((&[0, 1], &[1]))),
+        (18.0, false, None),
+        (20.0, true, None),
+        (30.0, true, None),
+        (39.9, true, None),
+        (40.0, false, None),
+        (45.0, false, Some((&[2], &[2]))),
+        (50.0, false, None),
+        (55.0, false, Some((&[2, 3], &[2, 3]))),
+        (58.0, false, None),
+        (60.0, true, None),
+        (70.0, true, None),
+    ];
+    for (at, orange, again) in moments {
         let scene = showing.frame(at, &felt, window, crate::theme::Grade::NONE);
-        assert_eq!(scene.as_ref().and_then(|s| s.splats).is_some(), at < 40.0);
+        assert_eq!(
+            scene.as_ref().and_then(|s| s.splats.as_ref()).is_some(),
+            orange,
+            "{at}"
+        );
         let frame = BackdropFrame {
             scene,
             ..base.clone()
@@ -609,7 +779,7 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
             let [r, g, b] = [(p >> 16) & 255, (p >> 8) & 255, p & 255];
             let (x, y) = (i as u32 % window.0, i as u32 / window.0);
             let corner = (x < 40 || x >= window.0 - 40) && (y < 30 || y >= window.1 - 30);
-            if at < 40.0 {
+            if orange {
                 // Orange (the corners' shade a little darker).
                 let least = if corner { 190 } else { 235 };
                 assert!(
@@ -623,6 +793,15 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
                     "{at}: {x} {y}: {r} {g} {b}"
                 );
             }
+        }
+        if let Some((wanted, kept)) = again {
+            // As the backdrop takes a story read again.
+            let story = story();
+            story.clouds.want(wanted);
+            for &index in kept {
+                story.clouds.put(index, Some(Arc::clone(&cloud)));
+            }
+            showing = Showing::new(story, None).carried_from(&showing);
         }
     }
 }

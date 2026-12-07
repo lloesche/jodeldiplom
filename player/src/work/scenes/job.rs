@@ -211,25 +211,19 @@ fn commit_splats(scenes: &Scenes) {
 /// `scenes` made ready for the backdrop from their parts kept in `store`;
 /// it fails on a scene whose parts are not kept (not taken apart yet).
 pub fn prepare(scenes: &Scenes, store: &SceneStore) -> Result<Arc<Story>, String> {
-    let (mut ready, mut hashes) = (Vec::new(), Vec::new());
+    let (mut ready, mut hashes, mut sources) = (Vec::new(), Vec::new(), Vec::new());
     for scene in &scenes.scenes {
         let (hash, picture) = picture_of(scene)?;
         let parts: Derived = store
             .load(&scene.picture, &hash)
             .ok_or_else(|| format!("{}: not taken apart", scene.picture.display()))?;
-        let mut one = Ready::new((scene.start, scene.end), &picture, &parts);
-        one.splats = super::splats::splats_kept(&scene.picture, &hash)
-            .and_then(|s| super::cloud::cloud(&s))
-            .map(Arc::new);
-        // A story with its Gaussians come is another story: drawn afresh.
-        hashes.push(if one.splats.is_some() {
-            format!("{hash} splats")
-        } else {
-            hash
-        });
-        ready.push(one);
+        ready.push(Ready::new((scene.start, scene.end), &picture, &parts));
+        sources.push((scene.picture.clone(), hash.clone()));
+        hashes.push(hash);
     }
-    Ok(Arc::new(Story::new(&hashes, ready)))
+    // Their Gaussians read as the backdrop comes to each scene.
+    let clouds = super::clouds::Clouds::of(sources);
+    Ok(Arc::new(Story::new(&hashes, ready).with_clouds(clouds)))
 }
 
 #[cfg(test)]

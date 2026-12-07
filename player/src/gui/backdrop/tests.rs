@@ -31,7 +31,6 @@ fn story(colours: [[u8; 3]; 2]) -> Arc<Showing> {
         shape: vec![128; (w / 2 * h / 2 * 4) as usize],
         focus: [0.5, 0.5],
         palette: vec![Swatch { rgb, share: 1.0 }],
-        splats: None,
     };
     let scenes = vec![
         scene((10.0, 20.0), colours[0]),

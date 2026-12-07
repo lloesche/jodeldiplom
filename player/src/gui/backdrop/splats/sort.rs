@@ -2,6 +2,10 @@
 //! sorted by their keys' low [`KEY_BITS`] bits, stably, eight bits a pass.
 //! The pairs start in [`Sorting::start`] and end in [`Sorting::sorted`].
 
+use super::super::gpu::{
+    buffer, buffer_binding as entry, compute, storage_entry as storage, uniform_entry as uniform,
+};
+
 /// How many of a key's low bits the sort goes by.
 pub const KEY_BITS: u32 = 24;
 /// The sort's passes, eight bits each.
@@ -31,11 +35,6 @@ pub struct Sorting {
 }
 
 impl Sorting {
-    /// How many pairs it holds.
-    pub fn capacity(&self) -> u32 {
-        self.capacity
-    }
-
     /// Where the pairs to sort are written.
     pub fn start(&self) -> &wgpu::Buffer {
         &self.a
@@ -49,69 +48,6 @@ impl Sorting {
             &self.a
         }
     }
-}
-
-/// A storage buffer's place in a compute layout, read only or not.
-pub(super) fn storage(
-    binding: u32,
-    read_only: bool,
-    stages: wgpu::ShaderStages,
-) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: stages,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Storage { read_only },
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    }
-}
-
-/// A uniform buffer's place in a layout.
-pub(super) fn uniform(binding: u32, stages: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: stages,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Uniform,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    }
-}
-
-/// A buffer of `size` bytes (at least 16) used as `usage`.
-pub(super) fn buffer(
-    device: &wgpu::Device,
-    label: &str,
-    size: u64,
-    usage: wgpu::BufferUsages,
-) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some(label),
-        size: size.max(16),
-        usage,
-        mapped_at_creation: false,
-    })
-}
-
-/// The compute pipeline of `module`'s entry `entry` by `layout`.
-pub(super) fn compute(
-    device: &wgpu::Device,
-    (layout, module): (&wgpu::PipelineLayout, &wgpu::ShaderModule),
-    entry: &str,
-) -> wgpu::ComputePipeline {
-    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: Some("jodeldiplom splats"),
-        layout: Some(layout),
-        module,
-        entry_point: Some(entry),
-        compilation_options: Default::default(),
-        cache: None,
-    })
 }
 
 impl Sorter {
@@ -223,13 +159,5 @@ impl Sorter {
             c.set_pipeline(&self.scatter);
             c.dispatch_workgroups(blocks, 1, 1);
         }
-    }
-}
-
-/// A whole buffer at `binding`.
-pub(super) fn entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
-    wgpu::BindGroupEntry {
-        binding,
-        resource: buffer.as_entire_binding(),
     }
 }

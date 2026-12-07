@@ -4,8 +4,6 @@
 @group(0) @binding(2) var<storage, read_write> proj: array<Proj>;
 @group(0) @binding(3) var<storage, read_write> pairs: array<Pair>;
 
-// What every Gaussian is widened by, pixels squared.
-const LOW_PASS: f32 = 0.3;
 // The nearest a Gaussian is drawn.
 const NEAREST: f32 = 0.01;
 // How far past the frame the Jacobian is worked out, a share of it.
@@ -52,9 +50,9 @@ fn project(@builtin(global_invocation_id) id: vec3<u32>) {
         );
         let s0 = s * t0;
         let s1 = s * t1;
-        let a = dot(t0, s0) + LOW_PASS;
+        let a = dot(t0, s0) + view.widen.x;
         let b = dot(t0, s1);
-        let c = dot(t1, s1) + LOW_PASS;
+        let c = dot(t1, s1) + view.widen.x;
         let det = a * c - b * b;
         if det > 1e-12 {
             let u = fx * p.x / z + cx;

@@ -31,7 +31,7 @@ pub mod cuts;
 pub mod gpu;
 pub mod look;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use jodel_rhythm::Analysis;
 
@@ -40,6 +40,7 @@ use super::music::{Felt, Song};
 use super::pulse::{Pulse, THUMP_MOST};
 use crate::theme::Grade;
 use crate::work::picture::Swatch;
+use crate::work::scenes::cloud::Cloud;
 use crate::work::scenes::Story;
 
 /// How much larger than the window the picture is at the least: room for
@@ -143,24 +144,30 @@ pub struct SceneLook {
     /// ([`Grade::uniform`]).
     pub tint: [f32; 4],
     /// The theme's grade: its contrast, how bright; the lift
-    /// ([`Felt::lift`]); the share of the Gaussians' texture the window
-    /// shows across and down (0: the scene drawn as a picture).
+    /// ([`Felt::lift`]); unused.
     pub curve: [f32; 4],
+    /// Drawn from its Gaussians: the share of their texture the window
+    /// shows across and down; unused.
+    pub splat: [f32; 4],
 }
 
 /// The story's scenes in a frame: of which story, the one drawn and its
-/// numbers, the next to have ready (none: none yet).
+/// numbers as a picture, the next to have ready (none: none yet); the
+/// scene drawn from its Gaussians where it is planned so, and the next
+/// one's Gaussians, where read, to send over ahead.
 #[derive(Clone, Debug)]
 pub struct SceneFrame {
     /// The story.
     pub story: Arc<Story>,
-    /// The scene drawn and its numbers.
+    /// The scene drawn and its numbers drawn as its picture.
     pub drawn: (usize, SceneLook),
     /// The next scene, sent over ahead of its cut.
     pub next: Option<usize>,
-    /// The camera the scene drawn is seen by, where it is drawn from its
-    /// Gaussians ([`super::splats`]).
-    pub splats: Option<super::splats::SplatCamera>,
+    /// The scene drawn from its Gaussians ([`super::splats`]), where they
+    /// are there; drawn as its picture where they are not on the GPU yet.
+    pub splats: Option<SplatFrame>,
+    /// The next scene's Gaussians, where read.
+    pub next_cloud: Option<Arc<Cloud>>,
 }
 
 impl SceneFrame {
@@ -237,7 +244,14 @@ pub struct Showing {
     pub speed: f32,
     /// The analysis it was cut on (none: not analysed yet).
     analysis: Option<Arc<Analysis>>,
+    /// How the scene showing is drawn from its Gaussians: which scene, the
+    /// extent it was planned for, the plan (none: as its picture).
+    plans: Mutex<Option<Planned>>,
 }
+
+/// A scene's plan: which scene, the extent it was planned for, the plan
+/// (none: as its picture).
+type Planned = (usize, [f32; 2], Option<super::splats::Plan>);
 
 impl Showing {
     /// `story` cut on the bars of the `song` heard (none: not analysed yet,
@@ -260,6 +274,21 @@ impl Showing {
             speed: speed(bpm),
             analysis: song.map(Song::shared_analysis),
             story,
+            plans: Mutex::new(None),
+        }
+    }
+
+    /// It following `was`: where `was` is the same story cut the same (the
+    /// story read again, as when its Gaussians were kept while it plays),
+    /// the scene showing goes on as it was drawn till its cut.
+    pub fn carried_from(self, was: &Showing) -> Showing {
+        if self.story.id != was.story.id || self.shown != was.shown {
+            return self;
+        }
+        let plans = was.plans.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        Showing {
+            plans: Mutex::new(plans),
+            ..self
         }
     }
 
@@ -304,25 +333,79 @@ impl Showing {
         let levels = super::gpu::levels(scene.shape_size) as f32;
         let blur = (DEPTH_BLUR * long).log2().clamp(0.0, levels - 1.0);
         let [tint, curve] = grade.uniform();
-        // Drawn from its Gaussians: the picture under them read as they
-        // frame it, the window showing their texture enlarged by the beat.
-        let shot = (scene.splats.as_ref()).map(|c| super::splats::shot(c, &cam, extent, at));
-        let zoom = shot.map_or(cam.zoom, |s| s.zoom);
-        let shows = shot.map_or(0.0, |s| 1.0 / s.enlarge);
         let slide = sway(at);
         let look = SceneLook {
             view: [extent[0], extent[1], cam.centre[0], cam.centre[1]],
-            cam: [zoom, blur, slide[0], slide[1]],
+            cam: [cam.zoom, blur, slide[0], slide[1]],
             tint,
-            curve: [curve[0], curve[1], felt.lift(), shows],
+            curve: [curve[0], curve[1], felt.lift(), 0.0],
+            splat: [0.0; 4],
         };
+        // Its Gaussians and the next's read ahead of their cuts; drawn from
+        // them as planned when it started: the picture under them read as
+        // they frame it, the window showing their texture enlarged by the
+        // beat.
+        let ahead = (index + 1 < self.shown.len())
+            .then_some(index + 1)
+            .filter(|&n| self.shown[n].start - at <= super::splats::CLOUD_AHEAD);
+        let clouds = &self.story.clouds;
+        clouds.want(
+            &[Some(index), ahead]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>(),
+        );
+        let splats = self.plan(index, extent).map(|plan| {
+            let shot = super::splats::shot(&plan, &cam, (extent, window), at);
+            SplatFrame {
+                cloud: plan.cloud,
+                camera: shot.camera,
+                look: SceneLook {
+                    cam: [shot.zoom, blur, 0.0, 0.0],
+                    splat: [1.0 / shot.enlarge, 0.0, 0.0, 0.0],
+                    ..look
+                },
+            }
+        });
         Some(SceneFrame {
             story: Arc::clone(&self.story),
             drawn: (index, look),
             next,
-            splats: shot.map(|s| s.camera),
+            splats,
+            next_cloud: next.and_then(|n| clouds.get(n)),
         })
     }
+
+    /// How scene `index` is drawn from its Gaussians, the window seeing
+    /// `extent` of the picture at zoom 1 (none: as its picture): decided the
+    /// first time it is asked, from the Gaussians read by then, and kept
+    /// for as long as it shows; again once it is not the one showing.
+    fn plan(&self, index: usize, extent: [f32; 2]) -> Option<super::splats::Plan> {
+        let mut plans = self.plans.lock().unwrap_or_else(|e| e.into_inner());
+        if plans
+            .as_ref()
+            .is_none_or(|(i, e, _)| *i != index || *e != extent)
+        {
+            let scene = &self.story.scenes[index];
+            let plan = (self.story.clouds.get(index)).and_then(|cloud| {
+                super::splats::plan(&cloud, (index, self.speed), (scene.focus, extent))
+            });
+            *plans = Some((index, extent, plan));
+        }
+        plans.as_ref().and_then(|(_, _, p)| p.clone())
+    }
+}
+
+/// The scene drawn from its Gaussians: them, their camera, and the
+/// scene's numbers as their shader reads them.
+#[derive(Clone, Debug)]
+pub struct SplatFrame {
+    /// The Gaussians.
+    pub cloud: Arc<Cloud>,
+    /// Their camera.
+    pub camera: super::splats::SplatCamera,
+    /// The scene's numbers.
+    pub look: SceneLook,
 }
 
 #[cfg(test)]

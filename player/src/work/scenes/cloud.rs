@@ -6,6 +6,8 @@
 //! of the scene: where its middle depth is, how near it comes and how far
 //! past the picture's edges the Gaussians reach.
 
+use jodel_tensors::half::f32_to_f16;
+
 use super::splats::Splats;
 
 /// The size the Gaussians are made at (the picture's part of their grid):
@@ -107,26 +109,7 @@ pub fn covariance(s: [f32; 3], q: [f32; 4]) -> [f32; 6] {
 
 /// Two floats as one word of half floats, `a` in the low half.
 fn halves(a: f32, b: f32) -> u32 {
-    u32::from(half_bits(a)) | (u32::from(half_bits(b)) << 16)
-}
-
-/// `v` as a half float's bits (rounded to the nearest, kept in range).
-fn half_bits(v: f32) -> u16 {
-    let v = v.clamp(-65504.0, 65504.0);
-    let bits = v.to_bits();
-    let sign = ((bits >> 16) & 0x8000) as u16;
-    let exp = ((bits >> 23) & 0xff) as i32 - 127 + 15;
-    let mant = bits & 0x7f_ffff;
-    if exp <= 0 {
-        // Too small for a normal half: a subnormal, or nothing.
-        if exp < -10 {
-            return sign;
-        }
-        let m = (mant | 0x80_0000) >> (1 - exp);
-        return sign | ((m + 0x1000) >> 13) as u16;
-    }
-    let rounded = ((exp as u32) << 10 | (mant >> 13)) + ((mant >> 12) & 1);
-    sign | rounded.min(0x7bff) as u16
+    u32::from(f32_to_f16(a)) | (u32::from(f32_to_f16(b)) << 16)
 }
 
 /// The value of `q` at its share `k` (0 to 1) of the way up (`q`
@@ -139,21 +122,13 @@ fn quantile(q: &mut [f32], k: f32, empty: f32) -> f32 {
     *q.select_nth_unstable_by(at, f32::total_cmp).1
 }
 
-/// `s` as the backdrop draws it (none: its lists not all as long, or no
-/// surface in front of the camera).
+/// `s` as the backdrop draws it (none: no surface in front of the camera,
+/// or its lists not all as long).
 pub fn cloud(s: &Splats) -> Option<Cloud> {
-    let n = s.means.len();
-    if [
-        s.opacity.len(),
-        s.scales.len(),
-        s.rotations.len(),
-        s.colours.len(),
-    ]
-    .iter()
-    .any(|&l| l != n)
-    {
+    if !s.whole() {
         return None;
     }
+    let n = s.means.len();
     let splats = (0..n)
         .map(|i| {
             let cov = covariance(s.scales[i], s.rotations[i]);
@@ -193,25 +168,6 @@ pub fn cloud(s: &Splats) -> Option<Cloud> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn half_floats_round_to_the_nearest() {
-        let back = |h: u16| {
-            let m = f32::from(h & 0x3ff);
-            let e = i32::from((h >> 10) & 0x1f);
-            if e == 0 {
-                m * 2f32.powi(-24)
-            } else {
-                (1.0 + m / 1024.0) * 2f32.powi(e - 15)
-            }
-        };
-        for v in [0.0f32, 1.0, 0.5, 0.25, 0.1, 0.999, 2.5, 1e-5, 60000.0] {
-            let b = back(half_bits(v));
-            assert!((b - v).abs() <= v.abs() / 1024.0 + 1e-7, "{v} {b}");
-        }
-        assert_eq!(half_bits(1.0), 0x3c00);
-        assert_eq!(half_bits(-2.0), 0xc000);
-    }
 
     #[test]
     fn a_turned_gaussian_s_covariance_turns_with_it() {

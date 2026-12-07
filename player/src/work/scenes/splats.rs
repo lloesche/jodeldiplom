@@ -62,7 +62,7 @@ impl Splats {
     }
 
     /// Whether the fields fit each other (as read, and before keeping).
-    fn whole(&self) -> bool {
+    pub(super) fn whole(&self) -> bool {
         let n = self.means.len();
         self.opacity.len() == n
             && self.scales.len() == n

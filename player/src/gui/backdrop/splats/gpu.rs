@@ -1,14 +1,22 @@
-//! The Gaussians on the GPU ([`super`]): a scene's sent over once
-//! ([`SplatScene`], a share a frame ahead of its cut, the rest at once
-//! when it is drawn), and drawn by a frame's camera ([`SplatPass::render`]):
+//! The Gaussians on the GPU ([`super`]): a scene's sent over a share a
+//! frame ([`SplatScene`]), refused where the device could not hold them;
+//! and the stage that draws them ([`SplatStage`]): by a frame's camera,
 //! projected (`project.wgsl`), sorted by depth ([`super::sort`]) and laid
 //! one under the other nearest first (`draw.wgsl`) into a texture of
 //! their own, half floats, its colour premultiplied and its alpha what
-//! they cover.
+//! they cover. What a frame works in is made as a scene's Gaussians come
+//! (sized for the largest yet), never on the frame it is first drawn; all
+//! of it let go with [`SplatStage::clear`]. Without Gaussians drawn, the
+//! stage's texture is one clear texel, so the scenes' shader always reads
+//! one.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use super::sort::{buffer, compute, entry, storage, uniform, Sorter, Sorting};
+use super::super::gpu::{
+    buffer, buffer_binding as entry, compute, storage_entry as storage, uniform_entry as uniform,
+};
+use super::sort::{Sorter, Sorting};
 use super::SplatCamera;
 use crate::work::scenes::cloud::{Cloud, GpuSplat};
 
@@ -18,30 +26,51 @@ pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const SPLAT_BYTES: u64 = std::mem::size_of::<GpuSplat>() as u64;
 /// The bytes of a projected Gaussian (`splats.wgsl`'s `Proj`).
 const PROJ_BYTES: u64 = 32;
-/// The most bytes of a scene sent over in a frame ahead of its cut.
+/// The most bytes of a scene's Gaussians sent over in a frame.
 pub const SHARE: usize = 16 << 20;
+/// What a frame works in grows by whole steps of this many Gaussians.
+const GROW: u32 = 1 << 18;
+/// The most Gaussians a dispatch of the projection reaches.
+const MOST: u64 = 65_535 * 256;
+
+/// Tells scenes' Gaussians apart on the GPU.
+static SCENES: AtomicU64 = AtomicU64::new(0);
 
 /// A scene's Gaussians on the GPU, sent over so far.
 pub struct SplatScene {
+    id: u64,
     cloud: Arc<Cloud>,
     buffer: wgpu::Buffer,
     sent: usize,
 }
 
 impl SplatScene {
-    /// A buffer for `cloud`, nothing sent yet.
-    pub fn new(device: &wgpu::Device, cloud: Arc<Cloud>) -> SplatScene {
+    /// A buffer for `cloud`, nothing sent yet; none where the device could
+    /// not hold or draw so many.
+    fn new(device: &wgpu::Device, cloud: Arc<Cloud>) -> Option<SplatScene> {
+        let n = cloud.splats.len() as u64;
+        let limits = device.limits();
+        let most = limits
+            .max_storage_buffer_binding_size
+            .min(limits.max_buffer_size);
+        if n * SPLAT_BYTES > most || n > MOST {
+            crate::trace::note(format_args!(
+                "scenes: {n} Gaussians are more than the GPU holds: drawn as the picture"
+            ));
+            return None;
+        }
         let buffer = buffer(
             device,
             "jodeldiplom splats",
-            cloud.splats.len() as u64 * SPLAT_BYTES,
+            n * SPLAT_BYTES,
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         );
-        SplatScene {
+        Some(SplatScene {
+            id: SCENES.fetch_add(1, Ordering::Relaxed),
             cloud,
             buffer,
             sent: 0,
-        }
+        })
     }
 
     /// Whether it is `cloud`'s.
@@ -49,16 +78,15 @@ impl SplatScene {
         Arc::ptr_eq(&self.cloud, cloud)
     }
 
-    /// Up to `most` more bytes of it sent by `queue`; whether all are.
-    pub fn send(&mut self, queue: &wgpu::Queue, most: usize) -> bool {
+    /// Up to [`SHARE`] more bytes of it sent by `queue`.
+    pub fn send(&mut self, queue: &wgpu::Queue) {
         let bytes: &[u8] = bytemuck::cast_slice(&self.cloud.splats);
         if self.sent < bytes.len() {
             let whole = SPLAT_BYTES as usize;
-            let end = (self.sent + most.max(whole) / whole * whole).min(bytes.len());
+            let end = (self.sent + SHARE / whole * whole).min(bytes.len());
             queue.write_buffer(&self.buffer, self.sent as u64, &bytes[self.sent..end]);
             self.sent = end;
         }
-        self.ready()
     }
 
     /// Whether it is all sent over.
@@ -72,23 +100,27 @@ impl SplatScene {
 }
 
 /// What a frame works in for up to `capacity` Gaussians: each projected,
-/// their depth sort's, what the draw reads.
+/// their depth sort's, what the draw reads, what the projection read last
+/// (for which scene).
 struct Work {
     capacity: u32,
     proj: wgpu::Buffer,
     sorting: Sorting,
     draw: wgpu::BindGroup,
+    project: Option<(u64, wgpu::BindGroup)>,
 }
 
-/// The texture the Gaussians are drawn into.
+/// A texture the Gaussians are drawn into, or the clear one.
 struct Target {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     size: (u32, u32),
 }
 
-/// The Gaussians' pipelines, what a frame works in and the texture.
-pub struct SplatPass {
+/// The stage that draws scenes' Gaussians: its pipelines, the camera's
+/// numbers, what a frame works in, the texture (and the clear one), which
+/// texture is read (changes as it is made anew), what was drawn last.
+pub struct SplatStage {
     project: wgpu::ComputePipeline,
     project_layout: wgpu::BindGroupLayout,
     sorter: Sorter,
@@ -97,6 +129,9 @@ pub struct SplatPass {
     view: wgpu::Buffer,
     work: Option<Work>,
     target: Option<Target>,
+    clear: Target,
+    generation: u64,
+    drawn: Option<(u64, SplatCamera)>,
 }
 
 /// The types and the view the Gaussians' shaders share, then `source`.
@@ -104,9 +139,9 @@ fn with_types(source: &str) -> String {
     format!("{}{source}", include_str!("splats.wgsl"))
 }
 
-impl SplatPass {
-    /// Its pipelines made on `device`.
-    pub fn new(device: &wgpu::Device) -> SplatPass {
+impl SplatStage {
+    /// Its pipelines made on `device`, its clear texel sent by `queue`.
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> SplatStage {
         let (c, v) = (wgpu::ShaderStages::COMPUTE, wgpu::ShaderStages::VERTEX);
         let project_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("jodeldiplom splats project"),
@@ -132,7 +167,18 @@ impl SplatPass {
             entries: &[uniform(0, v), storage(1, true, v), storage(2, true, v)],
         });
         let draw = draw_pipeline(device, &draw_layout);
-        SplatPass {
+        let clear = target(device, (1, 1));
+        queue.write_texture(
+            clear.texture.as_image_copy(),
+            &[0; 8],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(8),
+                rows_per_image: Some(1),
+            },
+            clear.texture.size(),
+        );
+        SplatStage {
             project,
             project_layout,
             sorter: Sorter::new(device),
@@ -146,21 +192,67 @@ impl SplatPass {
             ),
             work: None,
             target: None,
+            clear,
+            generation: 0,
+            drawn: None,
         }
     }
 
-    /// The texture last drawn into (none: none yet).
-    pub fn target(&self) -> Option<&wgpu::TextureView> {
-        self.target.as_ref().map(|t| &t.view)
+    /// The scene's Gaussians on the GPU for `cloud` (none: none): `held`
+    /// where it is `cloud`'s, else made anew (what a frame works in grown
+    /// for it); none where the device refuses them.
+    pub fn hold(
+        &mut self,
+        device: &wgpu::Device,
+        held: Option<SplatScene>,
+        cloud: Option<&Arc<Cloud>>,
+    ) -> Option<SplatScene> {
+        let cloud = cloud?;
+        if let Some(held) = held.filter(|h| h.is(cloud)) {
+            return Some(held);
+        }
+        let scene = SplatScene::new(device, Arc::clone(cloud))?;
+        let n = scene.count();
+        if self.work.as_ref().is_none_or(|w| w.capacity < n) {
+            self.work = Some(self.work(device, n.div_ceil(GROW).max(1) * GROW));
+        }
+        Some(scene)
     }
 
-    /// The texture itself, for reading it back.
+    /// What the scenes' shader reads: the texture last drawn into, or the
+    /// clear texel.
+    pub fn view(&self) -> &wgpu::TextureView {
+        self.target.as_ref().map_or(&self.clear.view, |t| &t.view)
+    }
+
+    /// Changes whenever [`SplatStage::view`] does.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Everything a frame works in and the texture let go.
+    pub fn clear(&mut self) {
+        self.work = None;
+        self.target = None;
+        self.drawn = None;
+        self.generation += 1;
+    }
+
+    /// The texture drawn into, for reading it back.
+    #[cfg(test)]
     pub fn texture(&self) -> Option<&wgpu::Texture> {
         self.target.as_ref().map(|t| &t.texture)
     }
 
+    /// Whether it holds what a frame works in.
+    #[cfg(test)]
+    pub fn works(&self) -> bool {
+        self.work.is_some()
+    }
+
     /// `scene` (all sent over) drawn by `camera` into the texture (made
-    /// anew at the camera's size where it is another), in `encoder`.
+    /// anew at the camera's size where it is another), in `encoder`; not
+    /// again for the scene and camera drawn last.
     pub fn render(
         &mut self,
         (device, queue): (&wgpu::Device, &wgpu::Queue),
@@ -172,35 +264,45 @@ impl SplatPass {
         let size = (camera.size[0].max(1), camera.size[1].max(1));
         if self.target.as_ref().is_none_or(|t| t.size != size) {
             self.target = Some(target(device, size));
+            self.generation += 1;
+            self.drawn = None;
+        }
+        if self.drawn == Some((scene.id, *camera)) {
+            return;
         }
         if self.work.as_ref().is_none_or(|w| w.capacity < n) {
-            self.work = Some(self.work(device, n));
+            self.work = Some(self.work(device, n.div_ceil(GROW).max(1) * GROW));
         }
-        let (Some(work), Some(target)) = (&self.work, &self.target) else {
+        let (Some(work), Some(target)) = (self.work.as_mut(), self.target.as_ref()) else {
             return;
         };
+        self.drawn = Some((scene.id, *camera));
         let mut cam = *camera;
         cam.size = [size.0, size.1, n, 0];
         queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&cam));
         if n > 0 {
-            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("jodeldiplom splats project"),
-                layout: &self.project_layout,
-                entries: &[
-                    entry(0, &self.view),
-                    entry(1, &scene.buffer),
-                    entry(2, &work.proj),
-                    entry(3, work.sorting.start()),
-                ],
-            });
-            let mut c = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("jodeldiplom splats project"),
-                timestamp_writes: None,
-            });
-            c.set_pipeline(&self.project);
-            c.set_bind_group(0, &bind, &[]);
-            c.dispatch_workgroups(n.div_ceil(256), 1, 1);
-            drop(c);
+            if work.project.as_ref().is_none_or(|(id, _)| *id != scene.id) {
+                let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("jodeldiplom splats project"),
+                    layout: &self.project_layout,
+                    entries: &[
+                        entry(0, &self.view),
+                        entry(1, &scene.buffer),
+                        entry(2, &work.proj),
+                        entry(3, work.sorting.start()),
+                    ],
+                });
+                work.project = Some((scene.id, bind));
+            }
+            if let Some((_, bind)) = &work.project {
+                let mut c = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("jodeldiplom splats project"),
+                    timestamp_writes: None,
+                });
+                c.set_pipeline(&self.project);
+                c.set_bind_group(0, bind, &[]);
+                c.dispatch_workgroups(n.div_ceil(256), 1, 1);
+            }
             self.sorter.sort(queue, encoder, &work.sorting, n);
         }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -226,7 +328,7 @@ impl SplatPass {
         }
     }
 
-    /// What a frame works in for `n` Gaussians.
+    /// What a frame works in for up to `n` Gaussians.
     fn work(&self, device: &wgpu::Device, n: u32) -> Work {
         let proj = buffer(
             device,
@@ -249,6 +351,7 @@ impl SplatPass {
             proj,
             sorting,
             draw,
+            project: None,
         }
     }
 }
@@ -318,7 +421,8 @@ fn target(device: &wgpu::Device, size: (u32, u32)) -> Target {
         format: FORMAT,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC,
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
