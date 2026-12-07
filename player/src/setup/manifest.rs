@@ -100,10 +100,6 @@ pub struct Need {
     pub why: String,
     /// How it is got.
     pub source: Source,
-    /// Got while the player runs, not before it starts: the player is
-    /// whole without it (setup takes it where it is found, and the repair
-    /// gets it once the player asks for it: [`super::Unreadable::present`]).
-    pub later: bool,
 }
 
 /// `name` (`/` between folders) under `dir`.
@@ -112,14 +108,6 @@ pub fn under(dir: &Path, name: &str) -> PathBuf {
 }
 
 impl Need {
-    /// It, got while the player runs ([`Need::later`]).
-    fn got_later(self) -> Need {
-        Need {
-            later: true,
-            ..self
-        }
-    }
-
     /// Where it is in the models folder `dir`.
     pub fn at(&self, dir: &Path) -> PathBuf {
         under(dir, &self.file)
@@ -310,8 +298,6 @@ pub fn research_needs() -> Vec<Need> {
               Flash3D's, to compare the two in the game's background."
             .to_owned(),
         source: download(sharp::SHARP_URL, sharp::SHARP_BYTES, sharp::SHARP_SHA256),
-        // Large: got by setup, before the player starts, not mid-song.
-        later: false,
     }]
 }
 
@@ -323,7 +309,6 @@ fn player_needs(gpu: bool) -> Vec<Need> {
         credit: credit.to_owned(),
         why: why.to_owned(),
         source,
-        later: false,
     };
     let mut needs = vec![
         need(
@@ -373,27 +358,25 @@ fn player_needs(gpu: bool) -> Vec<Need> {
             "the camera depth model",
             "UniDepth v1 ViT-L/14 by Luigi Piccinelli et al. (CC BY-NC 4.0: non-commercial use only)",
             "It measures how far each part of a story's scene is, in metres, so the scene can \
-             be rebuilt in 3D. It is got while the player runs; stories are made without it.",
+             be rebuilt in 3D.",
             download(
                 crate::work::scenes::UNIDEPTH_URL,
                 crate::work::scenes::UNIDEPTH_BYTES,
                 crate::work::scenes::UNIDEPTH_SHA256,
             ),
-        )
-        .got_later(),
+        ),
         need(
             crate::work::scenes::FLASH3D_FILE,
             "the 3D scene model",
             "Flash3D by Stanislaw Szymanowicz et al.",
             "It turns each story scene into 3D Gaussians, so the game's background can be seen \
-             from a moving camera. It is got while the player runs; stories are made without it.",
+             from a moving camera.",
             download(
                 crate::work::scenes::FLASH3D_URL,
                 crate::work::scenes::FLASH3D_BYTES,
                 crate::work::scenes::FLASH3D_SHA256,
             ),
-        )
-        .got_later(),
+        ),
         need(
             story::LANGUAGE_FILE,
             "the story's language model",

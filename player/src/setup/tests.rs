@@ -151,7 +151,6 @@ fn fake() -> (Vec<Need>, Fake) {
             file: "speech.bin".into(),
             title: "the speech model".into(),
             credit: "us".into(),
-            later: false,
             why: "timing".into(),
             source: Source::Download(Part {
                 url: "https://example.test/speech".into(),
@@ -162,7 +161,6 @@ fn fake() -> (Vec<Need>, Fake) {
             file: "asr.bin".into(),
             title: "the recogniser".into(),
             credit: "us".into(),
-            later: false,
             why: "checking".into(),
             source: Source::Pack {
                 about: FAKE_PACKED.len() as u64,
@@ -334,7 +332,7 @@ fn the_models_found_are_known_by_their_paths() {
 /// Research mode off changes nothing: the manifest is the player's own,
 /// SHARP nowhere in it, and nothing found for it. On (with a GPU), SHARP
 /// alone comes after all the others, at a fixed revision, its licence
-/// named, got while the player runs, found as the scenes' SHARP; without a
+/// named, got by setup, found as the scenes' SHARP; without a
 /// GPU, nothing of it either.
 #[test]
 fn research_mode_adds_sharp_alone_and_off_changes_nothing() {
@@ -356,10 +354,6 @@ fn research_mode_adds_sharp_alone_and_off_changes_nothing() {
         panic!("one research model: {on:?}");
     };
     assert_eq!(research.file, "sharp.pt");
-    assert!(
-        !research.later,
-        "large: got by setup, before the player starts"
-    );
     assert!(
         research.credit.contains("research use only"),
         "{}",
@@ -398,7 +392,6 @@ fn folder_need() -> (Need, Vec<(String, Vec<u8>)>) {
         file: "story/painter".into(),
         title: "the painter".into(),
         credit: "us".into(),
-        later: false,
         why: "pictures".into(),
         source: Source::Folder(vec![
             part("w.bin", &weights),
@@ -1303,34 +1296,4 @@ fn a_repair_that_panics_fails_its_model_and_the_next_is_still_repaired() {
     fails(&unreadable, "asr.bin");
     assert_eq!(settled(&repair, "asr.bin"), repair::State::Whole);
     assert!(dir.join("store/asr.bin").is_file());
-}
-
-/// A model got later ([`Need::later`]): setup's start neither waits for it
-/// nor fails without it (its path where it goes); the repair gets it once
-/// the player asks, said as a download, and then it is there.
-#[test]
-fn a_model_got_later_never_holds_the_start_and_comes_once_asked() {
-    let dir = temp("later");
-    let (mut manifest, work) = fake();
-    manifest[0].later = true;
-    let work = Arc::new(work);
-    let places = places(&dir);
-    let (setup, told) = start(manifest.clone(), places.clone(), work.clone());
-    let s = settle(&setup, &told);
-    assert_eq!(s.failure, None);
-    let paths = got(s.finished.clone().unwrap());
-    assert_eq!(paths[0], dir.join("store/speech.bin"));
-    assert!(!paths[0].exists(), "not got before the start");
-    // The checkpoint, the packing, the cleaning: the recogniser's alone.
-    assert_eq!(s.steps.len(), 3);
-    let (repair, unreadable, said) = repairing(&manifest, &places, &work);
-    assert!(!unreadable.present("speech.bin", &paths[0]));
-    assert_eq!(settled(&repair, "speech.bin"), repair::State::Whole);
-    assert!(paths[0].is_file());
-    let said = said.lock().unwrap();
-    let lines = [
-        "Downloading the speech model (1 KB).",
-        "The speech model is downloaded and checked.",
-    ];
-    assert_eq!(*said, lines.map(|l| Ok(l.to_owned())));
 }

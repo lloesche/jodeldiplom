@@ -132,8 +132,8 @@ pub struct GpuSharpNet {
 }
 
 impl GpuSharpNet {
-    /// SHARP of the weights at `file`, set up on its first picture; not
-    /// there yet: told to `unreadable` now (got while the player runs), as
+    /// SHARP of the weights at `file`, set up on its first picture; gone
+    /// since: told to `unreadable` now (got again by the repair), as
     /// is one that cannot be read or set up.
     pub fn new(file: PathBuf, unreadable: &Unreadable) -> GpuSharpNet {
         let (plan, load) = (file.clone(), file.clone());

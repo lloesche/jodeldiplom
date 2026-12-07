@@ -6,8 +6,8 @@
 //! ([`Stage::Scenes`]): the depth model, and the two Gaussians' models
 //! together, each set up on the first picture of a turn that needs it and
 //! let go as the stages plan (none swapped between a picture's steps).
-//! The Gaussians' models are got while the player runs: without them the
-//! scenes are made as before, with no Gaussians.
+//! Setup gets the Gaussians' models before the player starts; one gone
+//! or unreadable since leaves the scenes made as before, with no Gaussians.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -63,8 +63,8 @@ pub const FLASH3D_SHA256: &str = "4d717b5543941069fc120733ab4001e6d11fe73ea094d6
 pub struct SceneModels {
     /// Depth Anything 3 Small's ([`DEPTH_FILE`]).
     pub depth: PathBuf,
-    /// The Gaussians' models', where they are or go once got (setup gets
-    /// them while the player runs); none: never made.
+    /// The Gaussians' models', as setup got them; none: never
+    /// made.
     pub splats: Option<SplatModels>,
     /// SHARP's, in research mode only ([`crate::research`]): where it is or
     /// goes once got; none: never made.
@@ -208,8 +208,8 @@ impl SceneNets for GpuNets {
 
 impl GpuSplats {
     /// The Gaussians' models of `files`, set up on their first picture,
-    /// registered for the scenes' stage; those not there yet told to
-    /// `unreadable` now (got while the player runs), one that cannot be
+    /// registered for the scenes' stage; those gone since told to
+    /// `unreadable` now (got again by the repair), one that cannot be
     /// read or set up told to it too.
     fn new(files: SplatModels, unreadable: &Unreadable) -> GpuSplats {
         let (plan, load) = (files.clone(), files.clone());

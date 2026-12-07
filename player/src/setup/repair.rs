@@ -285,7 +285,7 @@ impl Shared {
                 ));
                 State::Whole
             }
-            Ok(got) => {
+            Ok(Got::Again) => {
                 let used = self.in_use.iter().find(|(f, _)| f == file);
                 let elsewhere =
                     used.is_some_and(|(_, p)| !mover::current(p).starts_with(&places.store));
@@ -297,10 +297,7 @@ impl Shared {
                         places.store.display()
                     )));
                 } else {
-                    self.say(Ok(match got {
-                        Got::First => format!("{title} is downloaded and checked."),
-                        _ => format!("{title} is got again and checked."),
-                    }));
+                    self.say(Ok(format!("{title} is got again and checked.")));
                     for again in locked(&self.got).get(file).into_iter().flatten() {
                         again();
                     }
@@ -349,27 +346,12 @@ impl Shared {
         } else if matches!(look(need, places), Lookup::Checked(_)) {
             return Ok(Got::Whole);
         }
-        // A model got later, got the first time: downloaded, not repaired.
-        let first = need.later && matches!(look(need, places), Lookup::Missing);
-        self.say(Ok(match first {
-            true => format!(
-                "Downloading {} ({}).",
-                need.title,
-                super::size(need.bytes())
-            ),
-            false => format!(
-                "{} is missing or damaged: getting it again.",
-                capital(&need.title)
-            ),
-        }));
-        attempt(
-            std::slice::from_ref(need),
-            places,
-            &*self.work,
-            &mut teller,
-            &|_| true,
-        )?;
-        Ok(if first { Got::First } else { Got::Again })
+        self.say(Ok(format!(
+            "{} is missing or damaged: getting it again.",
+            capital(&need.title)
+        )));
+        attempt(std::slice::from_ref(need), places, &*self.work, &mut teller)?;
+        Ok(Got::Again)
     }
 }
 
@@ -380,6 +362,4 @@ enum Got {
     Whole,
     /// Got again, missing or damaged.
     Again,
-    /// Got for the first time (a model got later, [`Need::later`]).
-    First,
 }

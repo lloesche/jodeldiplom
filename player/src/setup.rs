@@ -454,8 +454,7 @@ fn run(
     let manifest = manifest();
     crate::trace::took("setup: the files known", started, true);
     let paths = loop {
-        // A model got later is left for the repair where it is not found whole.
-        match attempt(&manifest, places, &*work, &mut teller, &|need| !need.later) {
+        match attempt(&manifest, places, &*work, &mut teller) {
             Ok(paths) => break paths,
             Err(failure) => {
                 teller.set(true, |s| s.failure = Some(failure));
@@ -575,20 +574,13 @@ const WRONG: &str = "The file where it is downloaded from is not the one this pl
 /// One go at getting everything: the paths, or why it stopped. It looks
 /// (every model's path known from then on: where it was found, else where
 /// setup puts it), lays the steps out, checks the disk's room before the
-/// first that writes, and does each step in turn. A model missing or not
-/// right is got only where `get` says so; otherwise it is left (its path
-/// where setup puts it).
+/// first that writes, and does each step in turn.
 fn attempt(
     manifest: &[Need],
     places: &Places,
     work: &dyn Work,
     teller: &mut Teller<'_, Status>,
-    get: &dyn Fn(&Need) -> bool,
 ) -> Result<Paths, Failure> {
-    let obtained = |i: usize| match get(&manifest[i]) {
-        true => obtain(i, &manifest[i], places),
-        false => Vec::new(),
-    };
     let mut paths = Vec::with_capacity(manifest.len());
     let mut tasks = Vec::new();
     for (i, need) in manifest.iter().enumerate() {
@@ -599,7 +591,7 @@ fn attempt(
                 p
             }
             Lookup::Missing => {
-                tasks.extend(obtained(i));
+                tasks.extend(obtain(i, need, places));
                 need.at(&places.store)
             }
         });
@@ -627,7 +619,7 @@ fn attempt(
                 if !check_need(&manifest[*i], at, places, work, teller)? {
                     // Not the files: got afresh into the store.
                     paths[*i] = manifest[*i].at(&places.store);
-                    let more = obtained(*i);
+                    let more = obtain(*i, &manifest[*i], places);
                     teller.set(true, |s| {
                         let steps: Vec<Step> = more.iter().map(|t| step_of(t, manifest)).collect();
                         s.steps.splice(k + 1..k + 1, steps);
