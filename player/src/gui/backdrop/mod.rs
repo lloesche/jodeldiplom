@@ -334,15 +334,13 @@ impl Visualiser {
         let song_heard = self.looks.hear(state, (song, made_up), (heard, dt));
         let signals = song_heard.signals;
         // The story where it shows, cut on its bars again where it or the
-        // analysis is new (the scene showing going on as it was where it is
-        // the same story read again); else the cover (on the Shader tab
-        // sharp, else the built-in picture).
+        // analysis is new; else the cover (on the Shader tab sharp, else
+        // the built-in picture).
         let scenes = crate::core::karaoke::scenes_shown(state);
         self.showing = if scenes {
             app.story().map(|story| match self.showing.take() {
                 Some(s) if s.is_of(&story, song) => s,
-                Some(s) => Arc::new(scenes::Showing::new(story, song).carried_from(&s)),
-                None => Arc::new(scenes::Showing::new(story, song)),
+                _ => Arc::new(scenes::Showing::new(story, song)),
             })
         } else {
             None

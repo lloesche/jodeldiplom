@@ -30,8 +30,8 @@ const PROJ_BYTES: u64 = 32;
 pub const SHARE: usize = 16 << 20;
 /// What a frame works in grows by whole steps of this many Gaussians.
 const GROW: u32 = 1 << 18;
-/// The most Gaussians a dispatch of the projection reaches.
-const MOST: u64 = 65_535 * 256;
+/// The projection's Gaussians a workgroup (`project.wgsl`).
+const PER_GROUP: u64 = 256;
 
 /// Tells scenes' Gaussians apart on the GPU.
 static SCENES: AtomicU64 = AtomicU64::new(0);
@@ -46,14 +46,15 @@ pub struct SplatScene {
 
 impl SplatScene {
     /// A buffer for `cloud`, nothing sent yet; none where the device could
-    /// not hold or draw so many.
+    /// not hold or draw so many (noted in the trace).
     fn new(device: &wgpu::Device, cloud: Arc<Cloud>) -> Option<SplatScene> {
         let n = cloud.splats.len() as u64;
         let limits = device.limits();
         let most = limits
             .max_storage_buffer_binding_size
             .min(limits.max_buffer_size);
-        if n * SPLAT_BYTES > most || n > MOST {
+        let reach = u64::from(limits.max_compute_workgroups_per_dimension) * PER_GROUP;
+        if n * SPLAT_BYTES > most || n > reach {
             crate::trace::note(format_args!(
                 "scenes: {n} Gaussians are more than the GPU holds: drawn as the picture"
             ));
@@ -198,16 +199,15 @@ impl SplatStage {
         }
     }
 
-    /// The scene's Gaussians on the GPU for `cloud` (none: none): `held`
-    /// where it is `cloud`'s, else made anew (what a frame works in grown
-    /// for it); none where the device refuses them.
+    /// The scene's Gaussians on the GPU for `cloud`: `held` where it is
+    /// `cloud`'s, else made anew (what a frame works in grown for it); none
+    /// where the device refuses them.
     pub fn hold(
         &mut self,
         device: &wgpu::Device,
         held: Option<SplatScene>,
-        cloud: Option<&Arc<Cloud>>,
+        cloud: &Arc<Cloud>,
     ) -> Option<SplatScene> {
-        let cloud = cloud?;
         if let Some(held) = held.filter(|h| h.is(cloud)) {
             return Some(held);
         }
@@ -270,10 +270,9 @@ impl SplatStage {
         if self.drawn == Some((scene.id, *camera)) {
             return;
         }
-        if self.work.as_ref().is_none_or(|w| w.capacity < n) {
-            self.work = Some(self.work(device, n.div_ceil(GROW).max(1) * GROW));
-        }
-        let (Some(work), Some(target)) = (self.work.as_mut(), self.target.as_ref()) else {
+        // What it works in was made as the scene was held.
+        let work = self.work.as_mut().filter(|w| w.capacity >= n);
+        let (Some(work), Some(target)) = (work, self.target.as_ref()) else {
             return;
         };
         self.drawn = Some((scene.id, *camera));
@@ -301,7 +300,7 @@ impl SplatStage {
                 });
                 c.set_pipeline(&self.project);
                 c.set_bind_group(0, bind, &[]);
-                c.dispatch_workgroups(n.div_ceil(256), 1, 1);
+                c.dispatch_workgroups(n.div_ceil(PER_GROUP as u32), 1, 1);
             }
             self.sorter.sort(queue, encoder, &work.sorting, n);
         }

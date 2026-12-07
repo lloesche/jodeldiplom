@@ -4,9 +4,10 @@
 // covariance projected to the picture (the EWA splatting of 3D Gaussian
 // splatting: the projection's Jacobian at the middle, kept within a little
 // past the frame), widened (`view.widen`: about a third of a pixel at the
-// resolution they were made at) so none is thinner than a pixel there; its box: as far as it shows at all (its alpha 1/255
-// or more); its depth as the sort's key, or no key for one behind the
-// camera, too faint or off the frame.
+// resolution they were made at) so none is thinner than a pixel there;
+// its box: as far as it shows at all (its alpha 1/255 or more); its depth
+// as the sort's key, or no key for one behind the camera, too faint or off
+// the frame.
 //
 // `vs` and `fs`: after the depth sort, nearest first, a quad a Gaussian
 // over its box, each pixel's alpha the Gaussian's there (at most 0.99, none

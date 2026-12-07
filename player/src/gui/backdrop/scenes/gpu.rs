@@ -11,12 +11,15 @@
 //! A scene without reads the stage's clear texel there instead: one layout
 //! for both.
 
+use std::sync::Arc;
+
 use super::super::gpu::{
     full_screen, levels, sampler_entry, texture, texture_entry, Stretch, Upload,
 };
 use super::super::splats::gpu::{SplatScene, SplatStage};
 use super::super::splats::SplatCamera;
 use super::{SceneFrame, SceneLook};
+use crate::work::scenes::cloud::Cloud;
 use crate::work::scenes::{Ready, Story};
 
 /// The bytes of a scene's numbers.
@@ -43,11 +46,20 @@ struct Textures {
     shape: Option<wgpu::Texture>,
 }
 
+/// What a scene is drawn from: not decided yet (it has not been drawn),
+/// its picture, or its Gaussians.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Source {
+    Undecided,
+    Picture,
+    Gaussians,
+}
+
 /// A scene on the GPU: which (its story's id, its place in it), its
 /// textures, its numbers and what its shader reads (once all are there,
 /// with the Gaussians' texture of that [`SplatStage::generation`]), its
-/// Gaussians where it has them, and whether it is drawn from them (decided
-/// the first frame it is drawn: only where they are all there by then).
+/// Gaussians where it has them (and those the device refused), and what it
+/// is drawn from.
 struct Held {
     story: u64,
     index: usize,
@@ -55,7 +67,8 @@ struct Held {
     uniforms: wgpu::Buffer,
     bind: Option<(u64, wgpu::BindGroup)>,
     splats: Option<SplatScene>,
-    from_splats: Option<bool>,
+    refused: Option<Arc<Cloud>>,
+    source: Source,
 }
 
 impl Held {
@@ -73,13 +86,57 @@ impl Held {
             }),
             bind: None,
             splats: None,
-            from_splats: None,
+            refused: None,
+            source: Source::Undecided,
         }
     }
 
     /// Whether it is `story`'s scene `index`.
     fn is(&self, story: &Story, index: usize) -> bool {
         self.story == story.id && self.index == index
+    }
+
+    /// Its Gaussians `cloud` held on `stage`, a share more of them sent by
+    /// `queue` (none: let go); not tried again where the device refused
+    /// them.
+    fn preload(
+        &mut self,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        stage: &mut SplatStage,
+        cloud: Option<&Arc<Cloud>>,
+    ) {
+        let Some(cloud) = cloud else {
+            self.splats = None;
+            return;
+        };
+        if self.refused.as_ref().is_some_and(|r| Arc::ptr_eq(r, cloud)) {
+            return;
+        }
+        self.splats = stage.hold(device, self.splats.take(), cloud);
+        match self.splats.as_mut() {
+            Some(splats) => splats.send(queue),
+            None => self.refused = Some(Arc::clone(cloud)),
+        }
+    }
+
+    /// Whether it is drawn from its Gaussians, planned as `planned` (none:
+    /// as its picture): decided the first frame it is drawn, from them only
+    /// where they are all sent over by then, else as its picture all
+    /// through it (what was sent let go).
+    fn drawn_from_gaussians(&mut self, planned: Option<&Arc<Cloud>>) -> bool {
+        if self.source == Source::Undecided {
+            let ready =
+                (planned.zip(self.splats.as_ref())).is_some_and(|(c, s)| s.is(c) && s.ready());
+            self.source = if ready {
+                Source::Gaussians
+            } else {
+                Source::Picture
+            };
+        }
+        if self.source == Source::Picture {
+            self.splats = None;
+        }
+        self.source == Source::Gaussians
     }
 }
 
@@ -166,11 +223,11 @@ impl ScenePass {
 
     /// The next frame's scene (none: none, every scene dropped): the one
     /// drawn sent over whole where it is new, the next a texture a frame
-    /// (their smaller levels made in `encoder` by `stretch`), each one's
-    /// Gaussians a share a frame; the rest dropped. The scene drawn drawn
-    /// from its Gaussians where it is planned so and they were all there
-    /// when it was first drawn (else as its picture, all through it), its
-    /// numbers written. The scene drawn, where it is there to draw.
+    /// (their smaller levels made in `encoder` by `stretch`), its Gaussians
+    /// a share a frame; the rest dropped. The scene drawn drawn from its
+    /// Gaussians where it is planned so and they were all there when it was
+    /// first drawn (else as its picture, all through it), its numbers
+    /// written. The scene drawn, where it is there to draw.
     pub(in crate::gui::backdrop) fn set(
         &mut self,
         (device, queue): (&wgpu::Device, &wgpu::Queue),
@@ -206,27 +263,15 @@ impl ScenePass {
                     break;
                 }
             }
-            // The scene drawn's Gaussians only where they came over ahead
-            // and it is (or may yet be) drawn from them: never begun once
-            // it shows.
-            let cloud = if !whole {
-                frame.next_cloud.as_ref()
-            } else if held.splats.is_some() && held.from_splats != Some(false) {
-                frame.splats.as_ref().map(|s| &s.cloud)
-            } else {
-                None
-            };
-            held.splats = self.stage.hold(device, held.splats.take(), cloud);
-            if let Some(splats) = held.splats.as_mut() {
-                splats.send(queue);
+            // Only the next scene's Gaussians are sent over: the scene
+            // drawn's came ahead of its cut or not at all.
+            if !whole {
+                held.preload((device, queue), &mut self.stage, frame.next_cloud.as_ref());
             }
         }
         let held = (self.held.iter_mut()).find(|h| h.is(story, drawn))?;
-        let ready = held.splats.as_ref().is_some_and(SplatScene::ready);
-        let from = *held
-            .from_splats
-            .get_or_insert(frame.splats.is_some() && ready);
-        let splats = frame.splats.as_ref().filter(|_| from && ready);
+        let from = held.drawn_from_gaussians(frame.splats.as_ref().map(|s| &s.cloud));
+        let splats = frame.splats.as_ref().filter(|_| from);
         if let (Some(s), Some(scene)) = (splats, held.splats.as_ref()) {
             self.stage
                 .render((device, queue), encoder, scene, &s.camera);

@@ -1,27 +1,41 @@
 //! A story's scenes' Gaussians, read as the backdrop comes to them
-//! ([`Clouds`]): only those of the scenes it asks for (the one showing and
-//! the next), each read and made ready ([`super::cloud::cloud`]) on a
-//! thread of the story's own, the rest let go. Gaussians kept while the
-//! song plays come with the story read again, once its preparation is
-//! done ([`super::PlayingStory::on_drawn`]).
+//! ([`Clouds`]): only the next scene's, asked for a little before its cut,
+//! read and made ready ([`super::cloud::cloud`]) on a thread of the story's
+//! own; the one before let go (what the scene showing is drawn from is
+//! settled at its cut).
+//!
+//! The story worker keeps a picture's Gaussians (`<picture>.splats`) as it
+//! prepares a song, and tells [`super::PlayingStory::on_drawn`] once all of
+//! the song's are kept. That reads the story again, and the same story (the
+//! same id) is kept as it is, with what it has read and sent over. Each
+//! scene's file is looked for only when its cut comes near, so Gaussians
+//! kept while a song plays show in the scenes still to come.
 
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use super::cloud::{cloud, Cloud};
 
-/// How often a story's idle thread looks whether its story is gone.
-const LOOK_AGAIN: Duration = Duration::from_millis(500);
-
-/// What a story's thread shares with it: the scenes asked for, what was
-/// read for each (none: none kept), whether the thread runs.
+/// What a story's thread shares with it: the scene asked for, what was
+/// read for it (none: none kept), whether the thread runs, whether the
+/// story is gone.
 #[derive(Default)]
 struct State {
-    wanted: Vec<usize>,
-    read: HashMap<usize, Option<Arc<Cloud>>>,
+    wanted: Option<usize>,
+    read: Option<(usize, Option<Arc<Cloud>>)>,
     running: bool,
+    closed: bool,
+}
+
+impl State {
+    /// The scene asked for and not read yet.
+    fn unread(&self) -> Option<usize> {
+        let wanted = self.wanted?;
+        self.read
+            .as_ref()
+            .is_none_or(|(i, _)| *i != wanted)
+            .then_some(wanted)
+    }
 }
 
 #[derive(Default)]
@@ -37,10 +51,10 @@ impl Shared {
 }
 
 /// A story's scenes' Gaussians: where each scene's would be kept (its
-/// picture and the picture's hash; none: never any), and what is read.
+/// picture and the picture's hash), and what is read.
 #[derive(Default)]
 pub struct Clouds {
-    sources: Vec<Option<(PathBuf, String)>>,
+    sources: Vec<(PathBuf, String)>,
     shared: Arc<Shared>,
 }
 
@@ -60,6 +74,7 @@ impl PartialEq for Clouds {
 
 impl Drop for Clouds {
     fn drop(&mut self) {
+        self.shared.state().closed = true;
         self.shared.wake.notify_all();
     }
 }
@@ -69,28 +84,33 @@ impl Clouds {
     /// and its hash).
     pub fn of(sources: Vec<(PathBuf, String)>) -> Clouds {
         Clouds {
-            sources: sources.into_iter().map(Some).collect(),
+            sources,
             shared: Arc::default(),
         }
     }
 
-    /// Scenes `wanted` read where they are not yet (on the story's thread,
-    /// started the first time), the rest let go.
-    pub fn want(&self, wanted: &[usize]) {
+    /// Scene `wanted` read where it is not yet (on the story's thread,
+    /// started the first time), any other let go.
+    pub fn want(&self, wanted: Option<usize>) {
         let mut state = self.shared.state();
         if state.wanted == wanted {
             return;
         }
-        state.wanted = wanted.to_vec();
-        state.read.retain(|i, _| wanted.contains(i));
-        if !state.running && wanted.iter().any(|&i| self.source(i).is_some()) {
-            state.running = true;
+        state.wanted = wanted;
+        if state.read.as_ref().is_some_and(|(i, _)| Some(*i) != wanted) {
+            state.read = None;
+        }
+        if !state.running && wanted.is_some_and(|i| i < self.sources.len()) {
             let sources = self.sources.clone();
-            let shared = Arc::downgrade(&self.shared);
-            std::thread::Builder::new()
+            let shared = Arc::clone(&self.shared);
+            let started = std::thread::Builder::new()
                 .name("story gaussians".into())
-                .spawn(move || work(&shared, &sources))
-                .expect("a thread");
+                .spawn(move || work(&shared, &sources));
+            match started {
+                Ok(_) => state.running = true,
+                // Drawn as pictures.
+                Err(e) => crate::trace::note(format_args!("scenes: no thread for Gaussians: {e}")),
+            }
         }
         self.shared.wake.notify_all();
     }
@@ -98,52 +118,50 @@ impl Clouds {
     /// Scene `index`'s Gaussians, where read (none: not kept, not read
     /// yet, or not asked for).
     pub fn get(&self, index: usize) -> Option<Arc<Cloud>> {
-        self.shared.state().read.get(&index)?.clone()
+        let state = self.shared.state();
+        let (i, cloud) = state.read.as_ref()?;
+        (*i == index).then(|| cloud.clone()).flatten()
     }
 
-    /// Scene `index`'s source.
-    fn source(&self, index: usize) -> Option<&(PathBuf, String)> {
-        self.sources.get(index)?.as_ref()
+    /// The scene asked for (for the tests).
+    #[cfg(test)]
+    pub fn wanted(&self) -> Option<usize> {
+        self.shared.state().wanted
     }
 
     /// Scene `index`'s Gaussians are `cloud`, as if read (for the tests).
     #[cfg(test)]
     pub fn put(&self, index: usize, cloud: Option<Arc<Cloud>>) {
-        self.shared.state().read.insert(index, cloud);
+        self.shared.state().read = Some((index, cloud));
     }
 }
 
-/// The story's thread: each scene wanted read where it is not, while its
-/// story lasts.
-fn work(shared: &Weak<Shared>, sources: &[Option<(PathBuf, String)>]) {
+/// The story's thread: the scene asked for read where it is not, until the
+/// story is gone.
+fn work(shared: &Shared, sources: &[(PathBuf, String)]) {
     loop {
-        let Some(shared) = shared.upgrade() else {
-            return;
-        };
-        let next = {
+        let index = {
             let state = shared.state();
-            let next = (state.wanted.iter().copied()).find(|i| {
-                sources.get(*i).is_some_and(Option::is_some) && !state.read.contains_key(i)
-            });
-            if next.is_none() {
-                // Woken when more is wanted or the story goes, else now and
-                // then (a story gone just before the wait is seen then).
-                drop(shared.wake.wait_timeout(state, LOOK_AGAIN));
+            let state = (shared.wake)
+                .wait_while(state, |s| !s.closed && s.unread().is_none())
+                .unwrap_or_else(|e| e.into_inner());
+            if state.closed {
+                return;
             }
-            next
+            state.unread()
         };
-        let Some(index) = next else {
-            continue;
-        };
-        let Some((picture, hash)) = sources[index].as_ref() else {
+        let Some((picture, hash)) = index.and_then(|i| sources.get(i)) else {
+            // Not a scene of the story: none.
+            let mut state = shared.state();
+            state.read = state.wanted.map(|i| (i, None));
             continue;
         };
         let read = super::splats::splats_kept(picture, hash)
             .and_then(|s| cloud(&s))
             .map(Arc::new);
         let mut state = shared.state();
-        if state.wanted.contains(&index) {
-            state.read.insert(index, read);
+        if let Some(index) = index.filter(|&i| state.wanted == Some(i)) {
+            state.read = Some((index, read));
         }
     }
 }
@@ -152,7 +170,7 @@ fn work(shared: &Weak<Shared>, sources: &[Option<(PathBuf, String)>]) {
 mod tests {
     use super::super::splats::{keep, Splats};
     use super::*;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     /// Waits until `ok`, for a few seconds at most.
     fn until(ok: impl Fn() -> bool) -> bool {
@@ -166,10 +184,10 @@ mod tests {
         false
     }
 
-    /// Only the scenes asked for are read, each once; let go when no
-    /// longer asked for; none where none were kept.
+    /// Only the scene asked for is read; let go when another is; none
+    /// where none were kept; the thread ends with its story.
     #[test]
-    fn only_the_scenes_asked_for_are_read() {
+    fn only_the_scene_asked_for_is_read() {
         let dir = jodel_testkit::TempDir::new("story-clouds");
         let pictures = [dir.join("a.png"), dir.join("b.png"), dir.join("c.png")];
         let splats = Splats {
@@ -190,13 +208,17 @@ mod tests {
                 .map(|p| (p.clone(), "h".to_string()))
                 .collect(),
         );
-        clouds.want(&[0]);
+        clouds.want(Some(0));
         assert!(until(|| clouds.get(0).is_some()), "read");
         assert!(clouds.get(1).is_none(), "not asked for");
-        clouds.want(&[1, 2]);
+        clouds.want(Some(1));
         assert!(clouds.get(0).is_none(), "let go");
         assert!(until(|| clouds.get(1).is_some()));
-        std::thread::sleep(Duration::from_millis(50));
+        clouds.want(Some(2));
+        let shared = Arc::downgrade(&clouds.shared);
+        assert!(until(|| clouds.shared.state().read.is_some()));
         assert!(clouds.get(2).is_none(), "none kept");
+        drop(clouds);
+        assert!(until(|| shared.strong_count() == 0), "the thread ended");
     }
 }

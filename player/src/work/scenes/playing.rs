@@ -131,7 +131,16 @@ fn work(shared: &Shared, store: &SceneStore, notify: &(dyn Fn() + Send + Sync)) 
             let held = !asked.fresh && asked.playing.as_ref() == Some(&path);
             if held {
                 let story = story.filter(|_| asked.scenes);
-                *shared.held() = story;
+                let mut was = shared.held();
+                // Read again the same (its pictures and spans): the story
+                // held goes on, its Gaussians read and sent over kept.
+                if was
+                    .as_ref()
+                    .zip(story.as_ref())
+                    .is_none_or(|(w, s)| w.id != s.id)
+                {
+                    *was = story;
+                }
             }
             held
         };
@@ -167,15 +176,23 @@ mod tests {
     }
 
     /// The song playing's scenes are held only once they are taken apart,
-    /// and only while they are wanted; another song playing lets them go at
-    /// once.
+    /// and only while they are wanted; read again the same, the story held
+    /// goes on; another song playing lets them go at once.
     #[test]
     fn the_song_playing_s_story_is_held_once_it_is_finished_and_wanted() {
         let dir = jodel_testkit::TempDir::new("playing-story");
         let song = dir.join("a song.wav");
         durable::write_atomic(&song, b"a song").unwrap();
         let store = SceneStore::new(crate::store::song::Songs::open(dir.join("songs")));
-        let playing = PlayingStory::start(store.clone(), Arc::new(|| {}));
+        let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = Arc::clone(&told);
+        let playing = PlayingStory::start(
+            store.clone(),
+            Arc::new(move || {
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }),
+        );
+        let told = || told.load(std::sync::atomic::Ordering::SeqCst);
         playing.want(&song);
         drawn(&store, &song);
         // Drawn, not taken apart: no scenes, wanted or not.
@@ -197,6 +214,15 @@ mod tests {
         assert!(playing.story().is_none());
         playing.show_scenes(true);
         assert!(until(|| playing.story().is_some()));
+        // Read again the same: the story held goes on.
+        let held = playing.story().unwrap();
+        let before = told();
+        (playing.on_drawn())(&song);
+        assert!(until(|| told() > before));
+        assert!(
+            Arc::ptr_eq(&held, &playing.story().unwrap()),
+            "the same story"
+        );
         playing.want(&dir.join("another.wav"));
         assert!(playing.story().is_none());
     }

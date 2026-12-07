@@ -212,7 +212,8 @@ fn cover(cloud: &Cloud, framing: &Framing, extent: [f32; 2]) -> Option<f32> {
 /// its subject at `focus`, the window seeing `extent` of the picture at
 /// zoom 1: the most zoom in its frames need for the Gaussians to cover
 /// them, all through its Ken Burns; none where any needs more than
-/// [`COVER_MOST`] (drawn as the picture).
+/// [`COVER_MOST`] (drawn as the picture). The beat is left out: it only
+/// zooms in further, which only covers more.
 pub fn plan(
     cloud: &Arc<Cloud>,
     (index, speed): (usize, f32),

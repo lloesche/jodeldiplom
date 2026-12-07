@@ -244,14 +244,20 @@ pub struct Showing {
     pub speed: f32,
     /// The analysis it was cut on (none: not analysed yet).
     analysis: Option<Arc<Analysis>>,
-    /// How the scene showing is drawn from its Gaussians: which scene, the
-    /// extent it was planned for, the plan (none: as its picture).
-    plans: Mutex<Option<Planned>>,
+    /// The scene showing's Gaussians and how they are drawn.
+    planned: Mutex<Option<Planned>>,
 }
 
-/// A scene's plan: which scene, the extent it was planned for, the plan
-/// (none: as its picture).
-type Planned = (usize, [f32; 2], Option<super::splats::Plan>);
+/// The scene showing's Gaussians (none: none read by its cut) and how they
+/// are drawn, the window seeing `extent` of the picture (none: as its
+/// picture).
+#[derive(Debug)]
+struct Planned {
+    index: usize,
+    extent: [f32; 2],
+    cloud: Option<Arc<Cloud>>,
+    plan: Option<super::splats::Plan>,
+}
 
 impl Showing {
     /// `story` cut on the bars of the `song` heard (none: not analysed yet,
@@ -274,21 +280,7 @@ impl Showing {
             speed: speed(bpm),
             analysis: song.map(Song::shared_analysis),
             story,
-            plans: Mutex::new(None),
-        }
-    }
-
-    /// It following `was`: where `was` is the same story cut the same (the
-    /// story read again, as when its Gaussians were kept while it plays),
-    /// the scene showing goes on as it was drawn till its cut.
-    pub fn carried_from(self, was: &Showing) -> Showing {
-        if self.story.id != was.story.id || self.shown != was.shown {
-            return self;
-        }
-        let plans = was.plans.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        Showing {
-            plans: Mutex::new(plans),
-            ..self
+            planned: Mutex::new(None),
         }
     }
 
@@ -304,7 +296,9 @@ impl Showing {
 
     /// The scene at `at` seconds into the song (none: the story has no
     /// scene), with the music `felt`, in a `window` of pixels, the theme's
-    /// `grade`; the next sent over ahead within [`PRELOAD`] of its cut.
+    /// `grade`; the next sent over ahead within [`PRELOAD`] of its cut, its
+    /// Gaussians asked for (read on the story's thread) within
+    /// [`super::splats::CLOUD_AHEAD`].
     pub fn frame(
         &self,
         at: f64,
@@ -341,20 +335,11 @@ impl Showing {
             curve: [curve[0], curve[1], felt.lift(), 0.0],
             splat: [0.0; 4],
         };
-        // Its Gaussians and the next's read ahead of their cuts; drawn from
-        // them as planned when it started: the picture under them read as
-        // they frame it, the window showing their texture enlarged by the
-        // beat.
-        let ahead = (index + 1 < self.shown.len())
-            .then_some(index + 1)
-            .filter(|&n| self.shown[n].start - at <= super::splats::CLOUD_AHEAD);
-        let clouds = &self.story.clouds;
-        clouds.want(
-            &[Some(index), ahead]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>(),
-        );
+        // Drawn from its Gaussians where they were read by its cut (the GPU
+        // decides whether they came over in time): the picture under them
+        // read as they frame it, the window showing their texture enlarged
+        // by the beat. Only the next scene's are asked for: what the scene
+        // showing is drawn from was settled at its cut.
         let splats = self.plan(index, extent).map(|plan| {
             let shot = super::splats::shot(&plan, &cam, (extent, window), at);
             SplatFrame {
@@ -367,6 +352,11 @@ impl Showing {
                 },
             }
         });
+        let clouds = &self.story.clouds;
+        let ahead = (index + 1 < self.shown.len())
+            .then_some(index + 1)
+            .filter(|&n| self.shown[n].start - at <= super::splats::CLOUD_AHEAD);
+        clouds.want(ahead);
         Some(SceneFrame {
             story: Arc::clone(&self.story),
             drawn: (index, look),
@@ -377,22 +367,29 @@ impl Showing {
     }
 
     /// How scene `index` is drawn from its Gaussians, the window seeing
-    /// `extent` of the picture at zoom 1 (none: as its picture): decided the
-    /// first time it is asked, from the Gaussians read by then, and kept
-    /// for as long as it shows; again once it is not the one showing.
+    /// `extent` of the picture at zoom 1 (none: as its picture): from the
+    /// Gaussians read by its first frame, kept while it shows (planned
+    /// again from them where the extent changes).
     fn plan(&self, index: usize, extent: [f32; 2]) -> Option<super::splats::Plan> {
-        let mut plans = self.plans.lock().unwrap_or_else(|e| e.into_inner());
-        if plans
-            .as_ref()
-            .is_none_or(|(i, e, _)| *i != index || *e != extent)
-        {
-            let scene = &self.story.scenes[index];
-            let plan = (self.story.clouds.get(index)).and_then(|cloud| {
-                super::splats::plan(&cloud, (index, self.speed), (scene.focus, extent))
-            });
-            *plans = Some((index, extent, plan));
-        }
-        plans.as_ref().and_then(|(_, _, p)| p.clone())
+        let mut planned = self.planned.lock().unwrap_or_else(|e| e.into_inner());
+        let cloud = match planned.take() {
+            Some(p) if p.index == index && p.extent == extent => {
+                return planned.insert(p).plan.clone();
+            }
+            Some(p) if p.index == index => p.cloud,
+            _ => self.story.clouds.get(index),
+        };
+        let scene = &self.story.scenes[index];
+        let plan = (cloud.as_ref()).and_then(|cloud| {
+            super::splats::plan(cloud, (index, self.speed), (scene.focus, extent))
+        });
+        let p = planned.insert(Planned {
+            index,
+            extent,
+            cloud,
+            plan,
+        });
+        p.plan.clone()
     }
 }
 

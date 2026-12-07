@@ -29,7 +29,6 @@ fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
 fn scene_like(splats: Vec<GpuSplat>) -> Cloud {
     let fx = 0.5 / (27.5f32.to_radians()).tan();
     Cloud {
-        picture: (768, 448),
         ring: [64.0 / 768.0, 64.0 / 448.0],
         focal: [fx, fx * 768.0 / 448.0],
         middle: 5.0,
@@ -267,7 +266,7 @@ fn draw_into(
     camera: &SplatCamera,
 ) -> Vec<[f32; 4]> {
     let (device, queue) = (&gpu.0, &gpu.1);
-    let mut scene = stage.hold(device, None, Some(cloud)).expect("held");
+    let mut scene = stage.hold(device, None, cloud).expect("held");
     while !scene.ready() {
         scene.send(queue);
     }
@@ -599,7 +598,7 @@ fn a_real_scene_draws_back_into_its_picture() {
             size.1 as f32 * cloud.focal[1],
         ]
     };
-    let size = cloud.picture;
+    let size = MADE_AT;
     let got = draw_into(
         &gpu,
         &mut stage,
@@ -635,7 +634,7 @@ fn a_real_scene_draws_back_into_its_picture() {
     assert!(sharp > 25.0, "PSNR {sharp:.2} dB");
     // A window's frames, swaying and pushing in, timed.
     let (device, queue) = (&gpu.0, &gpu.1);
-    let mut scene = stage.hold(device, None, Some(&cloud)).expect("held");
+    let mut scene = stage.hold(device, None, &cloud).expect("held");
     while !scene.ready() {
         scene.send(queue);
     }
@@ -675,12 +674,47 @@ fn a_real_scene_draws_back_into_its_picture() {
     }
 }
 
+/// Only the next scene's Gaussians are asked for, from a little before its
+/// cut, never the scene showing's (missing or not, what it is drawn from
+/// was settled at its cut).
+#[test]
+fn only_the_next_scene_s_gaussians_are_asked_for() {
+    use crate::gui::backdrop::scenes::Showing;
+    use crate::work::scenes::{Ready, Story};
+    let size = (16u32, 16u32);
+    let scene = |k: usize| Ready {
+        span: (k as f64 * 20.0, k as f64 * 20.0 + 20.0),
+        size,
+        picture: vec![0; (size.0 * size.1 * 4) as usize],
+        shape_size: (8, 8),
+        shape: vec![0; 8 * 8 * 4],
+        focus: [0.5, 0.5],
+        palette: Vec::new(),
+    };
+    let hashes: Vec<String> = ["a", "b", "c"].map(String::from).into();
+    let story = Arc::new(Story::new(&hashes, (0..3).map(scene).collect()));
+    let showing = Showing::new(Arc::clone(&story), None);
+    let felt = crate::gui::backdrop::music::Felt::default();
+    for (at, wanted) in [
+        (0.0, None),
+        (11.0, None),
+        (12.5, Some(1)),
+        (19.9, Some(1)),
+        (20.0, None),
+        (35.0, Some(2)),
+        (45.0, None),
+        (59.0, None),
+    ] {
+        showing.frame(at, &felt, (64, 36), crate::theme::Grade::NONE);
+        assert_eq!(story.clouds.wanted(), wanted, "{at}");
+    }
+}
 /// Through the whole backdrop, as the window draws it: Gaussians read ahead
 /// of a scene's cut show from the cut on (orange, over a grey picture), all
 /// over the window at every point of the scene, the sway at both ends and
-/// the beat at its most; a scene without shows its picture as before; and
-/// Gaussians that come (with the story read again) while their scene
-/// shows wait for its next cut (here none: it stays its picture).
+/// the beat at its most; a scene without shows its picture as before;
+/// Gaussians read while their scene shows wait for its next cut (here
+/// none: it stays its picture); only the next scene's are asked for.
 #[test]
 fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
     use crate::gui::backdrop::scenes::Showing;
@@ -725,11 +759,9 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
         focus: [0.5, 0.5],
         palette: Vec::new(),
     };
-    // The story as the song's preparation gives it, read again (its
-    // Gaussians kept since) as it gives it then.
     let hashes: Vec<String> = ["a", "b", "c", "d"].map(String::from).into();
-    let story = || Arc::new(Story::new(&hashes, (0..4).map(scene).collect()));
-    let mut showing = Showing::new(story(), None);
+    let story = Arc::new(Story::new(&hashes, (0..4).map(scene).collect()));
+    let showing = Showing::new(Arc::clone(&story), None);
     let felt = music::Felt {
         tier: 1.0,
         flare: 1.0,
@@ -742,33 +774,33 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
     };
     let window = (256u32, 144u32);
     let base = Visualiser::default().step(&Cue::default(), window, 1.0 / 60.0);
-    // Each moment, whether it shows the Gaussians, and where the story is
-    // read again just after it, the scenes it asks for then and those with
-    // Gaussians kept by then: scene 1's ahead of its cut, scene 2's while
-    // it shows, scene 3's ahead of its cut.
-    type Again = Option<(&'static [usize], &'static [usize])>;
-    let moments: [(f64, bool, Again); 13] = [
-        (0.0, false, None),
-        (15.0, false, Some((&[0, 1], &[1]))),
-        (18.0, false, None),
-        (20.0, true, None),
-        (30.0, true, None),
-        (39.9, true, None),
-        (40.0, false, None),
-        (45.0, false, Some((&[2], &[2]))),
-        (50.0, false, None),
-        (55.0, false, Some((&[2, 3], &[2, 3]))),
-        (58.0, false, None),
-        (60.0, true, None),
-        (70.0, true, None),
+    // Each moment, whether it shows the Gaussians, the scene whose
+    // Gaussians it asks for (only the next, near its cut), and the scene
+    // whose Gaussians are read just after it: scene 1's ahead of its cut,
+    // scene 2's while it shows, scene 3's ahead of its cut.
+    let moments = [
+        (0.0, false, None, None),
+        (15.0, false, Some(1), Some(1)),
+        (18.0, false, Some(1), None),
+        (20.0, true, None, None),
+        (30.0, true, None, None),
+        (39.9, true, Some(2), None),
+        (40.0, false, None, None),
+        (45.0, false, None, Some(2)),
+        (50.0, false, None, None),
+        (55.0, false, Some(3), Some(3)),
+        (58.0, false, Some(3), None),
+        (60.0, true, None, None),
+        (70.0, true, None, None),
     ];
-    for (at, orange, again) in moments {
+    for (at, orange, wanted, read) in moments {
         let scene = showing.frame(at, &felt, window, crate::theme::Grade::NONE);
         assert_eq!(
             scene.as_ref().and_then(|s| s.splats.as_ref()).is_some(),
             orange,
             "{at}"
         );
+        assert_eq!(story.clouds.wanted(), wanted, "{at}");
         let frame = BackdropFrame {
             scene,
             ..base.clone()
@@ -794,14 +826,8 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
                 );
             }
         }
-        if let Some((wanted, kept)) = again {
-            // As the backdrop takes a story read again.
-            let story = story();
-            story.clouds.want(wanted);
-            for &index in kept {
-                story.clouds.put(index, Some(Arc::clone(&cloud)));
-            }
-            showing = Showing::new(story, None).carried_from(&showing);
+        if let Some(index) = read {
+            story.clouds.put(index, Some(Arc::clone(&cloud)));
         }
     }
 }

@@ -49,8 +49,6 @@ impl GpuSplat {
 /// A scene's Gaussians as the backdrop draws them.
 #[derive(Clone, Default, PartialEq)]
 pub struct Cloud {
-    /// The size they are drawn at, near enough ([`MADE_AT`]).
-    pub picture: (u32, u32),
     /// How far past the picture's edges the surface reaches, a share of
     /// the picture across and down (the less of the two sides).
     pub ring: [f32; 2],
@@ -156,7 +154,6 @@ pub fn cloud(s: &Splats) -> Option<Cloud> {
         (-low).min(high - 1.0).max(0.0)
     });
     Some(Cloud {
-        picture: MADE_AT,
         ring,
         focal,
         middle,
