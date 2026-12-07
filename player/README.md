@@ -74,8 +74,7 @@ environment variable `JODELDIPLOM_RESEARCH_MODE` set to `1` or `true`
 (read once, at start; the trace notes it). With it on:
 
 - setup also gets SHARP (`sharp.pt`, about 2.8 GB, into the models
-  folder, in the background while the player runs, where there is a
-  GPU). Its licence, the Apple ML Research Model licence, allows research
+  folder, before the player starts, where there is a GPU). Its licence, the Apple ML Research Model licence, allows research
   use only; it is got from Apple's repository at a fixed revision and
   checked against its SHA-256, never bundled.
 - each scene picture of a story also gets SHARP's Gaussians beside it

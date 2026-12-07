@@ -288,8 +288,7 @@ pub fn manifest_for(gpu: bool) -> Vec<Need> {
 
 /// [`manifest`] for a machine with a usable GPU (`gpu`) or without, in
 /// research mode (`research`) or not: research mode's models after all the
-/// others, where there is a GPU, got while the player runs; off, not one
-/// of them.
+/// others, where there is a GPU, got by setup; off, not one of them.
 pub fn manifest_with(gpu: bool, research: bool) -> Vec<Need> {
     let mut needs = player_needs(gpu);
     if gpu && research {
@@ -308,11 +307,11 @@ pub fn research_needs() -> Vec<Need> {
         title: "the research 3D scene model".to_owned(),
         credit: format!("SHARP by Apple ({})", sharp::SHARP_LICENCE),
         why: "Research mode only: it turns each story scene into 3D Gaussians beside \
-              Flash3D's, to compare the two in the game's background. It is got while the \
-              player runs."
+              Flash3D's, to compare the two in the game's background."
             .to_owned(),
         source: download(sharp::SHARP_URL, sharp::SHARP_BYTES, sharp::SHARP_SHA256),
-        later: true,
+        // Large: got by setup, before the player starts, not mid-song.
+        later: false,
     }]
 }
 

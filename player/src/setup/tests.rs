@@ -356,7 +356,10 @@ fn research_mode_adds_sharp_alone_and_off_changes_nothing() {
         panic!("one research model: {on:?}");
     };
     assert_eq!(research.file, "sharp.pt");
-    assert!(research.later, "got while the player runs");
+    assert!(
+        !research.later,
+        "large: got by setup, before the player starts"
+    );
     assert!(
         research.credit.contains("research use only"),
         "{}",
