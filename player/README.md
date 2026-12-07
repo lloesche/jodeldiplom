@@ -88,8 +88,9 @@ environment variable `JODELDIPLOM_RESEARCH_MODE` set to `1` or `true`
   SHARP's, to the picture alone and back, at once; a caption in the top
   right corner says which shows, and why a scene is its picture instead
   (still being read, none made for it, read too late, or not covering the
-  frame). A scene changed over is looked for until it ends. SHARP's
-  Gaussians stop at the picture's edge, so a scene is zoomed in a little
+  frame). A scene changed over is looked for until the next scene's are
+  read ahead of its cut, or found to have none. SHARP's Gaussians stop
+  at the picture's edge, so a scene is zoomed in a little
   further to keep the sway inside them (the caption says by how much).
 
 With it off nothing of this happens: no download, no extra files read or

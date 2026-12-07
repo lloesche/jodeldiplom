@@ -298,9 +298,49 @@ struct Planned {
     extent: [f32; 2],
     cloud: Option<Arc<Cloud>>,
     plan: Option<super::splats::Plan>,
-    /// Until when (seconds into the song) its Gaussians are still looked
-    /// for, where none were read by its first frame.
-    looking: Option<f64>,
+    /// How its Gaussians were looked for, and how that ended.
+    look: Look,
+}
+
+/// How the scene showing's Gaussians are looked for: those read by its
+/// first frame, or later within a while.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Look {
+    /// Still looked for until `until` (seconds into the song); `switched`:
+    /// since the backdrop was changed over, ended at once where read as none.
+    Until { until: f64, switched: bool },
+    /// Read.
+    Found,
+    /// Read as none kept, or none read for the story at all.
+    NoneKept,
+    /// Not read while they were looked for.
+    Late,
+}
+
+impl Look {
+    /// The look `until` (`switched` or not) at `at`, its Gaussians `read`
+    /// as they are now (none: not yet; `Some(None)`: none kept): the
+    /// Gaussians found, and how it stands.
+    fn at(
+        read: Option<Option<Arc<Cloud>>>,
+        at: f64,
+        (until, switched): (f64, bool),
+    ) -> (Option<Arc<Cloud>>, Look) {
+        match read {
+            _ if at >= until => (None, Look::ended(read)),
+            Some(Some(cloud)) => (Some(cloud), Look::Found),
+            Some(None) if switched => (None, Look::NoneKept),
+            _ => (None, Look::Until { until, switched }),
+        }
+    }
+
+    /// A look ended without its Gaussians, them `read` so far.
+    fn ended(read: Option<Option<Arc<Cloud>>>) -> Look {
+        match read {
+            Some(None) => Look::NoneKept,
+            _ => Look::Late,
+        }
+    }
 }
 
 impl Showing {
@@ -457,36 +497,40 @@ impl Showing {
         at: f64,
     ) -> (Option<super::splats::Plan>, bool, Source) {
         let clouds = self.clouds(from);
-        let get = || clouds.and_then(|c| c.get(index));
-        // None kept: read as none, or none read for the story at all.
-        let none_kept = || clouds.is_none_or(|c| c.none_kept(index));
+        let read = || clouds.and_then(|c| c.read_as(index));
         let mut planned = self.planned.lock().unwrap_or_else(|e| e.into_inner());
         let before = planned.take();
         let switched = before.as_ref().is_some_and(|p| p.index == index);
-        let (cloud, looking) = match before.filter(|p| p.index == index && p.from == from) {
+        let (cloud, look) = match before.filter(|p| p.index == index && p.from == from) {
             Some(p) => {
-                let looking = p.looking.filter(|&until| p.cloud.is_none() && at < until);
-                let late = looking.and_then(|_| get());
-                if late.is_none() && p.extent == extent && p.looking.is_some() == looking.is_some()
-                {
+                let (late, look) = match p.look {
+                    Look::Until { until, switched } => Look::at(read(), at, (until, switched)),
+                    look => (None, look),
+                };
+                if late.is_none() && p.extent == extent && p.look == look {
                     let kept = planned.insert(p);
-                    return (
-                        kept.plan.clone(),
-                        kept.looking.is_some(),
-                        kept.source(none_kept()),
-                    );
+                    let looking = matches!(kept.look, Look::Until { .. });
+                    return (kept.plan.clone(), looking, kept.source());
                 }
-                match late {
-                    Some(cloud) => (Some(cloud), None),
-                    None => (p.cloud, looking),
+                (late.or(p.cloud), look)
+            }
+            None if clouds.is_none() => (None, Look::NoneKept),
+            None => match read() {
+                Some(Some(cloud)) => (Some(cloud), Look::Found),
+                // Changed over: looked for until the next scene's are read
+                // ahead of its cut.
+                _ if switched => {
+                    let until = (end - super::splats::CLOUD_AHEAD).max(at);
+                    (None, Look::Until { until, switched })
                 }
-            }
-            None => {
-                let cloud = get();
-                let until = if switched { end } else { at + LATE };
-                let looking = (clouds.is_some() && cloud.is_none()).then_some(until);
-                (cloud, looking)
-            }
+                _ => (
+                    None,
+                    Look::Until {
+                        until: at + LATE,
+                        switched,
+                    },
+                ),
+            },
         };
         let scene = &self.story.scenes[index];
         let plan = (cloud.as_ref())
@@ -501,23 +545,23 @@ impl Showing {
             extent,
             cloud,
             plan,
-            looking,
+            look,
         });
-        (p.plan.clone(), p.looking.is_some(), p.source(none_kept()))
+        let looking = matches!(p.look, Look::Until { .. });
+        (p.plan.clone(), looking, p.source())
     }
 }
 
 impl Planned {
-    /// What it is drawn from, and why as its picture where it is (`none`:
-    /// its Gaussians were read as none kept).
-    fn source(&self, none: bool) -> Source {
-        let fallback = match (&self.cloud, &self.plan) {
+    /// What it is drawn from, and why as its picture where it is.
+    fn source(&self) -> Source {
+        let fallback = match (&self.plan, self.look) {
             _ if self.from == Backdrop::Picture => None,
-            (_, Some(_)) => None,
-            (Some(_), None) => Some(Fallback::NoCover),
-            (None, _) if none => Some(Fallback::NoneMade),
-            (None, _) if self.looking.is_some() => Some(Fallback::Reading),
-            (None, _) => Some(Fallback::ReadLate),
+            (Some(_), _) => None,
+            (None, Look::Found) => Some(Fallback::NoCover),
+            (None, Look::Until { .. }) => Some(Fallback::Reading),
+            (None, Look::NoneKept) => Some(Fallback::NoneMade),
+            (None, Look::Late) => Some(Fallback::ReadLate),
         };
         Source {
             asked: self.from,

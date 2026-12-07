@@ -67,9 +67,9 @@
 //! any more (damaged) is let go as it is read, and drawn again alone.
 
 mod cut;
+mod rounds;
 mod stand;
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -92,6 +92,8 @@ use crate::work::stages::{Stage, Stages};
 use crate::work::story_models::StoryModels;
 use crate::work::{song_name, Queue};
 use cut::{cut, sharp};
+use rounds::Asked;
+pub use rounds::{Next, Tried};
 use stand::{said_of, stands_of};
 
 /// What is told when a song's story is finished (its scenes drawn and
@@ -167,7 +169,11 @@ pub trait Models: Send + Sync {
     }
     /// SHARP's Gaussians of `scenes` made while `still` wanted
     /// ([`scenes::sharp::make_sharp`]); nothing where it is not made.
-    fn sharp(&self, scenes: &Scenes, still: &dyn Fn() -> bool) -> Result<TakenApart, String> {
+    fn sharp(
+        &self,
+        scenes: &Scenes,
+        still: &dyn Fn() -> bool,
+    ) -> Result<TakenApart<Duration>, String> {
         let _ = (scenes, still);
         Ok(TakenApart::All(Vec::new()))
     }
@@ -386,7 +392,11 @@ impl Models for GpuModels {
         self.sharp.as_ref().is_some_and(|s| s.usable())
     }
 
-    fn sharp(&self, scenes: &Scenes, still: &dyn Fn() -> bool) -> Result<TakenApart, String> {
+    fn sharp(
+        &self,
+        scenes: &Scenes,
+        still: &dyn Fn() -> bool,
+    ) -> Result<TakenApart<Duration>, String> {
         // Only asked where it makes them ([`Models::makes_sharp`]).
         match self.sharp.as_ref() {
             Some(net) => scenes::sharp::make_sharp(scenes, net, still),
@@ -404,159 +414,6 @@ pub struct Places {
     pub scenes: SceneStore,
     /// The songs' lyrics.
     pub lyrics: LyricsOf,
-}
-
-/// What the thread is asked: the songs wanted, how many times they were
-/// asked for and when last, and how long it waits after an ask before it
-/// starts a round ([`SETTLE`]).
-struct Asked {
-    songs: Vec<StorySong>,
-    times: u64,
-    at: Instant,
-    settle: Duration,
-}
-
-impl Asked {
-    /// Nothing asked yet, a round waiting `settle` after each ask.
-    fn new(settle: Duration) -> Asked {
-        Asked {
-            songs: Vec::new(),
-            times: 0,
-            // Means nothing before the first ask: no round is due then.
-            at: Instant::now(),
-            settle,
-        }
-    }
-
-    /// `songs` asked for at `now`.
-    fn ask(&mut self, songs: Vec<StorySong>, now: Instant) {
-        self.songs = songs;
-        self.times += 1;
-        self.at = now;
-    }
-
-    /// When the queue has settled: `settle` after the last ask.
-    fn settles(&self) -> Instant {
-        self.at + self.settle
-    }
-
-    /// The songs for a round at `now`, after `next` and with the asks up
-    /// to `seen` taken up (counted on to these): where one is due (asked
-    /// anew, songs left for it, or a song to be tried again) and the queue
-    /// has settled. Else when to look again besides the next ask: once
-    /// the queue settles where a round is due, once a song is to be tried
-    /// again where one is.
-    fn round_due(
-        &self,
-        next: Next,
-        seen: &mut u64,
-        now: Instant,
-    ) -> Result<Vec<StorySong>, Option<Instant>> {
-        let retry = next.due();
-        let late = retry.is_some_and(|at| now >= at);
-        if !(next == Next::Round || late || self.times != *seen) {
-            return Err(retry);
-        }
-        if now < self.settles() {
-            return Err(Some(self.settles()));
-        }
-        *seen = self.times;
-        Ok(self.songs.clone())
-    }
-
-    /// Whether `song` is still wanted, of the very same lyrics.
-    fn still(&self, song: &StorySong) -> bool {
-        self.songs.contains(song)
-    }
-}
-
-/// What the thread keeps from round to round: the songs told ready (made,
-/// or none for good) with the lyrics they were made of
-/// ([`StorySong::lyrics`]), not looked at again for them; and the songs
-/// left without their story now, each with its lyrics, when it is tried
-/// again and how long it waited last ([`RETRY`]).
-#[derive(Debug, Default)]
-pub struct Tried {
-    finished: HashMap<PathBuf, u64>,
-    failed: HashMap<PathBuf, Failed>,
-}
-
-/// A song left without its story now ([`Tried`]).
-#[derive(Clone, Copy, Debug)]
-struct Failed {
-    lyrics: u64,
-    again: Instant,
-    wait: Duration,
-}
-
-impl Tried {
-    /// Whether `song` is left out of a round at `now`: finished for its
-    /// lyrics, or left without its story now for them and not to be tried
-    /// again yet.
-    fn rests(&self, song: &StorySong, now: Instant) -> bool {
-        let failed = self.failed.get(&song.path);
-        self.finished.get(&song.path) == Some(&song.lyrics)
-            || failed.is_some_and(|f| f.lyrics == song.lyrics && now < f.again)
-    }
-
-    /// `song` finished for its lyrics.
-    fn finish(&mut self, song: &StorySong) {
-        self.failed.remove(&song.path);
-        self.finished.insert(song.path.clone(), song.lyrics);
-    }
-
-    /// `song`, finished, looked at again in the next round (its SHARP
-    /// Gaussians left for a round that settles the queue).
-    fn look_again(&mut self, song: &StorySong) {
-        self.finished.remove(&song.path);
-    }
-
-    /// `song` left without its story now at `now`: how long it is left
-    /// out ([`RETRY`], twice the last for the same lyrics, at most
-    /// [`MOST_RETRY`]).
-    fn fail(&mut self, song: &StorySong, now: Instant) -> Duration {
-        let wait = match self.failed.get(&song.path) {
-            Some(f) if f.lyrics == song.lyrics => (f.wait * 2).min(MOST_RETRY),
-            _ => RETRY,
-        };
-        let failed = Failed {
-            lyrics: song.lyrics,
-            again: now + wait,
-            wait,
-        };
-        self.failed.insert(song.path.clone(), failed);
-        wait
-    }
-
-    /// When the first of `songs` left without its story now for its
-    /// lyrics is to be tried again.
-    fn due<'a>(&self, songs: impl Iterator<Item = &'a StorySong>) -> Option<Instant> {
-        let failed = |s: &StorySong| self.failed.get(&s.path).filter(|f| f.lyrics == s.lyrics);
-        songs.filter_map(|s| failed(s).map(|f| f.again)).min()
-    }
-}
-
-/// What comes after a round.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Next {
-    /// Nothing, until the songs wanted change.
-    Wait,
-    /// Another round at once: it left songs for the next.
-    Round,
-    /// Another round then (or once the songs wanted change): a song left
-    /// without its story now is to be tried again.
-    At(Instant),
-}
-
-impl Next {
-    /// When the thread is to go on by itself, where it is not asked anew
-    /// first.
-    fn due(self) -> Option<Instant> {
-        match self {
-            Next::At(at) => Some(at),
-            Next::Wait | Next::Round => None,
-        }
-    }
 }
 
 /// The stories' thread.
@@ -692,24 +549,37 @@ pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
         encode(ask, tried, (song, stand), (&mut held, &mut left))
     });
     let stands = step(stands, ask, |song, stand| draw(ask, tried, song, stand));
-    let stands = step(stands, ask, |song, stand| cut(ask, tried, song, stand));
+    let mut stands = step(stands, ask, |song, stand| cut(ask, tried, song, stand));
     // SHARP (some 7 GB) only once the queue settles: not loaded again each
-    // round while songs are still being planned; their songs looked at
-    // again in the next round (found owed then).
+    // round while songs are still being planned; their songs kept made and
+    // taken up by the round that settles it, never told again.
     if left {
-        for (song, _) in &stands {
-            tried.look_again(song);
+        for (song, stand) in &stands {
+            if matches!(stand, Stands::Sharp(_)) {
+                tried.sharp_later(song);
+            }
         }
-    } else {
-        step(stands, ask, |song, stand| sharp(ask, song, stand));
-    }
-    if left {
         return Next::Round;
     }
+    stands.extend(sharp_later(songs, ask, tried));
+    step(stands, ask, |song, stand| sharp(ask, song, stand));
     match tried.due(songs.iter().filter(|s| (ask.still)(s))) {
         Some(at) => Next::At(at),
         None => Next::Wait,
     }
+}
+
+/// Those of `songs` still wanted whose SHARP Gaussians were left for a
+/// round that settles the queue ([`Tried::sharp_later`]), for their very
+/// lyrics, where they still stand so: looked at again, never told again.
+fn sharp_later<'a>(songs: &'a [StorySong], ask: &Ask, tried: &mut Tried) -> Songs<'a> {
+    (songs.iter())
+        .filter(|song| tried.sharp_now(song) && (ask.still)(song))
+        .filter_map(|song| match stands_of(song, ask) {
+            Ok(stand @ Stands::Sharp(_)) => Some((song, stand)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// `songs` still wanted, each on through `then` (none: no further this

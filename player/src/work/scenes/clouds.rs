@@ -134,16 +134,15 @@ impl Clouds {
     /// Scene `index`'s Gaussians, where read (none: not kept, not read
     /// yet, or not asked for).
     pub fn get(&self, index: usize) -> Option<Arc<Cloud>> {
-        let state = self.shared.state();
-        let (i, cloud) = state.read.as_ref()?;
-        (*i == index).then(|| cloud.clone()).flatten()
+        self.read_as(index).flatten()
     }
 
-    /// Whether scene `index`'s Gaussians were looked for and none are kept
-    /// (not while they are still being read).
-    pub fn none_kept(&self, index: usize) -> bool {
+    /// What scene `index`'s Gaussians were read as: none while not read yet
+    /// (or not asked for), `Some(None)` where none are kept.
+    pub fn read_as(&self, index: usize) -> Option<Option<Arc<Cloud>>> {
         let state = self.shared.state();
-        matches!(state.read, Some((i, None)) if i == index)
+        let (i, cloud) = state.read.as_ref()?;
+        (*i == index).then(|| cloud.clone())
     }
 
     /// Whose Gaussians they are.

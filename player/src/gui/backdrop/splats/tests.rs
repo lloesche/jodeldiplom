@@ -861,30 +861,43 @@ fn the_backdrop_changes_over_between_its_sources_at_once() {
     let (drawn, source) = at(Backdrop::Picture, 3.0);
     assert!(!drawn && source.fallback.is_none());
     assert_eq!((flash.wanted(), sharp.wanted()), (None, None));
-    // SHARP's again, read over again (let go meanwhile): looked for until
-    // the scene ends, not only within LATE, and drawn once they come.
+    // SHARP's again, read over again (let go meanwhile): looked for past
+    // LATE, until the next scene's are read ahead of its cut, and drawn
+    // once they come.
     let late = crate::gui::backdrop::scenes::LATE;
     let (drawn, _) = at(sharp_s, 4.0);
     assert!(!drawn);
-    let (drawn, source) = at(sharp_s, 4.0 + late + 5.0);
+    let (drawn, source) = at(sharp_s, 4.0 + late + 1.0);
     assert!(!drawn && source.fallback == Some(Fallback::Reading));
     assert_eq!(sharp.wanted(), Some(0));
     sharp.put(0, Some(Arc::new(bare_cloud())));
-    let (drawn, source) = at(sharp_s, 4.0 + late + 6.0);
+    let (drawn, source) = at(sharp_s, 9.0);
     assert!(drawn && source.fallback.is_none());
-    // Flash3D's again, read as none kept: said so at once.
-    let (_, source) = at(flash3d, 12.0);
+    // Flash3D's again, read as none kept: said so at once, the look ended
+    // (the next scene's read ahead in time), and still said once let go.
+    let (_, source) = at(flash3d, 9.5);
     assert_eq!(source.fallback, Some(Fallback::Reading));
     flash.put(0, None);
-    let (drawn, source) = at(flash3d, 12.5);
+    let (drawn, source) = at(flash3d, 10.0);
     assert!(!drawn && source.fallback == Some(Fallback::NoneMade));
-    // The next scene cut to, none read within LATE: read too late.
+    assert_eq!(flash.wanted(), None, "nothing to look for");
+    let (_, source) = at(flash3d, 12.5);
+    assert_eq!(source.fallback, Some(Fallback::NoneMade));
+    assert_eq!(flash.wanted(), Some(1), "the next scene's read ahead");
+    // The next scene cut to, none read within LATE: read too late, and
+    // still said so once its read is let go.
     let (_, source) = at(flash3d, 20.0);
     assert_eq!(source.fallback, Some(Fallback::Reading));
     let (drawn, source) = at(flash3d, 20.0 + late + 0.1);
     assert!(!drawn && source.fallback == Some(Fallback::ReadLate));
+    let (_, source) = at(flash3d, 30.0);
+    assert_eq!(source.fallback, Some(Fallback::ReadLate));
+    // A switch with none read until the read ahead: read too late.
+    let (_, source) = at(sharp_s, 31.0);
+    assert_eq!(source.fallback, Some(Fallback::Reading));
+    let (_, source) = at(sharp_s, 32.5);
+    assert_eq!(source.fallback, Some(Fallback::ReadLate));
 }
-
 /// SHARP's kind of cloud: no ring past the picture, on its own grid.
 fn bare_cloud() -> Cloud {
     Cloud {

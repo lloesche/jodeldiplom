@@ -288,7 +288,11 @@ impl Models for Fakes {
         self.sharp
     }
 
-    fn sharp(&self, scenes: &Scenes, still: &dyn Fn() -> bool) -> Result<TakenApart, String> {
+    fn sharp(
+        &self,
+        scenes: &Scenes,
+        still: &dyn Fn() -> bool,
+    ) -> Result<TakenApart<Duration>, String> {
         self.up()?;
         self.did("sharp".into());
         scenes::sharp::make_sharp(scenes, &OneSplat(self), still)
@@ -869,11 +873,17 @@ fn sharp_s_turn_waits_for_the_queue_to_settle() {
     let pictures = pictures_of(&good());
     let songs = AHEAD.div_ceil(pictures * PROMPT_BYTES) + 1;
     let (_dir, places, paths, _) = setting("sharp-settled", songs);
+    // Songs of their own (not the same silence): each its own folder.
+    for (k, path) in paths.iter().enumerate() {
+        let mut samples = vec![0i16; frames()];
+        samples[0] = k as i16 + 1;
+        durable::write_atomic(path, &jodel_dsp::wav::pcm16(RATE, 1, &samples)).unwrap();
+    }
     let fakes = Fakes {
         sharp: true,
         ..Fakes::new()
     };
-    let (out, _rx) = outbox();
+    let (out, rx) = outbox();
     let wanted_all: Vec<StorySong> = paths.iter().map(|p| wanted(p)).collect();
     let mut tried = Tried::default();
     let always = |_: &StorySong| true;
@@ -886,16 +896,18 @@ fn sharp_s_turn_waits_for_the_queue_to_settle() {
         0,
         "not while the queue fills"
     );
+    let made = |news: Vec<(PathBuf, String)>| news.iter().filter(|(_, n)| n == "story").count();
+    assert_eq!(made(told(&rx)), songs - 1);
     let (_, next) = next_round(&wanted_all, with, &always, &mut tried);
     assert_eq!(next, Next::Wait);
+    assert_eq!(made(told(&rx)), 1, "those waiting for SHARP not told again");
     let log = fakes.took();
     assert_eq!(
         turns(&log, "sharp"),
         songs,
         "every song's, the queue settled"
     );
-    // The songs (the same silence) share one folder: its pictures once.
-    assert_eq!(turns(&log, "sharp splats"), pictures);
+    assert_eq!(turns(&log, "sharp splats"), songs * pictures);
     let (_, next) = next_round(&wanted_all, with, &always, &mut tried);
     assert_eq!(next, Next::Wait);
     assert_eq!(turns(&fakes.took(), "sharp"), 0, "made once");

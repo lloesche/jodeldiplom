@@ -3,13 +3,13 @@
 //! mode SHARP's after them, in a model turn of their own ([`sharp`]); both
 //! of those quietly ([`quiet_turn`]).
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::{finish, not_now, turn, Ask, Stands, Tried};
 use crate::core::prep::Story;
 use crate::core::{StoryFact, StorySong};
 use crate::work::scenes::splats::Maker;
-use crate::work::scenes::{self, Scenes, TakenApart};
+use crate::work::scenes::{self, Scenes, TakenApart, Took};
 use crate::work::song_name;
 use crate::work::stages::Stage;
 
@@ -24,9 +24,14 @@ pub(super) fn cut(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands)
         Stands::Cut(scenes) => scenes,
         Stands::Splats(scenes) => {
             let still = || (ask.still)(song);
-            quiet_turn(ask, song, (Stage::Scenes, "Gaussians"), || {
-                ask.models.take_apart(&scenes, &ask.places.scenes, &still)
-            });
+            let made = || ask.models.take_apart(&scenes, &ask.places.scenes, &still);
+            quiet_turn(
+                ask,
+                song,
+                (Stage::Scenes, "Gaussians"),
+                made,
+                Took::to_string,
+            );
             return sharp_owed(ask, scenes);
         }
         stand => return Some(stand),
@@ -71,22 +76,29 @@ pub(super) fn sharp(ask: &Ask, song: &StorySong, stand: Stands) -> Option<Stands
         return Some(stand);
     };
     let still = || (ask.still)(song);
-    quiet_turn(ask, song, (Stage::SceneSharp, "SHARP's Gaussians"), || {
-        ask.models.sharp(&scenes, &still)
-    });
+    let made = || ask.models.sharp(&scenes, &still);
+    let said = |t: &Duration| format!("SHARP's Gaussians {:.0} ms", t.as_secs_f64() * 1000.0);
+    quiet_turn(
+        ask,
+        song,
+        (Stage::SceneSharp, "SHARP's Gaussians"),
+        made,
+        said,
+    );
     None
 }
 
 /// `job` for `song`, its story made, in `stage`'s turn: Gaussians made
 /// quietly (the queue shows the story made, not cut again), each picture's
-/// time noted in the trace and the backdrop told of them once kept; where
-/// they are not made, why noted in the trace as `what` (the story stays
-/// made).
-fn quiet_turn(
+/// time noted in the trace as `said` says it and the backdrop told of them
+/// once kept; where they are not made, why noted in the trace as `what`
+/// (the story stays made).
+fn quiet_turn<T>(
     ask: &Ask,
     song: &StorySong,
     (stage, what): (Stage, &str),
-    job: impl Fn() -> Result<TakenApart, String>,
+    job: impl Fn() -> Result<TakenApart<T>, String>,
+    said: impl Fn(&T) -> String,
 ) {
     let name = song_name(&song.path);
     ask.models.stages().run(&[stage], &name, || {
@@ -96,7 +108,7 @@ fn quiet_turn(
             Ok(TakenApart::All(took)) => {
                 for (k, t) in took.iter().enumerate() {
                     if let Some(t) = t {
-                        crate::trace::note(format_args!("scenes: {name} scene {k}: {what} {t}"));
+                        crate::trace::note(format_args!("scenes: {name} scene {k}: {}", said(t)));
                     }
                 }
                 (ask.on_drawn)(&song.path);

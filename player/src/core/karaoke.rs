@@ -167,11 +167,8 @@ impl Backdrop {
     /// The next in turn: each maker's Gaussians ([`Maker::ALL`]), the
     /// picture, the first maker's again.
     pub fn next(self) -> Backdrop {
-        let after = |m: Maker| Maker::ALL.iter().skip_while(move |&&o| o != m).nth(1);
         match self {
-            Backdrop::Gaussians(m) => {
-                after(m).map_or(Backdrop::Picture, |&n| Backdrop::Gaussians(n))
-            }
+            Backdrop::Gaussians(m) => m.next().map_or(Backdrop::Picture, Backdrop::Gaussians),
             Backdrop::Picture => Backdrop::default(),
         }
     }

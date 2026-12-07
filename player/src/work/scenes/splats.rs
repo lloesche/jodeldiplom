@@ -60,10 +60,39 @@ impl Maker {
     /// The makers whose Gaussians are made and shown: Flash3D's, and SHARP's
     /// in research mode ([`crate::research`]).
     pub fn in_use() -> &'static [Maker] {
-        match crate::research::on() {
+        Maker::in_use_with(crate::research::on())
+    }
+
+    /// [`Maker::in_use`] in research mode (`research`) or not: research
+    /// mode's makers' files are made, shown, swept and purged only in it.
+    pub fn in_use_with(research: bool) -> &'static [Maker] {
+        match research {
             true => &Maker::ALL,
-            false => &Maker::ALL[..1],
+            false => &[Maker::Flash3d],
         }
+    }
+
+    /// The next maker in [`Maker::ALL`] (none after the last).
+    pub fn next(self) -> Option<Maker> {
+        match self {
+            Maker::Flash3d => Some(Maker::Sharp),
+            Maker::Sharp => None,
+        }
+    }
+
+    /// The ending of its Gaussians' files.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Maker::Flash3d => "splats",
+            Maker::Sharp => super::sharp::EXTENSION,
+        }
+    }
+
+    /// Whether its Gaussians of the picture at `picture` of `hash` are
+    /// owed: none made from it as this player makes them (only their
+    /// file's head read; one that cannot be read now is owed).
+    pub fn owed(self, picture: &Path, hash: &str) -> bool {
+        !matches!(self.made(picture, hash), Ok(true))
     }
 
     /// The song's piece its Gaussians are committed as.
@@ -94,10 +123,7 @@ impl Maker {
 
     /// Its Gaussians' file of the picture `picture`: beside it.
     pub fn file(self, picture: &Path) -> PathBuf {
-        match self {
-            Maker::Flash3d => picture.with_extension("splats"),
-            Maker::Sharp => picture.with_extension(super::sharp::EXTENSION),
-        }
+        picture.with_extension(self.extension())
     }
 
     /// What makes its Gaussians as this player makes them.

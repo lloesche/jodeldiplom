@@ -299,15 +299,11 @@ pub fn manifest_with(gpu: bool, research: bool) -> Vec<Need> {
 }
 
 /// Research mode's models alone ([`manifest_with`] adds them in research
-/// mode): what of them is cut off is kept with it off too.
+/// mode; what of them is cut off is kept with it off too): Apple's SHARP,
+/// research use only.
 pub fn research_needs() -> Vec<Need> {
-    vec![research_need()]
-}
-
-/// Research mode's model: Apple's SHARP, research use only.
-fn research_need() -> Need {
     use crate::work::scenes::sharp;
-    Need {
+    vec![Need {
         file: sharp::SHARP_FILE.to_owned(),
         title: "the research 3D scene model".to_owned(),
         credit: format!("SHARP by Apple ({})", sharp::SHARP_LICENCE),
@@ -317,7 +313,7 @@ fn research_need() -> Need {
             .to_owned(),
         source: download(sharp::SHARP_URL, sharp::SHARP_BYTES, sharp::SHARP_SHA256),
         later: true,
-    }
+    }]
 }
 
 /// The player's own models (research mode's not among them).

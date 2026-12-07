@@ -15,15 +15,16 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use jodel_gpu::vision::prep::Rgb;
 use jodel_gpu::vision::{GpuSharp, SharpGaussians};
 use jodel_gpu::{Kept, Resident};
 use jodel_tensors::TorchFile;
 
-use super::job::{commit_gaussians, owed_for, picture_of};
+use super::job::{commit_gaussians, picture_of};
 use super::splats::{Maker, Splats, FOV_DEGREES};
-use super::{Scenes, TakenApart, Took};
+use super::{Scenes, TakenApart};
 use crate::setup::Unreadable;
 use crate::work::stages::{self, Stage};
 
@@ -188,11 +189,11 @@ pub fn make_sharp(
     scenes: &Scenes,
     nets: &dyn SharpNets,
     still: &dyn Fn() -> bool,
-) -> Result<TakenApart, String> {
+) -> Result<TakenApart<Duration>, String> {
     let mut took = Vec::new();
     for scene in &scenes.scenes {
         let (hash, picture) = picture_of(scene)?;
-        if !owed_for(Maker::Sharp, &scene.picture, &hash) {
+        if !Maker::Sharp.owed(&scene.picture, &hash) {
             took.push(None);
             continue;
         }
@@ -205,10 +206,7 @@ pub fn make_sharp(
         let made = nets.sharp(&rgb, &hash)?;
         Maker::Sharp.keep(&scene.picture, &made)?;
         commit_gaussians(Maker::Sharp, scenes);
-        took.push(Some(Took {
-            splats: started.elapsed(),
-            ..Took::default()
-        }));
+        took.push(Some(started.elapsed()));
     }
     Ok(TakenApart::All(took))
 }

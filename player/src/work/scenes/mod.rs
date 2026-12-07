@@ -29,8 +29,6 @@ pub mod sharp;
 pub mod splats;
 mod store;
 
-use std::sync::Arc;
-
 use image::RgbImage;
 
 use self::clouds::Clouds;
@@ -150,7 +148,7 @@ fn focus(parts: &Derived) -> [f32; 2] {
 /// A song's scenes ready for the backdrop: which they are (a hash of
 /// their pictures' and their spans), each scene, in the song's order, and
 /// their Gaussians, read as the backdrop asks for them.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct Story {
     /// Which they are: what tells two stories apart.
     pub id: u64,
@@ -158,7 +156,7 @@ pub struct Story {
     pub scenes: Vec<Ready>,
     /// Their Gaussians, each maker's in use ([`Maker::in_use`]; none for a
     /// story made without: [`Story::new`]).
-    clouds: Vec<Arc<Clouds>>,
+    clouds: Vec<Clouds>,
 }
 
 impl Story {
@@ -179,14 +177,12 @@ impl Story {
     /// those of the same maker).
     pub fn with_clouds(mut self, clouds: Clouds) -> Story {
         self.clouds.retain(|c| c.maker() != clouds.maker());
-        self.clouds.push(Arc::new(clouds));
+        self.clouds.push(clouds);
         self
     }
 
     /// Its scenes' Gaussians made by `maker` (none: not read for it).
     pub fn clouds(&self, maker: Maker) -> Option<&Clouds> {
-        (self.clouds.iter())
-            .find(|c| c.maker() == maker)
-            .map(|c| &**c)
+        self.clouds.iter().find(|c| c.maker() == maker)
     }
 }

@@ -51,18 +51,21 @@ pub fn piece(id: PieceId) -> &'static Piece {
     super::find(&PIECES, id).unwrap_or_else(|| panic!("{} is a piece", id.0))
 }
 
-/// The pieces this run makes and sweeps: research mode's ([SCENE_SHARP])
-/// only in research mode, never even looked for otherwise.
+/// The pieces this run makes and sweeps: a maker's Gaussians only where it
+/// is in use (research mode's only in research mode, never even looked for
+/// otherwise).
 pub fn in_use() -> Vec<Piece> {
     in_use_with(crate::research::on())
 }
 
-/// [in_use] in research mode (`research`) or not.
+/// [in_use] in research mode (`research`) or not
+/// ([crate::work::scenes::splats::Maker::in_use_with]).
 pub fn in_use_with(research: bool) -> Vec<Piece> {
-    (PIECES.iter())
-        .filter(|p| research || p.id != SCENE_SHARP)
-        .cloned()
-        .collect()
+    use crate::work::scenes::splats::Maker;
+    let unused = |id: PieceId| {
+        (Maker::ALL.iter()).any(|m| m.piece() == id && !Maker::in_use_with(research).contains(m))
+    };
+    (PIECES.iter()).filter(|p| !unused(p.id)).cloned().collect()
 }
 
 /// The stems' file.

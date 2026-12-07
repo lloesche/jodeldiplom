@@ -95,29 +95,23 @@ pub(super) fn hash_of(scene: &Scene) -> Result<String, String> {
     Ok(picture_hash(&bytes))
 }
 
-/// Whether `maker`'s Gaussians of the picture at `picture` of `hash` are
-/// owed: none made from it as this player makes them (only their file's
-/// head read: [`Maker::made`]; one that cannot be read now is owed).
-pub(super) fn owed_for(maker: Maker, picture: &std::path::Path, hash: &str) -> bool {
-    !matches!(maker.made(picture, hash), Ok(true))
-}
-
 /// Whether one of `scenes` has no Gaussians of `maker` kept for its picture
 /// as it is (to be made where its models are): each picture's bytes read
 /// for its hash, each Gaussians' file only for its head.
 pub fn owed(maker: Maker, scenes: &Scenes) -> Result<bool, String> {
     for scene in &scenes.scenes {
-        if owed_for(maker, &scene.picture, &hash_of(scene)?) {
+        if maker.owed(&scene.picture, &hash_of(scene)?) {
             return Ok(true);
         }
     }
     Ok(false)
 }
-/// How taking a story's scenes apart ended ([`take_apart`]).
+/// How taking a story's scenes apart ended ([`take_apart`]), or making
+/// their SHARP Gaussians (each scene's time a [`std::time::Duration`]).
 #[derive(Clone, Debug, PartialEq)]
-pub enum TakenApart {
+pub enum TakenApart<T = Took> {
     /// Every scene: how long deriving each took (none: kept already).
-    All(Vec<Option<Took>>),
+    All(Vec<Option<T>>),
     /// Given up, no longer wanted (what is kept stays).
     GivenUp,
 }
@@ -141,7 +135,7 @@ pub fn take_apart(
     for scene in &scenes.scenes {
         let (hash, picture) = picture_of(scene)?;
         let parts = store.load(&scene.picture, &hash).is_some();
-        let owed = splats.is_some() && owed_for(Maker::Flash3d, &scene.picture, &hash);
+        let owed = splats.is_some() && Maker::Flash3d.owed(&scene.picture, &hash);
         if parts && !owed {
             took.push(None);
             continue;
