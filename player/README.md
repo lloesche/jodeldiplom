@@ -1573,6 +1573,14 @@ and the far corners are shaded faintly. Over it the theme's shader
 `scenes/` in the song's folder in the data folder, its
 pictures and their `scenes.txt` (what made it, `made HASH`, then a line
 `scene START END PICTURE` a scene, seconds and a file in the folder).
+A scene with Flash3D's Gaussians kept beside its picture
+(`<picture>.splats`) is drawn from them. Flash3D makes them on a grid of
+768 × 448 coloured by its network, soft when blown up to the window, so
+their surface (the layer seen) is made finer each time a scene is read
+(`work::scenes::finer`, some 50 ms): each of its Gaussians split into four
+smaller round ones on its plane, each the picture's own colour where it
+lies. The fill behind, which the camera's moves bring into view, stays
+as Flash3D made it, and the file is never changed.
 
 Where the GPU has the story's models, every song of the queue gets its
 story made in the background as a step of its preparation, like its

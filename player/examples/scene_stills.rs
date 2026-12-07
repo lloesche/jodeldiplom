@@ -25,7 +25,7 @@
 //! many there are, and how long each frame took to draw and read back.
 //!
 //! ```text
-//! cargo run --release -p jodeldiplom --example scene_stills -- SONG_FOLDER SCENE_INDEX OUT_DIR [--size WxH]
+//! cargo run --release -p jodeldiplom --example scene_stills -- SONG_FOLDER SCENE_INDEX OUT_DIR [--size WxH] [--maker flash3d|sharp]
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -34,18 +34,19 @@ use std::time::{Duration, Instant};
 
 use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont as _};
 use image::{Rgb, RgbImage};
+use jodeldiplom::core::karaoke::Backdrop;
 use jodeldiplom::core::Rhythmed;
 use jodeldiplom::gui::backdrop::music::{Felt, Song};
 use jodeldiplom::gui::backdrop::scenes::{
     look, sway, SceneFrame, Showing, PARALLAX, SWAY_MOST_DEGREES, SWAY_PERIOD,
 };
-use jodeldiplom::gui::backdrop::splats::{self, gpu::SHARE, COVER_MOST};
+use jodeldiplom::gui::backdrop::splats::{self, gpu::SHARE};
 use jodeldiplom::gui::backdrop::{BackdropFrame, Cue, Visualiser};
 use jodeldiplom::gui::present::Offscreen;
 use jodeldiplom::store::song::{Songs, SCENES};
 use jodeldiplom::theme::Theme;
 use jodeldiplom::work::scenes::cloud::{cloud as make_cloud, GpuSplat};
-use jodeldiplom::work::scenes::splats::{splats_kept, Maker};
+use jodeldiplom::work::scenes::splats::Maker;
 use jodeldiplom::work::scenes::{picture_hash, prepare, SceneStore, Scenes};
 
 /// How long the scene's Gaussians may take to be read.
@@ -243,6 +244,15 @@ fn main() {
         let (w, h) = s.split_once('x').expect("WxH");
         (w.parse().expect("W"), h.parse().expect("H"))
     });
+    let maker = match after("--maker").map(String::as_str) {
+        None | Some("flash3d") => Maker::Flash3d,
+        Some("sharp") => Maker::Sharp,
+        Some(other) => panic!("--maker flash3d or sharp, not {other}"),
+    };
+    // SHARP's Gaussians are read in research mode only.
+    if maker == Maker::Sharp {
+        std::env::set_var("JODELDIPLOM_RESEARCH_MODE", "1");
+    }
     std::fs::create_dir_all(&out).expect("the output folder");
     // The GPU's refusals are noted in the trace only.
     let trace = out.join("trace.txt");
@@ -283,23 +293,20 @@ fn main() {
     // Its Gaussians, read on the story's thread as the backdrop asks for
     // them (and read here too, to tell why where there are none).
     let hash = picture_hash(&std::fs::read(picture).expect("the picture"));
-    let kept = splats_kept(picture, &hash);
+    let kept = maker.kept(picture, &hash);
     let made = kept.as_ref().and_then(make_cloud);
-    let count = made.as_ref().map_or(0, |c| c.splats.len());
     let mut why = match (&kept, &made) {
         (None, _) => Some("no Gaussians kept for its picture (of this version)".to_owned()),
         (Some(_), None) => Some("its Gaussians have no surface in front of the camera".to_owned()),
         _ => None,
     };
     let mut cloud = None;
-    let flash = story
-        .clouds(Maker::Flash3d)
-        .expect("Flash3D's, always read");
+    let clouds = story.clouds(maker).expect("its maker's, read");
     if why.is_none() {
-        flash.want(Some(index));
+        clouds.want(Some(index));
         let asked = Instant::now();
         while cloud.is_none() && asked.elapsed() < READ_WAIT {
-            cloud = flash.get(index);
+            cloud = clouds.get(index);
             std::thread::sleep(Duration::from_millis(20));
         }
         if cloud.is_none() {
@@ -314,7 +321,10 @@ fn main() {
     // Every moment's frame now: the scene's plan is made from the
     // Gaussians read by its first and kept while it shows.
     let frames: Vec<SceneFrame> = (moments.iter())
-        .map(|m| (showing.frame(m.at, &felt, window, grade)).expect("the scene's frame"))
+        .map(|m| {
+            let from = Backdrop::Gaussians(maker);
+            (showing.frame_from(from, m.at, &felt, (window, grade))).expect("the scene's frame")
+        })
         .filter(|f| f.drawn.0 == index)
         .collect();
     assert_eq!(frames.len(), moments.len(), "every moment in the scene");
@@ -323,16 +333,18 @@ fn main() {
             (w as f32, h as f32),
             (scene.size.0 as f32, scene.size.1 as f32),
         );
-        let plan = splats::plan(
+        let plan = splats::plan_within(
             cloud,
             (index, showing.speed),
             (scene.focus, [fill[0], fill[1]]),
+            maker.cover_most(),
         );
         match plan {
             Some(p) => println!("planned: zoomed in {:.4}x for their cover", p.cover),
             None => {
                 why = Some(format!(
-                    "its Gaussians do not cover the frame within {COVER_MOST}x zoom"
+                    "its Gaussians do not cover the frame within {}x zoom",
+                    maker.cover_most()
                 ));
             }
         }
@@ -380,13 +392,19 @@ fn main() {
         [("Gaussians", Vec::new()), ("picture", Vec::new())];
     let mut from_gaussians = None;
     let mut times = Vec::new();
-    for (m, frame) in moments.iter().zip(&frames) {
-        let picture_frame = SceneFrame {
-            splats: None,
-            ..frame.clone()
-        };
-        let mut drawn = Vec::new();
-        for (kind, f) in [("gaussians", frame.clone()), ("picture", picture_frame)] {
+    // Every moment from the Gaussians first, then every moment as the
+    // picture: a frame without Gaussians lets the drawn cloud go, and the
+    // next one with them would show the picture while it goes over again.
+    let mut drawn: Vec<Vec<RgbImage>> = vec![Vec::new(); moments.len()];
+    for kind in ["gaussians", "picture"] {
+        for ((m, frame), drawn) in moments.iter().zip(&frames).zip(&mut drawn) {
+            let f = match kind {
+                "gaussians" => frame.clone(),
+                _ => SceneFrame {
+                    splats: None,
+                    ..frame.clone()
+                },
+            };
             let started = Instant::now();
             gpu.set_backdrop(Some(&with(f)), w, h);
             let pixels = gpu.show_frame(w, h).expect("a frame");
@@ -408,6 +426,8 @@ fn main() {
             );
             drawn.push(img);
         }
+    }
+    for (m, mut drawn) in moments.iter().zip(drawn) {
         println!(
             "  {:<20} Gaussians against the picture: mean difference {:.2} levels",
             m.name,
@@ -432,13 +452,18 @@ fn main() {
     times.sort_by(f64::total_cmp);
     let median = times.get(times.len() / 2).copied().unwrap_or(0.0);
     println!("{drawn_from}");
-    println!("{count} Gaussians");
+    // As drawn: as read for the backdrop (Flash3D's surface made finer).
+    let count = cloud.as_ref().map_or(0, |c| c.splats.len());
+    println!("{count} Gaussians by {}", maker.label());
     println!(
         "render: {median:.1} ms a frame drawn and read back (median of {}; the first, its pipelines' first use, {first_ms:.1} ms)",
         times.len()
     );
     let name = folder.file_name().unwrap_or_default().to_string_lossy();
-    let title = format!("{name}  scene {index}  {count} Gaussians  {drawn_from}");
+    let title = format!(
+        "{name}  scene {index}  {count} Gaussians by {}  {drawn_from}",
+        maker.label()
+    );
     let sheet_file = out.join("sheet.png");
     write_png(&sheet_file, &sheet(&title, &rows));
     println!("sheet: {}", sheet_file.display());

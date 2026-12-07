@@ -20,6 +20,7 @@ pub mod clouds;
 mod derive;
 mod describe;
 mod faces;
+pub mod finer;
 mod job;
 pub mod kept;
 mod layers;

@@ -12,11 +12,11 @@
 //! scene's file is looked for only when its cut comes near, so Gaussians
 //! kept while a song plays show in the scenes still to come.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use super::cloud::{cloud, Cloud};
-use super::splats::Maker;
+use super::splats::{Maker, Splats};
 
 /// What a story's thread shares with it: the scene asked for, what was
 /// read for it (none: none kept), whether the thread runs, whether the
@@ -184,12 +184,25 @@ fn work(shared: &Shared, maker: Maker, sources: &[(PathBuf, String)]) {
             continue;
         };
         let read = (maker.kept(picture, hash))
-            .and_then(|s| cloud(&s))
+            .and_then(|s| cloud(&as_drawn(maker, s, picture)))
             .map(Arc::new);
         let mut state = shared.state();
         if let Some(index) = index.filter(|&i| state.wanted == Some(i)) {
             state.read = Some((index, read));
         }
+    }
+}
+
+/// `s`, `maker`'s Gaussians of `picture`, as the backdrop draws them:
+/// Flash3D's surface made finer from the picture ([`super::finer`]; as
+/// kept where the picture cannot be read now), SHARP's as kept.
+fn as_drawn(maker: Maker, s: Splats, picture: &Path) -> Splats {
+    if maker != Maker::Flash3d {
+        return s;
+    }
+    match image::open(crate::store::mover::locate(picture)) {
+        Ok(p) => super::finer::finer(&s, &p.to_rgb8()),
+        Err(_) => s,
     }
 }
 
