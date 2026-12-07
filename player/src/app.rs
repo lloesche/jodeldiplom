@@ -124,9 +124,9 @@ pub struct AppOptions {
     /// models): no stories are made, and the game is played over the
     /// blurred cover as plain lyrics karaoke is.
     pub story: Option<crate::work::story_models::StoryModels>,
-    /// What checks a model that cannot be read while the player runs, and
-    /// gets it again where it is gone or damaged ([`crate::setup::Repair`]),
-    /// telling the status line; `None`: nothing does.
+    /// What checks a model that cannot be read while the player runs and
+    /// says on the status line where it is gone or damaged, for the next
+    /// start's setup to get ([`crate::setup::Repair`]); `None`: nothing does.
     pub repair: Option<Arc<crate::setup::Repair>>,
     /// What the app times by ([`AppClock`]): the wall clock but in tests
     /// that step it.
@@ -384,8 +384,8 @@ impl App {
         let scenes = (options.songs.clone()).map(crate::work::scenes::SceneStore::new);
         let playing_story =
             (scenes.clone()).map(|s| crate::work::scenes::PlayingStory::start(s, outbox.notify()));
-        // A model gone or damaged while the player runs is got again, said
-        // on the status line.
+        // A model gone or damaged while the player runs is said on the
+        // status line.
         if let Some(repair) = &options.repair {
             let told = outbox.clone();
             repair.tell_to(Box::new(move |line| {

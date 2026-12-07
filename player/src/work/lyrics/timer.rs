@@ -90,7 +90,6 @@ impl SpeechTimer {
                 Ok((speech, name))
             }),
         ));
-        unreadable.retries(MODEL_FILE, &gpu);
         let (on_disk, read) = (Arc::clone(&models), Arc::clone(&models));
         let told = unreadable.clone();
         let asr = Arc::new(Kept::new(
@@ -102,7 +101,6 @@ impl SpeechTimer {
                 Ok((asr, name))
             }),
         ));
-        unreadable.retries(ASR_FILE, &asr);
         stages::register(Stage::Timing, Arc::clone(&gpu) as Arc<dyn Resident>);
         stages::register(Stage::Hearing, Arc::clone(&asr) as Arc<dyn Resident>);
         SpeechTimer {

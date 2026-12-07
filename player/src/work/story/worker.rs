@@ -255,8 +255,7 @@ pub struct GpuModels {
 impl GpuModels {
     /// The models in `files`, and the scenes' in `scenes`, registered for
     /// their stages; one that cannot be set up told to `unreadable`
-    /// (checked, and got again where it is gone or damaged; then tried
-    /// again at once).
+    /// (checked, and said where it is gone or damaged).
     pub fn new(files: &StoryModels, scenes: SceneModels, unreadable: Unreadable) -> GpuModels {
         use crate::work::story_models::{
             ENCODER_DIR, LANGUAGE_FILE, PIPELINE_DIR, STYLE_FILE, TRANSFORMER_DIR,
@@ -276,7 +275,6 @@ impl GpuModels {
                 Ok((StoryModel { gemma }, name))
             }),
         ));
-        unreadable.retries(LANGUAGE_FILE, &writer);
         let encoder = files.encoder.clone();
         let told = unreadable.clone();
         let encoder = Arc::new(jodel_gpu::Kept::new(
@@ -288,7 +286,6 @@ impl GpuModels {
                 Ok((model, name))
             }),
         ));
-        unreadable.retries(ENCODER_DIR, &encoder);
         let (transformer, style) = (files.transformer.clone(), files.style.clone());
         let pipeline = files.pipeline.clone();
         let told = unreadable.clone();
@@ -307,9 +304,6 @@ impl GpuModels {
                 Ok((model, name))
             }),
         ));
-        unreadable.retries(TRANSFORMER_DIR, &drawer);
-        unreadable.retries(STYLE_FILE, &drawer);
-        unreadable.retries(PIPELINE_DIR, &drawer);
         let stages = Stages::global();
         stages.register(Stage::StoryPlan, Arc::clone(&writer) as Arc<dyn Resident>);
         stages.register(

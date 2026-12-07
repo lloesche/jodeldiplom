@@ -112,7 +112,7 @@ pub struct GpuSplats {
     files: SplatModels,
     /// Making them failed (a checkpoint that cannot be read, or a passing
     /// fault: the GPU lost, too little memory on one picture): none asked
-    /// again until one of their files is got again or the next start.
+    /// again until the next start.
     failed: Arc<AtomicBool>,
 }
 
@@ -143,9 +143,8 @@ fn splats_footprint(files: &SplatModels) -> Option<Footprint> {
 impl GpuNets {
     /// The models of the weights in `files`, set up on their first picture;
     /// one that cannot be read or set up told to `unreadable` (checked, and
-    /// got again where it is gone or damaged; then tried again at once).
-    /// The Gaussians' models not there yet are told to it now: got while
-    /// the player runs.
+    /// said where it is gone or damaged). The Gaussians' models gone are
+    /// told to it now.
     pub fn new(files: SceneModels, unreadable: Unreadable) -> GpuNets {
         let (plan, load) = (files.depth.clone(), files.depth.clone());
         let told = unreadable.clone();
@@ -159,7 +158,6 @@ impl GpuNets {
                 Ok((depth, name))
             }),
         ));
-        unreadable.retries(DEPTH_FILE, &depth);
         stages::register(Stage::Scenes, Arc::clone(&depth) as Arc<dyn Resident>);
         let splats = files.splats.map(|files| GpuSplats::new(files, &unreadable));
         GpuNets { depth, splats }
@@ -209,7 +207,7 @@ impl SceneNets for GpuNets {
 impl GpuSplats {
     /// The Gaussians' models of `files`, set up on their first picture,
     /// registered for the scenes' stage; those gone since told to
-    /// `unreadable` now (got again by the repair), one that cannot be
+    /// `unreadable` now (checked by the repair), one that cannot be
     /// read or set up told to it too.
     fn new(files: SplatModels, unreadable: &Unreadable) -> GpuSplats {
         let (plan, load) = (files.clone(), files.clone());
@@ -231,9 +229,6 @@ impl GpuSplats {
             (UNIDEPTH_FILE, &files.unidepth),
             (FLASH3D_FILE, &files.flash3d),
         ] {
-            unreadable.retries(file, &nets);
-            let failed = Arc::clone(&failed);
-            unreadable.when_got(file, move || failed.store(false, Ordering::Relaxed));
             unreadable.present(file, path);
         }
         stages::register(Stage::Scenes, Arc::clone(&nets) as Arc<dyn Resident>);
@@ -247,8 +242,8 @@ impl GpuSplats {
 
 /// Their working buffers let go once they have run; set up first where
 /// they are not. Only inside the scenes' turn. A failure (a checkpoint
-/// that cannot be read, too little memory) holds them off until their
-/// files are got again (or the next start).
+/// that cannot be read, too little memory) holds them off until the
+/// next start.
 impl SplatNets for GpuSplats {
     fn splats(&self, picture: &Rgb, hash: &str) -> Result<Splats, String> {
         let shot = splat::shot(picture, FOV_DEGREES);

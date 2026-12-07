@@ -126,14 +126,13 @@ pub struct GpuSharpNet {
     net: Arc<Kept<GpuSharp>>,
     file: PathBuf,
     /// Making them failed (a checkpoint that cannot be read, the stub, too
-    /// little memory): none asked again until its file is got again or the
-    /// next start.
+    /// little memory): none asked again until the next start.
     failed: Arc<AtomicBool>,
 }
 
 impl GpuSharpNet {
     /// SHARP of the weights at `file`, set up on its first picture; gone
-    /// since: told to `unreadable` now (got again by the repair), as
+    /// since: told to `unreadable` now (checked by the repair), as
     /// is one that cannot be read or set up.
     pub fn new(file: PathBuf, unreadable: &Unreadable) -> GpuSharpNet {
         let (plan, load) = (file.clone(), file.clone());
@@ -148,9 +147,6 @@ impl GpuSharpNet {
             }),
         ));
         let failed = Arc::new(AtomicBool::new(false));
-        unreadable.retries(SHARP_FILE, &net);
-        let again = Arc::clone(&failed);
-        unreadable.when_got(SHARP_FILE, move || again.store(false, Ordering::Relaxed));
         unreadable.present(SHARP_FILE, &file);
         stages::register(Stage::SceneSharp, Arc::clone(&net) as Arc<dyn Resident>);
         GpuSharpNet { net, file, failed }
@@ -164,8 +160,8 @@ impl GpuSharpNet {
 }
 
 /// Its working buffers let go once it has run; set up first where it is
-/// not. Only inside its stage's turn. A failure holds it off until its file
-/// is got again (or the next start).
+/// not. Only inside its stage's turn. A failure holds it off until the next
+/// start.
 impl SharpNets for GpuSharpNet {
     fn sharp(&self, picture: &Rgb, hash: &str) -> Result<Splats, String> {
         let made = self.net.run(|net| {

@@ -26,8 +26,9 @@
 //! again from a fresh download.
 //! When every file is there and stamped, nothing is got and the player
 //! never goes online for them. A file missing or of another length is got
-//! again alone; while the player runs, one that cannot be read is checked
-//! and got again ([`Repair`]).
+//! again alone. Nothing is got while the player runs: a model that cannot be
+//! read then is checked and, gone or damaged, said, for the next start's
+//! setup to get again ([`Repair`]).
 //!
 //! Otherwise setup gets them. Then the player's own start ([`Then`]): its
 //! steps follow the files' on the same screen. The window shows it from
@@ -223,7 +224,7 @@ const START_WEIGHT: f64 = 1e6;
 
 /// The player's own start, once its files are here ([`Setup::start`]):
 /// its steps, in order, and what does them, given every needed model's
-/// path and the repair of the models while the player runs ([`Repair`]),
+/// path and the check of the models while the player runs ([`Repair`]),
 /// and told as each step after the first begins.
 pub struct Then {
     /// Each step's title and why.
@@ -467,7 +468,7 @@ fn run(
     forget_retired(places);
     teller.set(true, |s| s.current = None);
     if let Some(then) = then {
-        let repair = Repair::new(manifest, places.clone(), work, &paths);
+        let repair = Repair::new(manifest, places.clone(), work);
         start_player(then, paths.clone(), repair, &mut teller);
     }
     teller.set(true, |s| {

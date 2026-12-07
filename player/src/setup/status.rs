@@ -61,8 +61,7 @@ pub struct Failure {
     /// What to do about it.
     pub advice: String,
     /// Trying again would end the same (what the server sends is not the
-    /// file, or packing gives other bytes): a repair while the player runs
-    /// gives the model up until the next start.
+    /// file, or packing gives other bytes).
     pub lasting: bool,
 }
 

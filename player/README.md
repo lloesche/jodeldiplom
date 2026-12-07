@@ -272,12 +272,10 @@ and a file that is not it starts afresh. A source that sends another file
 than the one built in is said so. With all of them there, it never goes
 online for them. While the player runs, a model that cannot be read (gone,
 or not read as its format) is checked again (hashed, or read back) in the
-background, one model at a time; one missing or damaged is got again
-alone, into the data folder where it is now (a move under way followed),
-the status line saying so as it begins and ends (its progress is not
-shown), and is used again at once; one whole is left (the fault was not
-its file's); one whose source sends another file is given up until the
-next start.
+background, one model at a time. Nothing is downloaded while the player
+runs: one missing or damaged is said on the status line (its wrong files
+in the data folder removed) and left until the next start, whose setup
+gets it again; one whole is left (the fault was not its file's).
 
 The window comes up at once on the setup screen, at every start: while the
 graphics card is chosen and the files looked for, then the session read and

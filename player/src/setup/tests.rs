@@ -807,17 +807,17 @@ fn set_up(
 /// The lines a repair says, in order.
 type Said = Arc<std::sync::Mutex<Vec<Result<String, String>>>>;
 
-/// The repair of `manifest` set up in `places` (each model in the store),
+/// The repair of `manifest` set up in `places` (each model in the store; a
+/// download panics from now on),
 /// what tells it, and what it says.
 fn repairing(
     manifest: &[Need],
     places: &Places,
     work: &Arc<Fake>,
 ) -> (Arc<Repair>, Unreadable, Said) {
-    let paths: Paths = (manifest.iter())
-        .map(|n| (n.file.clone(), n.at(&places.store)))
-        .collect();
-    let repair = Repair::new(manifest.to_vec(), places.clone(), work.clone(), &paths);
+    // Nothing is downloaded while the player runs: a download panics.
+    work.panics.store(true, Ordering::SeqCst);
+    let repair = Repair::new(manifest.to_vec(), places.clone(), work.clone());
     let said: Said = Arc::default();
     let heard = Arc::clone(&said);
     repair.tell_to(Box::new(move |line| heard.lock().unwrap().push(line)));
@@ -875,11 +875,17 @@ fn a_file_of_the_wrong_length_is_got_again_alone_without_hashing() {
     }
 }
 
+/// What the repair says of a model gone or damaged.
+fn left_for_setup(title: &str) -> Result<String, String> {
+    Err(format!(
+        "{title} is missing or damaged: start the player again and setup gets it again."
+    ))
+}
+
 /// A model gone while the player runs (here the packed recogniser) is
-/// got again alone once it is found gone, the user told as it begins and
-/// as it ends.
+/// said once, never downloaded then; the next start's setup gets it again.
 #[test]
-fn a_model_gone_while_the_player_runs_is_got_again_alone() {
+fn a_model_gone_while_the_player_runs_is_said_and_left_for_setup() {
     let (manifest, work) = fake();
     let (dir, places, work) = set_up("repair-gone", &manifest, work);
     let asr = dir.join("store/asr.bin");
@@ -887,56 +893,42 @@ fn a_model_gone_while_the_player_runs_is_got_again_alone() {
     let before = work.downloads.load(Ordering::SeqCst);
     let (repair, unreadable, said) = repairing(&manifest, &places, &work);
     assert!(!unreadable.present("asr.bin", &asr));
-    assert_eq!(settled(&repair, "asr.bin"), repair::State::Whole);
-    // Its checkpoint's two parts; the speech model left alone.
-    assert_eq!(work.downloads.load(Ordering::SeqCst), before + 2);
+    assert_eq!(settled(&repair, "asr.bin"), repair::State::Damaged);
+    for _ in 0..3 {
+        assert!(!unreadable.present("asr.bin", &asr));
+    }
+    assert_eq!(repair.state("asr.bin"), Some(repair::State::Damaged));
+    assert_eq!(work.downloads.load(Ordering::SeqCst), before, "nothing got");
+    assert_eq!(*said.lock().unwrap(), [left_for_setup("The recogniser")]);
+    work.panics.store(false, Ordering::SeqCst);
+    let (setup, told) = start(manifest.clone(), places.clone(), work.clone());
+    settle(&setup, &told).finished.expect("finished");
     assert_eq!(fs::read(&asr).unwrap(), b"part a, part b");
-    assert!(!dir.join("store/asr.bin.download").exists());
     assert!(ready(&manifest, &places).is_some());
-    assert_eq!(
-        *said.lock().unwrap(),
-        [
-            Ok("The recogniser is missing or damaged: getting it again.".to_owned()),
-            Ok("The recogniser is got again and checked.".to_owned()),
-        ]
-    );
 }
 
 /// A model damaged at its length, its time kept (so that the start's
 /// stat takes it as checked), is found by its checksum once it cannot be
-/// read, and got again; its loader's failed setup is then tried again at
-/// once, not after its while.
+/// read: said, its file removed, and got again by the next start's setup.
 #[test]
 fn a_model_damaged_at_its_length_is_found_by_its_checksum_once_it_cannot_be_read() {
-    struct Net;
-    impl jodel_gpu::OnDevice for Net {
-        fn lost(&self) -> bool {
-            false
-        }
-    }
     let (manifest, work) = fake();
     let (dir, places, work) = set_up("repair-damaged", &manifest, work);
     let path = dir.join("store/speech.bin");
     let was = fs::metadata(&path).unwrap().modified().unwrap();
     rewrite(&path, b"the speech MODEL", was);
     assert_eq!(look(&manifest[0], &places), Lookup::Checked(path.clone()));
+    let before = work.downloads.load(Ordering::SeqCst);
     let (repair, unreadable, said) = repairing(&manifest, &places, &work);
-    let (read, told) = (path.clone(), unreadable.clone());
-    let kept = Arc::new(jodel_gpu::Kept::new(
-        || None,
-        Box::new(move || {
-            let right = fs::read(&read).map_err(|e| e.to_string())? == b"the speech model";
-            let opened = right.then_some(Net).ok_or_else(|| "not a model".to_owned());
-            Ok((told.report("speech.bin", opened)?, "a GPU".to_owned()))
-        }),
-    ));
-    unreadable.retries("speech.bin", &kept);
-    assert!(!kept.usable());
-    assert_eq!(settled(&repair, "speech.bin"), repair::State::Whole);
+    fails(&unreadable, "speech.bin");
+    assert_eq!(settled(&repair, "speech.bin"), repair::State::Damaged);
+    assert!(!path.exists(), "the damaged file removed");
+    assert_eq!(work.downloads.load(Ordering::SeqCst), before, "nothing got");
+    assert_eq!(*said.lock().unwrap(), [left_for_setup("The speech model")]);
+    work.panics.store(false, Ordering::SeqCst);
+    let (setup, told) = start(manifest.clone(), places.clone(), work.clone());
+    settle(&setup, &told).finished.expect("finished");
     assert_eq!(fs::read(&path).unwrap(), b"the speech model");
-    assert_eq!(said.lock().unwrap().len(), 2);
-    assert!(ready(&manifest, &places).is_some());
-    assert!(kept.usable(), "tried again at once");
 }
 
 /// A whole model that will not set up (the GPU's fault, say) is hashed
@@ -963,59 +955,9 @@ fn a_whole_model_that_will_not_set_up_is_hashed_once_and_left() {
     assert!(ready(&manifest, &places).is_some(), "stamped again");
 }
 
-/// A model that cannot be got again (offline) is said, then rests a
-/// while: the failed reads meanwhile ask nothing.
+/// Two models told at once are checked one after the other, each said.
 #[test]
-fn a_model_that_cannot_be_got_again_is_said_and_rests() {
-    let (manifest, work) = fake();
-    let (dir, places, work) = set_up("repair-offline", &manifest, work);
-    fs::remove_file(dir.join("store/speech.bin")).unwrap();
-    work.offline.store(true, Ordering::SeqCst);
-    let before = work.downloads.load(Ordering::SeqCst);
-    let (repair, unreadable, said) = repairing(&manifest, &places, &work);
-    fails(&unreadable, "speech.bin");
-    let failed = settled(&repair, "speech.bin");
-    assert!(matches!(failed, repair::State::Failed(_)), "{failed:?}");
-    let Some(Err(line)) = said.lock().unwrap().last().cloned() else {
-        panic!("not said");
-    };
-    assert!(
-        line.contains("no network") && line.contains("online"),
-        "{line}"
-    );
-    fails(&unreadable, "speech.bin");
-    assert_eq!(repair.state("speech.bin"), Some(failed), "it rests");
-    assert_eq!(work.downloads.load(Ordering::SeqCst), before + 1);
-}
-
-/// A model whose source sends another file now is given up for the run:
-/// said once, never fetched again however often it fails to read.
-#[test]
-fn a_model_whose_source_sends_another_file_is_given_up_for_the_run() {
-    let (manifest, work) = fake();
-    let (dir, places, work) = set_up("repair-wrong", &manifest, work);
-    fs::remove_file(dir.join("store/speech.bin")).unwrap();
-    work.changed.store(true, Ordering::SeqCst);
-    let before = work.downloads.load(Ordering::SeqCst);
-    let (repair, unreadable, said) = repairing(&manifest, &places, &work);
-    fails(&unreadable, "speech.bin");
-    assert_eq!(settled(&repair, "speech.bin"), repair::State::GivenUp);
-    for _ in 0..3 {
-        fails(&unreadable, "speech.bin");
-    }
-    assert_eq!(repair.state("speech.bin"), Some(repair::State::GivenUp));
-    assert_eq!(work.downloads.load(Ordering::SeqCst), before + 1);
-    let Some(Err(line)) = said.lock().unwrap().last().cloned() else {
-        panic!("not said");
-    };
-    assert!(line.contains("not tried again"), "{line}");
-}
-
-/// Two models told at once (the image model's two folders, say) are
-/// checked one after the other: both got again, and both stamped (no
-/// write to the stamps lost).
-#[test]
-fn two_models_told_at_once_are_both_got_again_and_stamped() {
+fn two_models_told_at_once_are_both_checked_and_said() {
     let (manifest, work) = fake();
     let (dir, places, work) = set_up("repair-two", &manifest, work);
     let speech = dir.join("store/speech.bin");
@@ -1025,42 +967,9 @@ fn two_models_told_at_once_are_both_got_again_and_stamped() {
     let (repair, unreadable, said) = repairing(&manifest, &places, &work);
     fails(&unreadable, "speech.bin");
     fails(&unreadable, "asr.bin");
-    assert_eq!(settled(&repair, "speech.bin"), repair::State::Whole);
-    assert_eq!(settled(&repair, "asr.bin"), repair::State::Whole);
-    assert_eq!(said.lock().unwrap().len(), 4);
-    assert_eq!(ready(&manifest, &places).map(|p| p.len()), Some(2));
-}
-
-/// While the data folder moves, a model gone is got again where the data
-/// folder goes, its stamp there: not into the folder left.
-#[test]
-fn a_model_is_got_again_where_the_data_folder_is_moving_to() {
-    let (manifest, work) = fake();
-    let (dir, places, work) = set_up("repair-moving", &manifest, work);
-    let moved = dir.join("moved");
-    crate::store::mover::begin(
-        &dir.join("settings"),
-        &[(places.store.clone(), moved.clone())],
-    )
-    .unwrap();
-    fs::remove_file(places.store.join("speech.bin")).unwrap();
-    let (repair, unreadable, _) = repairing(&manifest, &places, &work);
-    fails(&unreadable, "speech.bin");
-    assert_eq!(settled(&repair, "speech.bin"), repair::State::Whole);
-    assert_eq!(
-        fs::read(moved.join("speech.bin")).unwrap(),
-        b"the speech model"
-    );
-    assert!(!places.store.join("speech.bin").exists());
-    let stamps = fs::read_to_string(moved.join(stamp::STAMP)).unwrap();
-    assert!(stamps.contains("speech.bin"), "{stamps}");
-    // Checked where it went (the rest comes over with the move).
-    let now = Places {
-        look: vec![dir.join("beside"), moved.clone()],
-        store: moved.clone(),
-    };
-    let at = moved.join("speech.bin");
-    assert_eq!(look(&manifest[0], &now), Lookup::Checked(at));
+    assert_eq!(settled(&repair, "speech.bin"), repair::State::Damaged);
+    assert_eq!(settled(&repair, "asr.bin"), repair::State::Damaged);
+    assert_eq!(said.lock().unwrap().len(), 2);
 }
 
 /// Setup run once over `manifest` into the store of a fresh data folder
@@ -1278,22 +1187,4 @@ fn a_retired_model_s_file_is_removed() {
     for file in &retired {
         assert!(!file.exists(), "{}", file.display());
     }
-}
-/// A repair that panics fails that model alone: the worker goes on, and
-/// the next model told is got again.
-#[test]
-fn a_repair_that_panics_fails_its_model_and_the_next_is_still_repaired() {
-    let (manifest, work) = fake();
-    let (dir, places, work) = set_up("repair-panics", &manifest, work);
-    fs::remove_file(dir.join("store/speech.bin")).unwrap();
-    work.panics.store(true, Ordering::SeqCst);
-    let (repair, unreadable, _) = repairing(&manifest, &places, &work);
-    fails(&unreadable, "speech.bin");
-    let failed = settled(&repair, "speech.bin");
-    assert!(matches!(failed, repair::State::Failed(_)), "{failed:?}");
-    work.panics.store(false, Ordering::SeqCst);
-    fs::remove_file(dir.join("store/asr.bin")).unwrap();
-    fails(&unreadable, "asr.bin");
-    assert_eq!(settled(&repair, "asr.bin"), repair::State::Whole);
-    assert!(dir.join("store/asr.bin").is_file());
 }
