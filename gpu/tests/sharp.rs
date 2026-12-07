@@ -12,7 +12,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use jodel_gpu::vision::prep::Rgb;
-use jodel_gpu::vision::sharp::check::{self as sharp, COUNT, DELTAS, HALF, SIDE};
+use jodel_gpu::vision::sharp::stages::{self, COUNT, DELTAS, HALF, SIDE};
 use jodel_gpu::vision::sharp::{GpuSharp, Reading};
 use jodel_tensors::json::Json;
 use vision_fixture::{check, checkpoint, fixture, last, npy, on_gpu};
@@ -45,7 +45,7 @@ fn shapes(rotations: &[[f32; 4]], scales: &[[f32; 3]], unit: &[[f32; 3]]) -> Vec
         .zip(scales)
         .zip(unit)
         .flat_map(|((&q, &s), u)| {
-            let c = sharp::covariance(q, s, [1.0; 3]);
+            let c = stages::covariance(q, s, [1.0; 3]);
             let by = f64::from(u[0]).powi(2).max(1e-30);
             [c[0][0], c[0][1], c[0][2], c[1][1], c[1][2], c[2][2]].map(|v| (v / by) as f32)
         })
@@ -79,8 +79,8 @@ fn sharp_matches_its_authors_stage_by_stage() {
     let image = picture(&dir);
     let (fov, focal) = camera(&dir);
     let factor = (focal / image.width as f64) as f32;
-    let resized = sharp::resized(&image);
-    let input = sharp::input(&resized);
+    let resized = stages::resized(&image);
+    let input = stages::input(&resized);
     let (_, reference) = npy(&dir, "01_image_resized_normalised");
     check(
         "input",
@@ -92,7 +92,7 @@ fn sharp_matches_its_authors_stage_by_stage() {
     let (_, reference) = npy(&dir, "02_image_encoder_input");
     check(
         "quarter",
-        sharp::quarter(&input),
+        stages::quarter(&input),
         &last(&reference, 3),
         0.999999,
         1e-4,
@@ -200,7 +200,7 @@ fn sharp_matches_its_authors_stage_by_stage() {
     let (_, reference) = npy(&dir, "11_deltas");
     check("deltas", deltas, &last(&reference, DELTAS), 0.9999, 0.05);
 
-    let initial = sharp::initial(&resized, disparity, factor);
+    let initial = stages::initial(&resized, disparity, factor);
     let (_, reference) = npy(&dir, "08_global_scale");
     eprintln!(
         "global scale: {} against {}",
@@ -233,7 +233,7 @@ fn sharp_matches_its_authors_stage_by_stage() {
         1e-4,
     );
 
-    let ndc = sharp::ndc(&initial, deltas);
+    let ndc = stages::ndc(&initial, deltas);
     let flat3 = |v: &[[f32; 3]]| v.concat();
     let (_, reference) = npy(&dir, "12_ndc_mean_vectors");
     check("ndc means", &flat3(&ndc.means), &reference, 0.99999, 1e-3);

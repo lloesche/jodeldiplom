@@ -628,6 +628,7 @@ impl Plan {
             spread(count),
         );
     }
+
     /// 2-D rotary positions on the queries and keys (heads of 64) of the
     /// qkv rows `qkv` (`tokens` of 3·C, C = 64·heads), from the table at
     /// `table`, a grid `cols` wide, each token placed as `grid` says.

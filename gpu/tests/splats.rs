@@ -12,12 +12,7 @@ use std::time::Instant;
 use jodel_gpu::vision::camera::Camera;
 use jodel_gpu::vision::flash3d::{self, GpuFlash3d, CHANNELS};
 use jodel_gpu::vision::unidepth::{self, GpuUniDepth, Reading, HEIGHT, WIDTH};
-use vision_fixture::{check, checkpoint, last, npy, on_gpu};
-
-/// The fixture's folder.
-fn fixture() -> Option<std::path::PathBuf> {
-    vision_fixture::fixture("JODEL_FLASH3D_FIXTURE")
-}
+use vision_fixture::{check, checkpoint, fixture, last, npy, on_gpu};
 
 /// The fixture's camera (its K for the padded picture).
 fn camera(dir: &std::path::Path) -> Camera {
@@ -32,7 +27,10 @@ fn camera(dir: &std::path::Path) -> Camera {
 
 #[test]
 fn unidepth_matches_its_authors_stage_by_stage() {
-    let (Some(dir), Some(t)) = (fixture(), checkpoint("JODEL_UNIDEPTH_MODEL")) else {
+    let (Some(dir), Some(t)) = (
+        fixture("JODEL_FLASH3D_FIXTURE"),
+        checkpoint("JODEL_UNIDEPTH_MODEL"),
+    ) else {
         return;
     };
     let (shape, picture) = npy(&dir, "00_input_rgb_padded");
@@ -101,7 +99,10 @@ fn unidepth_matches_its_authors_stage_by_stage() {
 
 #[test]
 fn flash3d_matches_its_authors_stage_by_stage() {
-    let (Some(dir), Some(t)) = (fixture(), checkpoint("JODEL_FLASH3D_MODEL")) else {
+    let (Some(dir), Some(t)) = (
+        fixture("JODEL_FLASH3D_FIXTURE"),
+        checkpoint("JODEL_FLASH3D_MODEL"),
+    ) else {
         return;
     };
     let (shape, picture) = npy(&dir, "00_input_rgb_padded");

@@ -24,18 +24,16 @@ mod encoder;
 use jodel_tensors::{Tensors, TorchFile};
 
 use super::net::{Io, Net, SizedNet, UPLOAD_PIECE};
-use super::ops::{DepthLimits, Img, Plan, StatsScratch};
+use super::ops::{Img, Plan, StatsScratch};
 use super::prep::Rgb;
 use super::{vit, At, Named, Packer, Shapes, Sizing};
 use crate::engine::OnDevice;
 use crate::Footprint;
 
-use compose::{DELTAS, DISPARITY_RANGE, FARTHEST, HALF, NEAREST_EPS};
+use compose::{DELTAS, DEPTH_LIMITS, HALF};
 use decoder::{Dpt, GaussWork};
 use encoder::{C, GRID, TOKENS, VIEWS};
-
-/// The network's input side.
-const SIDE: usize = 1536;
+use stages::{input, quarter, SIDE};
 
 /// Where the parts of the network's input lie: the picture normalised to
 /// -1..1 (1536 × 1536 × 3), its half and its quarter, the image encoder's
@@ -58,27 +56,6 @@ const QUARTER: usize = SIDE * SIDE / 16 * 3;
 /// The output's: the two disparities at 1536 × 1536, then the changes at
 /// 768 × 768 ([`DELTAS`] a grid point).
 const OUTPUT: usize = SIDE * SIDE * 2 + HALF * HALF * DELTAS;
-
-/// The network's input for `picture` (1536 × 1536 × 3 in 0..1, as
-/// `compose::resized` makes it): normalised, halved and quartered; the
-/// image encoder's tokens and the disparity factor left at 0
-/// ([`complete`]).
-fn input(picture: &[f32]) -> Vec<f32> {
-    assert_eq!(picture.len(), SIDE * SIDE * 3);
-    let mut out = Vec::with_capacity(INPUT);
-    out.extend(picture.iter().map(|v| 2.0 * v - 1.0));
-    let half = compose::shrunk(&out[..Input::X1], SIDE, 2);
-    let quarter = compose::shrunk(&out[..Input::X1], SIDE, 4);
-    out.extend(half);
-    out.extend(quarter);
-    out.resize(INPUT, 0.0);
-    out
-}
-
-/// The quarter of an input (the image encoder's input).
-fn quarter(input: &[f32]) -> &[f32] {
-    &input[Input::X2..Input::X2 + QUARTER]
-}
 
 /// `input` with the image encoder's `tokens` and the disparity factor (the
 /// focal length over the picture's width).
@@ -148,15 +125,16 @@ fn plan(w: &dyn At, reading: Reading) -> (Plan, Io) {
         output,
         count,
     };
-    match reading {
-        Reading::Patches => return (p, read(vit.x, VIEWS * TOKENS * C)),
-        Reading::Encodings => return (p, read(encodings, encoder::encodings_len())),
-        _ => {}
+    if reading == Reading::Patches {
+        return (p, read(vit.x, VIEWS * TOKENS * C));
+    }
+    if reading == Reading::Encodings {
+        return (p, read(encodings, encoder::encodings_len()));
     }
 
     let enc = encoder::encodings(encodings);
     let depth = Dpt::depth().plan(&mut p, w, &enc, s);
-    if let Reading::Decoder = reading {
+    if reading == Reading::Decoder {
         return (p, read(depth.buf, depth.pixels() * depth.c));
     }
 
@@ -167,15 +145,16 @@ fn plan(w: &dyn At, reading: Reading) -> (Plan, Io) {
     // The largest disparity (the nearest depth) and the disparity factor
     // beside it, then the Gaussian model's input: the picture and the two
     // inverse depths.
-    let scratch = StatsScratch {
-        parts: p.buffer(1),
-        stats: p.buffer(16),
+    let parts = p.buffer(1);
+    let nearest = StatsScratch {
+        parts,
+        stats: p.buffer(2),
     };
-    p.largest(disparity, scratch, 0);
+    p.largest(disparity, nearest, 0);
     p.copy(
         [1, 1, 1, 1],
         (input, Input::FACTOR, [0, 0, 0]),
-        (scratch.stats, 1, [0, 0, 0]),
+        (nearest.stats, 1, [0, 0, 0]),
         false,
     );
     let features_in = p.buffer(SIDE * SIDE * 5);
@@ -185,23 +164,20 @@ fn plan(w: &dyn At, reading: Reading) -> (Plan, Io) {
         ..Img::new(features_in, 1, SIDE, SIDE, c)
     };
     p.copy_img(Img::new(input, 1, SIDE, SIDE, 3), fi(0, 3), false);
-    let limits = DepthLimits {
-        low: DISPARITY_RANGE.0,
-        high: DISPARITY_RANGE.1,
-        nearest_eps: NEAREST_EPS,
-        farthest: FARTHEST,
-    };
-    p.inverse_depth(disparity, limits, (scratch.stats, 0), fi(3, 2));
-    if let Reading::FeatureInput = reading {
+    p.inverse_depth(disparity, DEPTH_LIMITS, (nearest.stats, 0), fi(3, 2));
+    if reading == Reading::FeatureInput {
         return (p, read(features_in, SIDE * SIDE * 5));
     }
 
-    // The statistics' results start over: GroupNorm's take the first 16.
+    // GroupNorm's statistics: their buffer grown to what the groups take.
     let gauss = GaussWork {
         s,
         big,
         features: p.buffer(HALF * HALF * 64),
-        norms: scratch,
+        norms: StatsScratch {
+            parts,
+            stats: p.buffer(1),
+        },
     };
     let deltas = Img {
         off: SIDE * SIDE * 2,
@@ -209,10 +185,10 @@ fn plan(w: &dyn At, reading: Reading) -> (Plan, Io) {
     };
     let model_in = Img::new(features_in, 1, SIDE, SIDE, 5);
     decoder::gaussians(&mut p, w, (&enc, model_in), &gauss, deltas);
-    match reading {
-        Reading::Features => (p, read(gauss.features, HALF * HALF * 64)),
-        _ => (p, read(output, OUTPUT)),
+    if reading == Reading::Features {
+        return (p, read(gauss.features, HALF * HALF * 64));
     }
+    (p, read(output, OUTPUT))
 }
 
 /// The image encoder's weights.
@@ -367,12 +343,13 @@ impl GpuSharp {
         if image.width == 0 || image.height == 0 {
             return Err(format!("a picture of {} × {}", image.width, image.height));
         }
-        let width = image.width as f64;
-        let focal = 0.5 * width / (f64::from(fov_degrees).to_radians() / 2.0).tan();
-        let factor = (focal / width) as f32;
-        if !(fov_degrees > 0.0 && fov_degrees < 180.0 && factor.is_finite() && factor > 0.0) {
+        if !(fov_degrees > 0.0 && fov_degrees < 180.0) {
             return Err(format!("a field of view of {fov_degrees}°"));
         }
+        let width = image.width as f64;
+        let focal = 0.5 * width / (f64::from(fov_degrees).to_radians() / 2.0).tan();
+        // The factor's own check (finite, positive) is the run's.
+        let factor = (focal / width) as f32;
         let picture = compose::resized(image);
         let raw = self.raw(&picture, factor, Reading::Gaussians)?;
         let (disparity, deltas) = raw.split_at(SIDE * SIDE * 2);
@@ -388,29 +365,41 @@ impl OnDevice for GpuSharp {
     }
 }
 
-/// For checking the port against its authors' code stage by stage (the
-/// research fixture's test), not for use: the CPU stages around the
-/// network.
+/// The CPU stages around the network, open for checking the port against
+/// its authors' code stage by stage (the research fixture's test), not for
+/// use.
 #[doc(hidden)]
-pub mod check {
+pub mod stages {
+    use super::{compose, Input, INPUT, QUARTER};
+
     pub use super::compose::{
         covariance, initial, ndc, resized, Initial, Ndc, COUNT, DELTAS, HALF,
     };
 
     /// The network's input side.
-    pub const SIDE: usize = super::SIDE;
+    pub const SIDE: usize = 1536;
 
-    /// The network's input for `picture` ([`resized`]): normalised (its
-    /// first 1536 × 1536 × 3), then halved and quartered.
+    /// The network's input for `picture` (1536 × 1536 × 3 in 0..1, as
+    /// [`resized`] makes it): normalised, halved and quartered; the image
+    /// encoder's tokens and the disparity factor left at 0.
     pub fn input(picture: &[f32]) -> Vec<f32> {
-        super::input(picture)
+        assert_eq!(picture.len(), SIDE * SIDE * 3);
+        let mut out = Vec::with_capacity(INPUT);
+        out.extend(picture.iter().map(|v| 2.0 * v - 1.0));
+        let half = compose::shrunk(&out[..Input::X1], SIDE, 2);
+        let quarter = compose::shrunk(&out[..Input::X1], SIDE, 4);
+        out.extend(half);
+        out.extend(quarter);
+        out.resize(INPUT, 0.0);
+        out
     }
 
     /// The quarter of an [`input`] (the image encoder's input).
     pub fn quarter(input: &[f32]) -> &[f32] {
-        super::quarter(input)
+        &input[Input::X2..Input::X2 + QUARTER]
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

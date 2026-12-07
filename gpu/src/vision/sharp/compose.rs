@@ -6,6 +6,7 @@
 
 use jodel_tensors::kernels::{par_chunks, threads};
 
+use super::super::ops::DepthLimits;
 use super::super::prep::Rgb;
 use super::SIDE;
 
@@ -18,14 +19,15 @@ pub const COUNT: usize = 2 * HALF * HALF;
 /// 11, each for both layers (channel × 2 + layer), geometry first.
 pub const DELTAS: usize = 28;
 
-/// How SHARP takes disparities to depths, here and on the GPU (the feature
-/// input's inverse depths, `stats.wgsl`'s `inverse_depth`): a disparity is
-/// held to `DISPARITY_RANGE` before the disparity factor is divided by it;
-/// the depths are scaled by one over the nearest plus `NEAREST_EPS`, and
-/// held to `FARTHEST`.
-pub(super) const DISPARITY_RANGE: (f32, f32) = (1e-4, 1e4);
-pub(super) const NEAREST_EPS: f32 = 1e-6;
-pub(super) const FARTHEST: f32 = 100.0;
+/// How SHARP takes disparities to depths, here (the initial Gaussians) and
+/// on the GPU (the feature input's inverse depths, `stats.wgsl`'s
+/// `inverse_depth`).
+pub(super) const DEPTH_LIMITS: DepthLimits = DepthLimits {
+    low: 1e-4,
+    high: 1e4,
+    nearest_eps: 1e-6,
+    farthest: 100.0,
+};
 /// The most a Gaussian's size may grow over its initial one.
 const MOST_SCALE: f32 = 10.0;
 
@@ -108,13 +110,13 @@ pub fn initial(picture: &[f32], disparity: &[f32], factor: f32) -> Initial {
         (picture.len(), disparity.len()),
         (SIDE * SIDE * 3, SIDE * SIDE * 2)
     );
-    let (low, high) = DISPARITY_RANGE;
-    let depth = |d: f32| factor / d.clamp(low, high);
+    let limits = DEPTH_LIMITS;
+    let depth = |d: f32| factor / d.clamp(limits.low, limits.high);
     let nearest = disparity
         .iter()
         .map(|&d| depth(d))
         .fold(f32::INFINITY, f32::min);
-    let depth_factor = 1.0 / (nearest + NEAREST_EPS);
+    let depth_factor = 1.0 / (nearest + limits.nearest_eps);
     // The base disparity: the largest of each 2 × 2's (the nearest surface).
     let mut base = vec![0.0f32; COUNT];
     for layer in 0..2 {
@@ -123,7 +125,7 @@ pub fn initial(picture: &[f32], disparity: &[f32], factor: f32) -> Initial {
                 let mut most = f32::NEG_INFINITY;
                 for (dy, dx) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
                     let d = disparity[((2 * y + dy) * SIDE + 2 * x + dx) * 2 + layer];
-                    let rescaled = (depth(d) * depth_factor).min(FARTHEST);
+                    let rescaled = (depth(d) * depth_factor).min(limits.farthest);
                     most = most.max(1.0 / rescaled);
                 }
                 base[layer * HALF * HALF + y * HALF + x] = most;
