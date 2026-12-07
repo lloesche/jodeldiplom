@@ -89,3 +89,23 @@ fn the_backdrop_key_cycles_its_sources_and_is_research_mode_s_alone() {
         .all(|(_, t)| *t != row.help));
     assert!(palette_entries().iter().all(|e| e.op != Op::BackdropSource));
 }
+
+/// The backdrop's name shows only once it is chosen: whole for two
+/// seconds, then fading out over half a second.
+#[test]
+fn the_backdrops_name_shows_a_while_after_it_is_chosen_then_fades() {
+    let mut state = State::new("/m".into(), crate::config::Config::default());
+    state.screen = Screen::Karaoke;
+    state.now_ms = 10_000;
+    assert_eq!(super::backdrop_named(&state), 0.0, "never chosen");
+    assert!(apply_mode(&mut state, Op::BackdropSource, &mut Vec::new()));
+    let at = |state: &mut State, ms: u64| {
+        state.now_ms = 10_000 + ms;
+        super::backdrop_named(state)
+    };
+    assert_eq!(at(&mut state, 0), 1.0);
+    assert_eq!(at(&mut state, 2_000), 1.0);
+    assert!((at(&mut state, 2_250) - 0.5).abs() < 1e-6);
+    assert_eq!(at(&mut state, 2_500), 0.0);
+    assert_eq!(at(&mut state, 60_000), 0.0);
+}

@@ -13,8 +13,9 @@
 //! controls go. The pointer hides over all of it, controls too, while the
 //! core says ([`crate::core::karaoke::pointer`]).
 //!
-//! In research mode ([`crate::research`]) a small caption in the top right
-//! corner says what the story's scenes are drawn from ([`source`]).
+//! In research mode ([`crate::research`]) a small caption in the top left
+//! corner says what the story's scenes are drawn from ([`source`]), for a
+//! while after they are chosen, then fades out.
 
 use iced::mouse::Cursor;
 use iced::widget::{column, container, mouse_area, opaque, row, stack, text, Space};
@@ -74,8 +75,9 @@ pub fn view<'a>(state: &'a State, stage: &StageView) -> Element<'a, Message> {
         Space::new().boxed()
     };
     let height = size.height.max(1.0);
-    let corner: Element<'a, Message> = match crate::research::on() {
-        true => source(stage),
+    let named = karaoke::backdrop_named(state);
+    let corner: Element<'a, Message> = match crate::research::on() && named > 0.0 {
+        true => source(stage, named),
         false => Space::new().boxed(),
     };
     let heard = mouse_area(stack![picture, corner, bar])
@@ -89,17 +91,23 @@ pub fn view<'a>(state: &'a State, stage: &StageView) -> Element<'a, Message> {
     widgets::hide_pointer(heard, karaoke::pointer::hidden(state))
 }
 
-/// Research mode's caption in the top right corner: what the scenes are
-/// drawn from (Flash3D's Gaussians, SHARP's, the picture), and why as the
-/// picture where they fall back to it.
-fn source<'a>(stage: &StageView) -> Element<'a, Message> {
+/// Research mode's caption in the top left corner, `shown` of the way in
+/// (0 to 1: it fades out a while after the backdrop is chosen): what the
+/// scenes are drawn from (Flash3D's Gaussians, SHARP's, the picture), and
+/// why as the picture where they fall back to it.
+fn source<'a>(stage: &StageView, shown: f32) -> Element<'a, Message> {
     let said = stage
         .scene_source()
         .map_or_else(|| "no story scenes".to_owned(), |s| said(&s));
-    container(text(said).size(size::CAPTION).color(look::dim_ink()))
+    let ink = look::dim_ink();
+    let ink = Color {
+        a: ink.a * shown,
+        ..ink
+    };
+    container(text(said).size(size::CAPTION).color(ink))
         .padding(Padding::from([space::M, space::XL]))
         .width(Fill)
-        .align_x(Alignment::End)
+        .align_x(Alignment::Start)
         .boxed()
 }
 

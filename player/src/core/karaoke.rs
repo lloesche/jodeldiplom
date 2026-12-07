@@ -187,6 +187,25 @@ impl Backdrop {
     }
 }
 
+/// How long the backdrop's name shows whole once it is chosen, then how
+/// long it fades out, in milliseconds ([`backdrop_named`]).
+pub const BACKDROP_NAMED_MS: (u64, u64) = (2_000, 500);
+
+/// How much of the backdrop's name shows now (0 to 1, by the mode's clock,
+/// [`result::clock_ms`]): whole for a while after it was chosen, then
+/// fading out; none before it ever was.
+pub fn backdrop_named(state: &State) -> f32 {
+    let Some(at) = state.karaoke.backdrop_chosen else {
+        return 0.0;
+    };
+    let (whole, fade) = BACKDROP_NAMED_MS;
+    let since = result::clock_ms(state).saturating_sub(at);
+    match since.checked_sub(whole) {
+        None => 1.0,
+        Some(fading) => 1.0 - (fading as f32 / fade as f32).min(1.0),
+    }
+}
+
 /// The Karaoke tab's and mode's state.
 #[derive(Clone, Debug, Default)]
 pub struct KaraokeState {
@@ -262,6 +281,9 @@ pub struct KaraokeState {
     /// What the mode's backdrop draws its scenes from (research mode's
     /// choice; Flash3D's otherwise).
     pub backdrop: Backdrop,
+    /// When the backdrop was last chosen ([`result::clock_ms`]): its name
+    /// shows a while after ([`backdrop_named`]).
+    pub backdrop_chosen: Option<u64>,
 }
 
 impl KaraokeState {
@@ -539,7 +561,10 @@ pub(crate) fn apply_mode(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> boo
         Op::KaraokeRecordEcho => fx.push(Effect::RecordEcho),
         Op::KaraokeDemo => state.karaoke.demo.hold(),
         // Its key is research mode's alone (none bound otherwise).
-        Op::BackdropSource => state.karaoke.backdrop = state.karaoke.backdrop.next(),
+        Op::BackdropSource => {
+            state.karaoke.backdrop = state.karaoke.backdrop.next();
+            state.karaoke.backdrop_chosen = Some(result::clock_ms(state));
+        }
         Op::Quit | Op::VolumeUp | Op::VolumeDown => return false,
         _ => {}
     }

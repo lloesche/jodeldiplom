@@ -85,9 +85,10 @@ environment variable `JODELDIPLOM_RESEARCH_MODE` set to `1` or `true`
   Flash3D's or the picture.
 - in Karaoke mode, `b` turns the backdrop from Flash3D's Gaussians to
   SHARP's, to the picture alone and back, at once; a caption in the top
-  right corner says which shows, and why a scene is its picture instead
+  left corner says which shows, and why a scene is its picture instead
   (still being read, none made for it, read too late, or not covering the
-  frame). A scene changed over is looked for until the next scene's are
+  frame), for two seconds after each press, then fades out (clear of the
+  score top right). A scene changed over is looked for until the next scene's are
   read ahead of its cut, or found to have none. SHARP's Gaussians stop
   at the picture's edge, so a scene is zoomed in a little
   further to keep the sway inside them (the caption says by how much).
