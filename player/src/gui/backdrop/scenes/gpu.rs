@@ -396,3 +396,10 @@ pub(in crate::gui::backdrop) struct Drawn {
     look: SceneLook,
     splats: Option<SplatCamera>,
 }
+
+impl Drawn {
+    /// Whether it is drawn from its Gaussians (else as its picture).
+    pub(in crate::gui::backdrop) fn is_from_gaussians(&self) -> bool {
+        self.splats.is_some()
+    }
+}

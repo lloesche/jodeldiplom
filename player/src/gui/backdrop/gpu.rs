@@ -500,6 +500,12 @@ impl BackdropPass {
         self.target.is_some()
     }
 
+    /// Whether the frame drawn last was a story scene drawn from its
+    /// Gaussians (else as its picture, or no scene).
+    pub fn scene_from_gaussians(&self) -> bool {
+        matches!(&self.drawn, Some((Drawn::Scene(s), _, _)) if s.is_from_gaussians())
+    }
+
     /// The next frame's backdrop (`frame`; none: none, everything dropped)
     /// for a window of `size`: the ground and its scene's textures new to
     /// it sent over, the scenes gone dropped, and drawn (unless it is the

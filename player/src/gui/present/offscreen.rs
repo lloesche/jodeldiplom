@@ -132,6 +132,12 @@ impl Offscreen {
             .set_backdrop(frame, (width.max(1), height.max(1)));
     }
 
+    /// Whether the backdrop last set drew its story scene from the scene's
+    /// Gaussians (else as its picture, or no scene).
+    pub fn scene_from_gaussians(&self) -> bool {
+        self.painter.backdrop.scene_from_gaussians()
+    }
+
     /// Karaoke mode's plain backdrop (no story: the window's ground) under
     /// the frames from now on, `width` × `height`.
     pub fn set_plain_ground(&mut self, width: u32, height: u32) {
