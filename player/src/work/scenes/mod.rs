@@ -15,6 +15,7 @@
 //! thread of their own: [`PlayingStory`]), so a scene showing costs the
 //! window no more than sending them over.
 
+pub mod cloud;
 mod derive;
 mod describe;
 mod faces;
@@ -26,7 +27,11 @@ mod playing;
 pub mod splats;
 mod store;
 
+use std::sync::Arc;
+
 use image::RgbImage;
+
+use self::cloud::Cloud;
 
 pub use describe::{Scene, Scenes, FILE};
 pub(crate) use faces::WEIGHTS as FACES_WEIGHTS;
@@ -86,6 +91,8 @@ pub struct Ready {
     pub focus: [f32; 2],
     /// Its main colours, the largest share first.
     pub palette: Vec<Swatch>,
+    /// Its Gaussians, where they are made (none: drawn as a picture).
+    pub splats: Option<Arc<Cloud>>,
 }
 
 impl Ready {
@@ -105,6 +112,7 @@ impl Ready {
             shape,
             focus: focus(parts),
             palette: parts.palette.clone(),
+            splats: None,
         }
     }
 }

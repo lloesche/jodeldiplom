@@ -217,8 +217,17 @@ pub fn prepare(scenes: &Scenes, store: &SceneStore) -> Result<Arc<Story>, String
         let parts: Derived = store
             .load(&scene.picture, &hash)
             .ok_or_else(|| format!("{}: not taken apart", scene.picture.display()))?;
-        ready.push(Ready::new((scene.start, scene.end), &picture, &parts));
-        hashes.push(hash);
+        let mut one = Ready::new((scene.start, scene.end), &picture, &parts);
+        one.splats = super::splats::splats_kept(&scene.picture, &hash)
+            .and_then(|s| super::cloud::cloud(&s))
+            .map(Arc::new);
+        // A story with its Gaussians come is another story: drawn afresh.
+        hashes.push(if one.splats.is_some() {
+            format!("{hash} splats")
+        } else {
+            hash
+        });
+        ready.push(one);
     }
     Ok(Arc::new(Story::new(&hashes, ready)))
 }

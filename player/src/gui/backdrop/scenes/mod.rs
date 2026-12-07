@@ -19,6 +19,10 @@
 //! as it is. A look draws over it where there is one (the theme's, the
 //! Shader tab's).
 //!
+//! A scene whose Gaussians are made ([`crate::work::scenes::cloud`]) is
+//! drawn from them by a real camera moving the same way instead
+//! ([`super::splats`]); one without is drawn as the picture.
+//!
 //! [`Showing`] is the processor's side: when each scene shows, and each
 //! frame's numbers ([`SceneLook`], the camera's maths here, the shader's in
 //! [`look`]); [`gpu`] draws them.
@@ -139,7 +143,8 @@ pub struct SceneLook {
     /// ([`Grade::uniform`]).
     pub tint: [f32; 4],
     /// The theme's grade: its contrast, how bright; the lift
-    /// ([`Felt::lift`]); unused.
+    /// ([`Felt::lift`]); the share of the Gaussians' texture the window
+    /// shows across and down (0: the scene drawn as a picture).
     pub curve: [f32; 4],
 }
 
@@ -153,6 +158,9 @@ pub struct SceneFrame {
     pub drawn: (usize, SceneLook),
     /// The next scene, sent over ahead of its cut.
     pub next: Option<usize>,
+    /// The camera the scene drawn is seen by, where it is drawn from its
+    /// Gaussians ([`super::splats`]).
+    pub splats: Option<super::splats::SplatCamera>,
 }
 
 impl SceneFrame {
@@ -296,17 +304,23 @@ impl Showing {
         let levels = super::gpu::levels(scene.shape_size) as f32;
         let blur = (DEPTH_BLUR * long).log2().clamp(0.0, levels - 1.0);
         let [tint, curve] = grade.uniform();
+        // Drawn from its Gaussians: the picture under them read as they
+        // frame it, the window showing their texture enlarged by the beat.
+        let shot = (scene.splats.as_ref()).map(|c| super::splats::shot(c, &cam, extent, at));
+        let zoom = shot.map_or(cam.zoom, |s| s.zoom);
+        let shows = shot.map_or(0.0, |s| 1.0 / s.enlarge);
         let slide = sway(at);
         let look = SceneLook {
             view: [extent[0], extent[1], cam.centre[0], cam.centre[1]],
-            cam: [cam.zoom, blur, slide[0], slide[1]],
+            cam: [zoom, blur, slide[0], slide[1]],
             tint,
-            curve: [curve[0], curve[1], felt.lift(), 0.0],
+            curve: [curve[0], curve[1], felt.lift(), shows],
         };
         Some(SceneFrame {
             story: Arc::clone(&self.story),
             drawn: (index, look),
             next,
+            splats: shot.map(|s| s.camera),
         })
     }
 }

@@ -77,6 +77,7 @@ fn story_of(rgb: &[[u8; 3]], size: (u32, u32), near: &dyn Fn(u32, u32) -> u8) ->
             rgb: [60, 60, 64],
             share: 1.0,
         }],
+        splats: None,
     };
     let story = Story::new(&["p".into()], vec![scene]);
     Arc::new(Showing::new(Arc::new(story), None))
@@ -361,6 +362,7 @@ fn the_picture_s_edge_never_shows() {
                     .collect(),
                 focus: [[0.0, 0.0], [1.0, 1.0], [0.5, 0.5], [1.0, 0.0], [0.0, 1.0]][k],
                 palette: Vec::new(),
+                splats: None,
             })
             .collect();
         let hashes: Vec<String> = (0..5).map(|k| k.to_string()).collect();

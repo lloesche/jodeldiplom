@@ -145,6 +145,7 @@ fn a_story_shows_a_scene_all_through_the_song_and_the_next_ahead() {
             rgb: [red, 40, 40],
             share: 1.0,
         }],
+        splats: None,
     };
     let story = Arc::new(Story::new(
         &["a".into(), "b".into(), "c".into()],
