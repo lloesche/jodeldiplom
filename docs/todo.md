@@ -44,6 +44,26 @@ Work agreed on but not started, roughly in the order it was raised.
   current) cannot tell "no stanzas" from "written before stanzas" until
   the song's lyrics are fetched or timed again.
 
+## Story scenes in 3D
+
+- **Flash3D and its renderer on the Mac** (2026-12-07): run
+  `gpu/tests/splats.rs` on the M4 Max with the fixture and both
+  checkpoints set (dwconv, max pool, reflect padding, ELU, the per-head
+  attention), and the backdrop's splat tests (the radix sort's `scatter`
+  with its barriers in a fixed loop).
+- **The first scene after a start or a seek is always its picture:** only
+  the next scene's Gaussians are sent over ahead; send the first ahead of
+  play too.
+- **Gaussians of songs told made earlier in a run** come only at the next
+  start or when queued again; look again once the checkpoints arrive.
+- **The grid the Gaussians were made at** is a constant on the drawing
+  side (`MADE_AT`, 768 × 448); keep it in the `.splats` file.
+- **UniDepth's licence at download time:** it is CC BY-NC 4.0 and fetched
+  in the background on every GPU machine; decide whether setup should ask
+  first and show the licence.
+- **Larger camera moves:** the sway stays at ±2° with Gaussians too; try
+  more once the fill behind people looks right on real songs.
+
 ## Data folder
 
 - **A size limit and eviction for the songs' folders** (the owner,
