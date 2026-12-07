@@ -185,7 +185,7 @@ mod tests {
         assert!(playing.story().is_none(), "not taken apart");
         playing.show_scenes(false);
         let scenes = store.scenes_of(&song).unwrap();
-        take_apart(&scenes, &store, &ByRed::default(), &|| true).unwrap();
+        take_apart(&scenes, &store, &ByRed::default(), None, &|| true).unwrap();
         (playing.on_drawn())(&song);
         std::thread::sleep(Duration::from_millis(200));
         assert!(playing.story().is_none(), "not wanted");

@@ -151,6 +151,7 @@ fn fake() -> (Vec<Need>, Fake) {
             file: "speech.bin".into(),
             title: "the speech model".into(),
             credit: "us".into(),
+            later: false,
             why: "timing".into(),
             source: Source::Download(Part {
                 url: "https://example.test/speech".into(),
@@ -161,6 +162,7 @@ fn fake() -> (Vec<Need>, Fake) {
             file: "asr.bin".into(),
             title: "the recogniser".into(),
             credit: "us".into(),
+            later: false,
             why: "checking".into(),
             source: Source::Pack {
                 about: FAKE_PACKED.len() as u64,
@@ -344,6 +346,7 @@ fn folder_need() -> (Need, Vec<(String, Vec<u8>)>) {
         file: "story/painter".into(),
         title: "the painter".into(),
         credit: "us".into(),
+        later: false,
         why: "pictures".into(),
         source: Source::Folder(vec![
             part("w.bin", &weights),
@@ -1242,4 +1245,34 @@ fn a_repair_that_panics_fails_its_model_and_the_next_is_still_repaired() {
     fails(&unreadable, "asr.bin");
     assert_eq!(settled(&repair, "asr.bin"), repair::State::Whole);
     assert!(dir.join("store/asr.bin").is_file());
+}
+
+/// A model got later ([`Need::later`]): setup's start neither waits for it
+/// nor fails without it (its path where it goes); the repair gets it once
+/// the player asks, said as a download, and then it is there.
+#[test]
+fn a_model_got_later_never_holds_the_start_and_comes_once_asked() {
+    let dir = temp("later");
+    let (mut manifest, work) = fake();
+    manifest[0].later = true;
+    let work = Arc::new(work);
+    let places = places(&dir);
+    let (setup, told) = start(manifest.clone(), places.clone(), work.clone());
+    let s = settle(&setup, &told);
+    assert_eq!(s.failure, None);
+    let paths = got(s.finished.clone().unwrap());
+    assert_eq!(paths[0], dir.join("store/speech.bin"));
+    assert!(!paths[0].exists(), "not got before the start");
+    // The checkpoint, the packing, the cleaning: the recogniser's alone.
+    assert_eq!(s.steps.len(), 3);
+    let (repair, unreadable, said) = repairing(&manifest, &places, &work);
+    assert!(!unreadable.present("speech.bin", &paths[0]));
+    assert_eq!(settled(&repair, "speech.bin"), repair::State::Whole);
+    assert!(paths[0].is_file());
+    let said = said.lock().unwrap();
+    let lines = [
+        "Downloading the speech model (1 KB).",
+        "The speech model is downloaded and checked.",
+    ];
+    assert_eq!(*said, lines.map(|l| Ok(l.to_owned())));
 }

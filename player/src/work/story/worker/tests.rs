@@ -62,6 +62,7 @@ struct Fakes {
     gate: Mutex<Option<(usize, Receiver<()>)>>,
     none: bool,
     no_encoder: bool,
+    splats: bool,
 }
 
 impl Fakes {
@@ -75,6 +76,7 @@ impl Fakes {
             gate: Mutex::new(None),
             none: false,
             no_encoder: false,
+            splats: false,
         }
     }
 
@@ -185,6 +187,26 @@ impl scenes::SceneNets for Faceless {
     }
 }
 
+/// One Gaussian a picture, each logged ("splats").
+struct OneSplat<'a>(&'a Fakes);
+
+impl scenes::SplatNets for OneSplat<'_> {
+    fn splats(&self, _: &Rgb, hash: &str) -> Result<scenes::splats::Splats, String> {
+        self.0.did("splats".into());
+        Ok(scenes::splats::Splats {
+            picture: hash.into(),
+            focal_x: 0.96,
+            focal_y: 1.68,
+            surface: 1,
+            means: vec![[0.0, 0.0, 2.0]],
+            opacity: vec![1.0],
+            scales: vec![[0.01; 3]],
+            rotations: vec![[1.0, 0.0, 0.0, 0.0]],
+            colours: vec![[1, 2, 3]],
+        })
+    }
+}
+
 /// How a picture painted is logged.
 fn paint((w, h): (usize, usize)) -> String {
     format!("paint {w}x{h}")
@@ -236,7 +258,13 @@ impl Models for Fakes {
     ) -> Result<TakenApart, String> {
         self.up()?;
         self.did("cut".into());
-        scenes::take_apart(scenes, store, &Faceless(ByRed::default()), still)
+        let splats = OneSplat(self);
+        let splats = self.splats.then_some(&splats as &dyn scenes::SplatNets);
+        scenes::take_apart(scenes, store, &Faceless(ByRed::default()), splats, still)
+    }
+
+    fn makes_splats(&self) -> bool {
+        self.splats
     }
 }
 
@@ -1218,3 +1246,84 @@ fn the_worker_takes_up_a_new_ask_while_a_song_rests() {
 
 /// The story's pieces after the plan: pictures, spans, parts.
 mod pieces;
+
+/// Every file under `dir` and its bytes, by its path.
+fn files_under(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut files = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            files.extend(files_under(&path));
+        } else {
+            files.insert(path.clone(), std::fs::read(&path).unwrap());
+        }
+    }
+    files
+}
+
+/// A song made before the Gaussians (its plan, pictures, seeds and parts
+/// kept) gets them, from its pictures as they are, once their models are
+/// there: no plan, no prompt encoded, no picture painted; every file it
+/// had byte for byte as it was, a `.splats` file beside each picture and
+/// the Gaussians' piece's manifest added; then nothing more. Without the
+/// models it is made as it is, and not looked at again.
+#[test]
+fn a_song_without_gaussians_gets_them_from_its_pictures_alone() {
+    let (_dir, places, paths, _) = setting("splats", 1);
+    let fakes = Fakes::new();
+    let (out, rx) = outbox();
+    let song = [wanted(&paths[0])];
+    round_of(&song, &fakes, &places, &out);
+    fakes.took();
+    told(&rx);
+    // No models for them: made, nothing asked.
+    assert!(round_of(&song, &fakes, &places, &out).is_empty());
+    assert_eq!(fakes.took(), Vec::<String>::new());
+    assert_eq!(of(&told(&rx), &paths[0]), ["story"]);
+    // The song's whole folder: its plan, seeds, pictures, parts, manifests.
+    let folder = folder(&places, &paths[0]);
+    let song_folder = folder.parent().unwrap().to_path_buf();
+    let before = files_under(&song_folder);
+    let pictures: Vec<PathBuf> = (Scenes::read(&folder).unwrap().scenes.iter())
+        .map(|s| s.picture.clone())
+        .collect();
+    assert!(pictures
+        .iter()
+        .all(|p| !scenes::splats::splats_file(p).exists()));
+    // Their models come.
+    let fakes = Fakes {
+        splats: true,
+        ..Fakes::new()
+    };
+    assert_eq!(round_of(&song, &fakes, &places, &out), paths);
+    let mut want = vec!["cut".to_owned()];
+    want.extend(vec!["splats".to_owned(); pictures.len()]);
+    assert_eq!(fakes.took(), want, "only taken apart, for the Gaussians");
+    assert_eq!(of(&told(&rx), &paths[0]), ["on", "cutting", "off", "story"]);
+    let after = files_under(&song_folder);
+    for (path, bytes) in &before {
+        assert!(after.get(path) == Some(bytes), "{} changed", path.display());
+    }
+    let mut added: Vec<PathBuf> = (after.keys())
+        .filter(|p| !before.contains_key(*p))
+        .cloned()
+        .collect();
+    let mut want: Vec<PathBuf> = pictures
+        .iter()
+        .map(|p| scenes::splats::splats_file(p))
+        .collect();
+    want.push(crate::store::pieces::commit::manifest_path(
+        &song_folder,
+        crate::store::pieces::registry::SCENE_SPLATS,
+    ));
+    added.sort();
+    want.sort();
+    assert_eq!(added, want);
+    for picture in &pictures {
+        let hash = scenes::picture_hash(&std::fs::read(picture).unwrap());
+        assert!(scenes::splats::splats_kept(picture, &hash).is_some());
+    }
+    // Then nothing more.
+    assert!(round_of(&song, &fakes, &places, &out).is_empty());
+    assert_eq!(fakes.took(), Vec::<String>::new());
+}

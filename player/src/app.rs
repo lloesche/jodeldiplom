@@ -409,8 +409,7 @@ impl App {
                 use crate::work::story::worker::{GpuModels, Places, StoryWorker};
                 let places = Places {
                     songs,
-                    // Each picture also kept as 3D Gaussians.
-                    scenes: scenes.with_splats(),
+                    scenes,
                     lyrics: Arc::new(move |path| crate::work::lyrics::settled(&story_lyrics, path)),
                 };
                 let models = Arc::new(GpuModels::new(&files, nets, unreadable));

@@ -36,9 +36,12 @@ pub(super) fn stands_of(song: &StorySong, ask: &Ask) -> Result<Stands, StoryFact
         drawing.keep().map_err(StoryFact::NotNow)?;
     }
     let scenes = drawing.scenes().map_err(StoryFact::NotNow)?;
+    // Made once its parts are kept; taken apart again for Gaussians owed
+    // alone where they are made now (nothing drawn again for them).
+    let splats = || ask.models.makes_splats() && scenes::splats_owed(&scenes) == Ok(true);
     match scenes::taken_apart(&scenes, &places.scenes) {
-        Ok(true) => Err(StoryFact::Made),
-        Ok(false) | Err(_) => Ok(Stands::Cut(scenes)),
+        Ok(true) if !splats() => Err(StoryFact::Made),
+        Ok(_) | Err(_) => Ok(Stands::Cut(scenes)),
     }
 }
 

@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use jodeldiplom::store::dirs::Data;
 use jodeldiplom::work::scenes::{
     picture_hash, prepare, take_apart, GpuNets, PlayingStory, Scene, SceneModels, SceneStore,
-    Scenes, TakenApart, DEPTH_FILE, FLASH3D_FILE, UNIDEPTH_FILE,
+    Scenes, SplatModels, TakenApart, DEPTH_FILE, FLASH3D_FILE, UNIDEPTH_FILE,
 };
 use jodeldiplom::work::stages::{self, Stage};
 
@@ -68,15 +68,20 @@ fn main() {
     let nets = GpuNets::new(
         SceneModels {
             depth: models.join(DEPTH_FILE),
-            unidepth: models.join(UNIDEPTH_FILE),
-            flash3d: models.join(FLASH3D_FILE),
+            splats: Some(SplatModels {
+                unidepth: models.join(UNIDEPTH_FILE),
+                flash3d: models.join(FLASH3D_FILE),
+            }),
         },
         jodeldiplom::setup::Unreadable::none(),
     );
     let started = Instant::now();
     let found = store().scenes_of(&song).expect("the song's scenes");
     let taken = stages::run(&[Stage::Scenes], "the scenes", || {
-        take_apart(&found, &store(), &nets, &|| true)
+        let splats = nets
+            .splats()
+            .map(|s| s as &dyn jodeldiplom::work::scenes::SplatNets);
+        take_apart(&found, &store(), &nets, splats, &|| true)
     });
     let Ok(TakenApart::All(took)) = taken else {
         panic!("taken apart: {taken:?}");

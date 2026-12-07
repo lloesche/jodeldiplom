@@ -141,13 +141,18 @@ pub trait Models: Send + Sync {
         tell: &mut dyn FnMut(Story),
     ) -> Result<Drawn, String>;
     /// `scenes` (kept in `store`) taken apart while `still` wanted
-    /// ([`scenes::take_apart`]).
+    /// ([`scenes::take_apart`]), their Gaussians made where
+    /// [`Models::makes_splats`].
     fn take_apart(
         &self,
         scenes: &Scenes,
         store: &SceneStore,
         still: &dyn Fn() -> bool,
     ) -> Result<TakenApart, String>;
+    /// Whether the scenes' Gaussians are made now (their models there, not
+    /// failed this run): a story made without them is taken apart again
+    /// for them alone.
+    fn makes_splats(&self) -> bool;
 }
 
 /// The language model's file and its context on this card, decided once
@@ -346,7 +351,12 @@ impl Models for GpuModels {
         store: &SceneStore,
         still: &dyn Fn() -> bool,
     ) -> Result<TakenApart, String> {
-        scenes::take_apart(scenes, store, &self.nets, still)
+        let splats = self.nets.splats().map(|s| s as &dyn scenes::SplatNets);
+        scenes::take_apart(scenes, store, &self.nets, splats, still)
+    }
+
+    fn makes_splats(&self) -> bool {
+        self.nets.splats().is_some()
     }
 }
 

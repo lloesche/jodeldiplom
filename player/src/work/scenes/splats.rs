@@ -99,6 +99,9 @@ pub fn splats_read(picture: &Path, hash: &str) -> std::io::Result<Option<Splats>
 
 /// Keeps `splats` beside the picture `picture`.
 pub fn keep(picture: &Path, splats: &Splats) -> Result<(), String> {
+    if !splats.whole() {
+        return Err("Gaussians whose fields do not fit".into());
+    }
     let path = crate::store::mover::current(&splats_file(picture));
     durable::write_atomic(&path, &to_bytes(VERSION, splats))
         .map_err(|e| format!("{}: {e}", path.display()))

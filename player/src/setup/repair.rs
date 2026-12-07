@@ -278,6 +278,8 @@ impl Shared {
         };
         let places = self.places_now();
         let title = capital(&need.title);
+        // A model got later, got the first time: downloaded, not repaired.
+        let first = need.later && matches!(look(need, &places), Lookup::Missing);
         match self.got_again(need, &places, fresh) {
             Ok(false) => {
                 crate::trace::note(format_args!(
@@ -297,7 +299,10 @@ impl Shared {
                         places.store.display()
                     )));
                 } else {
-                    self.say(Ok(format!("{title} is got again and checked.")));
+                    self.say(Ok(match first {
+                        true => format!("{title} is downloaded and checked."),
+                        false => format!("{title} is got again and checked."),
+                    }));
                     for again in locked(&self.got).get(file).into_iter().flatten() {
                         again();
                     }
@@ -346,11 +351,25 @@ impl Shared {
         } else if matches!(look(need, places), Lookup::Checked(_)) {
             return Ok(false);
         }
-        self.say(Ok(format!(
-            "{} is missing or damaged: getting it again.",
-            capital(&need.title)
-        )));
-        attempt(std::slice::from_ref(need), places, &*self.work, &mut teller)?;
+        let first = need.later && matches!(look(need, places), Lookup::Missing);
+        self.say(Ok(match first {
+            true => format!(
+                "Downloading {} ({}).",
+                need.title,
+                super::size(need.bytes())
+            ),
+            false => format!(
+                "{} is missing or damaged: getting it again.",
+                capital(&need.title)
+            ),
+        }));
+        attempt(
+            std::slice::from_ref(need),
+            places,
+            &*self.work,
+            &mut teller,
+            false,
+        )?;
         Ok(true)
     }
 }

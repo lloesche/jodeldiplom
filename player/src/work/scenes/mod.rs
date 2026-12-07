@@ -31,11 +31,13 @@ use image::RgbImage;
 pub use describe::{Scene, Scenes, FILE};
 pub(crate) use faces::WEIGHTS as FACES_WEIGHTS;
 pub use faces::{Face, FaceNet};
-pub use job::{prepare, take_apart, taken_apart, SceneNets, TakenApart, Took};
+pub use job::{
+    prepare, splats_owed, take_apart, taken_apart, SceneNets, SplatNets, TakenApart, Took,
+};
 pub use models::{
-    GpuNets, SceneModels, DEPTH_BYTES, DEPTH_FILE, DEPTH_SHA256, DEPTH_URL, FLASH3D_BYTES,
-    FLASH3D_FILE, FLASH3D_SHA256, FLASH3D_URL, UNIDEPTH_BYTES, UNIDEPTH_FILE, UNIDEPTH_SHA256,
-    UNIDEPTH_URL,
+    GpuNets, GpuSplats, SceneModels, SplatModels, DEPTH_BYTES, DEPTH_FILE, DEPTH_SHA256, DEPTH_URL,
+    FLASH3D_BYTES, FLASH3D_FILE, FLASH3D_SHA256, FLASH3D_URL, UNIDEPTH_BYTES, UNIDEPTH_FILE,
+    UNIDEPTH_SHA256, UNIDEPTH_URL,
 };
 
 pub use derive::{derive, half, Derived, Head};

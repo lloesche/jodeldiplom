@@ -100,6 +100,10 @@ pub struct Need {
     pub why: String,
     /// How it is got.
     pub source: Source,
+    /// Got while the player runs, not before it starts: the player is
+    /// whole without it (setup takes it where it is found, and the repair
+    /// gets it once the player asks for it: [`super::Unreadable::present`]).
+    pub later: bool,
 }
 
 /// `name` (`/` between folders) under `dir`.
@@ -108,6 +112,14 @@ pub fn under(dir: &Path, name: &str) -> PathBuf {
 }
 
 impl Need {
+    /// It, got while the player runs ([`Need::later`]).
+    fn got_later(self) -> Need {
+        Need {
+            later: true,
+            ..self
+        }
+    }
+
     /// Where it is in the models folder `dir`.
     pub fn at(&self, dir: &Path) -> PathBuf {
         under(dir, &self.file)
@@ -208,8 +220,12 @@ impl Found {
         let scenes = (|| {
             Some(crate::work::scenes::SceneModels {
                 depth: named(crate::work::scenes::DEPTH_FILE)?,
-                unidepth: named(crate::work::scenes::UNIDEPTH_FILE)?,
-                flash3d: named(crate::work::scenes::FLASH3D_FILE)?,
+                splats: (|| {
+                    Some(crate::work::scenes::SplatModels {
+                        unidepth: named(crate::work::scenes::UNIDEPTH_FILE)?,
+                        flash3d: named(crate::work::scenes::FLASH3D_FILE)?,
+                    })
+                })(),
             })
         })();
         let story = (|| {
@@ -269,6 +285,7 @@ pub fn manifest_for(gpu: bool) -> Vec<Need> {
         credit: credit.to_owned(),
         why: why.to_owned(),
         source,
+        later: false,
     };
     let mut needs = vec![
         need(
@@ -316,27 +333,29 @@ pub fn manifest_for(gpu: bool) -> Vec<Need> {
         need(
             crate::work::scenes::UNIDEPTH_FILE,
             "the camera depth model",
-            "UniDepth v1 ViT-L/14 by ETH Zurich (CC BY-NC 4.0: non-commercial use only)",
+            "UniDepth v1 ViT-L/14 by Luigi Piccinelli et al. (CC BY-NC 4.0: non-commercial use only)",
             "It measures how far each part of a story's scene is, in metres, so the scene can \
-             be rebuilt in 3D.",
+             be rebuilt in 3D. It is got while the player runs; stories are made without it.",
             download(
                 crate::work::scenes::UNIDEPTH_URL,
                 crate::work::scenes::UNIDEPTH_BYTES,
                 crate::work::scenes::UNIDEPTH_SHA256,
             ),
-        ),
+        )
+        .got_later(),
         need(
             crate::work::scenes::FLASH3D_FILE,
             "the 3D scene model",
-            "Flash3D by the University of Oxford's Visual Geometry Group",
+            "Flash3D by Stanislaw Szymanowicz et al.",
             "It turns each story scene into 3D Gaussians, so the game's background can be seen \
-             from a moving camera.",
+             from a moving camera. It is got while the player runs; stories are made without it.",
             download(
                 crate::work::scenes::FLASH3D_URL,
                 crate::work::scenes::FLASH3D_BYTES,
                 crate::work::scenes::FLASH3D_SHA256,
             ),
-        ),
+        )
+        .got_later(),
         need(
             story::LANGUAGE_FILE,
             "the story's language model",

@@ -35,7 +35,7 @@ fn the_story_held_follows_the_track_heard() {
     let store = SceneStore::new(crate::store::song::Songs::open(data.songs()));
     drawn(&store, &a);
     let scenes = store.scenes_of(&a).expect("its scenes");
-    take_apart(&scenes, &store, &ByRed::default(), &|| true).unwrap();
+    take_apart(&scenes, &store, &ByRed::default(), None, &|| true).unwrap();
     let mut options = AppOptions::new(music);
     options.autoplay = Some(a);
     options.output = Output::Null(jodel_output::SimClock::Realtime);

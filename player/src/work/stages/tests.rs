@@ -690,8 +690,10 @@ fn the_models_register_themselves_where_they_are_made() {
     };
     let scenes = crate::work::scenes::SceneModels {
         depth: "depth".into(),
-        unidepth: "unidepth".into(),
-        flash3d: "flash3d".into(),
+        splats: Some(crate::work::scenes::SplatModels {
+            unidepth: "unidepth".into(),
+            flash3d: "flash3d".into(),
+        }),
     };
     let _story = crate::work::story::worker::GpuModels::new(
         &story,
