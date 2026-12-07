@@ -13,11 +13,12 @@
 //! drawn changes. The song is the one the GPU's timings
 //! sing (`common/sung.rs`).
 //!
-//! On Windows x86_64 only: the digest takes every float drawn to its last
-//! bit, and the system's maths library rounds a few of those differently
-//! on Linux and macOS.
+//! On Windows x86_64 only, in a build without optimisation (as CI runs the
+//! tests): the digest takes every float drawn to its last bit, and the
+//! system's maths library rounds a few of those differently on Linux and
+//! macOS, as an optimised build's folded maths does.
 
-#![cfg(all(windows, target_arch = "x86_64"))]
+#![cfg(all(windows, target_arch = "x86_64", debug_assertions))]
 
 use std::path::Path;
 use std::sync::Arc;
