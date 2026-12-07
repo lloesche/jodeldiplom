@@ -1577,10 +1577,15 @@ A scene with Flash3D's Gaussians kept beside its picture
 (`<picture>.splats`) is drawn from them. Flash3D makes them on a grid of
 768 × 448 coloured by its network, soft when blown up to the window, so
 their surface (the layer seen) is made finer each time a scene is read
-(`work::scenes::finer`, some 50 ms): each of its Gaussians split into four
+(`work::scenes::finer`, some 90 ms): each of its Gaussians split into four
 smaller round ones on its plane, each the picture's own colour where it
-lies. The fill behind, which the camera's moves bring into view, stays
-as Flash3D made it, and the file is never changed.
+lies. Flash3D's depth is blurred where a thing stands in front of
+another, so the Gaussians there floated in between and the camera's
+moves combed them into strands; the edges are made a step
+(`work::scenes::edges`): one in between goes with the near side, one
+nearer the far side, the edge's colour, is left out. The fill behind,
+which the camera's moves bring into view, stays as Flash3D made it, and
+the file is never changed.
 
 Where the GPU has the story's models, every song of the queue gets its
 story made in the background as a step of its preparation, like its

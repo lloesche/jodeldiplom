@@ -3,7 +3,8 @@
 //! scene drawn at 1080p looks like a soft picture blown up. Each of the
 //! surface's Gaussians (the first layer: what is seen) is split into
 //! [`FACTOR`] × [`FACTOR`] small round ones on its own plane facing the
-//! camera, each the colour of the picture itself where it lies; the fill
+//! camera, each the colour of the picture itself where it lies, its depth
+//! edges made a step ([`super::edges`]); the fill
 //! behind (what the camera's moves bring into view, where the picture has
 //! nothing) stays as Flash3D made it. Nothing kept changes: the file stays
 //! Flash3D's, the finer surface is made each time the scene is read.
@@ -51,13 +52,16 @@ pub fn finer(s: &Splats, picture: &RgbImage) -> Splats {
         1.0 / (s.focal_y * s.grid.1 as f32),
     ];
     let f = FACTOR as f32;
-    for i in 0..surface {
+    // Each at its depth with the edges made a step ([`super::edges`]), at
+    // its place on the picture.
+    let depths = super::edges::snapped(s);
+    for (i, z) in depths.into_iter().enumerate() {
+        let Some(z) = z else { continue };
         let m = s.means[i];
-        let z = m[2];
-        if z.is_nan() || z <= 0.0 {
+        if m[2].is_nan() || m[2] <= 0.0 {
             continue;
         }
-        let place = [m[0] / z, m[1] / z];
+        let place = [m[0] / m[2], m[1] / m[2]];
         let opacity = 1.0 - (1.0 - s.opacity[i].clamp(0.0, 1.0)).powf(COVER);
         // Round, its spread a share of the step between two at its depth.
         let spread = SPREAD * z * step[0].min(step[1]) / f;
