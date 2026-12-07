@@ -198,6 +198,7 @@ impl scenes::SplatNets for OneSplat<'_> {
             focal_x: 0.96,
             focal_y: 1.68,
             surface: 1,
+            grid: (4, 4),
             means: vec![[0.0, 0.0, 2.0]],
             opacity: vec![1.0],
             scales: vec![[0.01; 3]],

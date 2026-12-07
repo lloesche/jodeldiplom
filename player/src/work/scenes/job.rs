@@ -67,7 +67,7 @@ impl fmt::Display for Took {
 
 /// A scene's picture as its file holds it: its bytes' hash (what its parts
 /// are kept by) and its pixels.
-fn picture_of(scene: &Scene) -> Result<(String, RgbImage), String> {
+pub(super) fn picture_of(scene: &Scene) -> Result<(String, RgbImage), String> {
     let path = &scene.picture;
     let bytes = std::fs::read(crate::store::mover::locate(path))
         .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -88,7 +88,7 @@ pub fn taken_apart(scenes: &Scenes, store: &SceneStore) -> Result<bool, String> 
 }
 
 /// The hash of `scene`'s picture (its bytes read, not decoded).
-fn hash_of(scene: &Scene) -> Result<String, String> {
+pub(super) fn hash_of(scene: &Scene) -> Result<String, String> {
     let path = &scene.picture;
     let bytes = std::fs::read(crate::store::mover::locate(path))
         .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -235,8 +235,17 @@ pub fn prepare(scenes: &Scenes, store: &SceneStore) -> Result<Arc<Story>, String
         hashes.push(hash);
     }
     // Their Gaussians read as the backdrop comes to each scene.
+    let story = Story::new(&hashes, ready);
+    // SHARP's too in research mode alone (nothing looked for otherwise).
+    let story = match crate::research::on() {
+        true => story.with_sharp(super::clouds::Clouds::of_maker(
+            super::splats::Maker::Sharp,
+            sources.clone(),
+        )),
+        false => story,
+    };
     let clouds = super::clouds::Clouds::of(sources);
-    Ok(Arc::new(Story::new(&hashes, ready).with_clouds(clouds)))
+    Ok(Arc::new(story.with_clouds(clouds)))
 }
 
 #[cfg(test)]
@@ -458,6 +467,7 @@ pub(crate) mod tests {
                 focal_x: 1.0,
                 focal_y: 1.5,
                 surface: 1,
+                grid: (4, 4),
                 means: vec![[0.0, 0.0, 2.0]],
                 opacity: vec![1.0],
                 scales: vec![[0.01; 3]],

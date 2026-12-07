@@ -331,6 +331,55 @@ fn the_models_found_are_known_by_their_paths() {
     }
 }
 
+/// Research mode off changes nothing: the manifest is the player's own,
+/// SHARP nowhere in it, and nothing found for it. On (with a GPU), SHARP
+/// alone comes after all the others, at a fixed revision, its licence
+/// named, got while the player runs, found as the scenes' SHARP; without a
+/// GPU, nothing of it either.
+#[test]
+fn research_mode_adds_sharp_alone_and_off_changes_nothing() {
+    use crate::work::scenes::sharp;
+    for gpu in [false, true] {
+        let off = manifest_with(gpu, false);
+        assert_eq!(off, manifest_for(gpu), "off: the manifest as it was");
+        assert!(off.iter().all(|n| n.file != sharp::SHARP_FILE));
+        assert_eq!(manifest_with(false, true), manifest_for(false));
+    }
+    let off = manifest_for(true);
+    let on = manifest_with(true, true);
+    assert_eq!(
+        on[..off.len()],
+        off[..],
+        "the player's own first, unchanged"
+    );
+    let [research] = &on[off.len()..] else {
+        panic!("one research model: {on:?}");
+    };
+    assert_eq!(research.file, "sharp.pt");
+    assert!(research.later, "got while the player runs");
+    assert!(
+        research.credit.contains("research use only"),
+        "{}",
+        research.credit
+    );
+    let Source::Download(part) = &research.source else {
+        panic!("one file downloaded");
+    };
+    assert_eq!(
+        part.url,
+        "https://huggingface.co/apple/Sharp/resolve/50753d96c1f7ad0bae4184ddfb6aa98bca975f29/sharp_2572gikvuh.pt"
+    );
+    assert_eq!(part.sum.bytes, sharp::SHARP_BYTES);
+    assert!(hex(&part.sum.sha256, 64));
+    let store = Path::new("/data/models");
+    let found = |m: &[Need]| {
+        let paths: Paths = m.iter().map(|n| (n.file.clone(), n.at(store))).collect();
+        Found::of(&paths).unwrap().scenes.unwrap().sharp
+    };
+    assert_eq!(found(&off), None);
+    assert_eq!(found(&on), Some(store.join("sharp.pt")));
+}
+
 /// A model's folder on the made-up web: two files, one in a folder of
 /// its own; and the web with them.
 fn folder_need() -> (Need, Vec<(String, Vec<u8>)>) {

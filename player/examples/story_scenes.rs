@@ -72,6 +72,7 @@ fn main() {
                 unidepth: models.join(UNIDEPTH_FILE),
                 flash3d: models.join(FLASH3D_FILE),
             }),
+            sharp: None,
         },
         jodeldiplom::setup::Unreadable::none(),
     );

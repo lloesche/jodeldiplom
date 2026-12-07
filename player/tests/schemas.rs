@@ -734,6 +734,7 @@ fn scene_splats_keep_their_layout() {
         picture: "fedcba9876543210".into(),
         focal_x: 0.96,
         focal_y: 1.68,
+        grid: (768, 448),
         surface: 7,
         means: (0..n)
             // Places and depths the file keeps exactly.
@@ -755,6 +756,14 @@ fn scene_splats_keep_their_layout() {
     assert_eq!(back.means, splats.means);
     assert_eq!(back.colours, splats.colours);
     assert_eq!(back.rotations, splats.rotations);
+    assert_eq!(back.grid, (768, 448));
+    // Version 1's (no grid: Flash3D's alone), read as it is, on Flash3D's
+    // grid.
+    let one = std::fs::read(sample(&cache::SCENE_SPLATS, 1, "bin")).unwrap();
+    let (made, back) = from_bytes(&one).expect("version 1 read as it is");
+    assert_eq!(made, "a-maker");
+    assert_eq!(back.means, splats.means);
+    assert_eq!(back.grid, jodeldiplom::work::scenes::splats::FLASH3D_GRID);
 }
 
 /// Every version of every schema keeps its sample.

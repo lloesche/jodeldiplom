@@ -38,3 +38,49 @@ fn the_title_fades_before_the_count_and_the_music_waits_for_it() {
     assert_eq!(far.lead(), 0.0);
     assert_eq!(far.at(17.0).map(|(n, _)| n), Some(3));
 }
+
+/// Research mode's backdrop key: its operation turns the mode's backdrop
+/// from Flash3D's Gaussians to SHARP's, to the picture and back. Off (as
+/// the tests run), its key is bound to nothing in the mode and no help,
+/// hint or palette names it; the table still holds its row, so the
+/// shadowing check sees its key.
+#[test]
+fn the_backdrop_key_cycles_its_sources_and_is_research_mode_s_alone() {
+    use crate::core::keymap::{help_sections, lookup, palette_entries, Key, KEYMAP};
+    let mut state = State::new("/m".into(), crate::config::Config::default());
+    state.gpu = crate::core::Gpu::Present("a GPU".into());
+    state.screen = Screen::Karaoke;
+    assert_eq!(state.karaoke.backdrop, Backdrop::Flash3d);
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        assert!(apply_mode(&mut state, Op::BackdropSource, &mut Vec::new()));
+        seen.push(state.karaoke.backdrop);
+    }
+    assert_eq!(
+        seen,
+        [Backdrop::Sharp, Backdrop::Picture, Backdrop::Flash3d]
+    );
+    let labels: Vec<_> = seen.iter().map(|b| b.label()).collect();
+    assert_eq!(labels, ["SHARP (research)", "picture", "Flash3D"]);
+    // Off.
+    assert!(
+        !crate::research::on(),
+        "the tests run with research mode off"
+    );
+    let row = (KEYMAP.iter())
+        .find(|b| b.op == Op::BackdropSource)
+        .expect("its row");
+    assert!(row.research && !row.live());
+    assert_eq!(
+        (row.context, row.keys),
+        (Context::KaraokeMode, &[Key::ch('b')][..])
+    );
+    assert_eq!(lookup(&state, Key::ch('b')), None);
+    assert!(!keymap::binds(Context::KaraokeMode, Op::BackdropSource));
+    let said = help_sections();
+    assert!(said
+        .iter()
+        .flat_map(|s| &s.lines)
+        .all(|(_, t)| *t != row.help));
+    assert!(palette_entries().iter().all(|e| e.op != Op::BackdropSource));
+}

@@ -37,6 +37,7 @@
 //!   and the jingles (short tunes of tracks of instruments).
 //! - [`single`], [`icon`], [`calendar`], [`trace`]: one player at a time,
 //!   its icon, the day, a timing trace.
+//! - [`research`]: research mode, off unless the environment turns it on.
 //! - [`gui`]: the iced window; every screen in iced's widgets, the lanes
 //!   and Karaoke mode's stage on the GPU through iced's shader widget.
 
@@ -59,6 +60,7 @@ pub mod instruments;
 pub mod jingle;
 pub mod library;
 pub mod preview;
+pub mod research;
 pub mod setup;
 pub mod sfx;
 pub mod single;
@@ -81,6 +83,10 @@ pub const BIN: &str = "jodeldiplom";
 /// names (`--help`, `--diag`, `--clean-cache`, `--clean-diag`,
 /// `--list-devices`), else the window.
 pub fn main() -> ExitCode {
+    // Research mode read once, at the start: the same for the whole run.
+    if research::on() {
+        trace::note(format_args!("research mode on ({})", research::VAR));
+    }
     let args = match cli::parse(std::env::args().skip(1)) {
         Ok(args) => args,
         Err(error) => {

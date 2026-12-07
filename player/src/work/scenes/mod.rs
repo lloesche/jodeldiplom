@@ -25,6 +25,7 @@ pub mod kept;
 mod layers;
 mod models;
 mod playing;
+pub mod sharp;
 pub mod splats;
 mod store;
 
@@ -158,6 +159,9 @@ pub struct Story {
     pub scenes: Vec<Ready>,
     /// Their Gaussians (none for a story made without: [`Story::new`]).
     pub clouds: Arc<Clouds>,
+    /// Their SHARP Gaussians, in research mode only ([`crate::research`]);
+    /// none otherwise.
+    pub sharp: Arc<Clouds>,
 }
 
 impl Story {
@@ -171,6 +175,7 @@ impl Story {
             id: jodel_dsp::fnv1a(which.as_bytes()),
             scenes,
             clouds: Arc::default(),
+            sharp: Arc::default(),
         }
     }
 
@@ -178,6 +183,14 @@ impl Story {
     pub fn with_clouds(self, clouds: Clouds) -> Story {
         Story {
             clouds: Arc::new(clouds),
+            ..self
+        }
+    }
+
+    /// It with its scenes' SHARP Gaussians read from `sharp`.
+    pub fn with_sharp(self, sharp: Clouds) -> Story {
+        Story {
+            sharp: Arc::new(sharp),
             ..self
         }
     }

@@ -2,7 +2,7 @@
 //! command palette ([`palette_entries`]), and the keys a screen's foot or
 //! a tab's border names ([`hint`]).
 
-use super::{Binding, Context, Op, KEYMAP};
+use super::{Binding, Context, Op};
 
 /// The keys of `binding`, written for people (`N / shift+→`).
 pub fn keys_label(binding: &Binding) -> String {
@@ -21,7 +21,7 @@ pub fn keys_label(binding: &Binding) -> String {
 pub fn hint(context: Context, op: Op) -> String {
     std::iter::once(context)
         .chain(super::ANYWHERE)
-        .find_map(|c| KEYMAP.iter().find(|b| b.context == c && b.op == op))
+        .find_map(|c| super::rows().find(|b| b.context == c && b.op == op))
         .and_then(|b| b.keys.first())
         .map_or_else(String::new, |k| k.label())
 }
@@ -85,7 +85,7 @@ const MORE: &[(&str, &[(&str, &str)])] = &[
 /// where its first row is, then [`MORE`].
 pub fn help_sections() -> Vec<HelpSection> {
     let mut sections: Vec<(Context, HelpSection)> = Vec::new();
-    for binding in KEYMAP {
+    for binding in super::rows() {
         let Some(line) = binding.help_line() else {
             continue;
         };
@@ -139,11 +139,11 @@ pub struct PaletteEntry {
     pub keys: String,
 }
 
-/// Every command the palette offers, from [`KEYMAP`] (each operation
+/// Every command the palette offers, from [`super::KEYMAP`] (each operation
 /// once, with its first binding's keys).
 pub fn palette_entries() -> Vec<PaletteEntry> {
     let mut out: Vec<PaletteEntry> = Vec::new();
-    for binding in KEYMAP {
+    for binding in super::rows() {
         if !binding.op.in_palette() || out.iter().any(|e| e.op == binding.op) {
             continue;
         }
@@ -171,6 +171,7 @@ pub fn palette_matches(text: &str) -> Vec<PaletteEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::keymap::KEYMAP;
 
     /// The help's seek keys say the step the player seeks by.
     #[test]

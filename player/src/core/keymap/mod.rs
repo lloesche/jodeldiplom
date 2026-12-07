@@ -348,6 +348,9 @@ pub struct Binding {
     /// the key is [`Action::Released`](crate::core::Action::Released) of
     /// it (whatever context is in force then).
     pub held: bool,
+    /// Whether it is research mode's alone ([`crate::research`]): off, the
+    /// key does nothing and no help or palette names it.
+    pub research: bool,
 }
 
 impl Binding {
@@ -364,6 +367,20 @@ impl Binding {
         Binding { held: true, ..self }
     }
 
+    /// The row research mode's alone.
+    pub const fn research(self) -> Binding {
+        Binding {
+            research: true,
+            ..self
+        }
+    }
+
+    /// Whether it is in force in this run: research mode's rows only in
+    /// research mode.
+    pub fn live(&self) -> bool {
+        !self.research || crate::research::on()
+    }
+
     /// Its line in the help (the keys, what they do), if it has one.
     pub fn help_line(&self) -> Option<(String, &'static str)> {
         let keys = self
@@ -371,6 +388,12 @@ impl Binding {
             .map_or_else(|| keys_label(self), str::to_owned);
         (!self.help.is_empty()).then_some((keys, self.help))
     }
+}
+
+/// The rows of [`KEYMAP`] in force in this run ([`Binding::live`]): what the
+/// keys, the help, the palette and the hints are read from.
+pub fn rows() -> impl Iterator<Item = &'static Binding> {
+    KEYMAP.iter().filter(|b| b.live())
 }
 
 /// The contexts searched after a place's own: anywhere's, playing's.
@@ -472,7 +495,7 @@ pub enum Meaning {
 /// The keys of the first row of `context` doing `op`: what the screens
 /// write on what plays it (none: no row).
 pub fn keys_for(context: Context, op: Op) -> &'static [Key] {
-    (KEYMAP.iter())
+    rows()
         .find(|b| b.context == context && b.op == op)
         .map_or(&[], |b| b.keys)
 }
@@ -480,21 +503,20 @@ pub fn keys_for(context: Context, op: Op) -> &'static [Key] {
 /// What `key` let go of ends: each held row's op it is a key of, in any
 /// context.
 pub fn released(key: Key) -> impl Iterator<Item = Op> {
-    (KEYMAP.iter())
+    rows()
         .filter(move |b| b.held && b.keys.contains(&key))
         .map(|b| b.op)
 }
 
 fn find(context: Context, key: Key) -> Option<Op> {
-    KEYMAP
-        .iter()
+    rows()
         .find(|binding| binding.context == context && binding.keys.contains(&key))
         .map(|binding| binding.op)
 }
 
 /// Whether a key of `context` does `op`.
 pub fn binds(context: Context, op: Op) -> bool {
-    KEYMAP.iter().any(|b| b.context == context && b.op == op)
+    rows().any(|b| b.context == context && b.op == op)
 }
 
 /// Whether an unmodified `c` jumps to a name in the list (as typing does

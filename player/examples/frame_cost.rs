@@ -442,6 +442,7 @@ impl Rig<'_> {
             shows: Shows::Story(Some(Arc::clone(&self.story))),
             at: now,
             signals,
+            backdrop: Default::default(),
         };
         let backdrop = self.visualiser.step(&cue, (w, h), (1.0 / FPS) as f32);
         let picture = KaraokePicture {

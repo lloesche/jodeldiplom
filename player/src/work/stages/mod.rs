@@ -107,11 +107,15 @@ pub enum Stage {
     StoryDraw,
     /// The depth model taking a song's story scenes apart.
     Scenes,
+    /// SHARP making a song's scenes' Gaussians, in research mode only
+    /// ([crate::research]): a model of its own (some 7 GB), planned apart
+    /// from the scenes' others.
+    SceneSharp,
 }
 
 impl Stage {
     /// Every stage.
-    pub const ALL: [Stage; 8] = [
+    pub const ALL: [Stage; 9] = [
         Stage::Stems,
         Stage::Beats,
         Stage::Hearing,
@@ -120,6 +124,7 @@ impl Stage {
         Stage::StoryEncode,
         Stage::StoryDraw,
         Stage::Scenes,
+        Stage::SceneSharp,
     ];
 
     /// Whether it is one of the story's (its language model, its image
@@ -131,7 +136,11 @@ impl Stage {
     pub fn story(self) -> bool {
         matches!(
             self,
-            Stage::StoryPlan | Stage::StoryEncode | Stage::StoryDraw | Stage::Scenes
+            Stage::StoryPlan
+                | Stage::StoryEncode
+                | Stage::StoryDraw
+                | Stage::Scenes
+                | Stage::SceneSharp
         )
     }
 }

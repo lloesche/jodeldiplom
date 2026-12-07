@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use super::{parts_file, parts_read, picture_hash, Scenes};
 use crate::store::mover;
-use crate::store::pieces::registry::{SCENE_LAYERS, SCENE_SPLATS};
+use crate::store::pieces::registry::{SCENE_LAYERS, SCENE_SHARP, SCENE_SPLATS};
 use crate::store::pieces::views::SongWorld;
 use crate::store::pieces::PieceId;
 use crate::store::pieces::{check, commit};
@@ -59,6 +59,18 @@ pub fn commit_splats(folder: &Path, pictures: &[PathBuf]) -> io::Result<bool> {
         stands: super::splats::splats_made,
     };
     splats.commit(folder, pictures, None)
+}
+
+/// Commits, as SHARP's Gaussians of the song in `folder` (`scene-sharp`,
+/// research mode's), those kept beside each of `pictures` that stand for the
+/// picture as it is (their file's head); as [`commit`] does the parts.
+pub fn commit_sharp(folder: &Path, pictures: &[PathBuf]) -> io::Result<bool> {
+    let sharp = Kept {
+        piece: SCENE_SHARP,
+        file: super::sharp::sharp_file,
+        stands: super::sharp::sharp_made,
+    };
+    sharp.commit(folder, pictures, None)
 }
 
 /// A set of files kept beside a song's pictures, committed as one piece.

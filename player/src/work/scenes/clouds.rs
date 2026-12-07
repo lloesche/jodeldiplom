@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use super::cloud::{cloud, Cloud};
+use super::splats::Maker;
 
 /// What a story's thread shares with it: the scene asked for, what was
 /// read for it (none: none kept), whether the thread runs, whether the
@@ -53,8 +54,9 @@ impl Shared {
 
 /// A story's scenes' Gaussians: where each scene's would be kept (its
 /// picture and the picture's hash), and what is read.
-#[derive(Default)]
 pub struct Clouds {
+    /// Whose Gaussians: Flash3D's, or SHARP's in research mode.
+    maker: Maker,
     sources: Vec<(PathBuf, String)>,
     shared: Arc<Shared>,
 }
@@ -67,9 +69,16 @@ impl std::fmt::Debug for Clouds {
     }
 }
 
+impl Default for Clouds {
+    /// None: a story made without Gaussians.
+    fn default() -> Clouds {
+        Clouds::of(Vec::new())
+    }
+}
+
 impl PartialEq for Clouds {
     fn eq(&self, other: &Clouds) -> bool {
-        self.sources == other.sources
+        self.maker == other.maker && self.sources == other.sources
     }
 }
 
@@ -84,7 +93,13 @@ impl Clouds {
     /// The Gaussians of scenes whose pictures are `sources` (each its file
     /// and its hash).
     pub fn of(sources: Vec<(PathBuf, String)>) -> Clouds {
+        Clouds::of_maker(Maker::Flash3d, sources)
+    }
+
+    /// The Gaussians `maker` made of scenes whose pictures are `sources`.
+    pub fn of_maker(maker: Maker, sources: Vec<(PathBuf, String)>) -> Clouds {
         Clouds {
+            maker,
             sources,
             shared: Arc::default(),
         }
@@ -102,11 +117,11 @@ impl Clouds {
             state.read = None;
         }
         if !state.running && wanted.is_some_and(|i| i < self.sources.len()) {
-            let sources = self.sources.clone();
+            let (maker, sources) = (self.maker, self.sources.clone());
             let shared = Arc::clone(&self.shared);
             let started = std::thread::Builder::new()
                 .name("story gaussians".into())
-                .spawn(move || work(&shared, &sources));
+                .spawn(move || work(&shared, maker, &sources));
             match started {
                 Ok(_) => state.running = true,
                 // Drawn as pictures.
@@ -124,6 +139,14 @@ impl Clouds {
         (*i == index).then(|| cloud.clone()).flatten()
     }
 
+    /// Whether scene `index`'s Gaussians are read: some (true), none kept
+    /// (false); none while not read yet or not asked for.
+    pub fn known(&self, index: usize) -> Option<bool> {
+        let state = self.shared.state();
+        let (i, cloud) = state.read.as_ref()?;
+        (*i == index).then_some(cloud.is_some())
+    }
+
     /// The scene asked for (for the tests).
     #[cfg(test)]
     pub fn wanted(&self) -> Option<usize> {
@@ -139,7 +162,7 @@ impl Clouds {
 
 /// The story's thread: the scene asked for read where it is not, until the
 /// story is gone.
-fn work(shared: &Shared, sources: &[(PathBuf, String)]) {
+fn work(shared: &Shared, maker: Maker, sources: &[(PathBuf, String)]) {
     loop {
         let index = {
             let state = shared.state();
@@ -157,7 +180,7 @@ fn work(shared: &Shared, sources: &[(PathBuf, String)]) {
             state.read = state.wanted.map(|i| (i, None));
             continue;
         };
-        let read = super::splats::splats_kept(picture, hash)
+        let read = (maker.kept(picture, hash))
             .and_then(|s| cloud(&s))
             .map(Arc::new);
         let mut state = shared.state();
@@ -196,6 +219,7 @@ mod tests {
             focal_x: 0.96,
             focal_y: 1.68,
             surface: 1,
+            grid: (4, 4),
             means: vec![[0.0, 0.0, 3.0]],
             opacity: vec![0.5],
             scales: vec![[0.01; 3]],

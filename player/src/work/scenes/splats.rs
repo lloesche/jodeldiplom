@@ -14,12 +14,17 @@
 //!
 //! To draw them at any size W × H: focal lengths `fx = W · focal_x`,
 //! `fy = H · focal_y` in pixels, the principal point at the centre; the
-//! means need nothing more.
+//! means need nothing more. They are made to be drawn at about their grid
+//! ([`Splats::grid`]): no gaps there.
+//!
+//! In research mode ([`crate::research`]) a picture's Gaussians are made by
+//! SHARP too ([`super::sharp`]), kept beside Flash3D's in a file of their
+//! own of the same layout ([`Maker`]).
 
 use std::path::{Path, PathBuf};
 
 use jodel_gpu::vision::flash3d::Gaussians;
-use jodel_gpu::vision::splat::{Shot, PAD};
+use jodel_gpu::vision::splat::{Shot, PAD, SIZE};
 use jodel_tensors::half::{f16_to_f32, f32_to_f16};
 
 use crate::store::cache;
@@ -31,6 +36,104 @@ pub const VERSION: &str = "unidepth-v1-vitl14 flash3d-re10k-v2 splats-1";
 /// (the picture taken as a 55° shot, its principal point at its centre).
 pub const FOV_DEGREES: f32 = 55.0;
 
+/// The grid Flash3D's Gaussians are made on (the picture's part of it), and
+/// what a file without its grid (the first layout's, Flash3D's alone) was
+/// made at.
+pub const FLASH3D_GRID: (u32, u32) = (SIZE.0 as u32, SIZE.1 as u32);
+
+/// Which model made a picture's Gaussians: where they are kept beside it
+/// and what made them ([`Maker::version`]: made again when it changes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Maker {
+    /// UniDepth v1 and Flash3D: `<picture>.splats`.
+    Flash3d,
+    /// SHARP, in research mode only: `<picture>.sharp.splats`.
+    Sharp,
+}
+
+impl Maker {
+    /// Its Gaussians' file of the picture `picture`: beside it.
+    pub fn file(self, picture: &Path) -> PathBuf {
+        match self {
+            Maker::Flash3d => picture.with_extension("splats"),
+            Maker::Sharp => picture.with_extension(super::sharp::EXTENSION),
+        }
+    }
+
+    /// What makes its Gaussians as this player makes them.
+    pub fn version(self) -> &'static str {
+        match self {
+            Maker::Flash3d => VERSION,
+            Maker::Sharp => super::sharp::VERSION,
+        }
+    }
+
+    /// Its Gaussians kept for the picture `picture` of `hash`, where made
+    /// as this player makes them; an error where their file is there but
+    /// cannot be read now.
+    pub fn read(self, picture: &Path, hash: &str) -> std::io::Result<Option<Splats>> {
+        let file = crate::store::mover::locate(&self.file(picture));
+        let bytes = match std::fs::read(file) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let ours = |(made, s): (String, Splats)| {
+            (made == self.version() && s.picture == hash).then_some(s)
+        };
+        Ok(from_bytes(&bytes).and_then(ours))
+    }
+
+    /// [`Maker::read`], none where it cannot be read now.
+    pub fn kept(self, picture: &Path, hash: &str) -> Option<Splats> {
+        self.read(picture, hash).ok().flatten()
+    }
+
+    /// Whether its Gaussians kept for the picture `picture` of `hash` were
+    /// made as this player makes them from that picture: only their file's
+    /// head is read (what made them and from what), never the Gaussians;
+    /// an error where their file is there but cannot be read now.
+    pub fn made(self, picture: &Path, hash: &str) -> std::io::Result<bool> {
+        use std::io::Read;
+        let file = crate::store::mover::locate(&self.file(picture));
+        let mut file = match std::fs::File::open(file) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(e),
+        };
+        let mut head = [0u8; 9];
+        if file.read_exact(&mut head).is_err() {
+            return Ok(false);
+        }
+        let Some(len) = cache::first_len(&head, MAGIC, &cache::SCENE_SPLATS) else {
+            return Ok(false);
+        };
+        if len > MOST_META {
+            return Ok(false);
+        }
+        let mut meta = vec![0u8; len];
+        if file.read_exact(&mut meta).is_err() {
+            return Ok(false);
+        }
+        Ok(Meta::of(&meta).is_some_and(|m| m.made == self.version() && m.picture == hash))
+    }
+
+    /// Keeps `splats`, its Gaussians of the picture `picture`, beside it;
+    /// refused where their fields do not fit or a value is not a finite
+    /// number (what is kept always reads back).
+    pub fn keep(self, picture: &Path, splats: &Splats) -> Result<(), String> {
+        if !splats.whole() {
+            return Err("Gaussians whose fields do not fit".into());
+        }
+        if !splats.finite() {
+            return Err("Gaussians with a value that is not a number".into());
+        }
+        let path = crate::store::mover::current(&self.file(picture));
+        durable::write_atomic(&path, &to_bytes(self.version(), splats))
+            .map_err(|e| format!("{}: {e}", path.display()))
+    }
+}
+
 /// A picture's Gaussians, in its camera's frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Splats {
@@ -41,6 +144,9 @@ pub struct Splats {
     pub focal_x: f32,
     /// The vertical focal length as a part of the picture's height.
     pub focal_y: f32,
+    /// The size they are made to be drawn at, pixels across and down (the
+    /// picture's part of their grid): drawn at about it, none leaves a gap.
+    pub grid: (u32, u32),
     /// How many of the first are the surface's (the rest fill behind).
     pub surface: usize,
     /// Each Gaussian's centre (metres).
@@ -69,6 +175,8 @@ impl Splats {
             && self.rotations.len() == n
             && self.colours.len() == n
             && self.surface <= n
+            && self.grid.0 > 0
+            && self.grid.1 > 0
     }
 
     /// Whether every value is a finite number (as kept, and as read).
@@ -82,76 +190,38 @@ impl Splats {
     }
 }
 
-/// The Gaussians' file of the picture `picture`: beside it.
+/// Flash3D's Gaussians' file of the picture `picture`: beside it.
 pub fn splats_file(picture: &Path) -> PathBuf {
-    picture.with_extension("splats")
+    Maker::Flash3d.file(picture)
 }
 
-/// The Gaussians kept for the picture `picture` of `hash`, where made as
-/// this player makes them ([`VERSION`]) from that picture.
+/// Flash3D's Gaussians kept for the picture `picture` of `hash`, where made
+/// as this player makes them ([`VERSION`]) from that picture.
 pub fn splats_kept(picture: &Path, hash: &str) -> Option<Splats> {
-    splats_read(picture, hash).ok().flatten()
+    Maker::Flash3d.kept(picture, hash)
 }
 
 /// [`splats_kept`], an error where their file is there but cannot be read
 /// now.
 pub fn splats_read(picture: &Path, hash: &str) -> std::io::Result<Option<Splats>> {
-    let bytes = match std::fs::read(crate::store::mover::locate(&splats_file(picture))) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e),
-    };
-    Ok(
-        from_bytes(&bytes)
-            .and_then(|(made, s)| (made == VERSION && s.picture == hash).then_some(s)),
-    )
+    Maker::Flash3d.read(picture, hash)
 }
 
-/// Whether the Gaussians kept for the picture `picture` of `hash` were
-/// made as this player makes them ([`VERSION`]) from that picture: only
-/// their file's head is read (what made them and from what), never the
-/// Gaussians; an error where their file is there but cannot be read now.
+/// Whether Flash3D's Gaussians kept for the picture `picture` of `hash`
+/// were made as this player makes them ([`VERSION`]) from that picture,
+/// from their file's head alone ([`Maker::made`]).
 pub fn splats_made(picture: &Path, hash: &str) -> std::io::Result<bool> {
-    use std::io::Read;
-    let mut file = match std::fs::File::open(crate::store::mover::locate(&splats_file(picture))) {
-        Ok(f) => f,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(e),
-    };
-    let mut head = [0u8; 9];
-    if file.read_exact(&mut head).is_err() {
-        return Ok(false);
-    }
-    let Some(len) = cache::first_len(&head, MAGIC, &cache::SCENE_SPLATS) else {
-        return Ok(false);
-    };
-    if len > MOST_META {
-        return Ok(false);
-    }
-    let mut meta = vec![0u8; len];
-    if file.read_exact(&mut meta).is_err() {
-        return Ok(false);
-    }
-    Ok(Meta::of(&meta).is_some_and(|m| m.made == VERSION && m.picture == hash))
+    Maker::Flash3d.made(picture, hash)
 }
 
 /// The most bytes the text at a Gaussians' file's head takes.
 const MOST_META: usize = 4096;
 
-/// Keeps `splats` beside the picture `picture`; refused where their fields
-/// do not fit or a value is not a finite number (what is kept always reads
-/// back).
+/// Keeps `splats`, Flash3D's, beside the picture `picture` ([`Maker::keep`]).
 pub fn keep(picture: &Path, splats: &Splats) -> Result<(), String> {
-    if !splats.whole() {
-        return Err("Gaussians whose fields do not fit".into());
-    }
-    if !splats.finite() {
-        return Err("Gaussians with a value that is not a number".into());
-    }
-    let path = crate::store::mover::current(&splats_file(picture));
-    durable::write_atomic(&path, &to_bytes(VERSION, splats))
-        .map_err(|e| format!("{}: {e}", path.display()))
+    Maker::Flash3d.keep(picture, splats)
 }
+
 /// How far past the picture's edge the Gaussians of the ring are kept, in
 /// pixels of the grid: the camera's sway and a turn of 2° bring some 26
 /// into view.
@@ -181,6 +251,7 @@ pub fn from_gaussians(hash: String, g: &Gaussians, shot: &Shot) -> Splats {
         picture: hash,
         focal_x: shot.focal.0,
         focal_y: shot.focal.1,
+        grid: FLASH3D_GRID,
         surface: 0,
         means: Vec::new(),
         opacity: Vec::new(),
@@ -231,7 +302,8 @@ const LEAST_DEPTH: f32 = 1e-3;
 const MOST_DEPTH: f32 = 65504.0;
 
 /// Gaussians as kept ([`cache::frame`]d, `JDLG`), 20 bytes each: a text of
-/// what made them, the picture and the focal lengths; then the centres
+/// what made them, the picture, the focal lengths and the grid (the
+/// first layout had none: Flash3D's, [`FLASH3D_GRID`]); then the centres
 /// (each one's place on the picture, x/z and y/z, in [`PLACE_STEP`]s as
 /// i16: a tenth of a pixel at 1344 wide; its depth z as f16, 0.05 %
 /// apart), the opacities (a byte,
@@ -242,8 +314,8 @@ const MOST_DEPTH: f32 = 65504.0;
 pub fn to_bytes(made: &str, s: &Splats) -> Vec<u8> {
     assert!(s.whole(), "Gaussians whose fields do not fit");
     let meta = format!(
-        "made {made}\npicture {}\nfocal {} {}\nsurface {}\n",
-        s.picture, s.focal_x, s.focal_y, s.surface
+        "made {made}\npicture {}\nfocal {} {}\ngrid {} {}\nsurface {}\n",
+        s.picture, s.focal_x, s.focal_y, s.grid.0, s.grid.1, s.surface
     );
     let halves = |values: &mut dyn Iterator<Item = f32>| -> Vec<u8> {
         values.flat_map(|v| f32_to_f16(v).to_le_bytes()).collect()
@@ -299,6 +371,7 @@ pub fn from_bytes(bytes: &[u8]) -> Option<(String, Splats)> {
         made,
         picture,
         focal: (focal_x, focal_y),
+        grid,
         surface,
     } = Meta::of(meta)?;
     let n = opacity.len();
@@ -320,6 +393,7 @@ pub fn from_bytes(bytes: &[u8]) -> Option<(String, Splats)> {
         picture,
         focal_x,
         focal_y,
+        grid,
         surface,
         means: (means.as_chunks::<6>().0.iter())
             .map(|m| {
@@ -356,11 +430,13 @@ struct Meta {
     made: String,
     picture: String,
     focal: (f32, f32),
+    grid: (u32, u32),
     surface: usize,
 }
 
 impl Meta {
-    /// It read from its bytes; none where a line is missing or not read.
+    /// It read from its bytes; none where a line is missing or not read
+    /// (but the grid: none in the first layout's, Flash3D's alone).
     fn of(meta: &[u8]) -> Option<Meta> {
         let meta = std::str::from_utf8(meta).ok()?;
         let line = |key: &str| -> Option<Vec<&str>> {
@@ -376,10 +452,20 @@ impl Meta {
         let [x, y] = focal[..] else {
             return None;
         };
+        let grid = match line("grid") {
+            None => FLASH3D_GRID,
+            Some(words) => {
+                let [w, h] = words[..] else {
+                    return None;
+                };
+                (w.parse().ok()?, h.parse().ok()?)
+            }
+        };
         Some(Meta {
             made: line("made")?.join(" "),
             picture: line("picture")?.first()?.to_string(),
             focal: (x, y),
+            grid,
             surface: line("surface")?.first()?.parse().ok()?,
         })
     }
@@ -397,6 +483,7 @@ mod tests {
             picture: "abc123".into(),
             focal_x: 0.96,
             focal_y: 1.68,
+            grid: (640, 360),
             surface: 10,
             means: (0..n)
                 .map(|i| [f(i, 0) - 0.5, f(i, 1) - 0.5, 1.0 + 3.0 * f(i, 2)])
@@ -417,6 +504,7 @@ mod tests {
         assert_eq!(made, VERSION);
         assert_eq!(back.picture, "abc123");
         assert_eq!((back.focal_x, back.focal_y, back.surface), (0.96, 1.68, 10));
+        assert_eq!(back.grid, (640, 360));
         assert_eq!(back.colours, s.colours);
         for i in 0..s.count() {
             for k in 0..3 {
@@ -521,5 +609,57 @@ mod tests {
         );
         assert!(splats_kept(&picture, "another").is_none());
         assert!(!splats_made(&dir.join("scene-02.png"), "abc123").unwrap());
+    }
+
+    /// SHARP's Gaussians beside Flash3D's, in a file of their own: each
+    /// maker reads only its own (the same layout, another maker named), and
+    /// one's file is never the other's.
+    #[test]
+    fn each_maker_keeps_and_reads_its_own_file() {
+        let dir = jodel_testkit::TempDir::new("splats-makers");
+        let picture = dir.join("07.png");
+        assert_eq!(
+            Maker::Sharp.file(&picture),
+            dir.join("07.sharp.splats"),
+            "research mode's beside Flash3D's"
+        );
+        let mut sharp = sample();
+        sharp.grid = (1344, 768);
+        sharp.surface = sharp.count();
+        Maker::Sharp.keep(&picture, &sharp).unwrap();
+        assert!(Maker::Sharp.made(&picture, "abc123").unwrap());
+        assert!(!Maker::Flash3d.made(&picture, "abc123").unwrap());
+        assert!(Maker::Flash3d.kept(&picture, "abc123").is_none());
+        let back = Maker::Sharp.kept(&picture, "abc123").expect("SHARP's read");
+        assert_eq!((back.grid, back.surface), ((1344, 768), sharp.count()));
+        keep(&picture, &sample()).unwrap();
+        let flash = splats_kept(&picture, "abc123").expect("Flash3D's read");
+        assert_eq!(flash.grid, (640, 360));
+        // A file of one maker put where the other's goes is not the
+        // other's: what made it is in it.
+        let bytes = std::fs::read(Maker::Sharp.file(&picture)).unwrap();
+        durable::write_atomic(&splats_file(&picture), &bytes).unwrap();
+        assert!(!splats_made(&picture, "abc123").unwrap());
+    }
+
+    /// A file of the first layout (no grid: Flash3D's alone) reads as made
+    /// on Flash3D's grid.
+    #[test]
+    fn the_first_layout_reads_on_flash3d_s_grid() {
+        let s = sample();
+        let bytes = to_bytes(VERSION, &s);
+        let parts = cache::unframe(&bytes, MAGIC, &cache::SCENE_SPLATS).unwrap();
+        let meta = std::str::from_utf8(parts[0]).unwrap();
+        let first: String = meta
+            .lines()
+            .filter(|l| !l.starts_with("grid "))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let mut rest: Vec<&[u8]> = vec![first.as_bytes()];
+        rest.extend(&parts[1..]);
+        let one = cache::frame(MAGIC, &cache::Schema::cache("scene-splats", 1), &rest);
+        let (_, back) = from_bytes(&one).expect("the first layout read");
+        assert_eq!(back.grid, FLASH3D_GRID);
+        assert_eq!(back.count(), s.count());
     }
 }

@@ -21,7 +21,10 @@
 //!
 //! A scene whose Gaussians are made ([`crate::work::scenes::cloud`]) is
 //! drawn from them by a real camera moving the same way instead
-//! ([`super::splats`]); one without is drawn as the picture.
+//! ([`super::splats`]); one without is drawn as the picture. In research
+//! mode ([`crate::research`]) the scenes may be drawn from SHARP's
+//! Gaussians instead, or as their pictures alone ([`Backdrop`], chosen in
+//! the mode), each frame saying which ([`Source`]).
 //!
 //! [`Showing`] is the processor's side: when each scene shows, and each
 //! frame's numbers ([`SceneLook`], the camera's maths here, the shader's in
@@ -38,9 +41,11 @@ use jodel_rhythm::Analysis;
 use self::cuts::{cuts, showing, Shown};
 use super::music::{Felt, Song};
 use super::pulse::{Pulse, THUMP_MOST};
+use crate::core::karaoke::Backdrop;
 use crate::theme::Grade;
 use crate::work::picture::Swatch;
 use crate::work::scenes::cloud::Cloud;
+use crate::work::scenes::clouds::Clouds;
 use crate::work::scenes::Story;
 
 /// How much larger than the window the picture is at the least: room for
@@ -173,6 +178,46 @@ pub struct SceneFrame {
     pub splats: Option<SplatFrame>,
     /// The next scene's Gaussians, where read.
     pub next_cloud: Option<Arc<Cloud>>,
+    /// What the scene is drawn from, as asked and as it came out.
+    pub source: Source,
+}
+
+/// What a scene is drawn from: what was asked for ([`Backdrop`]), and why
+/// it is drawn as its picture instead, where it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Source {
+    /// What was asked for.
+    pub asked: Backdrop,
+    /// Why it falls back to its picture (none: it does not).
+    pub fallback: Option<Fallback>,
+    /// The zoom in its Gaussians need to cover the frame, where drawn from
+    /// them (1: none).
+    pub cover: Option<f32>,
+}
+
+/// Why a scene asked to be drawn from Gaussians is drawn as its picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fallback {
+    /// They are still being read (a scene started or sought into).
+    Reading,
+    /// None were read for it: none made (yet), or read too late.
+    NoneMade,
+    /// They do not cover the frame within the zoom allowed.
+    NoCover,
+}
+
+impl Source {
+    /// How the corner of the screen says it (research mode).
+    pub fn label(&self) -> String {
+        let asked = self.asked.label();
+        match (self.fallback, self.cover) {
+            (Some(Fallback::Reading), _) => format!("{asked}: reading, picture for now"),
+            (Some(Fallback::NoneMade), _) => format!("{asked}: none for this scene, picture"),
+            (Some(Fallback::NoCover), _) => format!("{asked}: does not cover the frame, picture"),
+            (None, Some(cover)) if cover > 1.0 => format!("{asked} (zoomed in ×{cover:.2})"),
+            (None, _) => asked.to_owned(),
+        }
+    }
 }
 
 impl SceneFrame {
@@ -259,6 +304,8 @@ pub struct Showing {
 #[derive(Debug)]
 struct Planned {
     index: usize,
+    /// What it was asked to be drawn from.
+    from: Backdrop,
     extent: [f32; 2],
     cloud: Option<Arc<Cloud>>,
     plan: Option<super::splats::Plan>,
@@ -306,13 +353,37 @@ impl Showing {
     /// scene), with the music `felt`, in a `window` of pixels, the theme's
     /// `grade`; the next sent over ahead within [`PRELOAD`] of its cut, its
     /// Gaussians asked for (read on the story's thread) within
-    /// [`super::splats::CLOUD_AHEAD`].
+    /// [`super::splats::CLOUD_AHEAD`]. Drawn from Flash3D's Gaussians
+    /// ([`Showing::frame_from`]).
     pub fn frame(
         &self,
         at: f64,
         felt: &Felt,
         window: (u32, u32),
         grade: Grade,
+    ) -> Option<SceneFrame> {
+        self.frame_from(Backdrop::Flash3d, at, felt, (window, grade))
+    }
+
+    /// The story's Gaussians made by `from`'s model (none: the picture).
+    fn clouds(&self, from: Backdrop) -> Option<&Clouds> {
+        match from {
+            Backdrop::Flash3d => Some(&self.story.clouds),
+            Backdrop::Sharp => Some(&self.story.sharp),
+            Backdrop::Picture => None,
+        }
+    }
+
+    /// [`Showing::frame`], its scenes drawn `from` the Gaussians asked for,
+    /// or as their pictures. A change of it plans the scene showing again at
+    /// once, its Gaussians looked for within [`LATE`] as after a seek; those
+    /// not asked for are let go.
+    pub fn frame_from(
+        &self,
+        from: Backdrop,
+        at: f64,
+        felt: &Felt,
+        (window, grade): ((u32, u32), Grade),
     ) -> Option<SceneFrame> {
         let index = showing(&self.shown, at)?;
         let next = (index + 1 < self.shown.len())
@@ -348,7 +419,7 @@ impl Showing {
         // over): the picture under them read as they frame it, the window
         // showing their texture enlarged by the beat. The scene showing's
         // are asked for while it looks for them, else the next scene's.
-        let (plan, looking) = self.plan(index, extent, at);
+        let (plan, looking, source) = self.plan((index, from), extent, at);
         let splats = plan.map(|plan| {
             let shot = super::splats::shot(&plan, &cam, (extent, window), at);
             SplatFrame {
@@ -361,17 +432,29 @@ impl Showing {
                 },
             }
         });
-        let clouds = &self.story.clouds;
         let ahead = (index + 1 < self.shown.len())
             .then_some(index + 1)
             .filter(|&n| self.shown[n].start - at <= super::splats::CLOUD_AHEAD);
-        clouds.want(if looking { Some(index) } else { ahead });
+        // Those not asked for let go (SHARP's are research mode's alone).
+        for other in [Backdrop::Flash3d, Backdrop::Sharp]
+            .into_iter()
+            .filter(|&b| b != from)
+        {
+            if let Some(clouds) = self.clouds(other) {
+                clouds.want(None);
+            }
+        }
+        let clouds = self.clouds(from);
+        if let Some(clouds) = clouds {
+            clouds.want(if looking { Some(index) } else { ahead });
+        }
         Some(SceneFrame {
             story: Arc::clone(&self.story),
             drawn: (index, look),
             next,
             splats,
-            next_cloud: next.and_then(|n| clouds.get(n)),
+            next_cloud: next.and_then(|n| clouds?.get(n)),
+            source,
         })
     }
 
@@ -380,17 +463,29 @@ impl Showing {
     /// whether its Gaussians are still looked for: those read by its first
     /// frame, kept while it shows (planned again from them where the
     /// extent changes); where none were (a start or a seek into it), those
-    /// read within [`LATE`] of it (`at`: seconds into the song).
-    fn plan(&self, index: usize, extent: [f32; 2], at: f64) -> (Option<super::splats::Plan>, bool) {
+    /// read within [`LATE`] of it (`at`: seconds into the song); and what it
+    /// is drawn from. Asked to be drawn `from` other Gaussians than it was
+    /// (or as its picture), planned anew as if just cut to.
+    fn plan(
+        &self,
+        (index, from): (usize, Backdrop),
+        extent: [f32; 2],
+        at: f64,
+    ) -> (Option<super::splats::Plan>, bool, Source) {
+        let clouds = self.clouds(from);
+        let get = || clouds.and_then(|c| c.get(index));
         let mut planned = self.planned.lock().unwrap_or_else(|e| e.into_inner());
-        let (cloud, looking) = match planned.take().filter(|p| p.index == index) {
+        let (cloud, looking) = match planned
+            .take()
+            .filter(|p| p.index == index && p.from == from)
+        {
             Some(p) => {
                 let looking = p.looking.filter(|&until| p.cloud.is_none() && at < until);
-                let late = looking.and_then(|_| self.story.clouds.get(index));
+                let late = looking.and_then(|_| get());
                 if late.is_none() && p.extent == extent && p.looking.is_some() == looking.is_some()
                 {
                     let kept = planned.insert(p);
-                    return (kept.plan.clone(), kept.looking.is_some());
+                    return (kept.plan.clone(), kept.looking.is_some(), kept.source());
                 }
                 match late {
                     Some(cloud) => (Some(cloud), None),
@@ -398,23 +493,46 @@ impl Showing {
                 }
             }
             None => {
-                let cloud = self.story.clouds.get(index);
-                let looking = cloud.is_none().then_some(at + LATE);
+                let cloud = get();
+                let looking = (clouds.is_some() && cloud.is_none()).then_some(at + LATE);
                 (cloud, looking)
             }
         };
         let scene = &self.story.scenes[index];
+        let most = match from {
+            Backdrop::Sharp => super::splats::SHARP_COVER_MOST,
+            Backdrop::Flash3d | Backdrop::Picture => super::splats::COVER_MOST,
+        };
         let plan = (cloud.as_ref()).and_then(|cloud| {
-            super::splats::plan(cloud, (index, self.speed), (scene.focus, extent))
+            super::splats::plan_within(cloud, (index, self.speed), (scene.focus, extent), most)
         });
         let p = planned.insert(Planned {
             index,
+            from,
             extent,
             cloud,
             plan,
             looking,
         });
-        (p.plan.clone(), p.looking.is_some())
+        (p.plan.clone(), p.looking.is_some(), p.source())
+    }
+}
+
+impl Planned {
+    /// What it is drawn from, and why as its picture where it is.
+    fn source(&self) -> Source {
+        let fallback = match (&self.cloud, &self.plan) {
+            _ if self.from == Backdrop::Picture => None,
+            (_, Some(_)) => None,
+            (Some(_), None) => Some(Fallback::NoCover),
+            (None, _) if self.looking.is_some() => Some(Fallback::Reading),
+            (None, _) => Some(Fallback::NoneMade),
+        };
+        Source {
+            asked: self.from,
+            fallback,
+            cover: self.plan.as_ref().map(|p| p.cover),
+        }
     }
 }
 

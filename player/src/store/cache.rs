@@ -22,7 +22,7 @@
 //! | [`STORY_PLAN`] | a song's story planned for the karaoke (`<song>/story.<hash>.txt`, its manifest `<song>/pieces/story-plan.txt`) |
 //! | [`STORY_SCENES`] | a song's story scenes: what made them, each one's span and picture (`<song>/scenes/scenes.txt`, beside the pictures) |
 //! | [`SCENE_PARTS`] | what is derived from a story scene's picture for the backdrop (`<song>/scenes/<picture>.parts`, binary: `JDLS` and the version byte) |
-//! | [`SCENE_SPLATS`] | a story scene's picture as 3D Gaussians (`<song>/scenes/<picture>.splats`, binary: `JDLG` and the version byte) |
+//! | [`SCENE_SPLATS`] | a story scene's picture as 3D Gaussians (`<song>/scenes/<picture>.splats`; research mode's SHARP's `<picture>.sharp.splats`; binary: `JDLG` and the version byte) |
 //!
 //! `<song>` is the song's folder, `songs/ab/cd/abcd…` in the data folder,
 //! named by the hash of the file's bytes ([`crate::store::song`]).
@@ -252,9 +252,12 @@ pub const STORY_SCENES: Schema = Schema::cache("story-scenes", 3);
 pub const SCENE_PARTS: Schema = Schema::cache("scene-parts", 2).reads_as_is_from(1);
 
 /// A story scene's picture as 3D Gaussians: what made them, the picture's
-/// hash, the grid and the camera, then the Gaussians' fields (binary,
-/// versioned by its own byte; `work::scenes::splats`).
-pub const SCENE_SPLATS: Schema = Schema::cache("scene-splats", 1);
+/// hash, the camera and the grid they were made on, then the Gaussians'
+/// fields (binary, versioned by its own byte; `work::scenes::splats`).
+/// Version 1 had no grid (Flash3D's alone made them, on its grid); it is
+/// still read as it is, on that grid ([`Schema::reads_as_is_from`]: no
+/// scene's Gaussians are made again for it).
+pub const SCENE_SPLATS: Schema = Schema::cache("scene-splats", 2).reads_as_is_from(1);
 
 /// Every schema.
 pub const ALL: [Schema; 20] = [
@@ -443,8 +446,8 @@ mod tests {
     }
 
     /// Every schema reads its own version; only the lyrics' read an older
-    /// one too (from before the stanza breaks), the layout's and the
-    /// scenes' parts', and only back to it. Each
+    /// one too (from before the stanza breaks), the layout's, the scenes'
+    /// parts' and their Gaussians', and only back to it. Each
     /// exception is pinned with the version it was made for: a bump fails
     /// here until it is decided on again.
     #[test]
@@ -468,7 +471,8 @@ mod tests {
                 ("layout", 9, 10),
                 ("lyrics", 3, 4),
                 ("lyrics-timed", 5, 6),
-                ("scene-parts", 1, 2)
+                ("scene-parts", 1, 2),
+                ("scene-splats", 1, 2)
             ]
         );
         let old = "jodeldiplom-cache lyrics 3 by jodeldiplom 0.1.0\nOne\n";

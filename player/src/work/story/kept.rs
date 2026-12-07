@@ -25,7 +25,7 @@ use crate::core::story::{same, Song};
 use crate::store::cache::{self, STORY_PLAN as SCHEMA};
 use crate::store::mover;
 use crate::store::pieces::registry::{
-    LYRICS_TEXT, PICTURES, SCENE_LAYERS, SCENE_SPANS, SCENE_SPLATS, STORY_PLAN,
+    LYRICS_TEXT, PICTURES, SCENE_LAYERS, SCENE_SHARP, SCENE_SPANS, SCENE_SPLATS, STORY_PLAN,
 };
 use crate::store::pieces::views::{lines, SongWorld, SUNG_LINES};
 use crate::store::pieces::{self, check, commit, view, Digest, Manifest, Source, State, Why};
@@ -324,14 +324,17 @@ pub fn keep(folder: &Path, song: &Song, kept: &Kept, adopted: Option<&str>) -> i
 /// The story of the song's folder `folder` forgotten: its plan, and its
 /// pictures, their parts, their Gaussians and their description (the pictures' seeds stay).
 pub fn purge(folder: &Path) -> io::Result<()> {
-    // Downstream first: no manifest is left naming what is gone.
-    for id in [
+    // Downstream first: no manifest is left naming what is gone (research
+    // mode's only in research mode: never looked for otherwise; its files
+    // end in `.splats` and go below either way).
+    let research = crate::research::on().then_some(SCENE_SHARP);
+    for id in research.into_iter().chain([
         SCENE_SPLATS,
         SCENE_LAYERS,
         SCENE_SPANS,
         PICTURES,
         STORY_PLAN,
-    ] {
+    ]) {
         commit::remove(folder, id)?;
     }
     let _ = mover::remove(&folder.join(crate::store::song::STORY));

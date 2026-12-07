@@ -209,6 +209,9 @@ pub struct Cue {
     pub at: f64,
     /// Every driver this frame, playing or not ([`song_look::Looks::hear`]).
     pub signals: jodel_looks::Signals,
+    /// What the story's scenes are drawn from (research mode's choice;
+    /// Flash3D's Gaussians otherwise).
+    pub backdrop: crate::core::karaoke::Backdrop,
 }
 
 /// How long the backdrop takes from the cover of the song waited for to
@@ -391,6 +394,7 @@ impl Visualiser {
             look,
             at: heard,
             signals,
+            backdrop: state.karaoke.backdrop,
         };
         Some(self.step(&cue, window, dt))
     }
@@ -425,7 +429,8 @@ impl Visualiser {
             self.fade = Some((cover, 0.0));
         }
         let felt = self.feel.step(&cue.heard, dt);
-        let scene = story.and_then(|s| s.frame(cue.at, &felt, window, cue.grade));
+        let scene =
+            story.and_then(|s| s.frame_from(cue.backdrop, cue.at, &felt, (window, cue.grade)));
         let palette =
             (scene.as_ref()).map_or(jodel_looks::PALETTE, |s| song_look::palette_of(s.palette()));
         let look = (cue.look.as_ref()).map(|l| self.looks.frame(l, window, (dt, palette)));

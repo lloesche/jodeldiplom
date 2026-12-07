@@ -38,6 +38,9 @@ pub const SCENE_SPANS: PieceId = PieceId("scene-spans");
 pub const SCENE_LAYERS: PieceId = PieceId("scene-layers");
 /// The pictures as 3D Gaussians for the backdrop.
 pub const SCENE_SPLATS: PieceId = PieceId("scene-splats");
+/// The pictures as SHARP's 3D Gaussians, in research mode only
+/// ([crate::research]).
+pub const SCENE_SHARP: PieceId = PieceId("scene-sharp");
 /// The original singer's phrases.
 pub const SHINE: PieceId = PieceId("shine");
 /// The loudness as the karaoke plays it.
@@ -46,6 +49,20 @@ pub const LOUDNESS: PieceId = PieceId("loudness");
 /// The piece `id` of the registry.
 pub fn piece(id: PieceId) -> &'static Piece {
     super::find(&PIECES, id).unwrap_or_else(|| panic!("{} is a piece", id.0))
+}
+
+/// The pieces this run makes and sweeps: research mode's ([SCENE_SHARP])
+/// only in research mode, never even looked for otherwise.
+pub fn in_use() -> Vec<Piece> {
+    in_use_with(crate::research::on())
+}
+
+/// [in_use] in research mode (`research`) or not.
+pub fn in_use_with(research: bool) -> Vec<Piece> {
+    (PIECES.iter())
+        .filter(|p| research || p.id != SCENE_SHARP)
+        .cloned()
+        .collect()
 }
 
 /// The stems' file.
@@ -106,6 +123,11 @@ fn splat_params() -> Vec<u8> {
     crate::work::scenes::splats::VERSION.as_bytes().to_vec()
 }
 
+/// SHARP and the way pictures become its Gaussians.
+fn sharp_params() -> Vec<u8> {
+    crate::work::scenes::sharp::VERSION.as_bytes().to_vec()
+}
+
 /// The speech model times are made with.
 fn speech_params() -> Vec<u8> {
     let m = jodel_lyrics::speech::maker();
@@ -113,7 +135,7 @@ fn speech_params() -> Vec<u8> {
 }
 
 /// Every piece, upstream first.
-pub static PIECES: [Piece; 14] = [
+pub static PIECES: [Piece; 15] = [
     Piece {
         id: STEMS,
         format: Format {
@@ -381,6 +403,30 @@ pub static PIECES: [Piece; 14] = [
         before: &[],
         committed: true,
         about: "each picture as 3D Gaussians",
+    },
+    // Research mode's alone: its files end `.sharp.splats`, never Flash3D's
+    // (the sweep gives a name to the set of the longest ending it has).
+    Piece {
+        id: SCENE_SHARP,
+        format: Format::of(cache::SCENE_SPLATS),
+        maker: Maker {
+            name: "sharp",
+            version: 1,
+            params: sharp_params,
+        },
+        inputs: &[
+            input(Source::Piece(PICTURES), PICTURE_HASHES),
+            model("sharp"),
+        ],
+        outputs: Outputs::Set {
+            dir: "scenes",
+            ext: "sharp.splats",
+        },
+        kind: Kind::Derived(Cost::Gpu),
+        sides: &[],
+        before: &[],
+        committed: true,
+        about: "each picture as SHARP's 3D Gaussians (research mode only)",
     },
     Piece {
         id: SHINE,

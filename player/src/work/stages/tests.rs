@@ -694,6 +694,8 @@ fn the_models_register_themselves_where_they_are_made() {
             unidepth: "unidepth".into(),
             flash3d: "flash3d".into(),
         }),
+        // Research mode's own stage too, where it has SHARP.
+        sharp: Some("sharp.pt".into()),
     };
     let _story = crate::work::story::worker::GpuModels::new(
         &story,

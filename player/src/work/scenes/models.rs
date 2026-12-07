@@ -66,6 +66,9 @@ pub struct SceneModels {
     /// The Gaussians' models', where they are or go once got (setup gets
     /// them while the player runs); none: never made.
     pub splats: Option<SplatModels>,
+    /// SHARP's, in research mode only ([`crate::research`]): where it is or
+    /// goes once got; none: never made.
+    pub sharp: Option<PathBuf>,
 }
 
 /// The Gaussians' models' weights.

@@ -185,3 +185,12 @@ Qwen3-4B (Apache 2.0) at 8 bits with its tokenizer, `Qwen/Qwen3-4B-FP8`.
 The story's models and its scenes' are got only where there is a usable
 GPU; the story's folders and files are listed in
 [player/src/work/story_models.rs](player/src/work/story_models.rs).
+
+### Research mode
+
+Only in research mode ([player/README.md](player/README.md#research-mode)),
+setup also downloads Apple's SHARP (`apple/Sharp`'s
+`sharp_2572gikvuh.pt`, at a fixed revision, as `sharp.pt`), whose licence,
+the Apple ML Research Model licence, allows research use only: it is got
+from Apple's repository for the user, never bundled, and never got or run
+with research mode off.

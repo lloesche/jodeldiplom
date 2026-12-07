@@ -129,6 +129,13 @@ impl StageView {
         shared.frame = merge(shared.frame.take(), None);
     }
 
+    /// What the story's scene showing is drawn from, in the last frame
+    /// (none: no scene shows): research mode's corner says it.
+    pub fn scene_source(&self) -> Option<super::backdrop::scenes::Source> {
+        let shared = self.lock();
+        Some(shared.backdrop.as_ref()?.scene.as_ref()?.source)
+    }
+
     /// The window's size in points, as the last frame of the mode had it.
     pub fn size(&self) -> Size {
         self.lock().size

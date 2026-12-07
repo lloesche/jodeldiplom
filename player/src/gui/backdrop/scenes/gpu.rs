@@ -114,9 +114,15 @@ impl Held {
     /// as its picture): from the frame they are all sent over on (by its
     /// first where they came ahead of its cut; a scene planned so late,
     /// after a start or a seek, changes over to them then), on to its end.
-    /// Where none are planned, what was sent is let go.
+    /// Where none are planned, what was sent is let go; where others are
+    /// planned than those sent (research mode's backdrop changed over), its
+    /// picture until they are all sent.
     fn drawn_from_gaussians(&mut self, planned: Option<&Arc<Cloud>>) -> bool {
-        let ready = (planned.zip(self.splats.as_ref())).is_some_and(|(c, s)| s.is(c) && s.ready());
+        let sent = (planned.zip(self.splats.as_ref())).is_some_and(|(c, s)| s.is(c));
+        if !sent {
+            self.from_gaussians = false;
+        }
+        let ready = sent && self.splats.as_ref().is_some_and(SplatScene::ready);
         self.from_gaussians |= ready;
         if planned.is_none() {
             self.splats = None;

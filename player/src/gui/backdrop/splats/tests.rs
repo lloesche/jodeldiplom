@@ -33,6 +33,7 @@ fn scene_like(splats: Vec<GpuSplat>) -> Cloud {
         focal: [fx, fx * 768.0 / 448.0],
         middle: 5.0,
         near: 2.5,
+        made_at: [768, 448],
         splats,
     }
 }
@@ -190,10 +191,10 @@ fn the_camera_moves_in_only_a_little_towards_a_near_foreground() {
 #[test]
 fn the_texture_is_as_sharp_as_the_window_up_to_twice_the_gaussians() {
     let extent = [1.0, 0.964];
-    let (big, k) = texture_size(extent, WINDOW);
+    let (big, k) = texture_size(extent, WINDOW, [768, 448]);
     assert_eq!(k, SHARPEST);
     assert!(big.0 > 1300 && big.0 < 1400, "{big:?}");
-    let (small, k) = texture_size(extent, (640, 360));
+    let (small, k) = texture_size(extent, (640, 360), [768, 448]);
     assert!(k < 1.0 && small.0 <= 640, "{small:?} {k}");
 }
 
@@ -491,6 +492,82 @@ fn the_depth_sort_sorts_stably() {
     }
 }
 
+/// A cloud as large as SHARP's (some 1.2 M Gaussians) on a grid of its
+/// own (1536 × 800, not Flash3D's), no ring past the picture: drawn by the
+/// picture's camera at its grid, every pixel covered in its colour; then a
+/// 1440p window's frames through a scene planned with SHARP's limit
+/// ([`SHARP_COVER_MOST`]), moving and swaying, every pixel of
+/// the texture covered too. The texture follows the cloud's own grid.
+#[test]
+fn a_sharp_sized_cloud_on_its_own_grid_draws_whole() {
+    let Some(gpu) = device() else {
+        return;
+    };
+    let (w, h) = (1536u32, 800u32);
+    let fx = 0.5 / (27.5f32.to_radians()).tan();
+    let fy = fx * w as f32 / h as f32;
+    let z = 5.0;
+    // A pixel of the grid in metres, at the depth; each Gaussian a little
+    // wider than its pixel, flat.
+    let s2 = (0.7 * z / (fx * w as f32)).powi(2);
+    let splats: Vec<GpuSplat> = (0..w * h)
+        .map(|i| {
+            let u = ((i % w) as f32 + 0.5) / w as f32;
+            let v = ((i / w) as f32 + 0.5) / h as f32;
+            let m = [(u - 0.5) / fx * z, (v - 0.5) / fy * z, z];
+            GpuSplat::new(m, [s2, 0.0, 0.0, s2, 0.0, s2 * 0.01], 0.95, [1.0, 0.5, 0.0])
+        })
+        .collect();
+    assert!(splats.len() > 1_200_000);
+    let cloud = Arc::new(Cloud {
+        ring: [0.0; 2],
+        focal: [fx, fy],
+        middle: z,
+        near: z,
+        made_at: [w, h],
+        splats,
+    });
+    let mut stage = SplatStage::new(&gpu.0, &gpu.1);
+    let camera = straight((w, h), [fx * w as f32, fy * h as f32], LOW_PASS);
+    let got = draw_into(&gpu, &mut stage, &cloud, &camera);
+    assert_eq!(got.len(), (w * h) as usize);
+    let holes = got.iter().filter(|p| p[3] < 0.5).count();
+    assert_eq!(holes, 0, "at its grid");
+    let middle = got[(h / 2 * w + w / 2) as usize];
+    assert!(
+        middle[0] > 0.9 && (middle[1] - 0.5).abs() < 0.05 && middle[2] < 0.01,
+        "{middle:?}"
+    );
+    // A 1440p window's frames, the camera moving and swaying.
+    let fill = crate::gui::backdrop::scenes::look::fill(
+        (WINDOW.0 as f32, WINDOW.1 as f32),
+        (w as f32, h as f32),
+    );
+    let extent = [fill[0], fill[1]];
+    let planned = plan_within(&cloud, (0, 1.0), ([0.5; 2], extent), SHARP_COVER_MOST)
+        .expect("covered within SHARP's limit");
+    assert!((1.0..=SHARP_COVER_MOST).contains(&planned.cover));
+    for k in [0u32, 7, 13, 20] {
+        let cam = camera_at(k, extent);
+        let shot = shot(&planned, &cam, (extent, WINDOW), f64::from(k) * 2.0);
+        let got = draw_into(&gpu, &mut stage, &cloud, &shot.camera);
+        let size = texture_size(extent, WINDOW, cloud.made_at).0;
+        assert_eq!(got.len(), (size.0 * size.1) as usize);
+        let holes = got.iter().filter(|p| p[3] < 0.5).count();
+        assert_eq!(holes, 0, "frame {k}: {size:?}");
+    }
+}
+
+/// The 2.5D camera `k` twentieths through scene 0, its subject in the
+/// middle.
+fn camera_at(k: u32, extent: [f32; 2]) -> crate::gui::backdrop::scenes::Camera {
+    camera(
+        (0, k as f32 / 20.0, 1.0),
+        (0.0, 0.0, 1.0),
+        ([0.5; 2], extent),
+    )
+}
+
 /// A `.npy` file of floats: its numbers.
 fn npy(path: &std::path::Path) -> Vec<f32> {
     let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -538,6 +615,7 @@ fn fixture(dir: &std::path::Path) -> (crate::work::scenes::splats::Splats, Vec<[
         focal_x: k[0] / (w - 2 * pad) as f32,
         focal_y: k[5] / (h - 2 * pad) as f32,
         surface: (w * h) as usize,
+        grid: (w - 2 * pad, h - 2 * pad),
         means,
         opacity: read("11_opacity"),
         scales: three(read("11_scales")),
@@ -598,7 +676,7 @@ fn a_real_scene_draws_back_into_its_picture() {
             size.1 as f32 * cloud.focal[1],
         ]
     };
-    let size = MADE_AT;
+    let size = (cloud.made_at[0], cloud.made_at[1]);
     let got = draw_into(
         &gpu,
         &mut stage,
@@ -669,7 +747,7 @@ fn a_real_scene_draws_back_into_its_picture() {
         eprintln!(
             "{window:?}: {} Gaussians into {:?}: {each:.2} ms a frame (submitted and waited on)",
             cloud.splats.len(),
-            texture_size(extent, window).0
+            texture_size(extent, window, cloud.made_at).0
         );
     }
 }
@@ -710,6 +788,96 @@ fn the_next_scene_s_gaussians_are_asked_for_or_a_late_one_s() {
         assert_eq!(story.clouds.wanted(), wanted, "{at}");
     }
 }
+/// Research mode's backdrop changed over in the middle of a scene: the
+/// scene planned again at once from the Gaussians asked for (read within
+/// [`LATE`](crate::gui::backdrop::scenes::LATE) as after a seek; the others
+/// let go), or drawn as its picture; each frame says what it is drawn from
+/// and why it falls back.
+#[test]
+fn the_backdrop_changes_over_between_its_sources_at_once() {
+    use crate::core::karaoke::Backdrop;
+    use crate::gui::backdrop::scenes::{Fallback, Showing};
+    use crate::work::scenes::clouds::Clouds;
+    use crate::work::scenes::splats::Maker;
+    use crate::work::scenes::{Ready, Story};
+    let size = (16u32, 16u32);
+    let scene = |k: usize| Ready {
+        span: (k as f64 * 20.0, k as f64 * 20.0 + 20.0),
+        size,
+        picture: vec![0; (size.0 * size.1 * 4) as usize],
+        shape_size: (8, 8),
+        shape: vec![0; 8 * 8 * 4],
+        focus: [0.5, 0.5],
+        palette: Vec::new(),
+    };
+    let hashes: Vec<String> = ["a", "b"].map(String::from).into();
+    let story = Story::new(&hashes, (0..2).map(scene).collect())
+        .with_sharp(Clouds::of_maker(Maker::Sharp, Vec::new()));
+    let story = Arc::new(story);
+    let showing = Showing::new(Arc::clone(&story), None);
+    let felt = crate::gui::backdrop::music::Felt::default();
+    let at = |from, t| {
+        let f = (showing.frame_from(from, t, &felt, ((64, 36), crate::theme::Grade::NONE)))
+            .expect("a scene");
+        (f.splats.is_some(), f.source)
+    };
+    // Flash3D's, none read yet: its picture while they are looked for.
+    let (drawn, source) = at(Backdrop::Flash3d, 0.0);
+    assert!(!drawn && source.fallback == Some(Fallback::Reading));
+    assert_eq!(source.label(), "Flash3D: reading, picture for now");
+    assert_eq!(
+        (story.clouds.wanted(), story.sharp.wanted()),
+        (Some(0), None)
+    );
+    story.clouds.put(0, Some(Arc::new(scene_like(Vec::new()))));
+    let (drawn, source) = at(Backdrop::Flash3d, 1.0);
+    assert!(drawn && source.fallback.is_none());
+    assert_eq!(
+        (source.label(), source.cover),
+        ("Flash3D".to_owned(), Some(1.0))
+    );
+    // SHARP's asked for: planned again at once, Flash3D's let go.
+    let (drawn, source) = at(Backdrop::Sharp, 2.0);
+    assert!(!drawn && source.fallback == Some(Fallback::Reading));
+    assert_eq!(
+        (story.clouds.wanted(), story.sharp.wanted()),
+        (None, Some(0))
+    );
+    // SHARP's have no ring past the picture: zoomed in further to cover.
+    let bare = Cloud {
+        ring: [0.0; 2],
+        made_at: [1536, 1024],
+        ..scene_like(Vec::new())
+    };
+    story.sharp.put(0, Some(Arc::new(bare)));
+    let (drawn, source) = at(Backdrop::Sharp, 2.5);
+    assert!(drawn && source.fallback.is_none());
+    let cover = source.cover.expect("planned");
+    assert!(cover > 1.0, "{cover}");
+    assert!(
+        source.label().starts_with("SHARP (research) (zoomed in ×"),
+        "{}",
+        source.label()
+    );
+    // The picture: nothing asked for.
+    let (drawn, source) = at(Backdrop::Picture, 3.0);
+    assert!(!drawn && source.fallback.is_none());
+    assert_eq!(source.label(), "picture");
+    assert_eq!((story.clouds.wanted(), story.sharp.wanted()), (None, None));
+    // SHARP's again, none read within LATE: its picture to its end.
+    let (drawn, _) = at(Backdrop::Sharp, 4.0);
+    assert!(!drawn);
+    let (drawn, source) = at(
+        Backdrop::Sharp,
+        4.0 + crate::gui::backdrop::scenes::LATE + 0.1,
+    );
+    assert!(!drawn && source.fallback == Some(Fallback::NoneMade));
+    assert_eq!(
+        source.label(),
+        "SHARP (research): none for this scene, picture"
+    );
+}
+
 /// Through the whole backdrop, as the window draws it: Gaussians read ahead
 /// of a scene's cut show from the cut on (orange, over a grey picture), all
 /// over the window at every point of the scene, the sway at both ends and
@@ -744,6 +912,7 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
         focal_x: fx,
         focal_y: fy,
         surface: n,
+        grid: (768, 448),
         means,
         opacity: vec![0.99; n],
         scales: vec![[0.05, 0.05, 0.01]; n],

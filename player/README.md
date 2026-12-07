@@ -66,6 +66,33 @@ For tests there are two options not in the usage: `--null` plays into a
 null output (no device is opened) and `--exit-after SECONDS` quits; the
 window also takes `--save-frame FILE.png`.
 
+### Research mode
+
+Research mode compares Apple's SHARP with Flash3D as the 3D Gaussians of
+karaoke's story scenes. Turn it on by starting the player with the
+environment variable `JODELDIPLOM_RESEARCH_MODE` set to `1` or `true`
+(read once, at start; the trace notes it). With it on:
+
+- setup also gets SHARP (`sharp.pt`, about 2.8 GB, into the models
+  folder, in the background while the player runs, where there is a
+  GPU). Its licence, the Apple ML Research Model licence, allows research
+  use only; it is got from Apple's repository at a fixed revision and
+  checked against its SHA-256, never bundled.
+- each scene picture of a story also gets SHARP's Gaussians beside it
+  (`<picture>.sharp.splats`, the same layout as Flash3D's `.splats`, its
+  grid and camera in it), made after Flash3D's in a model turn of their
+  own (some 7 GB on the card), quietly: a story is never held back for
+  them, and one without them shows Flash3D's or the picture.
+- in Karaoke mode, `b` turns the backdrop from Flash3D's Gaussians to
+  SHARP's, to the picture alone and back, at once; a caption in the top
+  right corner says which shows, and why a scene is its picture instead
+  (still being read, none made for it, or not covering the frame). SHARP's
+  Gaussians stop at the picture's edge, so a scene is zoomed in a little
+  further to keep the sway inside them (the caption says by how much).
+
+With it off nothing of this happens: no download, no extra files read or
+made, no key, no caption.
+
 ## Folders and setup
 
 The player keeps two folders (`store/dirs.rs`):

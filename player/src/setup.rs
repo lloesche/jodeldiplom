@@ -60,7 +60,9 @@ mod system;
 mod tests;
 
 pub use crate::work::download::Fault;
-pub use manifest::{manifest, manifest_for, under, Check, Found, Need, Part, Source, Sum};
+pub use manifest::{
+    manifest, manifest_for, manifest_with, under, Check, Found, Need, Part, Source, Sum,
+};
 pub use repair::{Repair, Unreadable};
 pub(crate) use stamp::Carry;
 use stamp::{forget, known, present, stamp, verified, STORE};

@@ -27,7 +27,11 @@
 //! 4. then every song's scenes taken apart for the backdrop by the depth
 //!    model ([`Stage::Scenes`], [`scenes::take_apart`]), the
 //!    song told ready and the song playing's story told of it
-//!    ([`OnDrawn`]).
+//!    ([`OnDrawn`]);
+//! 5. in research mode ([`crate::research`]) only, then every song's
+//!    scenes made into SHARP's Gaussians too ([`Stage::SceneSharp`],
+//!    [`scenes::sharp::make_sharp`]): quietly, the story already made, the
+//!    song playing's story told of them.
 //!
 //! The turns of a model follow each other, so it stays loaded through
 //! them, and on a small card no model is loaded twice in a round. A song
@@ -61,6 +65,7 @@
 //! try. A picture that is not one
 //! any more (damaged) is let go as it is read, and drawn again alone.
 
+mod cut;
 mod stand;
 
 use std::collections::HashMap;
@@ -85,6 +90,7 @@ use crate::work::scenes::{self, GpuNets, SceneModels, SceneStore, Scenes, TakenA
 use crate::work::stages::{Stage, Stages};
 use crate::work::story_models::StoryModels;
 use crate::work::{song_name, Queue};
+use cut::{cut, sharp};
 use stand::{said_of, stands_of};
 
 /// What is told when a song's story is finished (its scenes drawn and
@@ -153,6 +159,17 @@ pub trait Models: Send + Sync {
     /// failed this run): a story made without them is taken apart again
     /// for them alone.
     fn makes_splats(&self) -> bool;
+    /// Whether SHARP's Gaussians are made now (research mode, its model
+    /// there, not failed this run): none where not.
+    fn makes_sharp(&self) -> bool {
+        false
+    }
+    /// SHARP's Gaussians of `scenes` made while `still` wanted
+    /// ([`scenes::sharp::make_sharp`]); nothing where it is not made.
+    fn sharp(&self, scenes: &Scenes, still: &dyn Fn() -> bool) -> Result<TakenApart, String> {
+        let _ = (scenes, still);
+        Ok(TakenApart::All(Vec::new()))
+    }
 }
 
 /// The language model's file and its context on this card, decided once
@@ -221,6 +238,8 @@ pub struct GpuModels {
     encoder: Arc<jodel_gpu::Kept<TextEncoder>>,
     drawer: Arc<jodel_gpu::Kept<Drawer>>,
     nets: GpuNets,
+    /// SHARP, in research mode only (its weights in setup's manifest).
+    sharp: Option<scenes::sharp::GpuSharpNet>,
     /// The stages the models are registered in, and take their turns in:
     /// the process's.
     stages: &'static Stages,
@@ -291,12 +310,15 @@ impl GpuModels {
             Arc::clone(&encoder) as Arc<dyn Resident>,
         );
         stages.register(Stage::StoryDraw, Arc::clone(&drawer) as Arc<dyn Resident>);
+        let sharp =
+            (scenes.sharp.clone()).map(|file| scenes::sharp::GpuSharpNet::new(file, &unreadable));
         GpuModels {
             language,
             writer,
             encoder,
             drawer,
             nets: GpuNets::new(scenes, unreadable),
+            sharp,
             stages,
         }
     }
@@ -357,6 +379,17 @@ impl Models for GpuModels {
 
     fn makes_splats(&self) -> bool {
         self.nets.splats().is_some()
+    }
+
+    fn makes_sharp(&self) -> bool {
+        self.sharp.as_ref().is_some_and(|s| s.usable())
+    }
+
+    fn sharp(&self, scenes: &Scenes, still: &dyn Fn() -> bool) -> Result<TakenApart, String> {
+        match self.sharp.as_ref().filter(|s| s.usable()) {
+            Some(net) => scenes::sharp::make_sharp(scenes, net, still),
+            None => Ok(TakenApart::All(Vec::new())),
+        }
     }
 }
 
@@ -602,6 +635,9 @@ enum Stands {
     Cut(Scenes),
     /// Made (told so), its scenes' Gaussians alone to be made.
     Splats(Scenes),
+    /// Made (told so), its scenes' SHARP Gaussians alone to be made
+    /// (research mode).
+    Sharp(Scenes),
 }
 
 /// The songs of a round, each where its story stands.
@@ -631,10 +667,10 @@ pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
     let mut stands = Songs::new();
     for song in looked {
         match stands_of(song, ask) {
-            Ok(Stands::Splats(scenes)) => {
+            Ok(stand @ (Stands::Splats(_) | Stands::Sharp(_))) => {
                 // Its story is there to play while they are made.
                 finish(ask, tried, song, StoryFact::Made);
-                stands.push((song, Stands::Splats(scenes)));
+                stands.push((song, stand));
             }
             Ok(stand) => stands.push((song, stand)),
             Err(fact) => finish(ask, tried, song, fact),
@@ -648,7 +684,8 @@ pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
         encode(ask, tried, (song, stand), (&mut held, &mut left))
     });
     let stands = step(stands, ask, |song, stand| draw(ask, tried, song, stand));
-    step(stands, ask, |song, stand| cut(ask, tried, song, stand));
+    let stands = step(stands, ask, |song, stand| cut(ask, tried, song, stand));
+    step(stands, ask, |song, stand| sharp(ask, song, stand));
     if left {
         return Next::Round;
     }
@@ -819,72 +856,6 @@ fn tell_driver_fault(outbox: &Outbox, fault: Option<&str>) {
         ));
         outbox.send(Action::Info(DRIVER_NOTE.to_owned()));
     }
-}
-
-/// The scenes' models' turn for `song` where its scenes are to be taken
-/// apart: finished (told ready, and the song playing's story told of it),
-/// each picture taken apart noted in the trace with its time; none where
-/// it was given up (what is taken apart kept) or not done now.
-fn cut(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands) -> Option<Stands> {
-    let scenes = match stand {
-        Stands::Cut(scenes) => scenes,
-        Stands::Splats(scenes) => {
-            splat(ask, song, &scenes);
-            return None;
-        }
-        stand => return Some(stand),
-    };
-    let still = || (ask.still)(song);
-    let store = &ask.places.scenes;
-    let cut = turn(ask, song, Stage::Scenes, Some(Story::Cutting), |_| {
-        ask.models.take_apart(&scenes, store, &still)
-    });
-    match cut {
-        Ok(TakenApart::All(took)) => {
-            let name = song_name(&song.path);
-            for (k, t) in took.iter().enumerate() {
-                if let Some(t) = t {
-                    crate::trace::note(format_args!("scenes: {name} scene {k}: {t}"));
-                }
-            }
-            finish(ask, tried, song, StoryFact::Made);
-            (ask.on_drawn)(&song.path);
-        }
-        Ok(TakenApart::GivenUp) => {}
-        Err(why) => not_now(ask, tried, song, why),
-    }
-    None
-}
-
-/// The scenes' models' turn for `song`, its story made, where its scenes'
-/// Gaussians alone are owed: made quietly (the queue shows the story made,
-/// not cut again), the backdrop told of them once kept; where they are not
-/// made, why noted in the trace (the story stays made).
-fn splat(ask: &Ask, song: &StorySong, scenes: &Scenes) {
-    let name = song_name(&song.path);
-    let still = || (ask.still)(song);
-    let store = &ask.places.scenes;
-    ask.models.stages().run(&[Stage::Scenes], &name, || {
-        let started = Instant::now();
-        let made = ask.models.take_apart(scenes, store, &still);
-        match &made {
-            Ok(TakenApart::All(took)) => {
-                for (k, t) in took.iter().enumerate() {
-                    if let Some(t) = t {
-                        crate::trace::note(format_args!("scenes: {name} scene {k}: {t}"));
-                    }
-                }
-                (ask.on_drawn)(&song.path);
-            }
-            Ok(TakenApart::GivenUp) => {}
-            Err(why) => crate::trace::note(format_args!("story: {name}: no Gaussians: {why}")),
-        }
-        crate::trace::took(
-            format_args!("story: {name}: Gaussians"),
-            started,
-            made.is_ok(),
-        );
-    });
 }
 
 /// `job` for `song`, in `stage`'s turn in the models' stages

@@ -142,6 +142,42 @@ pub enum Written {
     /// No edits: the lyrics as found (any answer of a text found lands it).
     AsFound,
 }
+
+/// What the mode's backdrop draws its story scenes from: Flash3D's
+/// Gaussians (always, where made), and in research mode
+/// ([`crate::research`]) SHARP's or the picture alone, chosen in turn with
+/// [`Op::BackdropSource`] to compare them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Backdrop {
+    /// Flash3D's Gaussians.
+    #[default]
+    Flash3d,
+    /// SHARP's Gaussians (research mode).
+    Sharp,
+    /// The picture, its depth's parallax alone.
+    Picture,
+}
+
+impl Backdrop {
+    /// The next in turn: Flash3D, SHARP, the picture, Flash3D again.
+    pub fn next(self) -> Backdrop {
+        match self {
+            Backdrop::Flash3d => Backdrop::Sharp,
+            Backdrop::Sharp => Backdrop::Picture,
+            Backdrop::Picture => Backdrop::Flash3d,
+        }
+    }
+
+    /// How the corner of the screen names it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Backdrop::Flash3d => "Flash3D",
+            Backdrop::Sharp => "SHARP (research)",
+            Backdrop::Picture => "picture",
+        }
+    }
+}
+
 /// The Karaoke tab's and mode's state.
 #[derive(Clone, Debug, Default)]
 pub struct KaraokeState {
@@ -214,6 +250,9 @@ pub struct KaraokeState {
     pub keys: HashMap<PathBuf, crate::store::song::SongKey>,
     /// Whether the best scores changed since they were last saved.
     pub bests_changed: bool,
+    /// What the mode's backdrop draws its scenes from (research mode's
+    /// choice; Flash3D's otherwise).
+    pub backdrop: Backdrop,
 }
 
 impl KaraokeState {
@@ -490,6 +529,8 @@ pub(crate) fn apply_mode(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> boo
         Op::MicNext => fx.push(Effect::ChooseMic(super::mics::MicPick::Next)),
         Op::KaraokeRecordEcho => fx.push(Effect::RecordEcho),
         Op::KaraokeDemo => state.karaoke.demo.hold(),
+        // Its key is research mode's alone (none bound otherwise).
+        Op::BackdropSource => state.karaoke.backdrop = state.karaoke.backdrop.next(),
         Op::Quit | Op::VolumeUp | Op::VolumeDown => return false,
         _ => {}
     }

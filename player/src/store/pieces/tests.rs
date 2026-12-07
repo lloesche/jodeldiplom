@@ -227,6 +227,7 @@ fn each_input_rebuilds_what_reads_it() {
     let story = [
         "pictures",
         "scene-layers",
+        "scene-sharp",
         "scene-spans",
         "scene-splats",
         "story-plan",
@@ -250,9 +251,15 @@ fn each_input_rebuilds_what_reads_it() {
         "stems",
         "waveforms",
     ];
-    let drawn = ["pictures", "scene-layers", "scene-spans", "scene-splats"];
+    let drawn = [
+        "pictures",
+        "scene-layers",
+        "scene-sharp",
+        "scene-spans",
+        "scene-splats",
+    ];
     let timed = ["edited-timing", "scene-spans", "shine", "word-timing"];
-    let cases: [(&str, &str, &[&str]); 18] = [
+    let cases: [(&str, &str, &[&str]); 19] = [
         // The edits by hand (their words, or only a word's times set by
         // hand): their timing and what reads it; never the story, the text
         // found's timing nor the pictures.
@@ -271,7 +278,13 @@ fn each_input_rebuilds_what_reads_it() {
         (
             "song",
             "seed-key/1",
-            &["pictures", "scene-layers", "scene-spans", "scene-splats"],
+            &[
+                "pictures",
+                "scene-layers",
+                "scene-sharp",
+                "scene-spans",
+                "scene-splats",
+            ],
         ),
         ("model:separator", "weights/1", &separated),
         ("setting:rhythm-recipe", "rhythm-recipe/1", &["analysis"]),
@@ -281,16 +294,29 @@ fn each_input_rebuilds_what_reads_it() {
         (
             "model:image",
             "weights/1",
-            &["pictures", "scene-layers", "scene-spans", "scene-splats"],
+            &[
+                "pictures",
+                "scene-layers",
+                "scene-sharp",
+                "scene-spans",
+                "scene-splats",
+            ],
         ),
         (
             "model:style",
             "weights/1",
-            &["pictures", "scene-layers", "scene-spans", "scene-splats"],
+            &[
+                "pictures",
+                "scene-layers",
+                "scene-sharp",
+                "scene-spans",
+                "scene-splats",
+            ],
         ),
         ("model:depth", "weights/1", &["scene-layers"]),
         ("model:unidepth", "weights/1", &["scene-splats"]),
         ("model:flash3d", "weights/1", &["scene-splats"]),
+        ("model:sharp", "weights/1", &["scene-sharp"]),
         ("setting:karaoke-voice-db", "voice-db/1", &["loudness"]),
     ];
     for (from, view, rebuilt) in cases {
@@ -304,10 +330,17 @@ fn each_input_rebuilds_what_reads_it() {
         (STORY_PLAN, &story[..]),
         (
             PICTURES,
-            &["pictures", "scene-layers", "scene-spans", "scene-splats"][..],
+            &[
+                "pictures",
+                "scene-layers",
+                "scene-sharp",
+                "scene-spans",
+                "scene-splats",
+            ][..],
         ),
         (SCENE_LAYERS, &["scene-layers"][..]),
         (SCENE_SPLATS, &["scene-splats"][..]),
+        (SCENE_SHARP, &["scene-sharp"][..]),
         (LOUDNESS, &["loudness"][..]),
     ] {
         let mut sim = Sim::new();
@@ -321,6 +354,7 @@ fn each_input_rebuilds_what_reads_it() {
     let words = [
         "pictures",
         "scene-layers",
+        "scene-sharp",
         "scene-spans",
         "scene-splats",
         "shine",

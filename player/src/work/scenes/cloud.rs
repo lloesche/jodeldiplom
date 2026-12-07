@@ -3,16 +3,14 @@
 //! ([`super::splats`]), each Gaussian's spread worked out once as the 3D
 //! covariance the GPU projects, its colour as the GPU reads it
 //! ([`colour`]), packed ([`GpuSplat`]); with what the camera needs to know
-//! of the scene: where its middle depth is, how near it comes and how far
-//! past the picture's edges the Gaussians reach.
+//! of the scene: where its middle depth is, how near it comes, how far
+//! past the picture's edges the Gaussians reach and the size they were
+//! made to be drawn at.
 
 use jodel_tensors::half::f32_to_f16;
 
 use super::splats::Splats;
 
-/// The size the Gaussians are made at (the picture's part of their grid):
-/// what they are drawn at, near enough, so none leaves a gap.
-pub const MADE_AT: (u32, u32) = (768, 448);
 /// The share of the surface's Gaussians left out at each side when
 /// measuring how far past the picture they reach: a stray few do not count.
 const STRAY: f32 = 0.002;
@@ -54,6 +52,10 @@ pub struct Cloud {
     pub ring: [f32; 2],
     /// The focal lengths over the picture's width and height.
     pub focal: [f32; 2],
+    /// The size they were made at (the picture's part of their grid, its
+    /// pixels across and down: [`Splats::grid`]): what they are drawn at,
+    /// near enough, so none leaves a gap.
+    pub made_at: [u32; 2],
     /// The surface's middle depth: what the camera turns about.
     pub middle: f32,
     /// How near the surface comes (all but its nearest hundredth).
@@ -66,6 +68,7 @@ impl std::fmt::Debug for Cloud {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Cloud")
             .field("ring", &self.ring)
+            .field("made_at", &self.made_at)
             .field("middle", &self.middle)
             .field("near", &self.near)
             .field("splats", &self.splats.len())
@@ -156,6 +159,7 @@ pub fn cloud(s: &Splats) -> Option<Cloud> {
     Some(Cloud {
         ring,
         focal,
+        made_at: [s.grid.0, s.grid.1],
         middle,
         near,
         splats,
@@ -195,6 +199,7 @@ mod tests {
             picture: "p".into(),
             focal_x: fx,
             focal_y: fy,
+            grid: (80, 50),
             surface: n,
             means,
             opacity: vec![0.5; n],
@@ -210,5 +215,6 @@ mod tests {
         );
         assert_eq!(colour(&s, 0), [1.0, 0.0, 0.2]);
         assert_eq!(c.splats.len(), n);
+        assert_eq!(c.made_at, [80, 50]);
     }
 }

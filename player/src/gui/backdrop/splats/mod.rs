@@ -33,7 +33,7 @@ pub mod sort;
 use std::sync::Arc;
 
 use super::scenes::{camera, Camera, MARGIN, PARALLAX, SWAY_MOST_DEGREES};
-use crate::work::scenes::cloud::{Cloud, MADE_AT};
+use crate::work::scenes::cloud::Cloud;
 
 /// The sway at its fullest either way, radians.
 pub const SWAY: f32 = SWAY_MOST_DEGREES * std::f32::consts::PI / 180.0;
@@ -49,6 +49,10 @@ pub const COVER_ROOM: f32 = 0.02;
 /// The most a scene is zoomed in to keep the frame inside its Gaussians;
 /// past it the scene is drawn as its picture.
 pub const COVER_MOST: f32 = 1.25;
+/// [`COVER_MOST`] for SHARP's Gaussians, research mode's: they stop at the
+/// picture's edge (no ring past it), so the frame is zoomed in further to
+/// keep inside them.
+pub const SHARP_COVER_MOST: f32 = 1.5;
 /// The most the Gaussians' texture is enlarged over the resolution they
 /// were made at.
 pub const SHARPEST: f32 = 2.0;
@@ -179,8 +183,8 @@ pub fn covers(cloud: &Cloud, centre: [f32; 2], extent: [f32; 2], zoom: f32, doll
 }
 
 /// The least zoom in (1 or more, to a hundred thousandth) at which the
-/// camera of `cloud` [`covers`] at `framing`; none past [`COVER_MOST`].
-fn cover(cloud: &Cloud, framing: &Framing, extent: [f32; 2]) -> Option<f32> {
+/// camera of `cloud` [`covers`] at `framing`; none past `most`.
+fn cover(cloud: &Cloud, framing: &Framing, extent: [f32; 2], most: f32) -> Option<f32> {
     let fits = |k: f32| {
         covers(
             cloud,
@@ -193,10 +197,10 @@ fn cover(cloud: &Cloud, framing: &Framing, extent: [f32; 2]) -> Option<f32> {
     if fits(1.0) {
         return Some(1.0);
     }
-    if !fits(COVER_MOST) {
+    if !fits(most) {
         return None;
     }
-    let (mut lo, mut hi) = (1.0, COVER_MOST);
+    let (mut lo, mut hi) = (1.0, most);
     while hi - lo > 1e-5 {
         let mid = 0.5 * (lo + hi);
         if fits(mid) {
@@ -219,12 +223,23 @@ pub fn plan(
     (index, speed): (usize, f32),
     (focus, extent): ([f32; 2], [f32; 2]),
 ) -> Option<Plan> {
+    plan_within(cloud, (index, speed), (focus, extent), COVER_MOST)
+}
+
+/// [`plan`], zoomed in by no more than `limit` (past it: drawn as the
+/// picture).
+pub fn plan_within(
+    cloud: &Arc<Cloud>,
+    (index, speed): (usize, f32),
+    (focus, extent): ([f32; 2], [f32; 2]),
+    limit: f32,
+) -> Option<Plan> {
     let mut most = 1.0f32;
     for step in 0..=20 {
         let e = step as f32 / 20.0;
         // Long after the cut, no beat: the Ken Burns alone.
         let cam = camera((index, e, 60.0), (0.0, 0.0, speed), (focus, extent));
-        most = most.max(cover(cloud, &framing(cloud, &cam), extent)?);
+        most = most.max(cover(cloud, &framing(cloud, &cam), extent, limit)?);
     }
     Some(Plan {
         cloud: Arc::clone(cloud),
@@ -232,13 +247,13 @@ pub fn plan(
     })
 }
 
-/// The texture the Gaussians of `cloud` are drawn into for a `window` of
-/// pixels seeing `extent` of the picture at zoom 1, and its resolution
-/// against theirs: what the window sees at the least zoom ([`MARGIN`]) at
-/// the window's resolution, but no more than [`SHARPEST`] times theirs (and
-/// no less than a quarter of it).
-pub fn texture_size(extent: [f32; 2], window: (u32, u32)) -> ((u32, u32), f32) {
-    let made = [MADE_AT.0 as f32, MADE_AT.1 as f32];
+/// The texture Gaussians made at `made_at` ([`Cloud::made_at`]) are drawn
+/// into for a `window` of pixels seeing `extent` of the picture at zoom 1,
+/// and its resolution against theirs: what the window sees at the least
+/// zoom ([`MARGIN`]) at the window's resolution, but no more than
+/// [`SHARPEST`] times theirs (and no less than a quarter of it).
+pub fn texture_size(extent: [f32; 2], window: (u32, u32), made_at: [u32; 2]) -> ((u32, u32), f32) {
+    let made = made_at.map(|v| v.max(1) as f32);
     let share = [0, 1].map(|i| made[i] * extent[i] / MARGIN);
     let scale = (window.0 as f32 / share[0])
         .min(window.1 as f32 / share[1])
@@ -256,7 +271,7 @@ pub fn shot(plan: &Plan, cam: &Camera, (extent, window): ([f32; 2], (u32, u32)),
     let zoom = framing.zoom * plan.cover;
     let base = cam.base * plan.cover;
     let (rows, eye) = pose(sway_yaw(at), cloud.middle, framing.dolly);
-    let (size, scale) = texture_size(extent, window);
+    let (size, scale) = texture_size(extent, window, cloud.made_at);
     let px = [size.0 as f32, size.1 as f32];
     let mut k = [0.0; 4];
     for i in 0..2 {

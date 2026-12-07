@@ -362,6 +362,7 @@ fn main() {
                 next: Some(index),
                 splats: None,
                 next_cloud: Some(Arc::clone(&s.cloud)),
+                source: first.source,
             };
             let whole = std::mem::size_of::<GpuSplat>();
             let bytes = s.cloud.splats.len() * whole;

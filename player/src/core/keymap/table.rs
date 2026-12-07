@@ -18,6 +18,7 @@ const fn b(context: Context, keys: &'static [Key], op: Op, help: &'static str) -
         help,
         help_keys: None,
         held: false,
+        research: false,
     }
 }
 
@@ -233,6 +234,7 @@ pub const KEYMAP: &[Binding] = &[
     b(KaraokeMode, &[RIGHT], Op::SliderUp, "the voice 1 dB up"),
     b(KaraokeMode, &[SHIFT_LEFT], Op::SliderFineDown, "the voice 1 % of its travel down"),
     b(KaraokeMode, &[SHIFT_RIGHT], Op::SliderFineUp, "the voice 1 % of its travel up"),
+    b(KaraokeMode, &[ch('b')], Op::BackdropSource, "research mode: the scenes drawn from Flash3D's Gaussians, SHARP's, or the picture, in turn").research(),
     // The Mixer tab.
     b(Desk, &[LEFT], Op::DeskPrevStrip, "the strip to the left (player, preview, microphone, master)"),
     b(Desk, &[RIGHT], Op::DeskNextStrip, "the strip to the right"),
