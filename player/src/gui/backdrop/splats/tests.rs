@@ -12,6 +12,7 @@ use super::sort::Sorter;
 use super::*;
 use crate::gui::backdrop::scenes::camera;
 use crate::work::scenes::cloud::{covariance, GpuSplat};
+use crate::work::scenes::clouds::Clouds;
 
 /// A device on the GPU (none: skipped, or failed where `JODEL_REQUIRE_GPU=1`
 /// asks for one).
@@ -496,7 +497,7 @@ fn the_depth_sort_sorts_stably() {
 /// own (1536 × 800, not Flash3D's), no ring past the picture: drawn by the
 /// picture's camera at its grid, every pixel covered in its colour; then a
 /// 1440p window's frames through a scene planned with SHARP's limit
-/// ([`SHARP_COVER_MOST`]), moving and swaying, every pixel of
+/// ([`Maker::cover_most`]), moving and swaying, every pixel of
 /// the texture covered too. The texture follows the cloud's own grid.
 #[test]
 fn a_sharp_sized_cloud_on_its_own_grid_draws_whole() {
@@ -544,9 +545,14 @@ fn a_sharp_sized_cloud_on_its_own_grid_draws_whole() {
         (w as f32, h as f32),
     );
     let extent = [fill[0], fill[1]];
-    let planned = plan_within(&cloud, (0, 1.0), ([0.5; 2], extent), SHARP_COVER_MOST)
-        .expect("covered within SHARP's limit");
-    assert!((1.0..=SHARP_COVER_MOST).contains(&planned.cover));
+    let planned = plan_within(
+        &cloud,
+        (0, 1.0),
+        ([0.5; 2], extent),
+        Maker::Sharp.cover_most(),
+    )
+    .expect("covered within SHARP's limit");
+    assert!((1.0..=Maker::Sharp.cover_most()).contains(&planned.cover));
     for k in [0u32, 7, 13, 20] {
         let cam = camera_at(k, extent);
         let shot = shot(&planned, &cam, (extent, WINDOW), f64::from(k) * 2.0);
@@ -770,7 +776,8 @@ fn the_next_scene_s_gaussians_are_asked_for_or_a_late_one_s() {
         palette: Vec::new(),
     };
     let hashes: Vec<String> = ["a", "b", "c"].map(String::from).into();
-    let story = Arc::new(Story::new(&hashes, (0..3).map(scene).collect()));
+    let story = Story::new(&hashes, (0..3).map(scene).collect());
+    let story = Arc::new(story.with_clouds(Clouds::of(Vec::new())));
     let showing = Showing::new(Arc::clone(&story), None);
     let felt = crate::gui::backdrop::music::Felt::default();
     for (at, wanted) in [
@@ -785,7 +792,11 @@ fn the_next_scene_s_gaussians_are_asked_for_or_a_late_one_s() {
         (59.0, None),
     ] {
         showing.frame(at, &felt, (64, 36), crate::theme::Grade::NONE);
-        assert_eq!(story.clouds.wanted(), wanted, "{at}");
+        assert_eq!(
+            story.clouds(Maker::Flash3d).unwrap().wanted(),
+            wanted,
+            "{at}"
+        );
     }
 }
 /// Research mode's backdrop changed over in the middle of a scene: the
@@ -797,8 +808,6 @@ fn the_next_scene_s_gaussians_are_asked_for_or_a_late_one_s() {
 fn the_backdrop_changes_over_between_its_sources_at_once() {
     use crate::core::karaoke::Backdrop;
     use crate::gui::backdrop::scenes::{Fallback, Showing};
-    use crate::work::scenes::clouds::Clouds;
-    use crate::work::scenes::splats::Maker;
     use crate::work::scenes::{Ready, Story};
     let size = (16u32, 16u32);
     let scene = |k: usize| Ready {
@@ -812,8 +821,13 @@ fn the_backdrop_changes_over_between_its_sources_at_once() {
     };
     let hashes: Vec<String> = ["a", "b"].map(String::from).into();
     let story = Story::new(&hashes, (0..2).map(scene).collect())
-        .with_sharp(Clouds::of_maker(Maker::Sharp, Vec::new()));
+        .with_clouds(Clouds::of(Vec::new()))
+        .with_clouds(Clouds::of_maker(Maker::Sharp, Vec::new()));
     let story = Arc::new(story);
+    let (flash, sharp) = (
+        story.clouds(Maker::Flash3d).expect("Flash3D's"),
+        story.clouds(Maker::Sharp).expect("SHARP's"),
+    );
     let showing = Showing::new(Arc::clone(&story), None);
     let felt = crate::gui::backdrop::music::Felt::default();
     let at = |from, t| {
@@ -821,61 +835,63 @@ fn the_backdrop_changes_over_between_its_sources_at_once() {
             .expect("a scene");
         (f.splats.is_some(), f.source)
     };
+    let (flash3d, sharp_s) = (
+        Backdrop::Gaussians(Maker::Flash3d),
+        Backdrop::Gaussians(Maker::Sharp),
+    );
     // Flash3D's, none read yet: its picture while they are looked for.
-    let (drawn, source) = at(Backdrop::Flash3d, 0.0);
+    let (drawn, source) = at(flash3d, 0.0);
     assert!(!drawn && source.fallback == Some(Fallback::Reading));
-    assert_eq!(source.label(), "Flash3D: reading, picture for now");
-    assert_eq!(
-        (story.clouds.wanted(), story.sharp.wanted()),
-        (Some(0), None)
-    );
-    story.clouds.put(0, Some(Arc::new(scene_like(Vec::new()))));
-    let (drawn, source) = at(Backdrop::Flash3d, 1.0);
+    assert_eq!((flash.wanted(), sharp.wanted()), (Some(0), None));
+    flash.put(0, Some(Arc::new(scene_like(Vec::new()))));
+    let (drawn, source) = at(flash3d, 1.0);
     assert!(drawn && source.fallback.is_none());
-    assert_eq!(
-        (source.label(), source.cover),
-        ("Flash3D".to_owned(), Some(1.0))
-    );
+    assert_eq!((source.asked, source.cover), (flash3d, Some(1.0)));
     // SHARP's asked for: planned again at once, Flash3D's let go.
-    let (drawn, source) = at(Backdrop::Sharp, 2.0);
+    let (drawn, source) = at(sharp_s, 2.0);
     assert!(!drawn && source.fallback == Some(Fallback::Reading));
-    assert_eq!(
-        (story.clouds.wanted(), story.sharp.wanted()),
-        (None, Some(0))
-    );
+    assert_eq!((flash.wanted(), sharp.wanted()), (None, Some(0)));
     // SHARP's have no ring past the picture: zoomed in further to cover.
-    let bare = Cloud {
-        ring: [0.0; 2],
-        made_at: [1536, 1024],
-        ..scene_like(Vec::new())
-    };
-    story.sharp.put(0, Some(Arc::new(bare)));
-    let (drawn, source) = at(Backdrop::Sharp, 2.5);
+    sharp.put(0, Some(Arc::new(bare_cloud())));
+    let (drawn, source) = at(sharp_s, 2.5);
     assert!(drawn && source.fallback.is_none());
     let cover = source.cover.expect("planned");
-    assert!(cover > 1.0, "{cover}");
-    assert!(
-        source.label().starts_with("SHARP (research) (zoomed in ×"),
-        "{}",
-        source.label()
-    );
+    assert!(cover > 1.0 && cover <= Maker::Sharp.cover_most(), "{cover}");
     // The picture: nothing asked for.
     let (drawn, source) = at(Backdrop::Picture, 3.0);
     assert!(!drawn && source.fallback.is_none());
-    assert_eq!(source.label(), "picture");
-    assert_eq!((story.clouds.wanted(), story.sharp.wanted()), (None, None));
-    // SHARP's again, none read within LATE: its picture to its end.
-    let (drawn, _) = at(Backdrop::Sharp, 4.0);
+    assert_eq!((flash.wanted(), sharp.wanted()), (None, None));
+    // SHARP's again, read over again (let go meanwhile): looked for until
+    // the scene ends, not only within LATE, and drawn once they come.
+    let late = crate::gui::backdrop::scenes::LATE;
+    let (drawn, _) = at(sharp_s, 4.0);
     assert!(!drawn);
-    let (drawn, source) = at(
-        Backdrop::Sharp,
-        4.0 + crate::gui::backdrop::scenes::LATE + 0.1,
-    );
+    let (drawn, source) = at(sharp_s, 4.0 + late + 5.0);
+    assert!(!drawn && source.fallback == Some(Fallback::Reading));
+    assert_eq!(sharp.wanted(), Some(0));
+    sharp.put(0, Some(Arc::new(bare_cloud())));
+    let (drawn, source) = at(sharp_s, 4.0 + late + 6.0);
+    assert!(drawn && source.fallback.is_none());
+    // Flash3D's again, read as none kept: said so at once.
+    let (_, source) = at(flash3d, 12.0);
+    assert_eq!(source.fallback, Some(Fallback::Reading));
+    flash.put(0, None);
+    let (drawn, source) = at(flash3d, 12.5);
     assert!(!drawn && source.fallback == Some(Fallback::NoneMade));
-    assert_eq!(
-        source.label(),
-        "SHARP (research): none for this scene, picture"
-    );
+    // The next scene cut to, none read within LATE: read too late.
+    let (_, source) = at(flash3d, 20.0);
+    assert_eq!(source.fallback, Some(Fallback::Reading));
+    let (drawn, source) = at(flash3d, 20.0 + late + 0.1);
+    assert!(!drawn && source.fallback == Some(Fallback::ReadLate));
+}
+
+/// SHARP's kind of cloud: no ring past the picture, on its own grid.
+fn bare_cloud() -> Cloud {
+    Cloud {
+        ring: [0.0; 2],
+        made_at: [1536, 1024],
+        ..scene_like(Vec::new())
+    }
 }
 
 /// Through the whole backdrop, as the window draws it: Gaussians read ahead
@@ -931,7 +947,8 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
         palette: Vec::new(),
     };
     let hashes: Vec<String> = ["a", "b", "c", "d"].map(String::from).into();
-    let story = Arc::new(Story::new(&hashes, (0..4).map(scene).collect()));
+    let story = Story::new(&hashes, (0..4).map(scene).collect());
+    let story = Arc::new(story.with_clouds(Clouds::of(Vec::new())));
     let showing = Showing::new(Arc::clone(&story), None);
     let felt = music::Felt {
         tier: 1.0,
@@ -974,7 +991,11 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
             orange,
             "{at}"
         );
-        assert_eq!(story.clouds.wanted(), wanted, "{at}");
+        assert_eq!(
+            story.clouds(Maker::Flash3d).unwrap().wanted(),
+            wanted,
+            "{at}"
+        );
         let frame = BackdropFrame {
             scene,
             ..base.clone()
@@ -1001,7 +1022,10 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
             }
         }
         if let Some(index) = read {
-            story.clouds.put(index, Some(Arc::clone(&cloud)));
+            story
+                .clouds(Maker::Flash3d)
+                .unwrap()
+                .put(index, Some(Arc::clone(&cloud)));
         }
     }
 }

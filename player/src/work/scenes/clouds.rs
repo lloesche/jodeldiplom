@@ -139,12 +139,16 @@ impl Clouds {
         (*i == index).then(|| cloud.clone()).flatten()
     }
 
-    /// Whether scene `index`'s Gaussians are read: some (true), none kept
-    /// (false); none while not read yet or not asked for.
-    pub fn known(&self, index: usize) -> Option<bool> {
+    /// Whether scene `index`'s Gaussians were looked for and none are kept
+    /// (not while they are still being read).
+    pub fn none_kept(&self, index: usize) -> bool {
         let state = self.shared.state();
-        let (i, cloud) = state.read.as_ref()?;
-        (*i == index).then_some(cloud.is_some())
+        matches!(state.read, Some((i, None)) if i == index)
+    }
+
+    /// Whose Gaussians they are.
+    pub fn maker(&self) -> Maker {
+        self.maker
     }
 
     /// The scene asked for (for the tests).

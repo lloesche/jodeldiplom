@@ -45,7 +45,7 @@ use jodeldiplom::gui::present::Offscreen;
 use jodeldiplom::store::song::{Songs, SCENES};
 use jodeldiplom::theme::Theme;
 use jodeldiplom::work::scenes::cloud::{cloud as make_cloud, GpuSplat};
-use jodeldiplom::work::scenes::splats::splats_kept;
+use jodeldiplom::work::scenes::splats::{splats_kept, Maker};
 use jodeldiplom::work::scenes::{picture_hash, prepare, SceneStore, Scenes};
 
 /// How long the scene's Gaussians may take to be read.
@@ -292,11 +292,14 @@ fn main() {
         _ => None,
     };
     let mut cloud = None;
+    let flash = story
+        .clouds(Maker::Flash3d)
+        .expect("Flash3D's, always read");
     if why.is_none() {
-        story.clouds.want(Some(index));
+        flash.want(Some(index));
         let asked = Instant::now();
         while cloud.is_none() && asked.elapsed() < READ_WAIT {
-            cloud = story.clouds.get(index);
+            cloud = flash.get(index);
             std::thread::sleep(Duration::from_millis(20));
         }
         if cloud.is_none() {

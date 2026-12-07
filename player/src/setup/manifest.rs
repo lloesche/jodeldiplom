@@ -293,9 +293,15 @@ pub fn manifest_for(gpu: bool) -> Vec<Need> {
 pub fn manifest_with(gpu: bool, research: bool) -> Vec<Need> {
     let mut needs = player_needs(gpu);
     if gpu && research {
-        needs.push(research_need());
+        needs.extend(research_needs());
     }
     needs
+}
+
+/// Research mode's models alone ([`manifest_with`] adds them in research
+/// mode): what of them is cut off is kept with it off too.
+pub fn research_needs() -> Vec<Need> {
+    vec![research_need()]
 }
 
 /// Research mode's model: Apple's SHARP, research use only.

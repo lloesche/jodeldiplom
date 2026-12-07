@@ -404,8 +404,7 @@ pub static PIECES: [Piece; 15] = [
         committed: true,
         about: "each picture as 3D Gaussians",
     },
-    // Research mode's alone: its files end `.sharp.splats`, never Flash3D's
-    // (the sweep gives a name to the set of the longest ending it has).
+    // Research mode's alone (made, shown and swept only in it: [in_use]).
     Piece {
         id: SCENE_SHARP,
         format: Format::of(cache::SCENE_SPLATS),
@@ -420,7 +419,7 @@ pub static PIECES: [Piece; 15] = [
         ],
         outputs: Outputs::Set {
             dir: "scenes",
-            ext: "sharp.splats",
+            ext: "sharp",
         },
         kind: Kind::Derived(Cost::Gpu),
         sides: &[],

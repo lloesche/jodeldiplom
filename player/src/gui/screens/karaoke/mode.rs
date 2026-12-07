@@ -25,6 +25,7 @@ use crate::core::karaoke::{self, controls};
 use crate::core::keymap::Op;
 use crate::core::sliders::Slider;
 use crate::core::{Action, State};
+use crate::gui::backdrop::scenes::{Fallback, Source};
 use crate::gui::look::{self, size, space};
 use crate::gui::pointer::{Grab, WheelOn};
 use crate::gui::stage_view::StageView;
@@ -94,7 +95,7 @@ pub fn view<'a>(state: &'a State, stage: &StageView) -> Element<'a, Message> {
 fn source<'a>(stage: &StageView) -> Element<'a, Message> {
     let said = stage
         .scene_source()
-        .map_or_else(|| "no story scenes".to_owned(), |s| s.label());
+        .map_or_else(|| "no story scenes".to_owned(), |s| said(&s));
     container(text(said).size(size::CAPTION).color(look::dim_ink()))
         .padding(Padding::from([space::M, space::XL]))
         .width(Fill)
@@ -102,6 +103,18 @@ fn source<'a>(stage: &StageView) -> Element<'a, Message> {
         .boxed()
 }
 
+/// How the corner says what the scenes are drawn from (`source`).
+fn said(source: &Source) -> String {
+    let asked = source.asked.label();
+    match (source.fallback, source.cover) {
+        (Some(Fallback::Reading), _) => format!("{asked}: reading, picture for now"),
+        (Some(Fallback::NoneMade), _) => format!("{asked}: none for this scene, picture"),
+        (Some(Fallback::ReadLate), _) => format!("{asked}: read too late, picture"),
+        (Some(Fallback::NoCover), _) => format!("{asked}: does not cover the frame, picture"),
+        (None, Some(cover)) if cover > 1.0 => format!("{asked} (zoomed in ×{cover:.2})"),
+        (None, _) => asked.to_owned(),
+    }
+}
 /// The controls' bar, `shown` of the way in (0 to 1): a band of felt
 /// under its controls (the room over it, where the pointer brings it in,
 /// clear).
@@ -255,4 +268,41 @@ fn hint<'a>(shown: f32) -> Element<'a, Message> {
         .width(Fill)
         .align_x(Alignment::Center)
         .boxed()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::karaoke::Backdrop;
+    use crate::work::scenes::splats::Maker;
+
+    /// The corner says what was asked for and why it is the picture.
+    #[test]
+    fn the_corner_says_the_source_and_why_it_falls_back() {
+        let sharp = Backdrop::Gaussians(Maker::Sharp);
+        let said_of = |asked, fallback, cover| {
+            said(&Source {
+                asked,
+                fallback,
+                cover,
+            })
+        };
+        assert_eq!(said_of(Backdrop::Picture, None, None), "picture");
+        assert_eq!(
+            said_of(Backdrop::default(), Some(Fallback::Reading), None),
+            "Flash3D: reading, picture for now"
+        );
+        assert_eq!(
+            said_of(sharp, Some(Fallback::ReadLate), None),
+            "SHARP (research): read too late, picture"
+        );
+        assert_eq!(
+            said_of(sharp, Some(Fallback::NoneMade), None),
+            "SHARP (research): none for this scene, picture"
+        );
+        assert_eq!(
+            said_of(sharp, None, Some(1.25)),
+            "SHARP (research) (zoomed in ×1.25)"
+        );
+    }
 }

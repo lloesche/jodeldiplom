@@ -30,8 +30,9 @@
 //!    ([`OnDrawn`]);
 //! 5. in research mode ([`crate::research`]) only, then every song's
 //!    scenes made into SHARP's Gaussians too ([`Stage::SceneSharp`],
-//!    [`scenes::sharp::make_sharp`]): quietly, the story already made, the
-//!    song playing's story told of them.
+//!    [`scenes::sharp::make_sharp`]) in a round that leaves no song to
+//!    plan (the queue settled): quietly, the story already made, the song
+//!    playing's story told of them.
 //!
 //! The turns of a model follow each other, so it stays loaded through
 //! them, and on a small card no model is loaded twice in a round. A song
@@ -386,7 +387,8 @@ impl Models for GpuModels {
     }
 
     fn sharp(&self, scenes: &Scenes, still: &dyn Fn() -> bool) -> Result<TakenApart, String> {
-        match self.sharp.as_ref().filter(|s| s.usable()) {
+        // Only asked where it makes them ([`Models::makes_sharp`]).
+        match self.sharp.as_ref() {
             Some(net) => scenes::sharp::make_sharp(scenes, net, still),
             None => Ok(TakenApart::All(Vec::new())),
         }
@@ -501,6 +503,12 @@ impl Tried {
     fn finish(&mut self, song: &StorySong) {
         self.failed.remove(&song.path);
         self.finished.insert(song.path.clone(), song.lyrics);
+    }
+
+    /// `song`, finished, looked at again in the next round (its SHARP
+    /// Gaussians left for a round that settles the queue).
+    fn look_again(&mut self, song: &StorySong) {
+        self.finished.remove(&song.path);
     }
 
     /// `song` left without its story now at `now`: how long it is left
@@ -685,7 +693,16 @@ pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
     });
     let stands = step(stands, ask, |song, stand| draw(ask, tried, song, stand));
     let stands = step(stands, ask, |song, stand| cut(ask, tried, song, stand));
-    step(stands, ask, |song, stand| sharp(ask, song, stand));
+    // SHARP (some 7 GB) only once the queue settles: not loaded again each
+    // round while songs are still being planned; their songs looked at
+    // again in the next round (found owed then).
+    if left {
+        for (song, _) in &stands {
+            tried.look_again(song);
+        }
+    } else {
+        step(stands, ask, |song, stand| sharp(ask, song, stand));
+    }
     if left {
         return Next::Round;
     }

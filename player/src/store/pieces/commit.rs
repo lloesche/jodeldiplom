@@ -445,20 +445,7 @@ pub fn sweep(song: &Path, pieces: &[Piece], older_than: Duration) -> usize {
                 .collect(),
             Outputs::Set { dir, ext } => {
                 let suffix = format!(".{ext}");
-                // A name of a set of a longer ending in the same folder
-                // (`.sharp.splats` beside `.splats`) is that set's alone.
-                let longer: Vec<String> = (super::registry::PIECES.iter())
-                    .filter_map(|p| match p.outputs {
-                        Outputs::Set { dir: d, ext: e } if d == dir && e.ends_with(&suffix) => {
-                            Some(format!(".{e}"))
-                        }
-                        _ => None,
-                    })
-                    .collect();
-                let ours = move |n: &str| {
-                    n.ends_with(&suffix) && !longer.iter().any(|l| n.ends_with(l.as_str()))
-                };
-                vec![(dir, Box::new(ours) as Names)]
+                vec![(dir, Box::new(move |n: &str| n.ends_with(&suffix)))]
             }
         };
         let set = matches!(piece.outputs, Outputs::Set { .. });
@@ -767,30 +754,21 @@ mod tests {
         assert!(bare.join("story.txt").is_file());
     }
 
-    /// Flash3D's Gaussians' set (`.splats`) never sweeps SHARP's
-    /// (`.sharp.splats`, research mode's): a name is the set's of the
-    /// longest ending it has. Research mode off, its piece is not among
-    /// those swept (its manifest never looked for).
+    /// Research mode's Gaussians (SHARP's, `.sharp`) beside Flash3D's
+    /// (`.splats`): each set swept by its own manifest; research mode off,
+    /// its piece is not among those swept, and not one of its files goes.
     #[test]
-    fn a_set_of_a_longer_ending_keeps_its_own_files() {
+    fn research_mode_s_set_is_swept_only_in_research_mode() {
         use super::super::registry::{in_use_with, piece, SCENE_SHARP, SCENE_SPLATS};
         let dir = jodel_testkit::TempDir::new("pieces-sweep-sharp");
         let song = dir.to_path_buf();
         let scenes = song.join("scenes");
-        let names = [
-            "00.splats",
-            "00.sharp.splats",
-            "01.splats",
-            "01.sharp.splats",
-        ];
+        let names = ["00.splats", "00.sharp", "01.splats", "01.sharp"];
         for name in names {
             durable::write_atomic(&scenes.join(name), b"x").unwrap();
         }
         // Each set's manifest names its first picture's file alone.
-        for (id, name) in [
-            (SCENE_SPLATS, "00.splats"),
-            (SCENE_SHARP, "00.sharp.splats"),
-        ] {
+        for (id, name) in [(SCENE_SPLATS, "00.splats"), (SCENE_SHARP, "00.sharp")] {
             let set = piece(id);
             let named = OutputStamp {
                 name: format!("scenes/{name}"),
@@ -809,12 +787,12 @@ mod tests {
         assert_eq!(in_use_with(true).len(), PIECES.len());
         assert_eq!(sweep(&song, &off, Duration::ZERO), 1);
         assert!(!scenes.join("01.splats").exists());
-        for kept in ["00.splats", "00.sharp.splats", "01.sharp.splats"] {
+        for kept in ["00.splats", "00.sharp", "01.sharp"] {
             assert!(scenes.join(kept).is_file(), "{kept}");
         }
         // On: SHARP's own leftover goes, by its own manifest.
         assert_eq!(sweep(&song, &PIECES, Duration::ZERO), 1);
-        assert!(!scenes.join("01.sharp.splats").exists());
-        assert!(scenes.join("00.splats").is_file() && scenes.join("00.sharp.splats").is_file());
+        assert!(!scenes.join("01.sharp").exists());
+        assert!(scenes.join("00.splats").is_file() && scenes.join("00.sharp").is_file());
     }
 }

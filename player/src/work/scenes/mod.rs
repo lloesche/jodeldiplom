@@ -34,13 +34,12 @@ use std::sync::Arc;
 use image::RgbImage;
 
 use self::clouds::Clouds;
+use self::splats::Maker;
 
 pub use describe::{Scene, Scenes, FILE};
 pub(crate) use faces::WEIGHTS as FACES_WEIGHTS;
 pub use faces::{Face, FaceNet};
-pub use job::{
-    prepare, splats_owed, take_apart, taken_apart, SceneNets, SplatNets, TakenApart, Took,
-};
+pub use job::{owed, prepare, take_apart, taken_apart, SceneNets, SplatNets, TakenApart, Took};
 pub use models::{
     GpuNets, GpuSplats, SceneModels, SplatModels, DEPTH_BYTES, DEPTH_FILE, DEPTH_SHA256, DEPTH_URL,
     FLASH3D_BYTES, FLASH3D_FILE, FLASH3D_SHA256, FLASH3D_URL, UNIDEPTH_BYTES, UNIDEPTH_FILE,
@@ -157,11 +156,9 @@ pub struct Story {
     pub id: u64,
     /// The scenes.
     pub scenes: Vec<Ready>,
-    /// Their Gaussians (none for a story made without: [`Story::new`]).
-    pub clouds: Arc<Clouds>,
-    /// Their SHARP Gaussians, in research mode only ([`crate::research`]);
-    /// none otherwise.
-    pub sharp: Arc<Clouds>,
+    /// Their Gaussians, each maker's in use ([`Maker::in_use`]; none for a
+    /// story made without: [`Story::new`]).
+    clouds: Vec<Arc<Clouds>>,
 }
 
 impl Story {
@@ -174,24 +171,22 @@ impl Story {
         Story {
             id: jodel_dsp::fnv1a(which.as_bytes()),
             scenes,
-            clouds: Arc::default(),
-            sharp: Arc::default(),
+            clouds: Vec::new(),
         }
     }
 
-    /// It with its scenes' Gaussians read from `clouds`.
-    pub fn with_clouds(self, clouds: Clouds) -> Story {
-        Story {
-            clouds: Arc::new(clouds),
-            ..self
-        }
+    /// It with its scenes' Gaussians read from `clouds` (in place of
+    /// those of the same maker).
+    pub fn with_clouds(mut self, clouds: Clouds) -> Story {
+        self.clouds.retain(|c| c.maker() != clouds.maker());
+        self.clouds.push(Arc::new(clouds));
+        self
     }
 
-    /// It with its scenes' SHARP Gaussians read from `sharp`.
-    pub fn with_sharp(self, sharp: Clouds) -> Story {
-        Story {
-            sharp: Arc::new(sharp),
-            ..self
-        }
+    /// Its scenes' Gaussians made by `maker` (none: not read for it).
+    pub fn clouds(&self, maker: Maker) -> Option<&Clouds> {
+        (self.clouds.iter())
+            .find(|c| c.maker() == maker)
+            .map(|c| &**c)
     }
 }

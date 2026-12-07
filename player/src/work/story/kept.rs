@@ -25,10 +25,11 @@ use crate::core::story::{same, Song};
 use crate::store::cache::{self, STORY_PLAN as SCHEMA};
 use crate::store::mover;
 use crate::store::pieces::registry::{
-    LYRICS_TEXT, PICTURES, SCENE_LAYERS, SCENE_SHARP, SCENE_SPANS, SCENE_SPLATS, STORY_PLAN,
+    LYRICS_TEXT, PICTURES, SCENE_LAYERS, SCENE_SPANS, SCENE_SPLATS, STORY_PLAN,
 };
 use crate::store::pieces::views::{lines, SongWorld, SUNG_LINES};
 use crate::store::pieces::{self, check, commit, view, Digest, Manifest, Source, State, Why};
+use crate::work::scenes::splats::Maker;
 
 use super::Kept;
 
@@ -324,11 +325,16 @@ pub fn keep(folder: &Path, song: &Song, kept: &Kept, adopted: Option<&str>) -> i
 /// The story of the song's folder `folder` forgotten: its plan, and its
 /// pictures, their parts, their Gaussians and their description (the pictures' seeds stay).
 pub fn purge(folder: &Path) -> io::Result<()> {
-    // Downstream first: no manifest is left naming what is gone (research
-    // mode's only in research mode: never looked for otherwise; its files
-    // end in `.splats` and go below either way).
-    let research = crate::research::on().then_some(SCENE_SHARP);
-    for id in research.into_iter().chain([
+    purge_with(folder, crate::research::on())
+}
+
+/// [`purge`], in research mode (`research`) or not: research mode's
+/// Gaussians (SHARP's, their files and their manifest together) go only
+/// in research mode; never touched otherwise.
+pub fn purge_with(folder: &Path, research: bool) -> io::Result<()> {
+    // Downstream first: no manifest is left naming what is gone.
+    let research_piece = research.then_some(Maker::Sharp.piece());
+    for id in research_piece.into_iter().chain([
         SCENE_SPLATS,
         SCENE_LAYERS,
         SCENE_SPANS,
@@ -339,10 +345,12 @@ pub fn purge(folder: &Path) -> io::Result<()> {
     }
     let _ = mover::remove(&folder.join(crate::store::song::STORY));
     let scenes = folder.join(crate::store::song::SCENES);
+    let research_ending = format!(".{}", crate::work::scenes::sharp::EXTENSION);
     for name in mover::names(&scenes) {
         let drawn = [".png", ".parts", ".splats"]
             .iter()
-            .any(|x| name.ends_with(x));
+            .any(|x| name.ends_with(x))
+            || (research && name.ends_with(&research_ending));
         if drawn || name == crate::work::scenes::FILE {
             let _ = mover::remove(&scenes.join(name));
         }

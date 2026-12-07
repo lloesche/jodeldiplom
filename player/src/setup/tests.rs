@@ -1242,7 +1242,12 @@ fn downloads_cut_off_that_no_model_needs_are_removed() {
         store.join("story").join("painter").join("w.bin.partial"),
     ];
     let wanted = store.join("asr.bin.download").join("a.partial");
-    for file in unneeded.iter().chain([&wanted]) {
+    // Research mode's, cut off while it was on, stays with it off.
+    let research = durable::Resumable::part_of(&store.join(crate::work::scenes::sharp::SHARP_FILE));
+    assert!(!manifest
+        .iter()
+        .any(|n| n.file == crate::work::scenes::sharp::SHARP_FILE));
+    for file in unneeded.iter().chain([&wanted, &research]) {
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(file, b"cut off").unwrap();
     }
@@ -1252,6 +1257,7 @@ fn downloads_cut_off_that_no_model_needs_are_removed() {
         assert!(!file.exists(), "{}", file.display());
     }
     assert!(wanted.exists(), "a model's own is gone on from later");
+    assert!(research.exists(), "research mode's is kept with it off");
     assert!(dir.join("store/speech.bin").is_file());
 }
 

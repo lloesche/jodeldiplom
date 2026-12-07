@@ -64,7 +64,7 @@ Work agreed on but not started, roughly in the order it was raised.
   scenes whether its edges look darker than its own renderer's, and keep
   linear colours if they do.
 - **Research mode: SHARP's cover.** It has no ring past the picture, so a
-  scene is zoomed in up to `SHARP_COVER_MOST` (1.5) to keep the sway
+  scene is zoomed in up to `Maker::cover_most` (1.5) to keep the sway
   inside it; the corner label says the zoom. See how often a scene falls
   back to its picture, and whether a ring (the picture's edge repeated, as
   Flash3D's input has) helps.

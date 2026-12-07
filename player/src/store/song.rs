@@ -990,6 +990,10 @@ mod tests {
             "scenes/scenes.txt",
             "scenes/scenes.0123456789abcdef.txt",
             "scenes/scene-01.parts",
+            "scenes/scene-01.splats",
+            // Research mode's, on or off: its files and manifest together.
+            "scenes/scene-01.sharp",
+            "pieces/scene-sharp.txt",
         ];
         let kept = [
             LYRIC_EDITS,

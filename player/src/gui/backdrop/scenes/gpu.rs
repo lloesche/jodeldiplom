@@ -398,3 +398,39 @@ impl Drawn {
         self.splats.is_some()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A scene drawn from its Gaussians whose next planned ones the device
+    /// refused (none held, nothing sent) is drawn as its picture, never from
+    /// Gaussians that are not there; those sent and ready again draw.
+    #[test]
+    fn gaussians_the_device_refused_after_others_draw_the_picture() {
+        let got = jodel_testkit::gpu::gpu();
+        assert!(
+            got.is_some() || std::env::var_os("JODEL_REQUIRE_GPU").is_none_or(|v| v != "1"),
+            "no GPU, and JODEL_REQUIRE_GPU=1 asks for one"
+        );
+        let Some((device, _queue)) = got else {
+            return;
+        };
+        let story = Story::new(&[], Vec::new());
+        let mut held = Held::new(&device, &story, 0);
+        let cloud = Arc::new(Cloud {
+            ring: [0.0; 2],
+            focal: [1.0; 2],
+            middle: 1.0,
+            near: 1.0,
+            made_at: [4, 4],
+            splats: Vec::new(),
+        });
+        // Drawn from the Gaussians before; the next refused: none held.
+        held.from_gaussians = true;
+        held.splats = None;
+        held.refused = Some(Arc::clone(&cloud));
+        assert!(!held.drawn_from_gaussians(Some(&cloud)));
+        assert!(!held.drawn_from_gaussians(None));
+    }
+}

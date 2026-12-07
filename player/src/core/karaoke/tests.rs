@@ -47,10 +47,11 @@ fn the_title_fades_before_the_count_and_the_music_waits_for_it() {
 #[test]
 fn the_backdrop_key_cycles_its_sources_and_is_research_mode_s_alone() {
     use crate::core::keymap::{help_sections, lookup, palette_entries, Key, KEYMAP};
+    use crate::work::scenes::splats::Maker;
     let mut state = State::new("/m".into(), crate::config::Config::default());
     state.gpu = crate::core::Gpu::Present("a GPU".into());
     state.screen = Screen::Karaoke;
-    assert_eq!(state.karaoke.backdrop, Backdrop::Flash3d);
+    assert_eq!(state.karaoke.backdrop, Backdrop::Gaussians(Maker::Flash3d));
     let mut seen = Vec::new();
     for _ in 0..3 {
         assert!(apply_mode(&mut state, Op::BackdropSource, &mut Vec::new()));
@@ -58,7 +59,11 @@ fn the_backdrop_key_cycles_its_sources_and_is_research_mode_s_alone() {
     }
     assert_eq!(
         seen,
-        [Backdrop::Sharp, Backdrop::Picture, Backdrop::Flash3d]
+        [
+            Backdrop::Gaussians(Maker::Sharp),
+            Backdrop::Picture,
+            Backdrop::Gaussians(Maker::Flash3d)
+        ]
     );
     let labels: Vec<_> = seen.iter().map(|b| b.label()).collect();
     assert_eq!(labels, ["SHARP (research)", "picture", "Flash3D"]);

@@ -3,6 +3,7 @@
 //! icons show it ([`said_of`]).
 
 use super::*;
+use crate::work::scenes::splats::Maker;
 use crate::work::story::kept::Judged;
 
 /// Where `song`'s story stands, looking at what is kept in the places
@@ -38,9 +39,9 @@ pub(super) fn stands_of(song: &StorySong, ask: &Ask) -> Result<Stands, StoryFact
     let scenes = drawing.scenes().map_err(StoryFact::NotNow)?;
     // Made once its parts are kept; its Gaussians owed alone made after,
     // where they are made now (nothing drawn or taken apart again for them).
-    let splats = || ask.models.makes_splats() && scenes::splats_owed(&scenes) == Ok(true);
+    let splats = || ask.models.makes_splats() && scenes::owed(Maker::Flash3d, &scenes) == Ok(true);
     // Research mode's SHARP Gaussians the same way, after Flash3D's.
-    let sharp = || ask.models.makes_sharp() && scenes::sharp::sharp_owed(&scenes) == Ok(true);
+    let sharp = || ask.models.makes_sharp() && scenes::owed(Maker::Sharp, &scenes) == Ok(true);
     match scenes::taken_apart(&scenes, &places.scenes) {
         Ok(true) if splats() => Ok(Stands::Splats(scenes)),
         Ok(true) if sharp() => Ok(Stands::Sharp(scenes)),

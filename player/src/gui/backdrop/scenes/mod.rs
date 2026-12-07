@@ -46,6 +46,7 @@ use crate::theme::Grade;
 use crate::work::picture::Swatch;
 use crate::work::scenes::cloud::Cloud;
 use crate::work::scenes::clouds::Clouds;
+use crate::work::scenes::splats::Maker;
 use crate::work::scenes::Story;
 
 /// How much larger than the window the picture is at the least: room for
@@ -200,24 +201,12 @@ pub struct Source {
 pub enum Fallback {
     /// They are still being read (a scene started or sought into).
     Reading,
-    /// None were read for it: none made (yet), or read too late.
+    /// None are kept for it (none made yet).
     NoneMade,
+    /// They were not read while it was looked for them.
+    ReadLate,
     /// They do not cover the frame within the zoom allowed.
     NoCover,
-}
-
-impl Source {
-    /// How the corner of the screen says it (research mode).
-    pub fn label(&self) -> String {
-        let asked = self.asked.label();
-        match (self.fallback, self.cover) {
-            (Some(Fallback::Reading), _) => format!("{asked}: reading, picture for now"),
-            (Some(Fallback::NoneMade), _) => format!("{asked}: none for this scene, picture"),
-            (Some(Fallback::NoCover), _) => format!("{asked}: does not cover the frame, picture"),
-            (None, Some(cover)) if cover > 1.0 => format!("{asked} (zoomed in ×{cover:.2})"),
-            (None, _) => asked.to_owned(),
-        }
-    }
 }
 
 impl SceneFrame {
@@ -362,22 +351,19 @@ impl Showing {
         window: (u32, u32),
         grade: Grade,
     ) -> Option<SceneFrame> {
-        self.frame_from(Backdrop::Flash3d, at, felt, (window, grade))
+        self.frame_from(Backdrop::default(), at, felt, (window, grade))
     }
 
-    /// The story's Gaussians made by `from`'s model (none: the picture).
+    /// The story's Gaussians made by `from`'s model (none: the picture, or
+    /// none read for it).
     fn clouds(&self, from: Backdrop) -> Option<&Clouds> {
-        match from {
-            Backdrop::Flash3d => Some(&self.story.clouds),
-            Backdrop::Sharp => Some(&self.story.sharp),
-            Backdrop::Picture => None,
-        }
+        self.story.clouds(from.maker()?)
     }
 
     /// [`Showing::frame`], its scenes drawn `from` the Gaussians asked for,
     /// or as their pictures. A change of it plans the scene showing again at
-    /// once, its Gaussians looked for within [`LATE`] as after a seek; those
-    /// not asked for are let go.
+    /// once, its Gaussians looked for until it ends; those not asked for are
+    /// let go.
     pub fn frame_from(
         &self,
         from: Backdrop,
@@ -419,7 +405,7 @@ impl Showing {
         // over): the picture under them read as they frame it, the window
         // showing their texture enlarged by the beat. The scene showing's
         // are asked for while it looks for them, else the next scene's.
-        let (plan, looking, source) = self.plan((index, from), extent, at);
+        let (plan, looking, source) = self.plan((index, from), (extent, shown.end), at);
         let splats = plan.map(|plan| {
             let shot = super::splats::shot(&plan, &cam, (extent, window), at);
             SplatFrame {
@@ -435,12 +421,9 @@ impl Showing {
         let ahead = (index + 1 < self.shown.len())
             .then_some(index + 1)
             .filter(|&n| self.shown[n].start - at <= super::splats::CLOUD_AHEAD);
-        // Those not asked for let go (SHARP's are research mode's alone).
-        for other in [Backdrop::Flash3d, Backdrop::Sharp]
-            .into_iter()
-            .filter(|&b| b != from)
-        {
-            if let Some(clouds) = self.clouds(other) {
+        // Those not asked for let go.
+        for other in Maker::ALL.into_iter().filter(|&m| Some(m) != from.maker()) {
+            if let Some(clouds) = self.story.clouds(other) {
                 clouds.want(None);
             }
         }
@@ -465,27 +448,33 @@ impl Showing {
     /// extent changes); where none were (a start or a seek into it), those
     /// read within [`LATE`] of it (`at`: seconds into the song); and what it
     /// is drawn from. Asked to be drawn `from` other Gaussians than it was
-    /// (or as its picture), planned anew as if just cut to.
+    /// (or as its picture), planned anew, those looked for until it ends
+    /// (`end`): read over again, they take longer than [`LATE`].
     fn plan(
         &self,
         (index, from): (usize, Backdrop),
-        extent: [f32; 2],
+        (extent, end): ([f32; 2], f64),
         at: f64,
     ) -> (Option<super::splats::Plan>, bool, Source) {
         let clouds = self.clouds(from);
         let get = || clouds.and_then(|c| c.get(index));
+        // None kept: read as none, or none read for the story at all.
+        let none_kept = || clouds.is_none_or(|c| c.none_kept(index));
         let mut planned = self.planned.lock().unwrap_or_else(|e| e.into_inner());
-        let (cloud, looking) = match planned
-            .take()
-            .filter(|p| p.index == index && p.from == from)
-        {
+        let before = planned.take();
+        let switched = before.as_ref().is_some_and(|p| p.index == index);
+        let (cloud, looking) = match before.filter(|p| p.index == index && p.from == from) {
             Some(p) => {
                 let looking = p.looking.filter(|&until| p.cloud.is_none() && at < until);
                 let late = looking.and_then(|_| get());
                 if late.is_none() && p.extent == extent && p.looking.is_some() == looking.is_some()
                 {
                     let kept = planned.insert(p);
-                    return (kept.plan.clone(), kept.looking.is_some(), kept.source());
+                    return (
+                        kept.plan.clone(),
+                        kept.looking.is_some(),
+                        kept.source(none_kept()),
+                    );
                 }
                 match late {
                     Some(cloud) => (Some(cloud), None),
@@ -494,18 +483,18 @@ impl Showing {
             }
             None => {
                 let cloud = get();
-                let looking = (clouds.is_some() && cloud.is_none()).then_some(at + LATE);
+                let until = if switched { end } else { at + LATE };
+                let looking = (clouds.is_some() && cloud.is_none()).then_some(until);
                 (cloud, looking)
             }
         };
         let scene = &self.story.scenes[index];
-        let most = match from {
-            Backdrop::Sharp => super::splats::SHARP_COVER_MOST,
-            Backdrop::Flash3d | Backdrop::Picture => super::splats::COVER_MOST,
-        };
-        let plan = (cloud.as_ref()).and_then(|cloud| {
-            super::splats::plan_within(cloud, (index, self.speed), (scene.focus, extent), most)
-        });
+        let plan = (cloud.as_ref())
+            .zip(from.maker())
+            .and_then(|(cloud, maker)| {
+                let framing = (scene.focus, extent);
+                super::splats::plan_within(cloud, (index, self.speed), framing, maker.cover_most())
+            });
         let p = planned.insert(Planned {
             index,
             from,
@@ -514,19 +503,21 @@ impl Showing {
             plan,
             looking,
         });
-        (p.plan.clone(), p.looking.is_some(), p.source())
+        (p.plan.clone(), p.looking.is_some(), p.source(none_kept()))
     }
 }
 
 impl Planned {
-    /// What it is drawn from, and why as its picture where it is.
-    fn source(&self) -> Source {
+    /// What it is drawn from, and why as its picture where it is (`none`:
+    /// its Gaussians were read as none kept).
+    fn source(&self, none: bool) -> Source {
         let fallback = match (&self.cloud, &self.plan) {
             _ if self.from == Backdrop::Picture => None,
             (_, Some(_)) => None,
             (Some(_), None) => Some(Fallback::NoCover),
+            (None, _) if none => Some(Fallback::NoneMade),
             (None, _) if self.looking.is_some() => Some(Fallback::Reading),
-            (None, _) => Some(Fallback::NoneMade),
+            (None, _) => Some(Fallback::ReadLate),
         };
         Source {
             asked: self.from,

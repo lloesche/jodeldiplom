@@ -28,6 +28,8 @@ use jodel_gpu::vision::splat::{Shot, PAD, SIZE};
 use jodel_tensors::half::{f16_to_f32, f32_to_f16};
 
 use crate::store::cache;
+use crate::store::pieces::registry::{SCENE_SHARP, SCENE_SPLATS};
+use crate::store::pieces::PieceId;
 
 /// What makes the Gaussians: when it changes, they are made again.
 pub const VERSION: &str = "unidepth-v1-vitl14 flash3d-re10k-v2 splats-1";
@@ -47,11 +49,49 @@ pub const FLASH3D_GRID: (u32, u32) = (SIZE.0 as u32, SIZE.1 as u32);
 pub enum Maker {
     /// UniDepth v1 and Flash3D: `<picture>.splats`.
     Flash3d,
-    /// SHARP, in research mode only: `<picture>.sharp.splats`.
+    /// SHARP, in research mode only: `<picture>.sharp`.
     Sharp,
 }
 
 impl Maker {
+    /// Every maker, Flash3D's first.
+    pub const ALL: [Maker; 2] = [Maker::Flash3d, Maker::Sharp];
+
+    /// The makers whose Gaussians are made and shown: Flash3D's, and SHARP's
+    /// in research mode ([`crate::research`]).
+    pub fn in_use() -> &'static [Maker] {
+        match crate::research::on() {
+            true => &Maker::ALL,
+            false => &Maker::ALL[..1],
+        }
+    }
+
+    /// The song's piece its Gaussians are committed as.
+    pub fn piece(self) -> PieceId {
+        match self {
+            Maker::Flash3d => SCENE_SPLATS,
+            Maker::Sharp => SCENE_SHARP,
+        }
+    }
+
+    /// How it is named on screen and in the trace.
+    pub fn label(self) -> &'static str {
+        match self {
+            Maker::Flash3d => "Flash3D",
+            Maker::Sharp => "SHARP (research)",
+        }
+    }
+
+    /// The most the backdrop zooms its Gaussians in to cover the frame
+    /// (more: drawn as the picture). Flash3D's have a ring past the
+    /// picture's edge; SHARP's stop at it, so the sway needs more.
+    pub const fn cover_most(self) -> f32 {
+        match self {
+            Maker::Flash3d => 1.25,
+            Maker::Sharp => 1.5,
+        }
+    }
+
     /// Its Gaussians' file of the picture `picture`: beside it.
     pub fn file(self, picture: &Path) -> PathBuf {
         match self {
@@ -115,7 +155,7 @@ impl Maker {
         if file.read_exact(&mut meta).is_err() {
             return Ok(false);
         }
-        Ok(Meta::of(&meta).is_some_and(|m| m.made == self.version() && m.picture == hash))
+        Ok(Meta::of(&meta, head[4]).is_some_and(|m| m.made == self.version() && m.picture == hash))
     }
 
     /// Keeps `splats`, its Gaussians of the picture `picture`, beside it;
@@ -373,7 +413,7 @@ pub fn from_bytes(bytes: &[u8]) -> Option<(String, Splats)> {
         focal: (focal_x, focal_y),
         grid,
         surface,
-    } = Meta::of(meta)?;
+    } = Meta::of(meta, *bytes.get(4)?)?;
     let n = opacity.len();
     if means.len() != n * 6
         || scales.len() != n * 6
@@ -435,9 +475,10 @@ struct Meta {
 }
 
 impl Meta {
-    /// It read from its bytes; none where a line is missing or not read
-    /// (but the grid: none in the first layout's, Flash3D's alone).
-    fn of(meta: &[u8]) -> Option<Meta> {
+    /// It read from its bytes, of the schema's `version`; none where a line
+    /// is missing or not read (but the grid in the first version's: none
+    /// there, Flash3D's alone).
+    fn of(meta: &[u8], version: u8) -> Option<Meta> {
         let meta = std::str::from_utf8(meta).ok()?;
         let line = |key: &str| -> Option<Vec<&str>> {
             let rest = meta
@@ -453,7 +494,8 @@ impl Meta {
             return None;
         };
         let grid = match line("grid") {
-            None => FLASH3D_GRID,
+            None if version == 1 => FLASH3D_GRID,
+            None => return None,
             Some(words) => {
                 let [w, h] = words[..] else {
                     return None;
@@ -620,7 +662,7 @@ mod tests {
         let picture = dir.join("07.png");
         assert_eq!(
             Maker::Sharp.file(&picture),
-            dir.join("07.sharp.splats"),
+            dir.join("07.sharp"),
             "research mode's beside Flash3D's"
         );
         let mut sharp = sample();
@@ -661,5 +703,14 @@ mod tests {
         let (_, back) = from_bytes(&one).expect("the first layout read");
         assert_eq!(back.grid, FLASH3D_GRID);
         assert_eq!(back.count(), s.count());
+        // The second without its grid is damaged: refused, head and all.
+        let two = cache::frame(MAGIC, &cache::SCENE_SPLATS, &rest);
+        assert!(from_bytes(&two).is_none());
+        let dir = jodel_testkit::TempDir::new("splats-no-grid");
+        let picture = dir.join("01.png");
+        durable::write_atomic(&splats_file(&picture), &two).unwrap();
+        assert!(!splats_made(&picture, "abc123").unwrap());
+        durable::write_atomic(&splats_file(&picture), &one).unwrap();
+        assert!(splats_made(&picture, "abc123").unwrap());
     }
 }

@@ -42,6 +42,7 @@ use crate::core::keymap::{self, Context, Op};
 use crate::core::sliders::Slider;
 use crate::core::transition::Status;
 use crate::core::{Effect, Screen, Side, State};
+use crate::work::scenes::splats::Maker;
 
 pub mod controls;
 mod countdown;
@@ -147,34 +148,45 @@ pub enum Written {
 /// Gaussians (always, where made), and in research mode
 /// ([`crate::research`]) SHARP's or the picture alone, chosen in turn with
 /// [`Op::BackdropSource`] to compare them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Backdrop {
-    /// Flash3D's Gaussians.
-    #[default]
-    Flash3d,
-    /// SHARP's Gaussians (research mode).
-    Sharp,
+    /// A maker's Gaussians.
+    Gaussians(Maker),
     /// The picture, its depth's parallax alone.
     Picture,
 }
 
+impl Default for Backdrop {
+    /// Flash3D's Gaussians.
+    fn default() -> Backdrop {
+        Backdrop::Gaussians(Maker::Flash3d)
+    }
+}
+
 impl Backdrop {
-    /// The next in turn: Flash3D, SHARP, the picture, Flash3D again.
+    /// The next in turn: each maker's Gaussians ([`Maker::ALL`]), the
+    /// picture, the first maker's again.
     pub fn next(self) -> Backdrop {
+        let after = |m: Maker| Maker::ALL.iter().skip_while(move |&&o| o != m).nth(1);
         match self {
-            Backdrop::Flash3d => Backdrop::Sharp,
-            Backdrop::Sharp => Backdrop::Picture,
-            Backdrop::Picture => Backdrop::Flash3d,
+            Backdrop::Gaussians(m) => {
+                after(m).map_or(Backdrop::Picture, |&n| Backdrop::Gaussians(n))
+            }
+            Backdrop::Picture => Backdrop::default(),
+        }
+    }
+
+    /// Whose Gaussians it draws (none: the picture).
+    pub fn maker(self) -> Option<Maker> {
+        match self {
+            Backdrop::Gaussians(m) => Some(m),
+            Backdrop::Picture => None,
         }
     }
 
     /// How the corner of the screen names it.
     pub fn label(self) -> &'static str {
-        match self {
-            Backdrop::Flash3d => "Flash3D",
-            Backdrop::Sharp => "SHARP (research)",
-            Backdrop::Picture => "picture",
-        }
+        self.maker().map_or("picture", Maker::label)
     }
 }
 

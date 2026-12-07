@@ -34,6 +34,7 @@ use std::sync::Arc;
 
 use super::scenes::{camera, Camera, MARGIN, PARALLAX, SWAY_MOST_DEGREES};
 use crate::work::scenes::cloud::Cloud;
+use crate::work::scenes::splats::Maker;
 
 /// The sway at its fullest either way, radians.
 pub const SWAY: f32 = SWAY_MOST_DEGREES * std::f32::consts::PI / 180.0;
@@ -46,13 +47,10 @@ pub const NEAR_DOLLY: f32 = 0.1;
 /// How far inside the Gaussians' outer edge the frame stays at the least,
 /// a share of the picture: their last ones are half there.
 pub const COVER_ROOM: f32 = 0.02;
-/// The most a scene is zoomed in to keep the frame inside its Gaussians;
-/// past it the scene is drawn as its picture.
-pub const COVER_MOST: f32 = 1.25;
-/// [`COVER_MOST`] for SHARP's Gaussians, research mode's: they stop at the
-/// picture's edge (no ring past it), so the frame is zoomed in further to
-/// keep inside them.
-pub const SHARP_COVER_MOST: f32 = 1.5;
+/// The most a scene is zoomed in to keep the frame inside Flash3D's
+/// Gaussians; past it the scene is drawn as its picture (each maker's:
+/// [`Maker::cover_most`]).
+pub const COVER_MOST: f32 = Maker::Flash3d.cover_most();
 /// The most the Gaussians' texture is enlarged over the resolution they
 /// were made at.
 pub const SHARPEST: f32 = 2.0;

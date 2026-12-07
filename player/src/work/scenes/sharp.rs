@@ -1,6 +1,6 @@
 //! Research mode's Gaussians ([`crate::research`]): each story scene's
 //! picture made into 3D Gaussians by Apple's SHARP as well as by Flash3D,
-//! kept beside it (`<picture>.sharp.splats`, [`Maker::Sharp`]) in the same
+//! kept beside it (`<picture>.sharp`, [`Maker::Sharp`]) in the same
 //! layout, so that karaoke's backdrop can show either to compare them.
 //!
 //! SHARP's checkpoint is under the Apple ML Research Model licence
@@ -12,7 +12,7 @@
 //! one model loaded. They are quiet and optional: a picture without them
 //! shows Flash3D's or itself.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -21,7 +21,7 @@ use jodel_gpu::vision::{GpuSharp, SharpGaussians};
 use jodel_gpu::{Kept, Resident};
 use jodel_tensors::TorchFile;
 
-use super::job::{hash_of, picture_of};
+use super::job::{commit_gaussians, owed_for, picture_of};
 use super::splats::{Maker, Splats, FOV_DEGREES};
 use super::{Scenes, TakenApart, Took};
 use crate::setup::Unreadable;
@@ -39,24 +39,13 @@ pub const SHARP_SHA256: &str = "94211a75198c47f61fca7d739ba08a215418d8d398d48fdd
 pub const SHARP_LICENCE: &str = "Apple ML Research Model licence: research use only";
 
 /// The ending of its Gaussians' files, beside each picture.
-pub const EXTENSION: &str = "sharp.splats";
+pub const EXTENSION: &str = "sharp";
 
 /// What makes its Gaussians: when it changes, they are made again.
 pub const VERSION: &str = "sharp-2572gikvuh splats-2";
 
 /// The least opacity kept: below it, a Gaussian adds nothing drawn.
 const LEAST_OPACITY: f32 = 1.0 / 255.0;
-
-/// SHARP's Gaussians' file of the picture `picture`: beside it.
-pub fn sharp_file(picture: &Path) -> PathBuf {
-    Maker::Sharp.file(picture)
-}
-
-/// Whether SHARP's Gaussians kept for the picture `picture` of `hash` were
-/// made as this player makes them ([`VERSION`]), from their file's head.
-pub fn sharp_made(picture: &Path, hash: &str) -> std::io::Result<bool> {
-    Maker::Sharp.made(picture, hash)
-}
 
 /// The linear light `v` (0..1) as an sRGB byte.
 fn srgb_byte(v: f32) -> u8 {
@@ -190,18 +179,6 @@ impl SharpNets for GpuSharpNet {
     }
 }
 
-/// Whether one of `scenes` has no SHARP Gaussians kept for its picture as
-/// it is: each picture's bytes read for its hash, each file only for its
-/// head.
-pub fn sharp_owed(scenes: &Scenes) -> Result<bool, String> {
-    for scene in &scenes.scenes {
-        if !matches!(sharp_made(&scene.picture, &hash_of(scene)?), Ok(true)) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 /// The SHARP Gaussians of `scenes` not kept, made by `nets` and kept beside
 /// each picture, while `still` says they are wanted (asked before each
 /// picture: what is kept stays); the song's piece committed after each.
@@ -214,7 +191,8 @@ pub fn make_sharp(
 ) -> Result<TakenApart, String> {
     let mut took = Vec::new();
     for scene in &scenes.scenes {
-        if matches!(sharp_made(&scene.picture, &hash_of(scene)?), Ok(true)) {
+        let (hash, picture) = picture_of(scene)?;
+        if !owed_for(Maker::Sharp, &scene.picture, &hash) {
             took.push(None);
             continue;
         }
@@ -222,39 +200,17 @@ pub fn make_sharp(
             return Ok(TakenApart::GivenUp);
         }
         let started = std::time::Instant::now();
-        let (hash, picture) = picture_of(scene)?;
         let (w, h) = picture.dimensions();
         let rgb = Rgb::new(w as usize, h as usize, picture.into_raw());
         let made = nets.sharp(&rgb, &hash)?;
         Maker::Sharp.keep(&scene.picture, &made)?;
-        commit(scenes);
+        commit_gaussians(Maker::Sharp, scenes);
         took.push(Some(Took {
             splats: started.elapsed(),
             ..Took::default()
         }));
     }
     Ok(TakenApart::All(took))
-}
-
-/// The SHARP Gaussians kept of `scenes` committed as their song's piece
-/// ([`super::kept::commit_sharp`]); where that waits or fails, said in the
-/// trace: nothing reads the piece's manifest to show them.
-fn commit(scenes: &Scenes) {
-    let Some(folder) = super::kept::song_folder(scenes) else {
-        return;
-    };
-    let pictures: Vec<_> = scenes.scenes.iter().map(|s| s.picture.clone()).collect();
-    match super::kept::commit_sharp(&folder, &pictures) {
-        Ok(true) => {}
-        Ok(false) => crate::trace::note(format_args!(
-            "scenes: {}: SHARP's Gaussians kept, not committed: its pictures are not",
-            folder.display()
-        )),
-        Err(e) => crate::trace::note(format_args!(
-            "scenes: {}: SHARP's Gaussians not committed: {e}",
-            folder.display()
-        )),
-    }
 }
 
 #[cfg(test)]

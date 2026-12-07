@@ -14,7 +14,7 @@ use jodel_gpu::vision::prep::Rgb;
 use jodel_gpu::vision::Depth;
 
 use super::derive::{derive, Derived};
-use super::splats::{self, Splats};
+use super::splats::{self, Maker, Splats};
 use super::{picture_hash, Face, Ready, Scene, SceneStore, Scenes, Story};
 
 /// What derives a scene's parts: the depth model on the GPU (or a
@@ -77,7 +77,7 @@ pub(super) fn picture_of(scene: &Scene) -> Result<(String, RgbImage), String> {
 
 /// Whether every one of `scenes` has its parts kept in `store` (each
 /// picture read for its hash): the story made. Its Gaussians are not
-/// asked for here ([`splats_owed`]): a story is never held back for them.
+/// asked for here ([`owed`]): a story is never held back for them.
 pub fn taken_apart(scenes: &Scenes, store: &SceneStore) -> Result<bool, String> {
     for scene in &scenes.scenes {
         if store.load(&scene.picture, &hash_of(scene)?).is_none() {
@@ -95,19 +95,19 @@ pub(super) fn hash_of(scene: &Scene) -> Result<String, String> {
     Ok(picture_hash(&bytes))
 }
 
-/// Whether the Gaussians of the picture at `picture` of `hash` are owed:
-/// none made from it as this player makes them (only their file's head
-/// read: [`splats::splats_made`]; one that cannot be read now is owed).
-fn owed(picture: &std::path::Path, hash: &str) -> bool {
-    !matches!(splats::splats_made(picture, hash), Ok(true))
+/// Whether `maker`'s Gaussians of the picture at `picture` of `hash` are
+/// owed: none made from it as this player makes them (only their file's
+/// head read: [`Maker::made`]; one that cannot be read now is owed).
+pub(super) fn owed_for(maker: Maker, picture: &std::path::Path, hash: &str) -> bool {
+    !matches!(maker.made(picture, hash), Ok(true))
 }
 
-/// Whether one of `scenes` has no Gaussians kept for its picture as it is
-/// (to be made where there are [`SplatNets`]): each picture's bytes read
+/// Whether one of `scenes` has no Gaussians of `maker` kept for its picture
+/// as it is (to be made where its models are): each picture's bytes read
 /// for its hash, each Gaussians' file only for its head.
-pub fn splats_owed(scenes: &Scenes) -> Result<bool, String> {
+pub fn owed(maker: Maker, scenes: &Scenes) -> Result<bool, String> {
     for scene in &scenes.scenes {
-        if owed(&scene.picture, &hash_of(scene)?) {
+        if owed_for(maker, &scene.picture, &hash_of(scene)?) {
             return Ok(true);
         }
     }
@@ -141,7 +141,7 @@ pub fn take_apart(
     for scene in &scenes.scenes {
         let (hash, picture) = picture_of(scene)?;
         let parts = store.load(&scene.picture, &hash).is_some();
-        let owed = splats.is_some() && owed(&scene.picture, &hash);
+        let owed = splats.is_some() && owed_for(Maker::Flash3d, &scene.picture, &hash);
         if parts && !owed {
             took.push(None);
             continue;
@@ -164,7 +164,7 @@ pub fn take_apart(
                 .splats(&rgb, &hash)
                 .and_then(|made| splats::keep(&scene.picture, &made));
             match kept {
-                Ok(()) => commit_splats(scenes),
+                Ok(()) => commit_gaussians(Maker::Flash3d, scenes),
                 Err(why) => {
                     crate::trace::note(format_args!("scenes: no Gaussians kept: {why}"));
                     splats = None;
@@ -201,22 +201,23 @@ fn commit_parts(scenes: &Scenes) -> Result<(), String> {
     }
 }
 
-/// The Gaussians kept of `scenes` committed as their song's piece
-/// ([`super::kept::commit_splats`]); where that waits or fails, said in the
-/// trace: nothing reads the piece's manifest to make a story.
-fn commit_splats(scenes: &Scenes) {
+/// `maker`'s Gaussians kept of `scenes` committed as their song's piece
+/// ([`super::kept::commit_gaussians`]); where that waits or fails, said in
+/// the trace: nothing reads the piece's manifest to make a story.
+pub(super) fn commit_gaussians(maker: Maker, scenes: &Scenes) {
     let Some(folder) = super::kept::song_folder(scenes) else {
         return;
     };
     let pictures: Vec<_> = scenes.scenes.iter().map(|s| s.picture.clone()).collect();
-    match super::kept::commit_splats(&folder, &pictures) {
+    let who = maker.label();
+    match super::kept::commit_gaussians(maker, &folder, &pictures) {
         Ok(true) => {}
         Ok(false) => crate::trace::note(format_args!(
-            "scenes: {}: its Gaussians kept, not committed: its pictures are not",
+            "scenes: {}: {who} Gaussians kept, not committed: its pictures are not",
             folder.display()
         )),
         Err(e) => crate::trace::note(format_args!(
-            "scenes: {}: its Gaussians not committed: {e}",
+            "scenes: {}: {who} Gaussians not committed: {e}",
             folder.display()
         )),
     }
@@ -234,18 +235,12 @@ pub fn prepare(scenes: &Scenes, store: &SceneStore) -> Result<Arc<Story>, String
         sources.push((scene.picture.clone(), hash.clone()));
         hashes.push(hash);
     }
-    // Their Gaussians read as the backdrop comes to each scene.
-    let story = Story::new(&hashes, ready);
-    // SHARP's too in research mode alone (nothing looked for otherwise).
-    let story = match crate::research::on() {
-        true => story.with_sharp(super::clouds::Clouds::of_maker(
-            super::splats::Maker::Sharp,
-            sources.clone(),
-        )),
-        false => story,
-    };
-    let clouds = super::clouds::Clouds::of(sources);
-    Ok(Arc::new(story.with_clouds(clouds)))
+    // Their Gaussians read as the backdrop comes to each scene, each
+    // maker's in use.
+    let story = (Maker::in_use().iter()).fold(Story::new(&hashes, ready), |story, &maker| {
+        story.with_clouds(super::clouds::Clouds::of_maker(maker, sources.clone()))
+    });
+    Ok(Arc::new(story))
 }
 
 #[cfg(test)]
@@ -505,12 +500,12 @@ pub(crate) mod tests {
         // Taken apart without them: made, Gaussians owed.
         all(take_apart(&scenes, &store, &nets, None, &|| true));
         assert_eq!(taken_apart(&scenes, &store), Ok(true));
-        assert_eq!(splats_owed(&scenes), Ok(true));
+        assert_eq!(owed(Maker::Flash3d, &scenes), Ok(true));
         let took = all(take_apart(&scenes, &store, &nets, Some(&splat), &|| true));
         assert!(took.iter().all(Option::is_some));
         assert_eq!(nets.calls.load(Ordering::SeqCst), 2, "the parts kept");
         assert_eq!(splat.calls.load(Ordering::SeqCst), 2);
-        assert_eq!(splats_owed(&scenes), Ok(false));
+        assert_eq!(owed(Maker::Flash3d, &scenes), Ok(false));
         for path in &paths {
             let hash = picture_hash(&std::fs::read(path).unwrap());
             let kept = splats::splats_kept(path, &hash).expect("kept beside it");
@@ -543,6 +538,6 @@ pub(crate) mod tests {
         assert!(took.iter().all(Option::is_some));
         assert_eq!(splat.calls.load(Ordering::SeqCst), 1, "asked once");
         assert_eq!(taken_apart(&scenes, &store), Ok(true));
-        assert_eq!(splats_owed(&scenes), Ok(true));
+        assert_eq!(owed(Maker::Flash3d, &scenes), Ok(true));
     }
 }

@@ -63,6 +63,8 @@ struct Fakes {
     none: bool,
     no_encoder: bool,
     splats: bool,
+    /// SHARP's Gaussians made too (research mode).
+    sharp: bool,
 }
 
 impl Fakes {
@@ -77,6 +79,7 @@ impl Fakes {
             none: false,
             no_encoder: false,
             splats: false,
+            sharp: false,
         }
     }
 
@@ -193,18 +196,31 @@ struct OneSplat<'a>(&'a Fakes);
 impl scenes::SplatNets for OneSplat<'_> {
     fn splats(&self, _: &Rgb, hash: &str) -> Result<scenes::splats::Splats, String> {
         self.0.did("splats".into());
-        Ok(scenes::splats::Splats {
-            picture: hash.into(),
-            focal_x: 0.96,
-            focal_y: 1.68,
-            surface: 1,
-            grid: (4, 4),
-            means: vec![[0.0, 0.0, 2.0]],
-            opacity: vec![1.0],
-            scales: vec![[0.01; 3]],
-            rotations: vec![[1.0, 0.0, 0.0, 0.0]],
-            colours: vec![[1, 2, 3]],
-        })
+        Ok(one_gaussian(hash))
+    }
+}
+
+/// One Gaussian of the picture of `hash`.
+fn one_gaussian(hash: &str) -> scenes::splats::Splats {
+    scenes::splats::Splats {
+        picture: hash.into(),
+        focal_x: 0.96,
+        focal_y: 1.68,
+        surface: 1,
+        grid: (4, 4),
+        means: vec![[0.0, 0.0, 2.0]],
+        opacity: vec![1.0],
+        scales: vec![[0.01; 3]],
+        rotations: vec![[1.0, 0.0, 0.0, 0.0]],
+        colours: vec![[1, 2, 3]],
+    }
+}
+
+/// One Gaussian a picture as SHARP's too, each logged ("sharp splats").
+impl scenes::sharp::SharpNets for OneSplat<'_> {
+    fn sharp(&self, _: &Rgb, hash: &str) -> Result<scenes::splats::Splats, String> {
+        self.0.did("sharp splats".into());
+        Ok(one_gaussian(hash))
     }
 }
 
@@ -266,6 +282,16 @@ impl Models for Fakes {
 
     fn makes_splats(&self) -> bool {
         self.splats
+    }
+
+    fn makes_sharp(&self) -> bool {
+        self.sharp
+    }
+
+    fn sharp(&self, scenes: &Scenes, still: &dyn Fn() -> bool) -> Result<TakenApart, String> {
+        self.up()?;
+        self.did("sharp".into());
+        scenes::sharp::make_sharp(scenes, &OneSplat(self), still)
     }
 }
 
@@ -833,6 +859,46 @@ fn a_round_plans_no_more_songs_than_it_can_draw() {
     let (drawn, next) = next_round(&wanted_all, with, &always, &mut tried);
     assert_eq!((drawn, next), (paths[songs - 1..].to_vec(), Next::Wait));
     assert_eq!(plans(fakes.took()), 1);
+}
+
+/// Research mode's SHARP turn (some 7 GB) runs only in a round that
+/// leaves no song to plan: never loaded again while the queue fills; then
+/// every song's SHARP Gaussians in one turn after another.
+#[test]
+fn sharp_s_turn_waits_for_the_queue_to_settle() {
+    let pictures = pictures_of(&good());
+    let songs = AHEAD.div_ceil(pictures * PROMPT_BYTES) + 1;
+    let (_dir, places, paths, _) = setting("sharp-settled", songs);
+    let fakes = Fakes {
+        sharp: true,
+        ..Fakes::new()
+    };
+    let (out, _rx) = outbox();
+    let wanted_all: Vec<StorySong> = paths.iter().map(|p| wanted(p)).collect();
+    let mut tried = Tried::default();
+    let always = |_: &StorySong| true;
+    let with = (&fakes, &places, &out);
+    let turns = |log: &[String], what: &str| log.iter().filter(|e| *e == what).count();
+    let (_, next) = next_round(&wanted_all, with, &always, &mut tried);
+    assert_eq!(next, Next::Round, "songs left to plan");
+    assert_eq!(
+        turns(&fakes.took(), "sharp"),
+        0,
+        "not while the queue fills"
+    );
+    let (_, next) = next_round(&wanted_all, with, &always, &mut tried);
+    assert_eq!(next, Next::Wait);
+    let log = fakes.took();
+    assert_eq!(
+        turns(&log, "sharp"),
+        songs,
+        "every song's, the queue settled"
+    );
+    // The songs (the same silence) share one folder: its pictures once.
+    assert_eq!(turns(&log, "sharp splats"), pictures);
+    let (_, next) = next_round(&wanted_all, with, &always, &mut tried);
+    assert_eq!(next, Next::Wait);
+    assert_eq!(turns(&fakes.took(), "sharp"), 0, "made once");
 }
 
 /// A song left without its story now (its encoder failing) is left out

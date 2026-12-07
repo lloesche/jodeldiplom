@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 use crate::work::scenes::job::tests::drawn;
-use crate::work::scenes::{picture_hash, SceneStore};
+use crate::work::scenes::{owed, picture_hash, SceneStore};
 
 /// SHARP's Gaussians of a 1536 × 1024 picture, its principal point off the
 /// middle: one in front, one too faint, one behind the camera, one not a
@@ -103,7 +103,7 @@ fn sharp_s_gaussians_are_made_once_beside_each_picture() {
     let paths = drawn(&store, &song);
     let scenes = store.scenes_of(&song).unwrap();
     let nets = Stand::default();
-    assert_eq!(sharp_owed(&scenes), Ok(true));
+    assert_eq!(owed(Maker::Sharp, &scenes), Ok(true));
     assert_eq!(
         make_sharp(&scenes, &nets, &|| false),
         Ok(TakenApart::GivenUp)
@@ -111,12 +111,10 @@ fn sharp_s_gaussians_are_made_once_beside_each_picture() {
     let took = make_sharp(&scenes, &nets, &|| true).unwrap();
     assert!(matches!(&took, TakenApart::All(t) if t.iter().all(Option::is_some)));
     assert_eq!(nets.calls.load(Ordering::SeqCst), 2);
-    assert_eq!(sharp_owed(&scenes), Ok(false));
+    assert_eq!(owed(Maker::Sharp, &scenes), Ok(false));
     for path in &paths {
         let hash = picture_hash(&std::fs::read(path).unwrap());
-        assert!(sharp_file(path)
-            .to_string_lossy()
-            .ends_with(".sharp.splats"));
+        assert_eq!(Maker::Sharp.file(path), path.with_extension("sharp"));
         assert!(!path.with_extension("splats").exists(), "not Flash3D's");
         let back = Maker::Sharp.kept(path, &hash).expect("read back");
         assert_eq!((back.count(), back.grid), (20_000, (1536, 1024)));
@@ -129,7 +127,7 @@ fn sharp_s_gaussians_are_made_once_beside_each_picture() {
     crate::work::scenes::job::tests::picture(Some(100.0))
         .save(&paths[1])
         .unwrap();
-    assert_eq!(sharp_owed(&scenes), Ok(true));
+    assert_eq!(owed(Maker::Sharp, &scenes), Ok(true));
     let took = make_sharp(&scenes, &nets, &|| true).unwrap();
     assert!(matches!(&took, TakenApart::All(t) if t[0].is_none() && t[1].is_some()));
     assert_eq!(nets.calls.load(Ordering::SeqCst), 3);

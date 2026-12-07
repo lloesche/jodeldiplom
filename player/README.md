@@ -79,19 +79,23 @@ environment variable `JODELDIPLOM_RESEARCH_MODE` set to `1` or `true`
   use only; it is got from Apple's repository at a fixed revision and
   checked against its SHA-256, never bundled.
 - each scene picture of a story also gets SHARP's Gaussians beside it
-  (`<picture>.sharp.splats`, the same layout as Flash3D's `.splats`, its
+  (`<picture>.sharp`, the same layout as Flash3D's `.splats`, its
   grid and camera in it), made after Flash3D's in a model turn of their
-  own (some 7 GB on the card), quietly: a story is never held back for
-  them, and one without them shows Flash3D's or the picture.
+  own (some 7 GB on the card) once no song is left to plan, quietly: a
+  story is never held back for them, and one without them shows
+  Flash3D's or the picture.
 - in Karaoke mode, `b` turns the backdrop from Flash3D's Gaussians to
   SHARP's, to the picture alone and back, at once; a caption in the top
   right corner says which shows, and why a scene is its picture instead
-  (still being read, none made for it, or not covering the frame). SHARP's
+  (still being read, none made for it, read too late, or not covering the
+  frame). A scene changed over is looked for until it ends. SHARP's
   Gaussians stop at the picture's edge, so a scene is zoomed in a little
   further to keep the sway inside them (the caption says by how much).
 
 With it off nothing of this happens: no download, no extra files read or
-made, no key, no caption.
+made, no key, no caption. What research mode got and made stays as it is
+(a download cut off, SHARP's Gaussians and their manifest): nothing of the
+player removes it then but `--clean-cache`.
 
 ## Folders and setup
 
