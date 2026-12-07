@@ -865,11 +865,11 @@ fn a_round_plans_no_more_songs_than_it_can_draw() {
     assert_eq!(plans(fakes.took()), 1);
 }
 
-/// Research mode's SHARP turn (some 7 GB) runs only in a round that
-/// leaves no song to plan: never loaded again while the queue fills; then
-/// every song's SHARP Gaussians in one turn after another.
+/// Research mode's SHARP turn is part of the preparation: in each round,
+/// right after the scenes', for every song made in it, even where songs are
+/// left to plan; each song's made once.
 #[test]
-fn sharp_s_turn_waits_for_the_queue_to_settle() {
+fn sharp_s_turn_comes_with_the_story() {
     let pictures = pictures_of(&good());
     let songs = AHEAD.div_ceil(pictures * PROMPT_BYTES) + 1;
     let (_dir, places, paths, _) = setting("sharp-settled", songs);
@@ -891,23 +891,15 @@ fn sharp_s_turn_waits_for_the_queue_to_settle() {
     let turns = |log: &[String], what: &str| log.iter().filter(|e| *e == what).count();
     let (_, next) = next_round(&wanted_all, with, &always, &mut tried);
     assert_eq!(next, Next::Round, "songs left to plan");
-    assert_eq!(
-        turns(&fakes.took(), "sharp"),
-        0,
-        "not while the queue fills"
-    );
+    let log = fakes.took();
+    assert_eq!(turns(&log, "sharp"), songs - 1, "while the queue fills");
+    assert_eq!(turns(&log, "sharp splats"), (songs - 1) * pictures);
     let made = |news: Vec<(PathBuf, String)>| news.iter().filter(|(_, n)| n == "story").count();
     assert_eq!(made(told(&rx)), songs - 1);
     let (_, next) = next_round(&wanted_all, with, &always, &mut tried);
     assert_eq!(next, Next::Wait);
-    assert_eq!(made(told(&rx)), 1, "those waiting for SHARP not told again");
-    let log = fakes.took();
-    assert_eq!(
-        turns(&log, "sharp"),
-        songs,
-        "every song's, the queue settled"
-    );
-    assert_eq!(turns(&log, "sharp splats"), songs * pictures);
+    assert_eq!(made(told(&rx)), 1, "the made not told again");
+    assert_eq!(turns(&fakes.took(), "sharp"), 1, "the last song's");
     let (_, next) = next_round(&wanted_all, with, &always, &mut tried);
     assert_eq!(next, Next::Wait);
     assert_eq!(turns(&fakes.took(), "sharp"), 0, "made once");

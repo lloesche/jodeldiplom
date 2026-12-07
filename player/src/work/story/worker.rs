@@ -30,9 +30,9 @@
 //!    ([`OnDrawn`]);
 //! 5. in research mode ([`crate::research`]) only, then every song's
 //!    scenes made into SHARP's Gaussians too ([`Stage::SceneSharp`],
-//!    [`scenes::sharp::make_sharp`]) in a round that leaves no song to
-//!    plan (the queue settled): quietly, the story already made, the song
-//!    playing's story told of them.
+//!    [`scenes::sharp::make_sharp`]) in the same round, as part of the
+//!    preparation: quietly, the story already made, the song playing's
+//!    story told of them.
 //!
 //! The turns of a model follow each other, so it stays loaded through
 //! them, and on a small card no model is loaded twice in a round. A song
@@ -543,37 +543,17 @@ pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
         encode(ask, tried, (song, stand), (&mut held, &mut left))
     });
     let stands = step(stands, ask, |song, stand| draw(ask, tried, song, stand));
-    let mut stands = step(stands, ask, |song, stand| cut(ask, tried, song, stand));
-    // SHARP (some 7 GB) only once the queue settles: not loaded again each
-    // round while songs are still being planned; their songs kept made and
-    // taken up by the round that settles it, never told again.
+    let stands = step(stands, ask, |song, stand| cut(ask, tried, song, stand));
+    // SHARP as part of the preparation: its turn right after the scenes',
+    // in every round, so its Gaussians come with the story.
+    step(stands, ask, |song, stand| sharp(ask, song, stand));
     if left {
-        for (song, stand) in &stands {
-            if matches!(stand, Stands::Sharp(_)) {
-                tried.sharp_later(song);
-            }
-        }
         return Next::Round;
     }
-    stands.extend(sharp_later(songs, ask, tried));
-    step(stands, ask, |song, stand| sharp(ask, song, stand));
     match tried.due(songs.iter().filter(|s| (ask.still)(s))) {
         Some(at) => Next::At(at),
         None => Next::Wait,
     }
-}
-
-/// Those of `songs` still wanted whose SHARP Gaussians were left for a
-/// round that settles the queue ([`Tried::sharp_later`]), for their very
-/// lyrics, where they still stand so: looked at again, never told again.
-fn sharp_later<'a>(songs: &'a [StorySong], ask: &Ask, tried: &mut Tried) -> Songs<'a> {
-    (songs.iter())
-        .filter(|song| tried.sharp_now(song) && (ask.still)(song))
-        .filter_map(|song| match stands_of(song, ask) {
-            Ok(stand @ Stands::Sharp(_)) => Some((song, stand)),
-            _ => None,
-        })
-        .collect()
 }
 
 /// `songs` still wanted, each on through `then` (none: no further this

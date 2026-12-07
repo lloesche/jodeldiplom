@@ -77,13 +77,11 @@ impl Asked {
 /// or none for good) with the lyrics they were made of
 /// ([`StorySong::lyrics`]), not looked at again for them; and the songs
 /// left without their story now, each with its lyrics, when it is tried
-/// again and how long it waited last ([`RETRY`]); and the songs made whose
-/// SHARP Gaussians wait for a round that settles the queue (research mode).
+/// again and how long it waited last ([`RETRY`]).
 #[derive(Debug, Default)]
 pub struct Tried {
     finished: HashMap<PathBuf, u64>,
     failed: HashMap<PathBuf, Failed>,
-    sharp_later: HashMap<PathBuf, u64>,
 }
 
 /// A song left without its story now ([`Tried`]).
@@ -108,18 +106,6 @@ impl Tried {
     pub(super) fn finish(&mut self, song: &StorySong) {
         self.failed.remove(&song.path);
         self.finished.insert(song.path.clone(), song.lyrics);
-    }
-
-    /// `song`, finished, its SHARP Gaussians left for a round that settles
-    /// the queue ([`Tried::sharp_now`]).
-    pub(super) fn sharp_later(&mut self, song: &StorySong) {
-        self.sharp_later.insert(song.path.clone(), song.lyrics);
-    }
-
-    /// Whether `song`'s SHARP Gaussians were left for now (for its very
-    /// lyrics), no longer left once asked.
-    pub(super) fn sharp_now(&mut self, song: &StorySong) -> bool {
-        self.sharp_later.remove(&song.path) == Some(song.lyrics)
     }
 
     /// `song` left without its story now at `now`: how long it is left

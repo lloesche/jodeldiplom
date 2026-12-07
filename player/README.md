@@ -80,7 +80,8 @@ environment variable `JODELDIPLOM_RESEARCH_MODE` set to `1` or `true`
 - each scene picture of a story also gets SHARP's Gaussians beside it
   (`<picture>.sharp`, the same layout as Flash3D's `.splats`, its
   grid and camera in it), made after Flash3D's in a model turn of their
-  own (some 7 GB on the card) once no song is left to plan, quietly: a
+  own (some 7 GB on the card) right after them in the same round, in
+  the queue's order like every other model, quietly: a
   story is never held back for them, and one without them shows
   Flash3D's or the picture.
 - in Karaoke mode, `b` turns the backdrop from Flash3D's Gaussians to
@@ -464,8 +465,7 @@ plan of its scenes the language model writes) and `▣`, a framed
 landscape, its pictures (each scene drawn and taken apart in the
 background, by the GPU's models in turn; the game's backdrop) and `◈`, a
 cube, its scenes in 3D (Flash3D's Gaussians of every scene, and SHARP's
-after them in research mode, made after the pictures, SHARP's only once
-the queue has settled). Under the
+after them in research mode, made after the pictures). Under the
 pointer each icon shows what is known: the key (`Key: D major (10B)`) and
 the tempo (`124.4 BPM`) in a line; the rough outlines of the four stems,
 a row each (vocals, drums, bass, other: each stem's loudness at 300
