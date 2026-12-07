@@ -565,7 +565,10 @@ fn facts(state: &State, path: &Path) -> Vec<Status> {
         ..
     } = facts;
     let key_tip = key.map(|found| match (found, &camelot) {
-        (true, Some(c)) => Tip::Words(format!("Key {c} (Camelot)")),
+        (true, Some(c)) => Tip::Words(match jodel_rhythm::key::Key::from_tag(c) {
+            Some(k) => format!("Key: {}", crate::core::text::key_text(&k)),
+            None => format!("Key: {c}"),
+        }),
         _ => Tip::Words("No key found".into()),
     });
     let tempo_tip = tempo.map(|found| match (found, bpm) {

@@ -462,7 +462,7 @@ the icon lights once it is), `§`, an open book, its karaoke story (the
 plan of its scenes the language model writes) and `▣`, a framed
 landscape, its pictures (each scene drawn and taken apart in the
 background, by the GPU's models in turn; the game's backdrop). Under the
-pointer each icon shows what is known: the key (`Key 10B (Camelot)`) and
+pointer each icon shows what is known: the key (`Key: D major (10B)`) and
 the tempo (`124.4 BPM`) in a line; the rough outlines of the four stems,
 a row each (vocals, drums, bass, other: each stem's loudness at 300
 points, made once from the levels its waveform keeps and kept in the

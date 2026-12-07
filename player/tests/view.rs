@@ -1425,7 +1425,10 @@ fn every_queue_icon_shows_what_is_known() {
         ]
     );
     let tip = |fact| tips.iter().find(|(f, _)| *f == fact).unwrap().1.clone();
-    assert_eq!(tip(Fact::Key), Some(Tip::Words("Key 10B (Camelot)".into())));
+    assert_eq!(
+        tip(Fact::Key),
+        Some(Tip::Words("Key: D major (10B)".into()))
+    );
     assert_eq!(tip(Fact::Tempo), Some(Tip::Words("124.4 BPM".into())));
     let Some(Tip::Outlines(Some(outlines))) = tip(Fact::Stems) else {
         panic!("the outlines");

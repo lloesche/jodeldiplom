@@ -2372,7 +2372,7 @@ fn every_queue_icon_shows_its_tip_on_hover() {
         return;
     };
     let shown = [
-        (Fact::Key, Some("Key 10B (Camelot)")),
+        (Fact::Key, Some("Key: D major (10B)")),
         (Fact::Tempo, Some("124.4 BPM")),
         (Fact::Story, Some(common::STORY_SAID)),
         (Fact::Stems, None),
