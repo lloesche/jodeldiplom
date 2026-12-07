@@ -108,12 +108,13 @@ pub fn owed(maker: Maker, scenes: &Scenes) -> Result<bool, String> {
 }
 
 /// How many of `scenes` have Gaussians kept for their pictures as they are,
-/// by each model making them on this run ([`Maker::in_use`]); each
+/// by each model making them ([`Maker::ALL`]); each
 /// picture's bytes read once for its hash, each Gaussians' file only for
 /// its head. A picture that cannot be read counts as none made.
 pub fn gaussians_told(scenes: &Scenes) -> crate::core::GaussiansTold {
     let hashes: Vec<Option<String>> = scenes.scenes.iter().map(|s| hash_of(s).ok()).collect();
-    let made = (Maker::in_use().iter())
+    let made = Maker::ALL
+        .iter()
         .map(|&maker| {
             let kept = (scenes.scenes.iter().zip(&hashes))
                 .filter(|(s, h)| h.as_ref().is_some_and(|h| !maker.owed(&s.picture, h)))
@@ -251,10 +252,12 @@ pub fn prepare(scenes: &Scenes, store: &SceneStore) -> Result<Arc<Story>, String
         hashes.push(hash);
     }
     // Their Gaussians read as the backdrop comes to each scene, each
-    // maker's in use.
-    let story = (Maker::in_use().iter()).fold(Story::new(&hashes, ready), |story, &maker| {
-        story.with_clouds(super::clouds::Clouds::of_maker(maker, sources.clone()))
-    });
+    // maker's shown.
+    let story = Maker::shown()
+        .iter()
+        .fold(Story::new(&hashes, ready), |story, &maker| {
+            story.with_clouds(super::clouds::Clouds::of_maker(maker, sources.clone()))
+        });
     Ok(Arc::new(story))
 }
 

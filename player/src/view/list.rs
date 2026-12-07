@@ -222,7 +222,7 @@ pub enum Fact {
     /// Its story's pictures: its scenes drawn (and taken apart).
     Pictures,
     /// Its story's scenes in 3D: every scene's Gaussians made, by each
-    /// model making them (SHARP's too in research mode).
+    /// model making them (Flash3D and SHARP).
     Gaussians,
 }
 

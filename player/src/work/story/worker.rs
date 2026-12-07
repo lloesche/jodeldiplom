@@ -28,7 +28,7 @@
 //!    model ([`Stage::Scenes`], [`scenes::take_apart`]), the
 //!    song told ready and the song playing's story told of it
 //!    ([`OnDrawn`]);
-//! 5. in research mode ([`crate::research`]) only, then every song's
+//! 5. then every song's
 //!    scenes made into SHARP's Gaussians too ([`Stage::SceneSharp`],
 //!    [`scenes::sharp::make_sharp`]) in the same round, as part of the
 //!    preparation: quietly, the story already made, the song playing's
@@ -162,7 +162,7 @@ pub trait Models: Send + Sync {
     /// failed this run): a story made without them is taken apart again
     /// for them alone.
     fn makes_splats(&self) -> bool;
-    /// Whether SHARP's Gaussians are made now (research mode, its model
+    /// Whether SHARP's Gaussians are made now (its model
     /// there, not failed this run): none where not.
     fn makes_sharp(&self) -> bool {
         false
@@ -245,7 +245,7 @@ pub struct GpuModels {
     encoder: Arc<jodel_gpu::Kept<TextEncoder>>,
     drawer: Arc<jodel_gpu::Kept<Drawer>>,
     nets: GpuNets,
-    /// SHARP, in research mode only (its weights in setup's manifest).
+    /// SHARP (its weights in setup's manifest where there is a GPU).
     sharp: Option<scenes::sharp::GpuSharpNet>,
     /// The stages the models are registered in, and take their turns in:
     /// the process's.
@@ -494,8 +494,7 @@ enum Stands {
     Cut(Scenes),
     /// Made (told so), its scenes' Gaussians alone to be made.
     Splats(Scenes),
-    /// Made (told so), its scenes' SHARP Gaussians alone to be made
-    /// (research mode).
+    /// Made (told so), its scenes' SHARP Gaussians alone to be made.
     Sharp(Scenes),
 }
 

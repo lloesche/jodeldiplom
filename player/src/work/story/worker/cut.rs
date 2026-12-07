@@ -1,6 +1,6 @@
 //! The scenes' turns of a round: their parts taken apart ([`cut`]),
-//! Flash3D's Gaussians made where only they are owed, and in research
-//! mode SHARP's after them, in a model turn of their own ([`sharp`]); both
+//! Flash3D's Gaussians made where only they are owed, and
+//! SHARP's after them, in a model turn of their own ([`sharp`]); both
 //! of those quietly ([`quiet_turn`]).
 
 use std::time::{Duration, Instant};
@@ -63,14 +63,14 @@ pub(super) fn cut(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands)
 }
 
 /// `scenes` on to SHARP's turn where its Gaussians are made now and one of
-/// theirs is owed (research mode only: nothing read otherwise).
+/// theirs is owed.
 fn sharp_owed(ask: &Ask, scenes: Scenes) -> Option<Stands> {
     let owed = ask.models.makes_sharp() && scenes::owed(Maker::Sharp, &scenes) == Ok(true);
     owed.then_some(Stands::Sharp(scenes))
 }
 
 /// SHARP's turn for `song`, its story made, where its scenes' SHARP
-/// Gaussians are owed (research mode): made quietly, every song's in one
+/// Gaussians are owed: made quietly, every song's in one
 /// turn after another (the model loaded once a round).
 pub(super) fn sharp(ask: &Ask, song: &StorySong, stand: Stands) -> Option<Stands> {
     let Stands::Sharp(scenes) = stand else {

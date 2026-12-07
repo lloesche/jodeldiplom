@@ -61,9 +61,7 @@ mod system;
 mod tests;
 
 pub use crate::work::download::Fault;
-pub use manifest::{
-    manifest, manifest_for, manifest_with, under, Check, Found, Need, Part, Source, Sum,
-};
+pub use manifest::{manifest, manifest_for, under, Check, Found, Need, Part, Source, Sum};
 pub use repair::{Repair, Unreadable};
 pub(crate) use stamp::Carry;
 use stamp::{forget, known, present, stamp, verified, STORE};
@@ -480,12 +478,9 @@ fn run(
 /// Removes the downloads cut off in the store ([`durable::Resumable`])
 /// that no file of `manifest` goes on from (a model no longer needed on
 /// this machine, or renamed by a later player): kept on purpose to be gone
-/// on from, they would otherwise stay for good. Research mode's are kept
-/// with it off too ([`manifest::research_needs`]): turned on again, they
-/// go on.
+/// on from, they would otherwise stay for good.
 fn forget_partials(manifest: &[Need], places: &Places) {
-    let research = manifest::research_needs();
-    let wanted: std::collections::HashSet<PathBuf> = (manifest.iter().chain(&research))
+    let wanted: std::collections::HashSet<PathBuf> = (manifest.iter())
         .flat_map(|need| need.files(&fetched_at(places, need)))
         .map(|(path, _)| durable::Resumable::part_of(&path))
         .collect();

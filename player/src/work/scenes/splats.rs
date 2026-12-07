@@ -17,9 +17,10 @@
 //! means need nothing more. They are made to be drawn at about their grid
 //! ([`Splats::grid`]): no gaps there.
 //!
-//! In research mode ([`crate::research`]) a picture's Gaussians are made by
-//! SHARP too ([`super::sharp`]), kept beside Flash3D's in a file of their
-//! own of the same layout ([`Maker`]).
+//! A picture's Gaussians are made by SHARP too ([`super::sharp`]), kept
+//! beside Flash3D's in a file of their own of the same layout ([`Maker`]),
+//! always, so they are there when research mode ([`crate::research`])
+//! shows them.
 
 use std::path::{Path, PathBuf};
 
@@ -49,24 +50,19 @@ pub const FLASH3D_GRID: (u32, u32) = (SIZE.0 as u32, SIZE.1 as u32);
 pub enum Maker {
     /// UniDepth v1 and Flash3D: `<picture>.splats`.
     Flash3d,
-    /// SHARP, in research mode only: `<picture>.sharp`.
+    /// SHARP: `<picture>.sharp` (shown in research mode only).
     Sharp,
 }
 
 impl Maker {
-    /// Every maker, Flash3D's first.
+    /// Every maker, Flash3D's first: each one's Gaussians made, swept and
+    /// purged always.
     pub const ALL: [Maker; 2] = [Maker::Flash3d, Maker::Sharp];
 
-    /// The makers whose Gaussians are made and shown: Flash3D's, and SHARP's
-    /// in research mode ([`crate::research`]).
-    pub fn in_use() -> &'static [Maker] {
-        Maker::in_use_with(crate::research::on())
-    }
-
-    /// [`Maker::in_use`] in research mode (`research`) or not: research
-    /// mode's makers' files are made, shown, swept and purged only in it.
-    pub fn in_use_with(research: bool) -> &'static [Maker] {
-        match research {
+    /// The makers whose Gaussians the backdrop reads and shows: Flash3D's,
+    /// and SHARP's in research mode ([`crate::research`]).
+    pub fn shown() -> &'static [Maker] {
+        match crate::research::on() {
             true => &Maker::ALL,
             false => &[Maker::Flash3d],
         }

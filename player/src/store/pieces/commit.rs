@@ -754,12 +754,11 @@ mod tests {
         assert!(bare.join("story.txt").is_file());
     }
 
-    /// Research mode's Gaussians (SHARP's, `.sharp`) beside Flash3D's
-    /// (`.splats`): each set swept by its own manifest; research mode off,
-    /// its piece is not among those swept, and not one of its files goes.
+    /// SHARP's Gaussians (`.sharp`) beside Flash3D's (`.splats`): each set
+    /// swept by its own manifest, neither's files taken for the other's.
     #[test]
-    fn research_mode_s_set_is_swept_only_in_research_mode() {
-        use super::super::registry::{in_use_with, piece, SCENE_SHARP, SCENE_SPLATS};
+    fn each_maker_s_set_is_swept_by_its_own_manifest() {
+        use super::super::registry::{piece, SCENE_SHARP, SCENE_SPLATS};
         let dir = jodel_testkit::TempDir::new("pieces-sweep-sharp");
         let song = dir.to_path_buf();
         let scenes = song.join("scenes");
@@ -781,18 +780,11 @@ mod tests {
             let m = Manifest::of(set, &digests, vec![named], None);
             durable::write_atomic(&manifest_path(&song, id), m.to_text().as_bytes()).unwrap();
         }
-        // Off: Flash3D's leftover alone goes, SHARP's are left.
-        let off = in_use_with(false);
-        assert!(off.iter().all(|p| p.id != SCENE_SHARP));
-        assert_eq!(in_use_with(true).len(), PIECES.len());
-        assert_eq!(sweep(&song, &off, Duration::ZERO), 1);
-        assert!(!scenes.join("01.splats").exists());
-        for kept in ["00.splats", "00.sharp", "01.sharp"] {
-            assert!(scenes.join(kept).is_file(), "{kept}");
+        // Each set's leftover goes; each set's named file stays.
+        assert_eq!(sweep(&song, &PIECES, Duration::ZERO), 2);
+        for gone in ["01.splats", "01.sharp"] {
+            assert!(!scenes.join(gone).exists(), "{gone}");
         }
-        // On: SHARP's own leftover goes, by its own manifest.
-        assert_eq!(sweep(&song, &PIECES, Duration::ZERO), 1);
-        assert!(!scenes.join("01.sharp").exists());
         assert!(scenes.join("00.splats").is_file() && scenes.join("00.sharp").is_file());
     }
 }

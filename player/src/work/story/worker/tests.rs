@@ -63,7 +63,7 @@ struct Fakes {
     none: bool,
     no_encoder: bool,
     splats: bool,
-    /// SHARP's Gaussians made too (research mode).
+    /// SHARP's Gaussians made too.
     sharp: bool,
 }
 
@@ -865,7 +865,7 @@ fn a_round_plans_no_more_songs_than_it_can_draw() {
     assert_eq!(plans(fakes.took()), 1);
 }
 
-/// Research mode's SHARP turn is part of the preparation: in each round,
+/// SHARP's turn is part of the preparation: in each round,
 /// right after the scenes', for every song made in it, even where songs are
 /// left to plan; each song's made once.
 #[test]

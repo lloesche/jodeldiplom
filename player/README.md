@@ -71,9 +71,12 @@ window also takes `--save-frame FILE.png`.
 Research mode compares Apple's SHARP with Flash3D as the 3D Gaussians of
 karaoke's story scenes. Turn it on by starting the player with the
 environment variable `JODELDIPLOM_RESEARCH_MODE` set to `1` or `true`
-(read once, at start; the trace notes it). With it on:
+(read once, at start; the trace notes it).
 
-- setup also gets SHARP (`sharp.pt`, about 2.8 GB, into the models
+What it shows is made always, so it is there when research mode is
+turned on:
+
+- setup gets SHARP (`sharp.pt`, about 2.8 GB, into the models
   folder, before the player starts, where there is a GPU). Its licence, the Apple ML Research Model licence, allows research
   use only; it is got from Apple's repository at a fixed revision and
   checked against its SHA-256, never bundled.
@@ -84,6 +87,9 @@ environment variable `JODELDIPLOM_RESEARCH_MODE` set to `1` or `true`
   the queue's order like every other model, quietly: a
   story is never held back for them, and one without them shows
   Flash3D's or the picture.
+
+With it on:
+
 - in Karaoke mode, `b` turns the backdrop from Flash3D's Gaussians to
   SHARP's, to the picture alone and back, at once; a caption in the top
   left corner says which shows, and why a scene is its picture instead
@@ -94,10 +100,8 @@ environment variable `JODELDIPLOM_RESEARCH_MODE` set to `1` or `true`
   at the picture's edge, so a scene is zoomed in a little
   further to keep the sway inside them (the caption says by how much).
 
-With it off nothing of this happens: no download, no extra files read or
-made, no key, no caption. What research mode got and made stays as it is
-(a download cut off, SHARP's Gaussians and their manifest): nothing of the
-player removes it then but `--clean-cache`.
+With it off there is no key and no caption, and the backdrop reads no
+SHARP Gaussians.
 
 ## Folders and setup
 

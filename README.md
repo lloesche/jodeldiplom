@@ -186,9 +186,9 @@ GPU; the story's folders and files are listed in
 
 ### Research mode
 
-Only in research mode ([player/README.md](player/README.md#research-mode)),
-setup also downloads Apple's SHARP (`apple/Sharp`'s
+Where there is a GPU, setup also downloads Apple's SHARP (`apple/Sharp`'s
 `sharp_2572gikvuh.pt`, at a fixed revision, as `sharp.pt`), whose licence,
 the Apple ML Research Model licence, allows research use only: it is got
-from Apple's repository for the user, never bundled, and never got or run
-with research mode off.
+from Apple's repository for the user, never bundled. Its Gaussians are
+made for every story, and shown only in research mode
+([player/README.md](player/README.md#research-mode)).

@@ -176,10 +176,9 @@ impl Need {
 
 /// The models the player needs beside its executable, with their
 /// checksums: the speech models, and where this machine has a usable GPU
-/// (they run nowhere else) karaoke story mode's models and its scenes';
-/// in research mode ([`crate::research`]) its own after them.
+/// (they run nowhere else) karaoke story mode's models and its scenes'.
 pub fn manifest() -> Vec<Need> {
-    manifest_with(jodel_gpu::gpu_name().is_ok(), crate::research::on())
+    manifest_for(jodel_gpu::gpu_name().is_ok())
 }
 
 /// The models the player has found, by what they are ([`Found::of`]).
@@ -215,7 +214,6 @@ impl Found {
                         flash3d: named(crate::work::scenes::FLASH3D_FILE)?,
                     })
                 })(),
-                // Only in research mode's manifest.
                 sharp: named(crate::work::scenes::sharp::SHARP_FILE),
             })
         })();
@@ -268,40 +266,32 @@ fn download(url: &str, bytes: u64, sha256: &str) -> Source {
     })
 }
 
-/// [`manifest`] for a machine with a usable GPU (`gpu`) or without,
-/// research mode off.
+/// [`manifest`] for a machine with a usable GPU (`gpu`) or without: with
+/// one, Apple's SHARP last.
 pub fn manifest_for(gpu: bool) -> Vec<Need> {
-    manifest_with(gpu, false)
-}
-
-/// [`manifest`] for a machine with a usable GPU (`gpu`) or without, in
-/// research mode (`research`) or not: research mode's models after all the
-/// others, where there is a GPU, got by setup; off, not one of them.
-pub fn manifest_with(gpu: bool, research: bool) -> Vec<Need> {
     let mut needs = player_needs(gpu);
-    if gpu && research {
-        needs.extend(research_needs());
+    if gpu {
+        needs.push(sharp_need());
     }
     needs
 }
 
-/// Research mode's models alone ([`manifest_with`] adds them in research
-/// mode; what of them is cut off is kept with it off too): Apple's SHARP,
-/// research use only.
-pub fn research_needs() -> Vec<Need> {
+/// Apple's SHARP (research use only): every story scene's Gaussians made
+/// by it too, shown in research mode ([`crate::research`]).
+fn sharp_need() -> Need {
     use crate::work::scenes::sharp;
-    vec![Need {
+    Need {
         file: sharp::SHARP_FILE.to_owned(),
         title: "the research 3D scene model".to_owned(),
         credit: format!("SHARP by Apple ({})", sharp::SHARP_LICENCE),
-        why: "Research mode only: it turns each story scene into 3D Gaussians beside \
-              Flash3D's, to compare the two in the game's background."
+        why: "It turns each story scene into 3D Gaussians beside Flash3D's, \
+              to compare the two in the game's background in research mode."
             .to_owned(),
         source: download(sharp::SHARP_URL, sharp::SHARP_BYTES, sharp::SHARP_SHA256),
-    }]
+    }
 }
 
-/// The player's own models (research mode's not among them).
+/// The player's own models, SHARP's aside.
 fn player_needs(gpu: bool) -> Vec<Need> {
     let need = |file: &str, title: &str, credit: &str, why: &str, source| Need {
         file: file.to_owned(),

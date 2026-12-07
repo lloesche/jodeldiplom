@@ -249,6 +249,7 @@ fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
             story::STYLE_FILE,
             story::PIPELINE_DIR,
             story::ENCODER_DIR,
+            crate::work::scenes::sharp::SHARP_FILE,
         ]
     );
     let all = every_file(&m);
@@ -293,7 +294,7 @@ fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
     assert_eq!(paths.len(), all.len());
     // The story's models under `story/`, each folder's files at the paths
     // its repository has them.
-    for need in &m[5..] {
+    for need in &m[5..10] {
         assert!(need.file.starts_with("story/"), "{}", need.file);
     }
     let Source::Folder(files) = &m[8].source else {
@@ -329,30 +330,16 @@ fn the_models_found_are_known_by_their_paths() {
     }
 }
 
-/// Research mode off changes nothing: the manifest is the player's own,
-/// SHARP nowhere in it, and nothing found for it. On (with a GPU), SHARP
-/// alone comes after all the others, at a fixed revision, its licence
-/// named, got by setup, found as the scenes' SHARP; without a
-/// GPU, nothing of it either.
+/// With a GPU, SHARP comes last, whether research mode is on or not (its
+/// Gaussians made ahead, for when it is): at a fixed revision, its licence
+/// named, found as the scenes' SHARP; without a GPU, nothing of it.
 #[test]
-fn research_mode_adds_sharp_alone_and_off_changes_nothing() {
+fn sharp_comes_last_with_a_gpu() {
     use crate::work::scenes::sharp;
-    for gpu in [false, true] {
-        let off = manifest_with(gpu, false);
-        assert_eq!(off, manifest_for(gpu), "off: the manifest as it was");
-        assert!(off.iter().all(|n| n.file != sharp::SHARP_FILE));
-        assert_eq!(manifest_with(false, true), manifest_for(false));
-    }
-    let off = manifest_for(true);
-    let on = manifest_with(true, true);
-    assert_eq!(
-        on[..off.len()],
-        off[..],
-        "the player's own first, unchanged"
-    );
-    let [research] = &on[off.len()..] else {
-        panic!("one research model: {on:?}");
-    };
+    let off = manifest_for(false);
+    assert!(off.iter().all(|n| n.file != sharp::SHARP_FILE));
+    let on = manifest_for(true);
+    let research = on.last().unwrap();
     assert_eq!(research.file, "sharp.pt");
     assert!(
         research.credit.contains("research use only"),
@@ -373,8 +360,8 @@ fn research_mode_adds_sharp_alone_and_off_changes_nothing() {
         let paths: Paths = m.iter().map(|n| (n.file.clone(), n.at(store))).collect();
         Found::of(&paths).unwrap().scenes.unwrap().sharp
     };
-    assert_eq!(found(&off), None);
     assert_eq!(found(&on), Some(store.join("sharp.pt")));
+    assert_eq!(found(&on[..on.len() - 1]), None, "missing, none");
 }
 
 /// A model's folder on the made-up web: two files, one in a folder of
@@ -1147,12 +1134,7 @@ fn downloads_cut_off_that_no_model_needs_are_removed() {
         store.join("story").join("painter").join("w.bin.partial"),
     ];
     let wanted = store.join("asr.bin.download").join("a.partial");
-    // Research mode's, cut off while it was on, stays with it off.
-    let research = durable::Resumable::part_of(&store.join(crate::work::scenes::sharp::SHARP_FILE));
-    assert!(!manifest
-        .iter()
-        .any(|n| n.file == crate::work::scenes::sharp::SHARP_FILE));
-    for file in unneeded.iter().chain([&wanted, &research]) {
+    for file in unneeded.iter().chain([&wanted]) {
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(file, b"cut off").unwrap();
     }
@@ -1162,7 +1144,7 @@ fn downloads_cut_off_that_no_model_needs_are_removed() {
         assert!(!file.exists(), "{}", file.display());
     }
     assert!(wanted.exists(), "a model's own is gone on from later");
-    assert!(research.exists(), "research mode's is kept with it off");
+
     assert!(dir.join("store/speech.bin").is_file());
 }
 

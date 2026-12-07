@@ -308,11 +308,10 @@ fn a_story_stays_for_its_song_and_goes_for_another() {
     assert!(scenes.join("seeds.txt").is_file());
 }
 
-/// A story purged with research mode off leaves research mode's Gaussians
-/// alone, their files and their manifest; on, both go together, with
-/// Flash3D's as always.
+/// A story purged takes every maker's Gaussians with it, SHARP's beside
+/// Flash3D's, their files and their manifests together.
 #[test]
-fn a_purge_touches_research_mode_s_gaussians_only_in_research_mode() {
+fn a_purge_takes_every_maker_s_gaussians() {
     use crate::store::pieces::commit::manifest_path;
     use crate::store::pieces::registry::{SCENE_SHARP, SCENE_SPLATS};
     let dir = jodel_testkit::TempDir::new("story-purge-research");
@@ -322,20 +321,10 @@ fn a_purge_touches_research_mode_s_gaussians_only_in_research_mode() {
         scenes.join("scene-00-x.splats"),
     );
     let manifests = [SCENE_SHARP, SCENE_SPLATS].map(|id| manifest_path(&dir, id));
-    let plant = || {
-        for file in [&sharp, &flash].into_iter().chain(&manifests) {
-            durable::write_atomic(file, b"x").unwrap();
-        }
-    };
-    plant();
-    kept::purge_with(&dir, false).unwrap();
-    assert!(!flash.exists() && !manifests[1].exists(), "Flash3D's go");
-    assert!(
-        sharp.is_file() && manifests[0].is_file(),
-        "research mode's stay"
-    );
-    plant();
-    kept::purge_with(&dir, true).unwrap();
+    for file in [&sharp, &flash].into_iter().chain(&manifests) {
+        durable::write_atomic(file, b"x").unwrap();
+    }
+    kept::purge(&dir).unwrap();
     for gone in [&sharp, &flash].into_iter().chain(&manifests) {
         assert!(!gone.exists(), "{}", gone.display());
     }

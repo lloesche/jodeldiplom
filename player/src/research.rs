@@ -1,16 +1,16 @@
 //! Research mode: what the owner tries out beside what the player is, never
 //! part of it. On only where the environment says so at the start
 //! ([`VAR`] set to `1` or `true`), read once, here alone ([`on`]). Off (as
-//! it always is otherwise), the player behaves as if none of it were
-//! there: nothing is downloaded or made for it, no key does anything for
-//! it, nothing says it, and none of its files are read.
+//! it always is otherwise), no key does anything for it, nothing says it,
+//! and the backdrop reads none of its files.
 //!
-//! What it holds now: Apple's SHARP (its checkpoint under the Apple ML
-//! Research Model licence, research use only:
-//! [`crate::work::scenes::sharp`]) making each story scene's 3D Gaussians
-//! beside Flash3D's, and a key in Karaoke mode cycling the backdrop
-//! between Flash3D's, SHARP's and the picture
-//! ([`crate::core::karaoke::Backdrop`]).
+//! What it holds now: a key in Karaoke mode cycling the backdrop between
+//! Flash3D's Gaussians, SHARP's and the picture
+//! ([`crate::core::karaoke::Backdrop`]), and the caption saying which.
+//! SHARP (its checkpoint under the Apple ML Research Model licence,
+//! research use only: [`crate::work::scenes::sharp`]) is got by setup and
+//! makes each story scene's Gaussians beside Flash3D's always, so they are
+//! there when research mode is turned on.
 
 use std::ffi::OsStr;
 use std::sync::OnceLock;

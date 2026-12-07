@@ -107,8 +107,8 @@ pub enum Stage {
     StoryDraw,
     /// The depth model taking a song's story scenes apart.
     Scenes,
-    /// SHARP making a song's scenes' Gaussians, in research mode only
-    /// ([crate::research]): a model of its own (some 7 GB), planned apart
+    /// SHARP making a song's scenes' Gaussians: a model of its own (some
+    /// 7 GB), planned apart
     /// from the scenes' others.
     SceneSharp,
 }

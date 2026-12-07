@@ -55,7 +55,7 @@ impl Shared {
 /// A story's scenes' Gaussians: where each scene's would be kept (its
 /// picture and the picture's hash), and what is read.
 pub struct Clouds {
-    /// Whose Gaussians: Flash3D's, or SHARP's in research mode.
+    /// Whose Gaussians: Flash3D's, or SHARP's.
     maker: Maker,
     sources: Vec<(PathBuf, String)>,
     shared: Arc<Shared>,

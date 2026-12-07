@@ -1,11 +1,11 @@
-//! Research mode's Gaussians ([`crate::research`]): each story scene's
+//! SHARP's Gaussians (shown in research mode: [`crate::research`]): each story scene's
 //! picture made into 3D Gaussians by Apple's SHARP as well as by Flash3D,
 //! kept beside it (`<picture>.sharp`, [`Maker::Sharp`]) in the same
 //! layout, so that karaoke's backdrop can show either to compare them.
 //!
 //! SHARP's checkpoint is under the Apple ML Research Model licence
-//! ([`SHARP_LICENCE`]): research use only. It is got (from Apple, as
-//! published) and run only in research mode; off, nothing here is asked.
+//! ([`SHARP_LICENCE`]): research use only. It is got by setup (from
+//! Apple, as published) and run always, research mode on or off.
 //!
 //! Its Gaussians are made after Flash3D's, as a model group of their own
 //! ([`Stage::SceneSharp`]: some 7 GB): every picture of a round with the

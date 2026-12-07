@@ -22,7 +22,7 @@
 //! | [`STORY_PLAN`] | a song's story planned for the karaoke (`<song>/story.<hash>.txt`, its manifest `<song>/pieces/story-plan.txt`) |
 //! | [`STORY_SCENES`] | a song's story scenes: what made them, each one's span and picture (`<song>/scenes/scenes.txt`, beside the pictures) |
 //! | [`SCENE_PARTS`] | what is derived from a story scene's picture for the backdrop (`<song>/scenes/<picture>.parts`, binary: `JDLS` and the version byte) |
-//! | [`SCENE_SPLATS`] | a story scene's picture as 3D Gaussians (`<song>/scenes/<picture>.splats`; research mode's SHARP's `<picture>.sharp`; binary: `JDLG` and the version byte) |
+//! | [`SCENE_SPLATS`] | a story scene's picture as 3D Gaussians (`<song>/scenes/<picture>.splats`; SHARP's `<picture>.sharp`; binary: `JDLG` and the version byte) |
 //!
 //! `<song>` is the song's folder, `songs/ab/cd/abcd…` in the data folder,
 //! named by the hash of the file's bytes ([`crate::store::song`]).

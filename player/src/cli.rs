@@ -241,8 +241,8 @@ pub fn app_options(args: &Args) -> Result<AppOptions, String> {
             durable::sweep(&dir, durable::STALE);
         }
         for song in crate::store::song::folders(&songs_dir) {
-            let pieces = crate::store::pieces::registry::in_use();
-            crate::store::pieces::commit::sweep(&song, &pieces, durable::STALE);
+            let pieces = &crate::store::pieces::registry::PIECES;
+            crate::store::pieces::commit::sweep(&song, pieces, durable::STALE);
         }
     });
     let data = folders.data.clone();

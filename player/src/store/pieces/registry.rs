@@ -38,8 +38,8 @@ pub const SCENE_SPANS: PieceId = PieceId("scene-spans");
 pub const SCENE_LAYERS: PieceId = PieceId("scene-layers");
 /// The pictures as 3D Gaussians for the backdrop.
 pub const SCENE_SPLATS: PieceId = PieceId("scene-splats");
-/// The pictures as SHARP's 3D Gaussians, in research mode only
-/// ([crate::research]).
+/// The pictures as SHARP's 3D Gaussians (shown in research mode only:
+/// [crate::research]).
 pub const SCENE_SHARP: PieceId = PieceId("scene-sharp");
 /// The original singer's phrases.
 pub const SHINE: PieceId = PieceId("shine");
@@ -49,23 +49,6 @@ pub const LOUDNESS: PieceId = PieceId("loudness");
 /// The piece `id` of the registry.
 pub fn piece(id: PieceId) -> &'static Piece {
     super::find(&PIECES, id).unwrap_or_else(|| panic!("{} is a piece", id.0))
-}
-
-/// The pieces this run makes and sweeps: a maker's Gaussians only where it
-/// is in use (research mode's only in research mode, never even looked for
-/// otherwise).
-pub fn in_use() -> Vec<Piece> {
-    in_use_with(crate::research::on())
-}
-
-/// [in_use] in research mode (`research`) or not
-/// ([crate::work::scenes::splats::Maker::in_use_with]).
-pub fn in_use_with(research: bool) -> Vec<Piece> {
-    use crate::work::scenes::splats::Maker;
-    let unused = |id: PieceId| {
-        (Maker::ALL.iter()).any(|m| m.piece() == id && !Maker::in_use_with(research).contains(m))
-    };
-    (PIECES.iter()).filter(|p| !unused(p.id)).cloned().collect()
 }
 
 /// The stems' file.
@@ -407,7 +390,7 @@ pub static PIECES: [Piece; 15] = [
         committed: true,
         about: "each picture as 3D Gaussians",
     },
-    // Research mode's alone (made, shown and swept only in it: [in_use]).
+    // Made always, shown in research mode only.
     Piece {
         id: SCENE_SHARP,
         format: Format::of(cache::SCENE_SPLATS),
@@ -428,7 +411,7 @@ pub static PIECES: [Piece; 15] = [
         sides: &[],
         before: &[],
         committed: true,
-        about: "each picture as SHARP's 3D Gaussians (research mode only)",
+        about: "each picture as SHARP's 3D Gaussians (shown in research mode only)",
     },
     Piece {
         id: SHINE,

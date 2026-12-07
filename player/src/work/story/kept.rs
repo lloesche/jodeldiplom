@@ -323,16 +323,11 @@ pub fn keep(folder: &Path, song: &Song, kept: &Kept, adopted: Option<&str>) -> i
 }
 
 /// The story of the song's folder `folder` forgotten: its plan, and its
-/// pictures, their parts, their Gaussians and their description (the pictures' seeds stay).
+/// pictures, their parts, their Gaussians (every maker's, their files and
+/// their manifests together) and their description (the pictures' seeds
+/// stay).
 pub fn purge(folder: &Path) -> io::Result<()> {
-    purge_with(folder, crate::research::on())
-}
-
-/// [`purge`], in research mode (`research`) or not: the Gaussians of the
-/// makers in use ([`Maker::in_use_with`]), their files and their manifest
-/// together; research mode's never touched otherwise.
-pub fn purge_with(folder: &Path, research: bool) -> io::Result<()> {
-    let makers = Maker::in_use_with(research);
+    let makers = &Maker::ALL;
     // Downstream first: no manifest is left naming what is gone.
     let gaussians = makers.iter().map(|m| m.piece());
     for id in gaussians.chain([SCENE_LAYERS, SCENE_SPANS, PICTURES, STORY_PLAN]) {
