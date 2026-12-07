@@ -53,12 +53,15 @@ Work agreed on but not started, roughly in the order it was raised.
   with its barriers in a fixed loop).
 - **Gaussians of songs told made earlier in a run** come only at the next
   start or when queued again; look again once the checkpoints arrive.
-- **Research mode: SHARP on the GPU.** `gpu/src/vision/sharp.rs` is a
-  stub (`// STUB`) of the port's API: until the port lands, SHARP's
-  Gaussians fail on the first picture (said in the trace) and the
-  backdrop falls back to the picture. Once it lands: run research mode on
-  real songs, check its footprint against the stages' plan (some 7 GB, its
-  own stage), and how long a picture takes.
+- **Research mode: SHARP on the Mac.** Run `gpu/tests/sharp.rs` and the
+  vision tests on the M4 Max (the shared `fold256` reduction changed for
+  every kernel set; a 1.2 GB binding, a 1.4 GB weight network in one
+  binding, conv row tiles up to 36,864 workgroups along y).
+- **Research mode: SHARP in 8 GB.** It takes 2.62 GB of weights and
+  4.51 GB working (7.13 GB), tight on an 8 GB card. Pack its weights to
+  8 bits on the user's machine (as Qwen3-ASR's are packed to 4), keep the
+  full-precision run to measure what 8 bits cost; Flash3D and UniDepth
+  stay as they are.
 - **Research mode: SHARP's colours** are kept as sRGB bytes and blended
   so, as Flash3D's are; SHARP blends in linear light. Compare on real
   scenes whether its edges look darker than its own renderer's, and keep
