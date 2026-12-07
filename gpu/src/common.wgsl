@@ -63,19 +63,26 @@ fn max64(t: u32, v: f32) -> f32 {
 
 var<workgroup> red256: array<f32, 256>;
 
-// The sum of `v` over a workgroup of 256 (every invocation calls it, and
-// gets it), in a tree.
-fn sum256(li: u32, v: f32) -> f32 {
+// The sum of `v` over a workgroup of 256, or the largest where `most` (the
+// same for every invocation): every invocation calls it, and gets it; in a
+// tree.
+fn fold256(li: u32, v: f32, most: bool) -> f32 {
     workgroupBarrier();
     red256[li] = v;
     workgroupBarrier();
     for (var s = 128u; s > 0u; s >>= 1u) {
         if (li < s) {
-            red256[li] += red256[li + s];
+            let other = red256[li + s];
+            red256[li] = select(red256[li] + other, max(red256[li], other), most);
         }
         workgroupBarrier();
     }
     return red256[0];
+}
+
+// The sum of `v` over a workgroup of 256 ([`fold256`]).
+fn sum256(li: u32, v: f32) -> f32 {
+    return fold256(li, v, false);
 }
 
 // The tiled matrix multiplies' tiles: 64 × 64 through k in steps of 16;

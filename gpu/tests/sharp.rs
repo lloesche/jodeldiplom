@@ -6,52 +6,16 @@
 //! a note where either is missing, or there is no usable GPU
 //! (`JODEL_REQUIRE_GPU=1` makes that a failure).
 
-use std::path::{Path, PathBuf};
+mod vision_fixture;
+
+use std::path::Path;
 use std::time::Instant;
 
-use jodel_gpu::vision::check::{self, stats};
 use jodel_gpu::vision::prep::Rgb;
-use jodel_gpu::vision::sharp::compose::{self, COUNT, DELTAS, HALF};
-use jodel_gpu::vision::sharp::{self, GpuSharp, Reading, SIDE};
+use jodel_gpu::vision::sharp::check::{self as sharp, COUNT, DELTAS, HALF, SIDE};
+use jodel_gpu::vision::sharp::{GpuSharp, Reading};
 use jodel_tensors::json::Json;
-use jodel_tensors::TorchFile;
-
-/// The fixture's folder.
-fn fixture() -> Option<PathBuf> {
-    let dir = std::env::var_os("JODEL_SHARP_FIXTURE").map(PathBuf::from);
-    if dir.is_none() {
-        eprintln!("no JODEL_SHARP_FIXTURE: skipped");
-    }
-    dir
-}
-
-/// The checkpoint.
-fn checkpoint() -> Option<TorchFile> {
-    let Some(path) = std::env::var_os("JODEL_SHARP_MODEL") else {
-        eprintln!("no JODEL_SHARP_MODEL: skipped");
-        return None;
-    };
-    Some(TorchFile::open(&PathBuf::from(path)).unwrap())
-}
-
-/// The fixture's array `name`: its shape and values.
-fn npy(dir: &Path, name: &str) -> (Vec<usize>, Vec<f32>) {
-    check::npy(&dir.join(format!("{name}.npy"))).unwrap()
-}
-
-/// Channels-first (c × n) as each of the n's channels side by side.
-fn last(values: &[f32], c: usize) -> Vec<f32> {
-    let n = values.len() / c;
-    (0..n * c).map(|i| values[(i % c) * n + i / c]).collect()
-}
-
-fn check(what: &str, ours: &[f32], reference: &[f32], correlation: f64, max_rel: f64) {
-    assert_eq!(ours.len(), reference.len(), "{what}: lengths");
-    let s = stats(ours, reference);
-    eprintln!("{what}: {s:?}");
-    assert!(s.correlation > correlation, "{what}: {s:?}");
-    assert!(s.max_rel < max_rel, "{what}: {s:?}");
-}
+use vision_fixture::{check, checkpoint, fixture, last, npy, on_gpu};
 
 /// The fixture's picture, as the bytes it was made from.
 fn picture(dir: &Path) -> Rgb {
@@ -72,20 +36,6 @@ fn camera(dir: &Path) -> (f32, f64) {
     (number("hfov_deg") as f32, number("f_px"))
 }
 
-fn model(t: &TorchFile) -> Option<GpuSharp> {
-    match GpuSharp::new(t) {
-        Ok(m) => Some(m),
-        Err(e) => {
-            assert!(
-                std::env::var_os("JODEL_REQUIRE_GPU").is_none_or(|v| v != "1"),
-                "{e}"
-            );
-            eprintln!("no usable GPU ({e}): skipped");
-            None
-        }
-    }
-}
-
 /// The covariances of rotations and sizes (six values each), each over the
 /// square of `unit`'s largest size: a Gaussian's shape, whatever its
 /// size, and whichever way its axes are taken apart.
@@ -95,7 +45,7 @@ fn shapes(rotations: &[[f32; 4]], scales: &[[f32; 3]], unit: &[[f32; 3]]) -> Vec
         .zip(scales)
         .zip(unit)
         .flat_map(|((&q, &s), u)| {
-            let c = compose::covariance(q, s, [1.0; 3]);
+            let c = sharp::covariance(q, s, [1.0; 3]);
             let by = f64::from(u[0]).powi(2).max(1e-30);
             [c[0][0], c[0][1], c[0][2], c[1][1], c[1][2], c[2][2]].map(|v| (v / by) as f32)
         })
@@ -104,7 +54,7 @@ fn shapes(rotations: &[[f32; 4]], scales: &[[f32; 3]], unit: &[[f32; 3]]) -> Vec
 
 #[test]
 fn the_footprint_is_read_from_the_shapes_alone() {
-    let Some(t) = checkpoint() else {
+    let Some(t) = checkpoint("JODEL_SHARP_MODEL") else {
         return;
     };
     let f = GpuSharp::footprint(&t).unwrap();
@@ -120,14 +70,17 @@ fn the_footprint_is_read_from_the_shapes_alone() {
 
 #[test]
 fn sharp_matches_its_authors_stage_by_stage() {
-    let (Some(dir), Some(t)) = (fixture(), checkpoint()) else {
+    let (Some(dir), Some(t)) = (
+        fixture("JODEL_SHARP_FIXTURE"),
+        checkpoint("JODEL_SHARP_MODEL"),
+    ) else {
         return;
     };
     let image = picture(&dir);
     let (fov, focal) = camera(&dir);
     let factor = (focal / image.width as f64) as f32;
-    let resized = compose::resized(&image);
-    let mut input = sharp::input(&resized);
+    let resized = sharp::resized(&image);
+    let input = sharp::input(&resized);
     let (_, reference) = npy(&dir, "01_image_resized_normalised");
     check(
         "input",
@@ -144,22 +97,22 @@ fn sharp_matches_its_authors_stage_by_stage() {
         0.999999,
         1e-4,
     );
+    drop(input);
 
-    let Some(model) = model(&t) else {
+    let Some(model) = on_gpu(GpuSharp::new(&t)) else {
         return;
     };
-    let tokens = model.image_tokens(sharp::quarter(&input)).unwrap();
+    let run = |reading| model.raw(&resized, factor, reading).unwrap();
     let (_, reference) = npy(&dir, "03_image_encoder_output");
     check(
         "image encoder",
-        &tokens,
+        &run(Reading::ImageTokens),
         &last(&reference, 1024),
         0.99999,
         1e-3,
     );
-    sharp::complete(&mut input, &tokens, factor);
 
-    let patches = model.raw(&input, Reading::Patches).unwrap();
+    let patches = run(Reading::Patches);
     let (_, reference) = npy(&dir, "04_patch_encoder_output");
     let ours: Vec<f32> = patches
         .chunks(577 * 1024)
@@ -172,7 +125,7 @@ fn sharp_matches_its_authors_stage_by_stage() {
     check("patch encoder", &ours, &theirs, 0.99999, 1e-3);
     drop((patches, ours, theirs));
 
-    let encodings = model.raw(&input, Reading::Encodings).unwrap();
+    let encodings = run(Reading::Encodings);
     let mut at = 0;
     for (l, (c, side)) in [(256, 768), (256, 384), (512, 192), (1024, 96), (1024, 48)]
         .into_iter()
@@ -192,29 +145,26 @@ fn sharp_matches_its_authors_stage_by_stage() {
     assert_eq!(at, encodings.len());
     drop(encodings);
 
-    let decoder = model.raw(&input, Reading::Decoder).unwrap();
     let (_, reference) = npy(&dir, "06_monodepth_decoder");
     check(
         "depth decoder",
-        &decoder,
+        &run(Reading::Decoder),
         &last(&reference, 256),
         0.99999,
         1e-3,
     );
-    drop((decoder, reference));
+    drop(reference);
 
-    let features_in = model.raw(&input, Reading::FeatureInput).unwrap();
     let (_, reference) = npy(&dir, "09_feature_input");
     check(
         "feature input",
-        &features_in,
+        &run(Reading::FeatureInput),
         &last(&reference, 5),
         0.99999,
         1e-4,
     );
-    drop(features_in);
 
-    let features = model.raw(&input, Reading::Features).unwrap();
+    let features = run(Reading::Features);
     for (name, from) in [("texture", 0), ("geometry", 32)] {
         let ours: Vec<f32> = features
             .chunks(64)
@@ -233,10 +183,10 @@ fn sharp_matches_its_authors_stage_by_stage() {
 
     model.release();
     let started = Instant::now();
-    let raw = model.raw(&input, Reading::Gaussians).unwrap();
+    let raw = run(Reading::Gaussians);
     eprintln!("the run (planned on the way): {:?}", started.elapsed());
     let started = Instant::now();
-    let again = model.raw(&input, Reading::Gaussians).unwrap();
+    let again = run(Reading::Gaussians);
     eprintln!(
         "the run: {:?}, sizes {:?}",
         started.elapsed(),
@@ -250,7 +200,7 @@ fn sharp_matches_its_authors_stage_by_stage() {
     let (_, reference) = npy(&dir, "11_deltas");
     check("deltas", deltas, &last(&reference, DELTAS), 0.9999, 0.05);
 
-    let initial = compose::initial(&resized, disparity, factor);
+    let initial = sharp::initial(&resized, disparity, factor);
     let (_, reference) = npy(&dir, "08_global_scale");
     eprintln!(
         "global scale: {} against {}",
@@ -283,7 +233,7 @@ fn sharp_matches_its_authors_stage_by_stage() {
         1e-4,
     );
 
-    let ndc = compose::ndc(&initial, deltas);
+    let ndc = sharp::ndc(&initial, deltas);
     let flat3 = |v: &[[f32; 3]]| v.concat();
     let (_, reference) = npy(&dir, "12_ndc_mean_vectors");
     check("ndc means", &flat3(&ndc.means), &reference, 0.99999, 1e-3);
@@ -331,6 +281,8 @@ fn sharp_matches_its_authors_stage_by_stage() {
     check("colours", &flat3(&g.colours), &reference, 0.9999, 0.01);
     let (_, reference) = npy(&dir, "13_opacities");
     check("opacity", &g.opacity, &reference, 0.9999, 0.05);
+    // A focal length past f32's range: an error, not NaN Gaussians.
+    assert!(model.gaussians(&image, 1e-40).is_err());
 
     let footprint = GpuSharp::footprint(&t).unwrap();
     let (weights, working) = model.gpu_sizes();

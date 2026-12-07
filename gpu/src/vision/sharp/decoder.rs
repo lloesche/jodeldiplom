@@ -8,7 +8,7 @@
 
 use jodel_tensors::Tensors;
 
-use super::super::ops::{Img, Plan, ADD, RELU, RELU_IN};
+use super::super::ops::{Img, Plan, StatsScratch, ADD, RELU, RELU_IN};
 use super::super::{At, Named};
 use super::encoder::{deconv, deconv_weights, DIMS};
 
@@ -227,20 +227,13 @@ pub(super) struct GaussWork {
     pub(super) s: [usize; 3],
     pub(super) big: usize,
     pub(super) features: usize,
-    pub(super) norms: (usize, usize),
+    pub(super) norms: StatsScratch,
 }
 
 /// A head's residual block `name` on `x` (in place): GroupNorm and ReLU,
 /// a 3 × 3 convolution to half the width, GroupNorm and ReLU, a 3 × 3
 /// convolution back, added; in the buffers `tmp` (two).
-fn norm_block(
-    p: &mut Plan,
-    w: &dyn At,
-    name: &str,
-    x: Img,
-    tmp: [usize; 2],
-    norms: (usize, usize),
-) {
+fn norm_block(p: &mut Plan, w: &dyn At, name: &str, x: Img, tmp: [usize; 2], norms: StatsScratch) {
     let d = x.c;
     let n = |i: usize| format!("{name}.residual.{i}");
     let at = |i: usize, s: &str| w.at(&format!("{}.{s}", n(i)));

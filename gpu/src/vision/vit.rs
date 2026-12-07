@@ -91,12 +91,12 @@ pub(super) fn block(
     let d = c / heads;
     let per = n / b.views;
     for view in 0..b.views {
-        let at = |img: Img| img.tokens(view * per, per);
+        let view_rows = |img: Img| img.tokens(view * per, per);
         p.attend(&Attend {
-            q: at(qkv),
-            k: at(Img { off: c, ..qkv }),
-            v: at(Img { off: 2 * c, ..qkv }),
-            out: at(b.rows(b.att, c)),
+            q: view_rows(qkv),
+            k: view_rows(Img { off: c, ..qkv }),
+            v: view_rows(Img { off: 2 * c, ..qkv }),
+            out: view_rows(b.rows(b.att, c)),
             nq: per,
             nk: per,
             heads,

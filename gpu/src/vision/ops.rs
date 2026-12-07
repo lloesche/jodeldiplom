@@ -94,6 +94,47 @@ pub(crate) const RELU: u32 = 16;
 pub(crate) const REFLECT: u32 = 32;
 pub(crate) const ELU: u32 = 64;
 
+/// What a statistic over an image gathers (`stats.wgsl`'s `GATHER_*`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Gather {
+    /// The sum (the mean, once finished).
+    Sum = 0,
+    /// The squares about the mean (one over the spread, once finished).
+    Squares = 1,
+    /// The largest.
+    Largest = 2,
+}
+
+/// Where a statistic is worked out: `count` parts into buffer `parts`,
+/// then the result into buffer `stats` from `at`.
+#[derive(Clone, Copy, Debug)]
+struct StatsAt {
+    parts: usize,
+    count: usize,
+    stats: usize,
+    at: usize,
+}
+
+/// The buffers statistics over images are worked out in: their parts (any
+/// buffer, grown as needed) and their results (two values a group).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StatsScratch {
+    pub(crate) parts: usize,
+    pub(crate) stats: usize,
+}
+
+/// How a disparity is held on its way to an inverse depth
+/// ([`Plan::inverse_depth`]): to `low..high` before it is divided into
+/// the disparity factor; the depths scaled by one over the nearest plus
+/// `nearest_eps`, then held to `farthest`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DepthLimits {
+    pub(crate) low: f32,
+    pub(crate) high: f32,
+    pub(crate) nearest_eps: f32,
+    pub(crate) farthest: f32,
+}
+
 /// How a copy lands ([`Plan::copy_as`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Land {
@@ -442,50 +483,48 @@ impl Plan {
         );
     }
 
-    /// A statistic of each of `groups` groups of `x`'s channels (`gather`:
-    /// 0 sums, 1 squares about the mean, 2 the largest), its parts into
-    /// `parts` (buffer, `groups × count` f32s) and then summed into
-    /// `stats` (buffer, offset; see `stats.wgsl`), over `count` values a
-    /// group.
-    fn group_stats(
-        &mut self,
-        x: Img,
-        groups: usize,
-        gather: usize,
-        (parts, stats): ((usize, usize), (usize, usize)),
-        eps: f32,
-    ) {
-        let (buf, count) = parts;
+    /// What `gather` gathers of each of `groups` groups of `x`'s channels:
+    /// its parts into `at.parts` (`groups × at.count` f32s), then gathered
+    /// into `at.stats` from `at.at` (see `stats.wgsl`; `eps` for
+    /// [`Gather::Squares`]).
+    fn group_stats(&mut self, x: Img, groups: usize, gather: Gather, at: StatsAt, eps: f32) {
         let pixels = x.pixels();
-        let per = pixels.div_ceil(count);
-        self.grow(buf, groups * count);
+        let per = pixels.div_ceil(at.count);
+        self.grow(at.parts, groups * at.count);
         let p = params(&[
             pixels,
             x.c,
             x.c / groups,
-            count,
+            at.count,
             per,
             x.off,
             x.ld,
-            stats.1,
+            at.at,
             0,
-            gather,
+            gather as usize,
         ]);
         self.push(
             Kernel::Stats,
             x.buf,
-            stats.0,
-            buf,
+            at.stats,
+            at.parts,
             p,
-            [count as u32, groups as u32, 1],
+            [at.count as u32, groups as u32, 1],
         );
         let values = pixels * (x.c / groups);
-        let p = params(&[count, values, 0, stats.1, gather, eps.to_bits() as usize]);
+        let p = params(&[
+            at.count,
+            values,
+            0,
+            at.at,
+            gather as usize,
+            eps.to_bits() as usize,
+        ]);
         self.push(
             Kernel::Finish,
-            buf,
+            at.parts,
             SPARE,
-            stats.0,
+            at.stats,
             p,
             [groups as u32, 1, 1],
         );
@@ -499,22 +538,26 @@ impl Plan {
 
     /// `out` = `x` through GroupNorm of `groups` groups (eps `eps`, its
     /// weights at `w` and `b`), ReLU after it if `relu`; its statistics
-    /// worked out in `scratch` (two buffers: the parts, and two values a
-    /// group).
+    /// worked out in `scratch`.
     pub(crate) fn group_norm(
         &mut self,
         (x, out): (Img, Img),
         (w, b): (usize, usize),
         (groups, eps): (usize, f32),
         relu: bool,
-        scratch: (usize, usize),
+        scratch: StatsScratch,
     ) {
         assert_eq!((x.pixels(), x.c), (out.pixels(), out.c));
         assert_eq!(x.c % groups, 0, "channels the groups share");
-        let parts = (scratch.0, Plan::parts(x.pixels()));
-        self.grow(scratch.1, 2 * groups);
-        self.group_stats(x, groups, 0, (parts, (scratch.1, 0)), eps);
-        self.group_stats(x, groups, 1, (parts, (scratch.1, 0)), eps);
+        self.grow(scratch.stats, 2 * groups);
+        let at = StatsAt {
+            parts: scratch.parts,
+            count: Plan::parts(x.pixels()),
+            stats: scratch.stats,
+            at: 0,
+        };
+        self.group_stats(x, groups, Gather::Sum, at, eps);
+        self.group_stats(x, groups, Gather::Squares, at, eps);
         let p = params(&[
             x.pixels(),
             x.c,
@@ -531,30 +574,51 @@ impl Plan {
         self.push(
             Kernel::GroupNorm,
             x.buf,
-            scratch.1,
+            scratch.stats,
             out.buf,
             p,
             spread(x.pixels() * x.c),
         );
     }
 
-    /// The largest of all of `x`'s values into `stats` (buffer, offset),
-    /// its parts gathered in buffer `parts`.
-    pub(crate) fn largest(&mut self, x: Img, parts: usize, stats: (usize, usize)) {
-        let count = Plan::parts(x.pixels());
-        self.grow(stats.0, stats.1 + 1);
-        self.group_stats(x, 1, 2, ((parts, count), stats), 0.0);
+    /// The largest of all of `x`'s values into `scratch.stats` at `at`.
+    pub(crate) fn largest(&mut self, x: Img, scratch: StatsScratch, at: usize) {
+        self.grow(scratch.stats, at + 1);
+        let at = StatsAt {
+            parts: scratch.parts,
+            count: Plan::parts(x.pixels()),
+            stats: scratch.stats,
+            at,
+        };
+        self.group_stats(x, 1, Gather::Largest, at, 0.0);
     }
 
     /// SHARP's inverse depths of the disparity `d` (channels side by side)
-    /// into `out` (`stats.wgsl`'s `inverse_depth`), by the statistics at
-    /// `stats` (buffer, offset: the largest disparity, then the disparity
-    /// factor).
-    pub(crate) fn inverse_depth(&mut self, d: Img, stats: (usize, usize), out: Img) {
+    /// into `out` (`stats.wgsl`'s `inverse_depth`), held as `limits` says,
+    /// by the statistics at `stats` (buffer, offset: the largest
+    /// disparity, then the disparity factor).
+    pub(crate) fn inverse_depth(
+        &mut self,
+        d: Img,
+        limits: DepthLimits,
+        stats: (usize, usize),
+        out: Img,
+    ) {
         assert_eq!((d.pixels(), d.c), (out.pixels(), out.c));
         assert_eq!((d.off, d.ld), (0, d.c), "the disparity whole");
         let count = d.pixels() * d.c;
-        let p = params(&[count, out.off, out.ld, stats.1, d.c]);
+        let bits = |v: f32| v.to_bits() as usize;
+        let p = params(&[
+            count,
+            out.off,
+            out.ld,
+            stats.1,
+            d.c,
+            bits(limits.low),
+            bits(limits.high),
+            bits(limits.nearest_eps),
+            bits(limits.farthest),
+        ]);
         self.push(
             Kernel::InverseDepth,
             d.buf,
@@ -564,7 +628,6 @@ impl Plan {
             spread(count),
         );
     }
-
     /// 2-D rotary positions on the queries and keys (heads of 64) of the
     /// qkv rows `qkv` (`tokens` of 3·C, C = 64·heads), from the table at
     /// `table`, a grid `cols` wide, each token placed as `grid` says.

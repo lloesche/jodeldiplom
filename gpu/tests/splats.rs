@@ -5,41 +5,18 @@
 //! `JODEL_FLASH3D_MODEL`. Skipped with a note where any is missing, or
 //! there is no usable GPU.
 
-use std::path::PathBuf;
+mod vision_fixture;
+
 use std::time::Instant;
 
 use jodel_gpu::vision::camera::Camera;
-use jodel_gpu::vision::check::{self, stats};
 use jodel_gpu::vision::flash3d::{self, GpuFlash3d, CHANNELS};
 use jodel_gpu::vision::unidepth::{self, GpuUniDepth, Reading, HEIGHT, WIDTH};
-use jodel_tensors::TorchFile;
+use vision_fixture::{check, checkpoint, last, npy, on_gpu};
 
 /// The fixture's folder.
-fn fixture() -> Option<PathBuf> {
-    let dir = std::env::var_os("JODEL_FLASH3D_FIXTURE").map(PathBuf::from);
-    if dir.is_none() {
-        eprintln!("no JODEL_FLASH3D_FIXTURE: skipped");
-    }
-    dir
-}
-
-/// The checkpoint `var` names.
-fn checkpoint(var: &str) -> Option<TorchFile> {
-    let Some(path) = std::env::var_os(var) else {
-        eprintln!("no {var}: skipped");
-        return None;
-    };
-    Some(TorchFile::open(&PathBuf::from(path)).unwrap())
-}
-
-/// The fixture's array `name`: its shape and values.
-fn npy(dir: &std::path::Path, name: &str) -> (Vec<usize>, Vec<f32>) {
-    check::npy(&dir.join(format!("{name}.npy"))).unwrap()
-}
-/// Channels-first (c × h × w) as each pixel's channels side by side.
-fn last(values: &[f32], c: usize) -> Vec<f32> {
-    let n = values.len() / c;
-    (0..n * c).map(|i| values[(i % c) * n + i / c]).collect()
+fn fixture() -> Option<std::path::PathBuf> {
+    vision_fixture::fixture("JODEL_FLASH3D_FIXTURE")
 }
 
 /// The fixture's camera (its K for the padded picture).
@@ -51,14 +28,6 @@ fn camera(dir: &std::path::Path) -> Camera {
         cx: k[2],
         cy: k[6],
     }
-}
-
-fn check(what: &str, ours: &[f32], reference: &[f32], correlation: f64, max_rel: f64) {
-    assert_eq!(ours.len(), reference.len(), "{what}: lengths");
-    let s = stats(ours, reference);
-    eprintln!("{what}: {s:?}");
-    assert!(s.correlation > correlation, "{what}: {s:?}");
-    assert!(s.max_rel < max_rel, "{what}: {s:?}");
 }
 
 #[test]
@@ -80,17 +49,10 @@ fn unidepth_matches_its_authors_stage_by_stage() {
         0.01,
     );
 
-    let model = match GpuUniDepth::new(&t) {
-        Ok(m) => m,
-        Err(e) => {
-            assert!(
-                std::env::var_os("JODEL_REQUIRE_GPU").is_none_or(|v| v != "1"),
-                "{e}"
-            );
-            eprintln!("no usable GPU ({e}): skipped");
-            return;
-        }
+    let Some(model) = on_gpu(GpuUniDepth::new(&t)) else {
+        return;
     };
+
     let levels = model.raw(&input, Reading::Levels).unwrap();
     let names = [
         "0_max_blocks0-4",
@@ -155,17 +117,10 @@ fn flash3d_matches_its_authors_stage_by_stage() {
         .collect();
     check("input", &input, &normal, 0.999999, 1e-4);
 
-    let model = match GpuFlash3d::new(&t) {
-        Ok(m) => m,
-        Err(e) => {
-            assert!(
-                std::env::var_os("JODEL_REQUIRE_GPU").is_none_or(|v| v != "1"),
-                "{e}"
-            );
-            eprintln!("no usable GPU ({e}): skipped");
-            return;
-        }
+    let Some(model) = on_gpu(GpuFlash3d::new(&t)) else {
+        return;
     };
+
     let levels = model.raw(&input, (w, h), flash3d::Reading::Levels).unwrap();
     let mut at = 0;
     for (l, c) in [64, 256, 512, 1024, 2048].into_iter().enumerate() {

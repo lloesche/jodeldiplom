@@ -4,6 +4,8 @@
 //! those and the network's changes, and the Gaussians moved from the
 //! network's normalised frame into the camera's.
 
+use jodel_tensors::kernels::{par_chunks, threads};
+
 use super::super::prep::Rgb;
 use super::SIDE;
 
@@ -16,17 +18,24 @@ pub const COUNT: usize = 2 * HALF * HALF;
 /// 11, each for both layers (channel × 2 + layer), geometry first.
 pub const DELTAS: usize = 28;
 
+/// How SHARP takes disparities to depths, here and on the GPU (the feature
+/// input's inverse depths, `stats.wgsl`'s `inverse_depth`): a disparity is
+/// held to `DISPARITY_RANGE` before the disparity factor is divided by it;
+/// the depths are scaled by one over the nearest plus `NEAREST_EPS`, and
+/// held to `FARTHEST`.
+pub(super) const DISPARITY_RANGE: (f32, f32) = (1e-4, 1e4);
+pub(super) const NEAREST_EPS: f32 = 1e-6;
+pub(super) const FARTHEST: f32 = 100.0;
+/// The most a Gaussian's size may grow over its initial one.
+const MOST_SCALE: f32 = 10.0;
+
 /// `image` resized to 1536 × 1536 as PyTorch's bilinear interpolate with the
 /// corners aligned does (its values over 255 first), three values in 0..1
 /// a pixel.
 pub fn resized(image: &Rgb) -> Vec<f32> {
     let (w, h) = (image.width, image.height);
     let taps = |n: usize| -> Vec<(usize, usize, f32, f32)> {
-        let scale = if SIDE > 1 {
-            (n - 1) as f32 / (SIDE - 1) as f32
-        } else {
-            0.0
-        };
+        let scale = (n - 1) as f32 / (SIDE - 1) as f32;
         (0..SIDE)
             .map(|o| {
                 let real = scale * o as f32;
@@ -57,6 +66,7 @@ pub fn resized(image: &Rgb) -> Vec<f32> {
 /// aligned: each output the mean of the two middle inputs of its `k × k`
 /// along each axis.
 pub(super) fn shrunk(x: &[f32], side: usize, k: usize) -> Vec<f32> {
+    assert!(k == 2 || k == 4, "shrunk by 2 or 4, not {k}");
     let o = side / k;
     let first = k / 2 - 1;
     let half = 0.5f32;
@@ -98,12 +108,13 @@ pub fn initial(picture: &[f32], disparity: &[f32], factor: f32) -> Initial {
         (picture.len(), disparity.len()),
         (SIDE * SIDE * 3, SIDE * SIDE * 2)
     );
-    let depth = |d: f32| factor / d.clamp(1e-4, 1e4);
+    let (low, high) = DISPARITY_RANGE;
+    let depth = |d: f32| factor / d.clamp(low, high);
     let nearest = disparity
         .iter()
         .map(|&d| depth(d))
         .fold(f32::INFINITY, f32::min);
-    let depth_factor = 1.0 / (nearest + 1e-6);
+    let depth_factor = 1.0 / (nearest + NEAREST_EPS);
     // The base disparity: the largest of each 2 × 2's (the nearest surface).
     let mut base = vec![0.0f32; COUNT];
     for layer in 0..2 {
@@ -112,14 +123,16 @@ pub fn initial(picture: &[f32], disparity: &[f32], factor: f32) -> Initial {
                 let mut most = f32::NEG_INFINITY;
                 for (dy, dx) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
                     let d = disparity[((2 * y + dy) * SIDE + 2 * x + dx) * 2 + layer];
-                    let rescaled = (depth(d) * depth_factor).min(100.0);
+                    let rescaled = (depth(d) * depth_factor).min(FARTHEST);
                     most = most.max(1.0 / rescaled);
                 }
                 base[layer * HALF * HALF + y * HALF + x] = most;
             }
         }
     }
-    let per_disparity = (2.0 * 2.0 / SIDE as f64) as f32;
+    // A Gaussian's initial size: its 2 × 2 pixels' width in normalised
+    // device coordinates (2 / SIDE each) at unit disparity.
+    let per_disparity = 4.0 / SIDE as f32;
     let scales = base.iter().map(|d| 1.0 / d * per_disparity).collect();
     let mut colours = Vec::with_capacity(HALF * HALF * 3);
     for y in 0..HALF {
@@ -169,12 +182,11 @@ fn softplus(x: f32) -> f32 {
     }
 }
 
-/// SHARP's inverse softplus (its argument at least 1e-6).
+/// SHARP's inverse softplus, `x + ln(-expm1(-x))` (its argument at least
+/// 1e-6).
 fn inverse_softplus(x: f32) -> f32 {
     let x = x.max(1e-6);
-    let s = sigmoid(-x);
-    let e = s / (1.0 - s);
-    x + (-e + 1.0).ln()
+    x + (-(-x).exp_m1()).ln()
 }
 
 /// sRGB to linear light, as SHARP's renderer takes colours.
@@ -190,9 +202,10 @@ fn linear(v: f32) -> f32 {
 /// (`deltas`, [`DELTAS`] a grid point).
 pub fn ndc(initial: &Initial, deltas: &[f32]) -> Ndc {
     assert_eq!(deltas.len(), HALF * HALF * DELTAS);
-    // The size's activation: 10 · sigmoid(a·δ + b), 1 at δ = 0.
-    let a = (10.0f64 / 1.0 / 9.0) as f32;
-    let b = inverse_sigmoid(0.1);
+    // The size's activation: MOST_SCALE · sigmoid(a·δ + b), 1 at δ = 0
+    // (SHARP's scaled sigmoid with its least scale 0).
+    let a = MOST_SCALE / (MOST_SCALE - 1.0);
+    let b = inverse_sigmoid(1.0 / MOST_SCALE);
     let mut g = Ndc {
         means: Vec::with_capacity(COUNT),
         scales: Vec::with_capacity(COUNT),
@@ -218,7 +231,7 @@ pub fn ndc(initial: &Initial, deltas: &[f32]) -> Ndc {
                 g.means.push([gs * (z * xx), gs * (z * yy), gs * z]);
                 let base = initial.scales[i] * disparity * z;
                 g.scales.push(std::array::from_fn(|k| {
-                    gs * (base * (10.0 * sigmoid(a * texture(k) + b) + 0.0))
+                    gs * (base * (MOST_SCALE * sigmoid(a * texture(k) + b)))
                 }));
                 g.quaternions
                     .push([1.0 + texture(3), texture(4), texture(5), texture(6)]);
@@ -386,29 +399,19 @@ pub fn axes((width, height): (usize, usize), focal: f64) -> [f64; 3] {
 
 /// The camera-frame Gaussians of `g` for a `width × height` picture of
 /// focal length `focal`: the means scaled, each covariance scaled and
-/// taken apart again into a rotation and sizes; on every thread there is.
-pub fn unproject(g: &Ndc, (width, height): (usize, usize), focal: f64) -> super::SharpGaussians {
+/// taken apart again into a rotation and sizes (on the threads a network
+/// beside playback takes).
+pub fn unproject(g: Ndc, (width, height): (usize, usize), focal: f64) -> super::SharpGaussians {
+    const CHUNK: usize = 16 * 1024;
     let axes = axes((width, height), focal);
-    let n = g.means.len();
-    let mut rotations = vec![[0.0f32; 4]; n];
-    let mut scales = vec![[0.0f32; 3]; n];
-    let threads = std::thread::available_parallelism().map_or(4, |t| t.get());
-    let chunk = n.div_ceil(threads).max(1);
-    std::thread::scope(|scope| {
-        for ((r, s), start) in rotations
-            .chunks_mut(chunk)
-            .zip(scales.chunks_mut(chunk))
-            .zip((0..n).step_by(chunk))
-        {
-            scope.spawn(move || {
-                for (k, (r, s)) in r.iter_mut().zip(s.iter_mut()).enumerate() {
-                    let i = start + k;
-                    let cov = covariance(g.quaternions[i], g.scales[i], axes);
-                    (*r, *s) = decompose(cov);
-                }
-            });
+    let mut taken = vec![([0.0f32; 4], [0.0f32; 3]); g.means.len()];
+    par_chunks(&mut taken, CHUNK, threads(), |c, piece| {
+        for (k, out) in piece.iter_mut().enumerate() {
+            let i = c * CHUNK + k;
+            *out = decompose(covariance(g.quaternions[i], g.scales[i], axes));
         }
     });
+    let (rotations, scales) = taken.into_iter().unzip();
     let means = g
         .means
         .iter()
@@ -422,10 +425,10 @@ pub fn unproject(g: &Ndc, (width, height): (usize, usize), focal: f64) -> super:
         cx: width as f32 / 2.0,
         cy: height as f32 / 2.0,
         means,
-        opacity: g.opacity.clone(),
+        opacity: g.opacity,
         scales,
         rotations,
-        colours: g.colours.clone(),
+        colours: g.colours,
     }
 }
 

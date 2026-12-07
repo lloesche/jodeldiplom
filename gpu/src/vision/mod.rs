@@ -5,15 +5,16 @@
 //!
 //! It runs on one small set of kernels (`prelude.wgsl` and
 //! `../common.wgsl`, then `conv.wgsl`, `ops.wgsl`, `attention.wgsl`,
-//! `stats.wgsl`): a
-//! convolution as a matrix multiply that reads its patches where they lie
-//! (a linear layer is a 1 × 1 one, a transposed one with its stride as its
-//! size writes its pixels spread out), LayerNorm, attention as two batched
-//! matrix multiplies around a softmax, resizing as PyTorch's bilinear
-//! interpolate with the corners aligned does, strided copies, 2-D rotary
-//! positions, tables, GELU (with the error function, as PyTorch's) and
-//! ReLU, statistics over whole images (GroupNorm's, the largest value). Images lie as views × rows × columns × channels; everything is
-//! f32, the weights as the checkpoint holds them.
+//! `stats.wgsl`): a convolution as a matrix multiply that reads its
+//! patches where they lie (a linear layer is a 1 × 1 one, a transposed one
+//! with its stride as its size writes its pixels spread out), LayerNorm,
+//! attention as two batched matrix multiplies around a softmax, resizing
+//! as PyTorch's bilinear interpolate with the corners aligned does,
+//! strided copies, 2-D rotary positions, tables, GELU (with the error
+//! function, as PyTorch's) and ReLU, and statistics over whole images
+//! (GroupNorm's, the largest value). Images lie as views × rows × columns
+//! × channels; everything is f32, the weights as the checkpoint holds
+//! them.
 //!
 //! A network is planned for its input's size ([`Plan`]: its buffers and
 //! dispatches), made on the device ([`net::Net`], on the vision GPU,
