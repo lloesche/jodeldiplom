@@ -1,8 +1,9 @@
 //! A story's scenes' Gaussians, read as the backdrop comes to them
-//! ([`Clouds`]): only the next scene's, asked for a little before its cut,
-//! read and made ready ([`super::cloud::cloud`]) on a thread of the story's
-//! own; the one before let go (what the scene showing is drawn from is
-//! settled at its cut).
+//! ([`Clouds`]): one scene's at a time, the next's asked for a little
+//! before its cut, or the one showing's just after a start or a seek into
+//! it; read and made ready ([`super::cloud::cloud`]) on a thread of the
+//! story's own; the one before let go (the scene showing keeps what it
+//! was given).
 //!
 //! The story worker keeps a picture's Gaussians (`<picture>.splats`) as it
 //! prepares a song, and tells [`super::PlayingStory::on_drawn`] once all of

@@ -51,9 +51,6 @@ Work agreed on but not started, roughly in the order it was raised.
   checkpoints set (dwconv, max pool, reflect padding, ELU, the per-head
   attention), and the backdrop's splat tests (the radix sort's `scatter`
   with its barriers in a fixed loop).
-- **The first scene after a start or a seek is always its picture:** only
-  the next scene's Gaussians are sent over ahead; send the first ahead of
-  play too.
 - **Gaussians of songs told made earlier in a run** come only at the next
   start or when queued again; look again once the checkpoints arrive.
 - **The grid the Gaussians were made at** is a constant on the drawing

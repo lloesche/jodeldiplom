@@ -674,11 +674,11 @@ fn a_real_scene_draws_back_into_its_picture() {
     }
 }
 
-/// Only the next scene's Gaussians are asked for, from a little before its
-/// cut, never the scene showing's (missing or not, what it is drawn from
-/// was settled at its cut).
+/// The next scene's Gaussians are asked for, from a little before its cut;
+/// the scene showing's only where none were read by its first frame, for
+/// [`LATE`](crate::gui::backdrop::scenes::LATE) seconds of the song.
 #[test]
-fn only_the_next_scene_s_gaussians_are_asked_for() {
+fn the_next_scene_s_gaussians_are_asked_for_or_a_late_one_s() {
     use crate::gui::backdrop::scenes::Showing;
     use crate::work::scenes::{Ready, Story};
     let size = (16u32, 16u32);
@@ -696,13 +696,14 @@ fn only_the_next_scene_s_gaussians_are_asked_for() {
     let showing = Showing::new(Arc::clone(&story), None);
     let felt = crate::gui::backdrop::music::Felt::default();
     for (at, wanted) in [
-        (0.0, None),
+        (0.0, Some(0)),
+        (2.9, Some(0)),
         (11.0, None),
         (12.5, Some(1)),
         (19.9, Some(1)),
-        (20.0, None),
+        (20.0, Some(1)),
         (35.0, Some(2)),
-        (45.0, None),
+        (45.0, Some(2)),
         (59.0, None),
     ] {
         showing.frame(at, &felt, (64, 36), crate::theme::Grade::NONE);
@@ -712,9 +713,10 @@ fn only_the_next_scene_s_gaussians_are_asked_for() {
 /// Through the whole backdrop, as the window draws it: Gaussians read ahead
 /// of a scene's cut show from the cut on (orange, over a grey picture), all
 /// over the window at every point of the scene, the sway at both ends and
-/// the beat at its most; a scene without shows its picture as before;
-/// Gaussians read while their scene shows wait for its next cut (here
-/// none: it stays its picture); only the next scene's are asked for.
+/// the beat at its most; a scene without shows its picture as before; the
+/// first scene's, read just after it started, show from then on; Gaussians
+/// read later than [`LATE`](crate::gui::backdrop::scenes::LATE) into their
+/// scene wait for its next cut (here none: it stays its picture).
 #[test]
 fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
     use crate::gui::backdrop::scenes::Showing;
@@ -775,17 +777,20 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
     let window = (256u32, 144u32);
     let base = Visualiser::default().step(&Cue::default(), window, 1.0 / 60.0);
     // Each moment, whether it shows the Gaussians, the scene whose
-    // Gaussians it asks for (only the next, near its cut), and the scene
-    // whose Gaussians are read just after it: scene 1's ahead of its cut,
-    // scene 2's while it shows, scene 3's ahead of its cut.
+    // Gaussians it asks for (the next, near its cut; the one showing, just
+    // after it started without them), and the scene whose Gaussians are
+    // read just after it: scene 0's just after the start, scene 1's ahead
+    // of its cut, scene 2's late while it shows, scene 3's ahead of its cut.
     let moments = [
-        (0.0, false, None, None),
-        (15.0, false, Some(1), Some(1)),
-        (18.0, false, Some(1), None),
+        (0.0, false, Some(0), Some(0)),
+        (1.0, true, None, None),
+        (10.0, true, None, None),
+        (15.0, true, Some(1), Some(1)),
+        (18.0, true, Some(1), None),
         (20.0, true, None, None),
         (30.0, true, None, None),
         (39.9, true, Some(2), None),
-        (40.0, false, None, None),
+        (40.0, false, Some(2), None),
         (45.0, false, None, Some(2)),
         (50.0, false, None, None),
         (55.0, false, Some(3), Some(3)),

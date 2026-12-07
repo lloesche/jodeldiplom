@@ -96,6 +96,11 @@ pub const EDGE_ROOM: f32 = 0.004;
 /// depth spread wider than twice the parallax, so it bends, never folds.
 pub const DEPTH_BLUR: f32 = 0.07;
 
+/// How long, in seconds of the song, a scene first drawn without its
+/// Gaussians (after a start or a seek into it) still looks for them: it
+/// changes over to them once they are read and on the GPU, within about a
+/// second.
+pub const LATE: f64 = 3.0;
 /// How long before its cut the next scene is sent over to the GPU.
 pub const PRELOAD: f64 = 3.0;
 /// The tempo the camera moves at its own speed at, and the least and most
@@ -248,7 +253,7 @@ pub struct Showing {
     planned: Mutex<Option<Planned>>,
 }
 
-/// The scene showing's Gaussians (none: none read by its cut) and how they
+/// The scene showing's Gaussians (none: none read yet) and how they
 /// are drawn, the window seeing `extent` of the picture (none: as its
 /// picture).
 #[derive(Debug)]
@@ -257,6 +262,9 @@ struct Planned {
     extent: [f32; 2],
     cloud: Option<Arc<Cloud>>,
     plan: Option<super::splats::Plan>,
+    /// Until when (seconds into the song) its Gaussians are still looked
+    /// for, where none were read by its first frame.
+    looking: Option<f64>,
 }
 
 impl Showing {
@@ -335,12 +343,13 @@ impl Showing {
             curve: [curve[0], curve[1], felt.lift(), 0.0],
             splat: [0.0; 4],
         };
-        // Drawn from its Gaussians where they were read by its cut (the GPU
-        // decides whether they came over in time): the picture under them
-        // read as they frame it, the window showing their texture enlarged
-        // by the beat. Only the next scene's are asked for: what the scene
-        // showing is drawn from was settled at its cut.
-        let splats = self.plan(index, extent).map(|plan| {
+        // Drawn from its Gaussians where they were read by its cut, or within
+        // [`LATE`] of its first frame (the GPU draws them once all came
+        // over): the picture under them read as they frame it, the window
+        // showing their texture enlarged by the beat. The scene showing's
+        // are asked for while it looks for them, else the next scene's.
+        let (plan, looking) = self.plan(index, extent, at);
+        let splats = plan.map(|plan| {
             let shot = super::splats::shot(&plan, &cam, (extent, window), at);
             SplatFrame {
                 cloud: plan.cloud,
@@ -356,7 +365,7 @@ impl Showing {
         let ahead = (index + 1 < self.shown.len())
             .then_some(index + 1)
             .filter(|&n| self.shown[n].start - at <= super::splats::CLOUD_AHEAD);
-        clouds.want(ahead);
+        clouds.want(if looking { Some(index) } else { ahead });
         Some(SceneFrame {
             story: Arc::clone(&self.story),
             drawn: (index, look),
@@ -367,17 +376,32 @@ impl Showing {
     }
 
     /// How scene `index` is drawn from its Gaussians, the window seeing
-    /// `extent` of the picture at zoom 1 (none: as its picture): from the
-    /// Gaussians read by its first frame, kept while it shows (planned
-    /// again from them where the extent changes).
-    fn plan(&self, index: usize, extent: [f32; 2]) -> Option<super::splats::Plan> {
+    /// `extent` of the picture at zoom 1 (none: as its picture), and
+    /// whether its Gaussians are still looked for: those read by its first
+    /// frame, kept while it shows (planned again from them where the
+    /// extent changes); where none were (a start or a seek into it), those
+    /// read within [`LATE`] of it (`at`: seconds into the song).
+    fn plan(&self, index: usize, extent: [f32; 2], at: f64) -> (Option<super::splats::Plan>, bool) {
         let mut planned = self.planned.lock().unwrap_or_else(|e| e.into_inner());
-        let cloud = match planned.take() {
-            Some(p) if p.index == index && p.extent == extent => {
-                return planned.insert(p).plan.clone();
+        let (cloud, looking) = match planned.take().filter(|p| p.index == index) {
+            Some(p) => {
+                let looking = p.looking.filter(|&until| p.cloud.is_none() && at < until);
+                let late = looking.and_then(|_| self.story.clouds.get(index));
+                if late.is_none() && p.extent == extent && p.looking.is_some() == looking.is_some()
+                {
+                    let kept = planned.insert(p);
+                    return (kept.plan.clone(), kept.looking.is_some());
+                }
+                match late {
+                    Some(cloud) => (Some(cloud), None),
+                    None => (p.cloud, looking),
+                }
             }
-            Some(p) if p.index == index => p.cloud,
-            _ => self.story.clouds.get(index),
+            None => {
+                let cloud = self.story.clouds.get(index);
+                let looking = cloud.is_none().then_some(at + LATE);
+                (cloud, looking)
+            }
         };
         let scene = &self.story.scenes[index];
         let plan = (cloud.as_ref()).and_then(|cloud| {
@@ -388,8 +412,9 @@ impl Showing {
             extent,
             cloud,
             plan,
+            looking,
         });
-        p.plan.clone()
+        (p.plan.clone(), p.looking.is_some())
     }
 }
 

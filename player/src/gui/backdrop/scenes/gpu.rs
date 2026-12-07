@@ -46,20 +46,11 @@ struct Textures {
     shape: Option<wgpu::Texture>,
 }
 
-/// What a scene is drawn from: not decided yet (it has not been drawn),
-/// its picture, or its Gaussians.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Source {
-    Undecided,
-    Picture,
-    Gaussians,
-}
-
 /// A scene on the GPU: which (its story's id, its place in it), its
 /// textures, its numbers and what its shader reads (once all are there,
 /// with the Gaussians' texture of that [`SplatStage::generation`]), its
-/// Gaussians where it has them (and those the device refused), and what it
-/// is drawn from.
+/// Gaussians where it has them (and those the device refused), and whether
+/// it is drawn from them (once all were sent over).
 struct Held {
     story: u64,
     index: usize,
@@ -68,7 +59,7 @@ struct Held {
     bind: Option<(u64, wgpu::BindGroup)>,
     splats: Option<SplatScene>,
     refused: Option<Arc<Cloud>>,
-    source: Source,
+    from_gaussians: bool,
 }
 
 impl Held {
@@ -87,7 +78,7 @@ impl Held {
             bind: None,
             splats: None,
             refused: None,
-            source: Source::Undecided,
+            from_gaussians: false,
         }
     }
 
@@ -120,23 +111,18 @@ impl Held {
     }
 
     /// Whether it is drawn from its Gaussians, planned as `planned` (none:
-    /// as its picture): decided the first frame it is drawn, from them only
-    /// where they are all sent over by then, else as its picture all
-    /// through it (what was sent let go).
+    /// as its picture): from the frame they are all sent over on (by its
+    /// first where they came ahead of its cut; a scene planned so late,
+    /// after a start or a seek, changes over to them then), on to its end.
+    /// Where none are planned, what was sent is let go.
     fn drawn_from_gaussians(&mut self, planned: Option<&Arc<Cloud>>) -> bool {
-        if self.source == Source::Undecided {
-            let ready =
-                (planned.zip(self.splats.as_ref())).is_some_and(|(c, s)| s.is(c) && s.ready());
-            self.source = if ready {
-                Source::Gaussians
-            } else {
-                Source::Picture
-            };
-        }
-        if self.source == Source::Picture {
+        let ready = (planned.zip(self.splats.as_ref())).is_some_and(|(c, s)| s.is(c) && s.ready());
+        self.from_gaussians |= ready;
+        if planned.is_none() {
             self.splats = None;
+            self.from_gaussians = false;
         }
-        self.source == Source::Gaussians
+        self.from_gaussians
     }
 }
 
@@ -263,10 +249,13 @@ impl ScenePass {
                     break;
                 }
             }
-            // Only the next scene's Gaussians are sent over: the scene
-            // drawn's came ahead of its cut or not at all.
+            // The next scene's Gaussians are sent over ahead of its cut; the
+            // scene drawn's only where they were planned after it was first
+            // drawn (a start or a seek into it).
             if !whole {
                 held.preload((device, queue), &mut self.stage, frame.next_cloud.as_ref());
+            } else if let Some(late) = frame.splats.as_ref().filter(|_| !held.from_gaussians) {
+                held.preload((device, queue), &mut self.stage, Some(&late.cloud));
             }
         }
         let held = (self.held.iter_mut()).find(|h| h.is(story, drawn))?;
