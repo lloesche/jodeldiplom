@@ -18,6 +18,8 @@
 
 use std::path::{Path, PathBuf};
 
+use jodel_gpu::vision::flash3d::Gaussians;
+use jodel_gpu::vision::splat::{Shot, PAD};
 use jodel_tensors::half::{f16_to_f32, f32_to_f16};
 
 use crate::store::cache;
@@ -35,8 +37,9 @@ pub struct Splats {
     /// The picture's hash ([`super::picture_hash`]): made from that
     /// picture.
     pub picture: String,
-    /// The focal lengths as parts of the picture's width and height.
+    /// The horizontal focal length as a part of the picture's width.
     pub focal_x: f32,
+    /// The vertical focal length as a part of the picture's height.
     pub focal_y: f32,
     /// How many of the first are the surface's (the rest fill behind).
     pub surface: usize,
@@ -101,11 +104,80 @@ pub fn keep(picture: &Path, splats: &Splats) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// How far past the picture's edge the Gaussians of the ring are kept, in
+/// pixels of the grid: the camera's sway and a turn of 2° bring some 26
+/// into view.
+pub const RING_KEPT: usize = 32;
+
+/// The least opacity kept: below it, a Gaussian adds nothing drawn.
+const LEAST_OPACITY: f32 = 1.0 / 255.0;
+
+/// The spherical harmonics' constants (degree 0 and 1).
+const C0: f32 = 0.282_094_8;
+const C1: f32 = 0.488_602_5;
+
+/// The Gaussians of the picture of `hash` (Flash3D's, `g`, made on
+/// `shot`) as kept: those that can show (opaque enough, within
+/// [`RING_KEPT`] of the picture), each one's colour as the camera sees it.
+/// None of the fill layer is left out as hidden behind the surface: the
+/// surface's Gaussians are seen through (half opaque, the most of them),
+/// the fill's show through them from the camera itself.
+pub fn from_gaussians(hash: String, g: &Gaussians, shot: &Shot) -> Splats {
+    let (w, h) = (g.width, g.height);
+    let lo = PAD.saturating_sub(RING_KEPT);
+    let inside = |i: usize| {
+        let (x, y) = (i % w, i / w);
+        (lo..w - lo).contains(&x) && (lo..h - lo).contains(&y)
+    };
+    let mut s = Splats {
+        picture: hash,
+        focal_x: shot.focal.0,
+        focal_y: shot.focal.1,
+        surface: 0,
+        means: Vec::new(),
+        opacity: Vec::new(),
+        scales: Vec::new(),
+        rotations: Vec::new(),
+        colours: Vec::new(),
+    };
+    for i in 0..g.means.len() {
+        if g.opacity[i] < LEAST_OPACITY || !inside(i % (w * h)) {
+            continue;
+        }
+        let m = g.means[i];
+        let n = (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]).sqrt().max(1e-12);
+        let (x, y, z) = (m[0] / n, m[1] / n, m[2] / n);
+        let c = &g.colours[i];
+        let colour = std::array::from_fn(|k| {
+            let v = C0 * c[k] - C1 * y * c[3 + k] + C1 * z * c[6 + k] - C1 * x * c[9 + k] + 0.5;
+            (v.clamp(0.0, 1.0) * 255.0).round() as u8
+        });
+        if i < w * h {
+            s.surface += 1;
+        }
+        s.means.push(m);
+        s.opacity.push(g.opacity[i]);
+        s.scales.push(g.scales[i]);
+        s.rotations.push(g.rotations[i]);
+        s.colours.push(colour);
+    }
+    s
+}
+
 const MAGIC: &[u8; 4] = b"JDLG";
+
+/// A centre's place on the picture (x/z, y/z) is kept in steps of this,
+/// up to ±2: the field of view stays well inside.
+const PLACE_STEP: f32 = 1.0 / 16384.0;
+
+/// The nearest a centre is kept (metres): nearer is clamped to it.
+const LEAST_DEPTH: f32 = 1e-3;
 
 /// Gaussians as kept ([`cache::frame`]d, `JDLG`), 20 bytes each: a text of
 /// what made them, the picture and the focal lengths; then the centres
-/// (f16: within a third of a pixel at any depth), the opacities (a byte,
+/// (each one's place on the picture, x/z and y/z, in [`PLACE_STEP`]s as
+/// i16: a tenth of a pixel at 1344 wide; its depth z as f16, 0.05 %
+/// apart), the opacities (a byte,
 /// 1/255 apart: below 1/255 nothing is drawn), the scales' logarithms
 /// (f16: 0.05 % apart over the decades they span), the rotations (a
 /// signed byte a component, normalised again on reading), the colours (a
@@ -119,7 +191,16 @@ pub fn to_bytes(made: &str, s: &Splats) -> Vec<u8> {
     let halves = |values: &mut dyn Iterator<Item = f32>| -> Vec<u8> {
         values.flat_map(|v| f32_to_f16(v).to_le_bytes()).collect()
     };
-    let means = halves(&mut s.means.iter().flatten().copied());
+    let means: Vec<u8> = (s.means.iter())
+        .flat_map(|&[x, y, z]| {
+            let z = z.max(LEAST_DEPTH);
+            let place = |v: f32| (v / z / PLACE_STEP).round().clamp(-32767.0, 32767.0) as i16;
+            let [a, b] = place(x).to_le_bytes();
+            let [c, d] = place(y).to_le_bytes();
+            let [e, f] = f32_to_f16(z).to_le_bytes();
+            [a, b, c, d, e, f]
+        })
+        .collect();
     let opacity: Vec<u8> = s
         .opacity
         .iter()
@@ -193,7 +274,13 @@ pub fn from_bytes(bytes: &[u8]) -> Option<(String, Splats)> {
         focal_x,
         focal_y,
         surface,
-        means: halves(means).as_chunks::<3>().0.to_vec(),
+        means: (means.as_chunks::<6>().0.iter())
+            .map(|m| {
+                let z = f16_to_f32(u16::from_le_bytes([m[4], m[5]]));
+                let place = |a, b| f32::from(i16::from_le_bytes([a, b])) * PLACE_STEP * z;
+                [place(m[0], m[1]), place(m[2], m[3]), z]
+            })
+            .collect(),
         opacity: opacity.iter().map(|&o| f32::from(o) / 255.0).collect(),
         scales: halves(scales)
             .into_iter()
@@ -252,8 +339,10 @@ mod tests {
         assert_eq!(back.colours, s.colours);
         for i in 0..s.count() {
             for k in 0..3 {
-                let m = s.means[i][k];
-                assert!((back.means[i][k] - m).abs() <= m.abs() * 4.9e-4 + 1e-7);
+                // The depth's half a step, the place's on top.
+                let (m, z) = (s.means[i][k], s.means[i][2]);
+                let place = if k < 2 { 0.5 * PLACE_STEP * z } else { 0.0 };
+                assert!((back.means[i][k] - m).abs() <= m.abs() * 4.9e-4 + place + 1e-7);
                 let r = back.scales[i][k] / s.scales[i][k];
                 assert!((r - 1.0).abs() < 5e-3, "{r}");
             }

@@ -14,6 +14,7 @@ use jodel_gpu::vision::prep::Rgb;
 use jodel_gpu::vision::Depth;
 
 use super::derive::{derive, Derived};
+use super::splats::{self, Splats};
 use super::{picture_hash, Face, Ready, Scene, SceneStore, Scenes, Story};
 
 /// What derives a scene's parts: the depth model on the GPU (or a
@@ -23,6 +24,11 @@ pub trait SceneNets {
     fn depth(&self, picture: &Rgb) -> Result<Depth, String>;
     /// The faces on `picture`, the surest first.
     fn faces(&self, picture: &RgbImage) -> Vec<Face>;
+    /// The 3D Gaussians of `picture` (its file's `hash`); none where these
+    /// nets make none.
+    fn splats(&self, _picture: &Rgb, _hash: &str) -> Option<Result<Splats, String>> {
+        None
+    }
 }
 
 /// How long deriving a scene's parts took, step by step.
@@ -32,12 +38,14 @@ pub struct Took {
     pub depth: Duration,
     /// Its faces, heads and the nearness smoothed.
     pub faces: Duration,
+    /// Its 3D Gaussians, on the GPU.
+    pub splats: Duration,
 }
 
 impl Took {
     /// All of it.
     pub fn total(&self) -> Duration {
-        self.depth + self.faces
+        self.depth + self.faces + self.splats
     }
 }
 
@@ -46,10 +54,11 @@ impl fmt::Display for Took {
         let ms = |d: Duration| d.as_secs_f64() * 1000.0;
         write!(
             f,
-            "{:.0} ms (depth {:.0}, faces {:.0})",
+            "{:.0} ms (depth {:.0}, faces {:.0}, Gaussians {:.0})",
             ms(self.total()),
             ms(self.depth),
-            ms(self.faces)
+            ms(self.faces),
+            ms(self.splats)
         )
     }
 }
@@ -65,14 +74,22 @@ fn picture_of(scene: &Scene) -> Result<(String, RgbImage), String> {
 }
 
 /// Whether every one of `scenes` has its parts kept in `store` (each
-/// picture read for its hash).
+/// picture read for its hash), and its Gaussians where the store keeps
+/// them.
 pub fn taken_apart(scenes: &Scenes, store: &SceneStore) -> Result<bool, String> {
     for scene in &scenes.scenes {
-        if store.load(&scene.picture, &picture_of(scene)?.0).is_none() {
+        let hash = picture_of(scene)?.0;
+        if store.load(&scene.picture, &hash).is_none() || !splats_done(store, scene, &hash) {
             return Ok(false);
         }
     }
     Ok(true)
+}
+
+/// Whether `scene`'s Gaussians need not be made: kept, or not kept by
+/// `store` at all.
+fn splats_done(store: &SceneStore, scene: &Scene, hash: &str) -> bool {
+    !store.splats() || splats::splats_kept(&scene.picture, hash).is_some()
 }
 
 /// How taking a story's scenes apart ended ([`take_apart`]).
@@ -97,17 +114,32 @@ pub fn take_apart(
     let mut took = Vec::new();
     for scene in &scenes.scenes {
         let (hash, picture) = picture_of(scene)?;
-        if store.load(&scene.picture, &hash).is_some() {
+        let parts = store.load(&scene.picture, &hash).is_some();
+        if parts && splats_done(store, scene, &hash) {
             took.push(None);
             continue;
         }
         if !still() {
             return Ok(TakenApart::GivenUp);
         }
-        let (parts, t) = derive(&picture, hash, nets)?;
-        store.keep(&scene.picture, &parts)?;
-        commit_parts(scenes)?;
-        took.push(Some(t));
+        let mut t = None;
+        if !parts {
+            let (parts, took) = derive(&picture, hash.clone(), nets)?;
+            store.keep(&scene.picture, &parts)?;
+            commit_parts(scenes)?;
+            t = Some(took);
+        }
+        if !splats_done(store, scene, &hash) {
+            let (w, h) = picture.dimensions();
+            let rgb = Rgb::new(w as usize, h as usize, picture.as_raw().clone());
+            let started = std::time::Instant::now();
+            if let Some(made) = nets.splats(&rgb, &hash) {
+                splats::keep(&scene.picture, &made?)?;
+                commit_splats(scenes)?;
+            }
+            t.get_or_insert_with(Took::default).splats = started.elapsed();
+        }
+        took.push(t);
     }
     Ok(TakenApart::All(took))
 }
@@ -137,6 +169,29 @@ fn commit_parts(scenes: &Scenes) -> Result<(), String> {
     }
 }
 
+/// The Gaussians kept of `scenes` committed as their song's piece
+/// ([`super::kept::commit_splats`]), as [`commit_parts`] does the parts.
+fn commit_splats(scenes: &Scenes) -> Result<(), String> {
+    let Some(folder) = super::kept::song_folder(scenes) else {
+        return Ok(());
+    };
+    let pictures: Vec<_> = scenes.scenes.iter().map(|s| s.picture.clone()).collect();
+    match super::kept::commit_splats(&folder, &pictures) {
+        Ok(true) => Ok(()),
+        Ok(false) => {
+            crate::trace::note(format_args!(
+                "scenes: {}: its Gaussians kept, not committed: its pictures are not",
+                folder.display()
+            ));
+            Ok(())
+        }
+        Err(e) => Err(format!(
+            "{}: its Gaussians not committed: {e}",
+            folder.display()
+        )),
+    }
+}
+
 /// `scenes` made ready for the backdrop from their parts kept in `store`;
 /// it fails on a scene whose parts are not kept (not taken apart yet).
 pub fn prepare(scenes: &Scenes, store: &SceneStore) -> Result<Arc<Story>, String> {
@@ -159,7 +214,6 @@ pub fn prepare(scenes: &Scenes, store: &SceneStore) -> Result<Arc<Story>, String
 )]
 pub(crate) mod tests {
     use super::*;
-    use crate::work::scenes::Scene;
     use image::RgbImage;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -356,5 +410,78 @@ pub(crate) mod tests {
         assert_eq!(nets.calls.load(Ordering::SeqCst), 3);
         assert!(took[0].is_none() && took[1].is_some());
         assert_ne!(prepare(&scenes, &store).unwrap().id, story.id);
+    }
+
+    /// [`ByRed`], with a Gaussian a picture; the Gaussians' calls counted.
+    #[derive(Default)]
+    struct WithSplats {
+        parts: ByRed,
+        calls: AtomicUsize,
+    }
+
+    impl SceneNets for WithSplats {
+        fn depth(&self, p: &Rgb) -> Result<Depth, String> {
+            self.parts.depth(p)
+        }
+
+        fn faces(&self, picture: &RgbImage) -> Vec<Face> {
+            self.parts.faces(picture)
+        }
+
+        fn splats(&self, _picture: &Rgb, hash: &str) -> Option<Result<Splats, String>> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Some(Ok(Splats {
+                picture: hash.into(),
+                focal_x: 1.0,
+                focal_y: 1.5,
+                surface: 1,
+                means: vec![[0.0, 0.0, 2.0]],
+                opacity: vec![1.0],
+                scales: vec![[0.01; 3]],
+                rotations: vec![[1.0, 0.0, 0.0, 0.0]],
+                colours: vec![[200, 10, 20]],
+            }))
+        }
+    }
+
+    /// A store that keeps Gaussians: parts kept before are not derived
+    /// again, the Gaussians are made once a picture and kept beside it; a
+    /// picture drawn again gets both anew.
+    #[test]
+    fn a_store_with_gaussians_makes_them_once_beside_each_picture() {
+        let dir = jodel_testkit::TempDir::new("scenes-splats");
+        let song = dir.join("a song.wav");
+        durable::write_atomic(&song, b"a song").unwrap();
+        let songs = crate::store::song::Songs::open(dir.join("songs"));
+        let plain = SceneStore::new(songs.clone());
+        let store = SceneStore::new(songs).with_splats();
+        let paths = drawn(&store, &song);
+        let scenes = store.scenes_of(&song).unwrap();
+        let nets = WithSplats::default();
+        // Taken apart by a store without them: not taken apart for one with.
+        all(take_apart(&scenes, &plain, &nets, &|| true));
+        assert_eq!(nets.calls.load(Ordering::SeqCst), 0);
+        assert_eq!(taken_apart(&scenes, &plain), Ok(true));
+        assert_eq!(taken_apart(&scenes, &store), Ok(false));
+        let took = all(take_apart(&scenes, &store, &nets, &|| true));
+        assert!(took.iter().all(Option::is_some));
+        assert_eq!(nets.parts.calls.load(Ordering::SeqCst), 2, "the parts kept");
+        assert_eq!(nets.calls.load(Ordering::SeqCst), 2);
+        assert_eq!(taken_apart(&scenes, &store), Ok(true));
+        for path in &paths {
+            let hash = picture_hash(&std::fs::read(path).unwrap());
+            let kept = splats::splats_kept(path, &hash).expect("kept beside it");
+            assert_eq!((kept.count(), kept.colours[0]), (1, [200, 10, 20]));
+        }
+        // Again: nothing made.
+        let again = all(take_apart(&scenes, &store, &nets, &|| true));
+        assert!(again.iter().all(Option::is_none));
+        assert_eq!(nets.calls.load(Ordering::SeqCst), 2);
+        // A picture drawn again: its parts and its Gaussians anew.
+        picture(Some(100.0)).save(&paths[1]).unwrap();
+        let took = all(take_apart(&scenes, &store, &nets, &|| true));
+        assert!(took[0].is_none() && took[1].is_some());
+        assert_eq!(nets.parts.calls.load(Ordering::SeqCst), 3);
+        assert_eq!(nets.calls.load(Ordering::SeqCst), 3);
     }
 }

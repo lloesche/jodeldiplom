@@ -25,7 +25,7 @@ use crate::core::story::{same, Song};
 use crate::store::cache::{self, STORY_PLAN as SCHEMA};
 use crate::store::mover;
 use crate::store::pieces::registry::{
-    LYRICS_TEXT, PICTURES, SCENE_LAYERS, SCENE_SPANS, STORY_PLAN,
+    LYRICS_TEXT, PICTURES, SCENE_LAYERS, SCENE_SPANS, SCENE_SPLATS, STORY_PLAN,
 };
 use crate::store::pieces::views::{lines, SongWorld, SUNG_LINES};
 use crate::store::pieces::{self, check, commit, view, Digest, Manifest, Source, State, Why};
@@ -322,16 +322,24 @@ pub fn keep(folder: &Path, song: &Song, kept: &Kept, adopted: Option<&str>) -> i
 }
 
 /// The story of the song's folder `folder` forgotten: its plan, and its
-/// pictures, their parts and their description (the pictures' seeds stay).
+/// pictures, their parts, their Gaussians and their description (the pictures' seeds stay).
 pub fn purge(folder: &Path) -> io::Result<()> {
     // Downstream first: no manifest is left naming what is gone.
-    for id in [SCENE_LAYERS, SCENE_SPANS, PICTURES, STORY_PLAN] {
+    for id in [
+        SCENE_SPLATS,
+        SCENE_LAYERS,
+        SCENE_SPANS,
+        PICTURES,
+        STORY_PLAN,
+    ] {
         commit::remove(folder, id)?;
     }
     let _ = mover::remove(&folder.join(crate::store::song::STORY));
     let scenes = folder.join(crate::store::song::SCENES);
     for name in mover::names(&scenes) {
-        let drawn = [".png", ".parts"].iter().any(|x| name.ends_with(x));
+        let drawn = [".png", ".parts", ".splats"]
+            .iter()
+            .any(|x| name.ends_with(x));
         if drawn || name == crate::work::scenes::FILE {
             let _ = mover::remove(&scenes.join(name));
         }

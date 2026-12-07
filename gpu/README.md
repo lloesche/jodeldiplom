@@ -628,6 +628,36 @@ correlates to 0.999998 or better and is at most 0.27 % of its range off.
 generated scene (`tests/fixtures`); `examples/vision_check.rs` runs the
 comparison on reference dumps.
 
+## The scenes in 3D
+
+`GpuUniDepth` and `GpuFlash3d` turn a story scene's picture into two layers
+of 3D Gaussians (`vision::splat::gaussians`), for the player's backdrop
+(`jodeldiplom::work::scenes::splats`). Both read their authors' checkpoints
+as published (PyTorch's zip files, through `jodel-tensors`' `TorchFile`), in
+full precision:
+
+- UniDepth v1 ViT-L/14 (`lpiccinelli/unidepth-v1-vitl14`, CC BY-NC 4.0:
+  non-commercial use only; the user downloads it from its origin, it is never
+  bundled), the depth path alone: DINOv2-L, the camera's rays as spherical
+  harmonics to degree 8 for the decoder's prompts, its three upsampling
+  stages (ConvNeXt blocks and attention across heads at 1/8 and 1/4), the
+  depth at its exponential's input clamped to ±10.
+- Flash3D (`model_re10k_v2.pth` of `einsafutdinov/flash3d`, MIT): a ResNet-50
+  with its batch norms folded into the convolutions, a depth decoder and two
+  Gaussian decoders (reflection padding, ELU), each Gaussian's centre along
+  its pixel's ray at the decoded depth, then offset.
+
+The picture goes in resized to 768 × 448 with its edge pixels repeated 64
+wide around it (896 × 576), seen as a shot 55° wide. Its kernels add to the
+depth's: depthwise convolution, max pooling, and the convolution's
+reflection padding and ELU (its exponential's input held).
+
+On an RTX 5080 UniDepth takes 115 ms (1.34 GB of weights, 0.40 GB while it
+runs) and Flash3D 60 ms (0.20 GB, 0.51 GB). Against the authors' code on
+one picture (`tests/splats.rs`, its arrays in the folder
+`JODEL_FLASH3D_FIXTURE` names, the checkpoints at `JODEL_UNIDEPTH_MODEL` and
+`JODEL_FLASH3D_MODEL`), every stage correlates to 0.99999 or better; the
+depth is at most 0.024 % off, the Gaussians' centres 0.9 %.
 ## The language model
 
 `Gemma` runs the text decoder of Gemma 4 E4B-it (Apache-2.0,

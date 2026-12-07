@@ -736,7 +736,11 @@ fn scene_splats_keep_their_layout() {
         focal_y: 1.68,
         surface: 7,
         means: (0..n)
-            .map(|i| [i as f32 * 0.25 - 1.0, 0.5, 2.0 + i as f32])
+            // Places and depths the file keeps exactly.
+            .map(|i| {
+                let z = [1.0, 2.0, 4.0, 8.0][i % 4];
+                [(i as f32 * 0.125 - 0.75) * z, 0.5 * z, z]
+            })
             .collect(),
         opacity: (0..n).map(|i| i as f32 / 11.0).collect(),
         scales: (0..n)

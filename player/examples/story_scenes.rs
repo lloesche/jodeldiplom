@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use jodeldiplom::store::dirs::Data;
 use jodeldiplom::work::scenes::{
     picture_hash, prepare, take_apart, GpuNets, PlayingStory, Scene, SceneModels, SceneStore,
-    Scenes, TakenApart, DEPTH_FILE,
+    Scenes, TakenApart, DEPTH_FILE, FLASH3D_FILE, UNIDEPTH_FILE,
 };
 use jodeldiplom::work::stages::{self, Stage};
 
@@ -68,6 +68,8 @@ fn main() {
     let nets = GpuNets::new(
         SceneModels {
             depth: models.join(DEPTH_FILE),
+            unidepth: models.join(UNIDEPTH_FILE),
+            flash3d: models.join(FLASH3D_FILE),
         },
         jodeldiplom::setup::Unreadable::none(),
     );

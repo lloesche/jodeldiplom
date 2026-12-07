@@ -188,7 +188,7 @@ pub struct Found {
     pub speech: PathBuf,
     /// The speech recogniser ([`models::ASR_FILE`]).
     pub asr: PathBuf,
-    /// The story scenes' depth model, where the machine needs it.
+    /// The story scenes' depth models, where the machine needs them.
     pub scenes: Option<crate::work::scenes::SceneModels>,
     /// Karaoke story mode's models, where the machine needs them.
     pub story: Option<story::StoryModels>,
@@ -208,6 +208,8 @@ impl Found {
         let scenes = (|| {
             Some(crate::work::scenes::SceneModels {
                 depth: named(crate::work::scenes::DEPTH_FILE)?,
+                unidepth: named(crate::work::scenes::UNIDEPTH_FILE)?,
+                flash3d: named(crate::work::scenes::FLASH3D_FILE)?,
             })
         })();
         let story = (|| {
@@ -309,6 +311,30 @@ pub fn manifest_for(gpu: bool) -> Vec<Need> {
                 crate::work::scenes::DEPTH_URL,
                 crate::work::scenes::DEPTH_BYTES,
                 crate::work::scenes::DEPTH_SHA256,
+            ),
+        ),
+        need(
+            crate::work::scenes::UNIDEPTH_FILE,
+            "the camera depth model",
+            "UniDepth v1 ViT-L/14 by ETH Zurich (CC BY-NC 4.0: non-commercial use only)",
+            "It measures how far each part of a story's scene is, in metres, so the scene can \
+             be rebuilt in 3D.",
+            download(
+                crate::work::scenes::UNIDEPTH_URL,
+                crate::work::scenes::UNIDEPTH_BYTES,
+                crate::work::scenes::UNIDEPTH_SHA256,
+            ),
+        ),
+        need(
+            crate::work::scenes::FLASH3D_FILE,
+            "the 3D scene model",
+            "Flash3D by the University of Oxford's Visual Geometry Group",
+            "It turns each story scene into 3D Gaussians, so the game's background can be seen \
+             from a moving camera.",
+            download(
+                crate::work::scenes::FLASH3D_URL,
+                crate::work::scenes::FLASH3D_BYTES,
+                crate::work::scenes::FLASH3D_SHA256,
             ),
         ),
         need(

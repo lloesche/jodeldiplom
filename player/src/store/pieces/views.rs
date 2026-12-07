@@ -133,6 +133,8 @@ fn pins(name: &str) -> Option<Vec<&'static str>> {
             all
         }
         "depth" => vec![scenes::DEPTH_SHA256],
+        "unidepth" => vec![scenes::UNIDEPTH_SHA256],
+        "flash3d" => vec![scenes::FLASH3D_SHA256],
         "speech" => vec![speech::MODEL_SHA256],
         "recogniser" => sums(&speech::ASR_PARTS),
         _ => return None,

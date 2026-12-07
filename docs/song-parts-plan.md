@@ -180,6 +180,7 @@ The table, with views (each `name/version`):
 | `pictures` | `story-plan` (`prompts/1`: the prompts in order); Song (`seed-key/1`); Models encoder, image, LoRA | `draw::VERSION`; params: size, steps |
 | `scene-spans` | `story-plan` (`first-lines/1`); `word-timing` (`line-starts/1`: each sung line's start, ms, and its source line); Song (`length/1`); `pictures` (`names/1`) | spans, 1 |
 | `scene-layers` | `pictures` (`picture-hashes/1`); Models depth, faces | `scenes::VERSION` |
+| `scene-splats` | `pictures` (`picture-hashes/1`); Models unidepth, flash3d | `scenes::splats::VERSION` |
 | `shine` | `word-timing` (`sung-words/1`: text, times, letters, backing); `outlines` (`melody/1`); `stems` (`vocal-bytes/1`, optional) | `reference::VERSION` |
 | `loudness` | `stems` (`stems-bytes/1`, optional) or Song (`audio-key/1`); Setting voice level (`voice-db/1`) | loudness, 1 |
 

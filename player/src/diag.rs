@@ -124,8 +124,10 @@ fn scenes(data: &crate::store::dirs::Data) -> Vec<String> {
         .collect();
     let Some(models) = crate::setup::Found::of(&found).and_then(|f| f.scenes) else {
         return vec![format!(
-            "the model is not here ({}; setup gets it where there is a usable GPU): no stories are made",
-            scenes::DEPTH_FILE
+            "the models are not here ({}, {}, {}; setup gets them where there is a usable GPU): no stories are made",
+            scenes::DEPTH_FILE,
+            scenes::UNIDEPTH_FILE,
+            scenes::FLASH3D_FILE
         )];
     };
     let mut lines = vec![format!("found: {}", models.depth.display())];

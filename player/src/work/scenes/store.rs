@@ -21,6 +21,8 @@ use crate::work::picture::codec::{near_from, near_png, palette_from, palette_tex
 #[derive(Clone, Debug)]
 pub struct SceneStore {
     songs: Songs,
+    /// Whether each picture's 3D Gaussians are made and kept too.
+    splats: bool,
 }
 
 const MAGIC: &[u8; 4] = b"JDLS";
@@ -57,7 +59,24 @@ fn key_of(song: &Path) -> String {
 impl SceneStore {
     /// The songs' scenes in `songs`' folders.
     pub fn new(songs: Songs) -> SceneStore {
-        SceneStore { songs }
+        SceneStore {
+            songs,
+            splats: false,
+        }
+    }
+
+    /// The same, each picture's 3D Gaussians made and kept too
+    /// ([`super::splats`]): a picture is taken apart until they are.
+    pub fn with_splats(self) -> SceneStore {
+        SceneStore {
+            splats: true,
+            ..self
+        }
+    }
+
+    /// Whether each picture's 3D Gaussians are made and kept.
+    pub fn splats(&self) -> bool {
+        self.splats
     }
 
     /// The songs' folders it is kept in.

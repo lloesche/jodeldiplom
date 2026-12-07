@@ -24,6 +24,7 @@ pub mod flash3d;
 mod net;
 mod ops;
 pub mod prep;
+pub mod splat;
 #[cfg(test)]
 mod tests;
 pub mod unidepth;

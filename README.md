@@ -164,7 +164,13 @@ revision) for the speech recogniser, which setup packs at 4 bits into
 `qwen3-asr-0.6b-q4.jdlasr` in the data folder. Nor is the model that
 finds the depth of a karaoke story's scenes for the game's background,
 downloaded the same way at a fixed revision: `depth-anything/DA3-SMALL`
-(Depth Anything 3 Small, Apache 2.0) as `da3-small.safetensors`. Nor are karaoke story mode's models, downloaded the
+(Depth Anything 3 Small, Apache 2.0) as `da3-small.safetensors`; and the
+two that rebuild each scene in 3D for it: Flash3D (MIT,
+`einsafutdinov/flash3d`'s `model_re10k_v2.pth`) as `flash3d-re10k-v2.pth`, and
+UniDepth v1 ViT-L/14 (`lpiccinelli/unidepth-v1-vitl14`) as
+`unidepth-v1-vitl14.bin`, whose licence, CC BY-NC 4.0, allows non-commercial
+use only: setup downloads it from its authors' repository for the user, and it
+is never bundled. Nor are karaoke story mode's models, downloaded the
 same way at fixed revisions, as published, into `story/` in the data
 folder's `models`: its language model Gemma 4 E4B-it (Google DeepMind,
 Apache 2.0) as Unsloth's 4-bit `gemma-4-E4B-it-Q4_K_M.gguf`
