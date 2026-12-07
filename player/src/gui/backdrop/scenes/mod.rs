@@ -47,7 +47,7 @@ use crate::work::picture::Swatch;
 use crate::work::scenes::cloud::Cloud;
 use crate::work::scenes::clouds::Clouds;
 use crate::work::scenes::splats::Maker;
-use crate::work::scenes::Story;
+use crate::work::scenes::{Ready, Story};
 
 /// How much larger than the window the picture is at the least: room for
 /// the pan at the fastest speed and the sway, so no edge ever shows.
@@ -126,6 +126,18 @@ const _: () = assert!(SWAY_PERIOD >= 20.0);
 pub fn sway(at: f64) -> [f32; 2] {
     let turn = (at / f64::from(SWAY_PERIOD)).fract() as f32;
     [PARALLAX * (std::f32::consts::TAU * turn).sin(), 0.0]
+}
+
+/// How `scene` sits in a `window` of pixels: the share of its picture the
+/// window sees at zoom 1 (filling it), and the level its nearness is read
+/// at ([`DEPTH_BLUR`]).
+pub fn fitted(scene: &Ready, window: (u32, u32)) -> ([f32; 2], f32) {
+    let (w, h) = (window.0.max(1) as f32, window.1.max(1) as f32);
+    let fill = look::fill((w, h), (scene.size.0 as f32, scene.size.1 as f32));
+    let long = scene.shape_size.0.max(scene.shape_size.1).max(1) as f32;
+    let levels = super::gpu::levels(scene.shape_size) as f32;
+    let blur = (DEPTH_BLUR * long).log2().clamp(0.0, levels - 1.0);
+    ([fill[0], fill[1]], blur)
 }
 
 /// How fast the camera moves for a song at `bpm`: its tempo against
@@ -419,19 +431,13 @@ impl Showing {
         let shown = self.shown[index];
         let scene = &self.story.scenes[index];
         let u = ((at - shown.start) / (shown.end - shown.start).max(1e-3)) as f32;
-        let (w, h) = (window.0.max(1) as f32, window.1.max(1) as f32);
-        let picture = (scene.size.0 as f32, scene.size.1 as f32);
-        let fill = look::fill((w, h), picture);
-        let extent = [fill[0], fill[1]];
+        let (extent, blur) = fitted(scene, window);
         let pulse = Pulse::of(felt.beat, felt.tier, felt.flare);
         let cam = camera(
             (index, ease(u), (at - shown.start) as f32),
             (pulse.grow, pulse.thump, self.speed),
             (scene.focus, extent),
         );
-        let long = scene.shape_size.0.max(scene.shape_size.1).max(1) as f32;
-        let levels = super::gpu::levels(scene.shape_size) as f32;
-        let blur = (DEPTH_BLUR * long).log2().clamp(0.0, levels - 1.0);
         let [tint, curve] = grade.uniform();
         let slide = sway(at);
         let look = SceneLook {

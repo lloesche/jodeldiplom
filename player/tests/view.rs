@@ -1484,14 +1484,14 @@ fn the_3d_icon_counts_each_models_scenes_and_lights_when_all_are_made() {
         three_d(&state)
     };
     assert_eq!(
-        told(vec![("Flash3D", 3), ("SHARP (research)", 1)]),
+        told(vec![("Flash3D", 3), ("SHARP", 1)]),
         (
             false,
             Some(Tip::Words(
-                "3D by Flash3D: 3 of 3 scenes\n3D by SHARP (research): 1 of 3 scenes".into()
+                "3D by Flash3D: 3 of 3 scenes\n3D by SHARP: 1 of 3 scenes".into()
             ))
         )
     );
-    let (lit, _) = told(vec![("Flash3D", 3), ("SHARP (research)", 3)]);
+    let (lit, _) = told(vec![("Flash3D", 3), ("SHARP", 3)]);
     assert!(lit, "every scene made by every model");
 }

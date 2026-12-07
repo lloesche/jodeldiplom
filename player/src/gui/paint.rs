@@ -241,7 +241,7 @@ fn showing(app: &App) -> Showing {
     let transition = state.screen == Screen::Main && state.side == Side::Transition;
     if crate::core::karaoke::in_mode(state) || app.layer_moves() || (transition && playing) {
         Showing::Game
-    } else if crate::core::shader_tab::shows(state) || crate::core::story_tab::viewer_shows(state) {
+    } else if crate::core::karaoke::stage_on_tab(state) {
         Showing::Shader
     } else {
         Showing::Other
@@ -500,7 +500,7 @@ impl Paint {
         // drawn).
         let tab = crate::core::shader_tab::shows(&app.state);
         let viewer = crate::core::story_tab::viewer_shows(&app.state);
-        let size = if tab || viewer {
+        let size = if crate::core::karaoke::stage_on_tab(&app.state) {
             (stage.drawn_size()).unwrap_or((place.size.0 / 2, place.size.1 / 2))
         } else {
             place.size

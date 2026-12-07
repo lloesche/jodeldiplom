@@ -10,11 +10,12 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::scenes::{look, Fallback, SceneFrame, SceneLook, Source, SplatFrame, DEPTH_BLUR};
+use super::scenes::{fitted, Fallback, SceneFrame, SceneLook, Source, SplatFrame};
 use super::splats::{free_shot, Free};
 use crate::core::karaoke::Backdrop;
 use crate::core::story_tab::{self, Readout};
 use crate::core::State;
+use crate::work::scenes::clouds::Form;
 use crate::work::scenes::splats::Maker;
 
 /// How often the readout is told to the tab at the most.
@@ -24,8 +25,8 @@ const TELL_EVERY: Duration = Duration::from_millis(250);
 /// long that took to read, the frames' pace, and the readout last told.
 #[derive(Debug, Default)]
 pub struct Viewer {
-    /// The scene, the maker and whether as kept, last asked for, and when.
-    asked: Option<((usize, Maker, bool), Instant)>,
+    /// The scene, the maker and the form last asked for, and when.
+    asked: Option<((usize, Maker, Form), Instant)>,
     /// How long they took to read.
     read_ms: Option<f32>,
     /// The time between frames, smoothed, milliseconds.
@@ -44,8 +45,8 @@ impl Viewer {
         let inspected = story_tab::inspected(state)?;
         let maker = tab.view.maker()?;
         let index = tab.scene.min(inspected.story.scenes.len().checked_sub(1)?);
-        let raw = tab.raw && maker == Maker::Flash3d;
-        let clouds = inspected.clouds(maker, !raw);
+        let form = (if tab.raw { Form::Kept } else { Form::Drawn }).of(maker);
+        let clouds = inspected.clouds(maker, form);
         for other in inspected.all_clouds() {
             if clouds.is_none_or(|c| !std::ptr::eq(c, other)) {
                 other.want(None);
@@ -55,7 +56,7 @@ impl Viewer {
             c.want(Some(index));
         }
         let now = Instant::now();
-        let key = (index, maker, raw);
+        let key = (index, maker, form);
         if self.asked.is_none_or(|(k, _)| k != key) {
             self.asked = Some((key, now));
             self.read_ms = None;
@@ -70,13 +71,7 @@ impl Viewer {
         } else {
             ms
         };
-        let scene = &inspected.story.scenes[index];
-        let (w, h) = (window.0.max(1) as f32, window.1.max(1) as f32);
-        let fill = look::fill((w, h), (scene.size.0 as f32, scene.size.1 as f32));
-        let extent = [fill[0], fill[1]];
-        let long = scene.shape_size.0.max(scene.shape_size.1).max(1) as f32;
-        let levels = super::gpu::levels(scene.shape_size) as f32;
-        let blur = (DEPTH_BLUR * long).log2().clamp(0.0, levels - 1.0);
+        let (extent, blur) = fitted(&inspected.story.scenes[index], window);
         let [tint, curve] = crate::theme::Grade::default().uniform();
         let picture = SceneLook {
             view: [extent[0], extent[1], 0.5, 0.5],
@@ -154,8 +149,15 @@ impl Viewer {
         self.pending.take()
     }
 
-    /// The viewer left: the next look at it measured afresh.
-    pub fn left(&mut self) {
+    /// The viewer not shown in `state`: where it was, every set of the
+    /// story's Gaussians let go and the next look at it measured afresh.
+    pub fn leave(&mut self, state: &State) {
+        if self.asked.is_none() {
+            return;
+        }
+        if let Some((_, Ok(story))) = &state.story_tab.read {
+            story.all_clouds().for_each(|c| c.want(None));
+        }
         *self = Viewer::default();
     }
 }

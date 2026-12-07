@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use jodeldiplom::core::keymap::{self, Key, Meaning, Op};
 use jodeldiplom::core::story_tab::{self, Orbit, StoryAction, View, PITCH_ACROSS, YAW_ACROSS};
 use jodeldiplom::core::{update, Action, Effect, Side, State, StoryFact};
+use jodeldiplom::work::scenes::clouds::Form;
 use jodeldiplom::work::scenes::splats::Maker;
 
 /// The Story tab shown, songs queued, the third playing.
@@ -215,8 +216,8 @@ fn a_real_story_is_read_whole() {
     for s in &story.scenes {
         assert!(s.span.1 > s.span.0, "{:?}", s.span);
     }
-    for drawn in [true, false] {
-        let clouds = story.clouds(Maker::Flash3d, drawn).expect("Flash3D's");
+    for form in [Form::Drawn, Form::Kept] {
+        let clouds = story.clouds(Maker::Flash3d, form).expect("Flash3D's");
         clouds.want(Some(0));
         let since = Instant::now();
         let read = loop {
@@ -231,7 +232,7 @@ fn a_real_story_is_read_whole() {
         };
         let cloud = read.expect("Flash3D's Gaussians kept for the first scene");
         println!(
-            "drawn {drawn}: {} Gaussians in {:?}",
+            "{form:?}: {} Gaussians in {:?}",
             cloud.splats.len(),
             since.elapsed()
         );

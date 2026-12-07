@@ -66,7 +66,7 @@ fn the_backdrop_key_cycles_its_sources_and_is_research_mode_s_alone() {
         ]
     );
     let labels: Vec<_> = seen.iter().map(|b| b.label()).collect();
-    assert_eq!(labels, ["SHARP (research)", "picture", "Flash3D"]);
+    assert_eq!(labels, ["SHARP", "picture", "Flash3D"]);
     // Off.
     assert!(
         !crate::research::on(),

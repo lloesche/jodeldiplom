@@ -302,15 +302,12 @@ mod tests {
         );
         assert_eq!(
             said_of(sharp, Some(Fallback::ReadLate), None),
-            "SHARP (research): read too late, picture"
+            "SHARP: read too late, picture"
         );
         assert_eq!(
             said_of(sharp, Some(Fallback::NoneMade), None),
-            "SHARP (research): none for this scene, picture"
+            "SHARP: none for this scene, picture"
         );
-        assert_eq!(
-            said_of(sharp, None, Some(1.25)),
-            "SHARP (research) (zoomed in ×1.25)"
-        );
+        assert_eq!(said_of(sharp, None, Some(1.25)), "SHARP (zoomed in ×1.25)");
     }
 }

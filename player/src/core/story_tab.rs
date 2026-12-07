@@ -94,6 +94,16 @@ impl Orbit {
     }
 }
 
+/// A drag on the viewer: turning the camera or moving it across, from the
+/// camera at its press.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Held {
+    /// Turning it about the middle depth.
+    Turning(Orbit),
+    /// Moving it across.
+    Panning(Orbit),
+}
+
 /// What the viewer measured: how many Gaussians the scene has (none: not
 /// read, or none made), how long they took to read, milliseconds between
 /// its frames, and why it draws none.
@@ -129,8 +139,8 @@ pub struct StoryTab {
     pub holes: bool,
     /// The viewer's camera.
     pub camera: Orbit,
-    /// A drag going on: panning (else turning), and the camera at its press.
-    pub held: Option<(bool, Orbit)>,
+    /// A drag on the viewer going on.
+    pub held: Option<Held>,
     /// What the viewer measured.
     pub readout: Readout,
 }
@@ -262,22 +272,25 @@ pub fn act(state: &mut State, what: StoryAction) {
             step_scene(state, 0);
         }
         StoryAction::View(v) => tab.view = v,
-        StoryAction::Hold { pan } => tab.held = Some((pan, tab.camera)),
+        StoryAction::Hold { pan } => {
+            tab.held = Some(if pan {
+                Held::Panning(tab.camera)
+            } else {
+                Held::Turning(tab.camera)
+            });
+        }
         StoryAction::Drag([dx, dy]) => {
-            let Some((pan, at)) = tab.held else {
-                return;
-            };
-            tab.camera = if pan {
-                Orbit {
+            tab.camera = match tab.held {
+                Some(Held::Panning(at)) => Orbit {
                     pan: [at.pan[0] + dx, at.pan[1] + dy],
                     ..at
-                }
-            } else {
-                Orbit {
+                },
+                Some(Held::Turning(at)) => Orbit {
                     yaw: at.yaw - dx * YAW_ACROSS,
                     pitch: at.pitch + dy * PITCH_ACROSS,
                     ..at
-                }
+                },
+                None => return,
             };
         }
         StoryAction::Release => tab.held = None,

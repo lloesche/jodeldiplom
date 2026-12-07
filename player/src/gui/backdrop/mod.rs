@@ -154,7 +154,7 @@ impl Shows {
 /// its shader ([`shader_for`]) and its things in felt and clay on the stage
 /// ([`crate::gui::stage::Song::backdrop`]).
 pub fn theme_shown(state: &crate::core::State) -> bool {
-    !crate::core::shader_tab::shows(state) && !crate::core::story_tab::viewer_shows(state)
+    !crate::core::karaoke::stage_on_tab(state)
 }
 
 /// The theme's shader over the backdrop for `state`: the theme in force's
@@ -326,10 +326,7 @@ impl Visualiser {
         if crate::core::story_tab::viewer_shows(state) {
             return Some(self.viewer_frame(state, window, dt));
         }
-        self.viewer.left();
-        if let Some(story) = crate::core::story_tab::inspected(state) {
-            story.all_clouds().for_each(|c| c.want(None));
-        }
+        self.viewer.leave(state);
         if !crate::core::karaoke::stage_shown(state) {
             // All let go but the look as it was made (coming back finds
             // its strength again only where it was not found yet).

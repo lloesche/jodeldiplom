@@ -103,7 +103,7 @@ impl Maker {
     pub fn label(self) -> &'static str {
         match self {
             Maker::Flash3d => "Flash3D",
-            Maker::Sharp => "SHARP (research)",
+            Maker::Sharp => "SHARP",
         }
     }
 

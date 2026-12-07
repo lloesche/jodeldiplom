@@ -14,7 +14,7 @@ use std::sync::Arc;
 use image::RgbaImage;
 
 use crate::core::story::Plan;
-use crate::work::scenes::clouds::Clouds;
+use crate::work::scenes::clouds::{Clouds, Form};
 use crate::work::scenes::splats::Maker;
 use crate::work::scenes::{parts_kept, picture_hash, Ready, Scenes, Story};
 use crate::work::story::Kept;
@@ -53,8 +53,8 @@ pub struct Inspected {
     pub thumbs: Vec<Arc<RgbaImage>>,
     /// Each scene's nearness, grey (white near), at its shape's size.
     pub depths: Vec<Arc<RgbaImage>>,
-    /// The Gaussians: each maker's as drawn, Flash3D's as kept (`false`).
-    clouds: Vec<((Maker, bool), Clouds)>,
+    /// The Gaussians: each maker's as drawn, Flash3D's as kept too.
+    clouds: Vec<((Maker, Form), Clouds)>,
 }
 
 impl std::fmt::Debug for Inspected {
@@ -67,12 +67,11 @@ impl std::fmt::Debug for Inspected {
 }
 
 impl Inspected {
-    /// The Gaussians `maker` made, as the backdrop draws them (`drawn`) or
-    /// as kept (Flash3D's alone are another thing as kept).
-    pub fn clouds(&self, maker: Maker, drawn: bool) -> Option<&Clouds> {
-        let drawn = drawn || maker != Maker::Flash3d;
+    /// The Gaussians `maker` made, in `form` (Flash3D's alone are another
+    /// thing as kept: the others' are as drawn).
+    pub fn clouds(&self, maker: Maker, form: Form) -> Option<&Clouds> {
         (self.clouds.iter())
-            .find(|(k, _)| *k == (maker, drawn))
+            .find(|(k, _)| *k == (maker, form.of(maker)))
             .map(|(_, c)| c)
     }
 
@@ -120,10 +119,10 @@ pub fn inspect(folder: &Path) -> Result<Inspected, String> {
         hashes.push(hash);
     }
     let mut clouds: Vec<_> = (Maker::ALL.iter())
-        .map(|&m| ((m, true), Clouds::of_maker(m, sources.clone())))
+        .map(|&m| ((m, Form::Drawn), Clouds::of_maker(m, sources.clone())))
         .collect();
     clouds.push((
-        (Maker::Flash3d, false),
+        (Maker::Flash3d, Form::Kept),
         Clouds::as_kept(Maker::Flash3d, sources),
     ));
     Ok(Inspected {

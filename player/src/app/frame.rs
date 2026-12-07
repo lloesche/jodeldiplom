@@ -150,11 +150,9 @@ impl App {
             // Karaoke mode: the lyrics fill and the count-in's numbers
             // shrink as they are sung.
             || (core::karaoke::in_mode(state) && state.playing.state == PlayState::Playing)
-            // The Shader tab's picture: its look moves by itself.
-            || core::shader_tab::shows(state)
-            // The Story tab's viewer: its Gaussians come in from their
-            // thread, its readout counts the frames.
-            || core::story_tab::viewer_shows(state)
+            // A tab's stage: the Shader tab's look moves by itself, the
+            // Story tab's Gaussians come in from their thread.
+            || core::karaoke::stage_on_tab(state)
             // A paused song's count-in.
             || state.karaoke.resume_at.is_some()
             // Karaoke mode's controls fading in or out.

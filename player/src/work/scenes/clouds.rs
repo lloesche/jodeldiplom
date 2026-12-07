@@ -52,14 +52,37 @@ impl Shared {
     }
 }
 
+/// How a scene's Gaussians are read: as the backdrop draws them
+/// ([`as_drawn`]), or as kept (the Story tab's look at Flash3D's before
+/// their surface is made finer).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    /// As drawn.
+    Drawn,
+    /// As kept.
+    Kept,
+}
+
+impl Form {
+    /// The form `maker`'s Gaussians are read in for this one: as it is for
+    /// Flash3D's, as drawn for the others (theirs are drawn as kept,
+    /// [`as_drawn`]).
+    pub fn of(self, maker: Maker) -> Form {
+        if maker == Maker::Flash3d {
+            self
+        } else {
+            Form::Drawn
+        }
+    }
+}
+
 /// A story's scenes' Gaussians: where each scene's would be kept (its
 /// picture and the picture's hash), and what is read.
 pub struct Clouds {
     /// Whose Gaussians: Flash3D's, or SHARP's.
     maker: Maker,
-    /// Whether they are read as the backdrop draws them ([`as_drawn`]),
-    /// else as kept.
-    drawn: bool,
+    /// As drawn or as kept.
+    form: Form,
     sources: Vec<(PathBuf, String)>,
     shared: Arc<Shared>,
 }
@@ -81,7 +104,7 @@ impl Default for Clouds {
 
 impl PartialEq for Clouds {
     fn eq(&self, other: &Clouds) -> bool {
-        self.maker == other.maker && self.drawn == other.drawn && self.sources == other.sources
+        self.maker == other.maker && self.form == other.form && self.sources == other.sources
     }
 }
 
@@ -103,7 +126,7 @@ impl Clouds {
     pub fn of_maker(maker: Maker, sources: Vec<(PathBuf, String)>) -> Clouds {
         Clouds {
             maker,
-            drawn: true,
+            form: Form::Drawn,
             sources,
             shared: Arc::default(),
         }
@@ -114,7 +137,7 @@ impl Clouds {
     pub fn as_kept(maker: Maker, sources: Vec<(PathBuf, String)>) -> Clouds {
         Clouds {
             maker,
-            drawn: false,
+            form: Form::Kept,
             sources,
             shared: Arc::default(),
         }
@@ -132,7 +155,7 @@ impl Clouds {
             state.read = None;
         }
         if !state.running && wanted.is_some_and(|i| i < self.sources.len()) {
-            let (maker, sources) = ((self.maker, self.drawn), self.sources.clone());
+            let (maker, sources) = ((self.maker, self.form), self.sources.clone());
             let shared = Arc::clone(&self.shared);
             let started = std::thread::Builder::new()
                 .name("story gaussians".into())
@@ -180,7 +203,7 @@ impl Clouds {
 
 /// The story's thread: the scene asked for read where it is not (as the
 /// backdrop draws it, or as kept), until the story is gone.
-fn work(shared: &Shared, (maker, drawn): (Maker, bool), sources: &[(PathBuf, String)]) {
+fn work(shared: &Shared, (maker, form): (Maker, Form), sources: &[(PathBuf, String)]) {
     loop {
         let index = {
             let state = shared.state();
@@ -199,12 +222,9 @@ fn work(shared: &Shared, (maker, drawn): (Maker, bool), sources: &[(PathBuf, Str
             continue;
         };
         let read = (maker.kept(picture, hash))
-            .map(|s| {
-                if drawn {
-                    as_drawn(maker, s, picture)
-                } else {
-                    s
-                }
+            .map(|s| match form {
+                Form::Drawn => as_drawn(maker, s, picture),
+                Form::Kept => s,
             })
             .and_then(|s| cloud(&s))
             .map(Arc::new);

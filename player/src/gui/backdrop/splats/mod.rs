@@ -268,13 +268,31 @@ pub fn shot(plan: &Plan, cam: &Camera, (extent, window): ([f32; 2], (u32, u32)),
     let framing = framing(cloud, cam);
     let zoom = framing.zoom * plan.cover;
     let base = cam.base * plan.cover;
-    let (rows, eye) = pose(sway_yaw(at), cloud.middle, framing.dolly);
+    let pose = pose(sway_yaw(at), cloud.middle, framing.dolly);
+    let total = cam.zoom + base - cam.base;
+    Shot {
+        camera: lens(cloud, pose, (zoom, framing.centre), (extent, window)),
+        zoom: total,
+        enlarge: total / base,
+    }
+}
+
+/// `cloud`'s camera at `(rows, eye)` (the scene to camera turn, where it
+/// is) drawing into its texture for a window of `window` pixels that sees
+/// `extent` of the picture at zoom 1, here at `zoom` about `centre` (the
+/// picture's shares).
+fn lens(
+    cloud: &Cloud,
+    (rows, eye): ([[f32; 3]; 3], [f32; 3]),
+    (zoom, centre): (f32, [f32; 2]),
+    (extent, window): ([f32; 2], (u32, u32)),
+) -> SplatCamera {
     let (size, scale) = texture_size(extent, window, cloud.made_at);
     let px = [size.0 as f32, size.1 as f32];
     let mut k = [0.0; 4];
     for i in 0..2 {
         let per = px[i] * zoom / extent[i];
-        let low = framing.centre[i] - extent[i] / (2.0 * zoom);
+        let low = centre[i] - extent[i] / (2.0 * zoom);
         k[i] = cloud.focal[i] * per;
         k[2 + i] = (0.5 - low) * per;
     }
@@ -282,16 +300,11 @@ pub fn shot(plan: &Plan, cam: &Camera, (extent, window): ([f32; 2], (u32, u32)),
         let t = -(rows[r][0] * eye[0] + rows[r][1] * eye[1] + rows[r][2] * eye[2]);
         [rows[r][0], rows[r][1], rows[r][2], t]
     };
-    let total = cam.zoom + base - cam.base;
-    Shot {
-        camera: SplatCamera {
-            rows: [row(0), row(1), row(2)],
-            k,
-            size: [size.0, size.1, 0, 0],
-            widen: [LOW_PASS * scale.max(1.0).powi(2), 0.0, 0.0, 0.0],
-        },
-        zoom: total,
-        enlarge: total / base,
+    SplatCamera {
+        rows: [row(0), row(1), row(2)],
+        k,
+        size: [size.0, size.1, 0, 0],
+        widen: [LOW_PASS * scale.max(1.0).powi(2), 0.0, 0.0, 0.0],
     }
 }
 
@@ -336,24 +349,7 @@ pub fn free_shot(
             *e -= across * rows[i][k];
         }
     }
-    let (size, scale) = texture_size(extent, window, cloud.made_at);
-    let px = [size.0 as f32, size.1 as f32];
-    let mut k = [0.0; 4];
-    for i in 0..2 {
-        let per = px[i] / extent[i].max(1e-6);
-        k[i] = cloud.focal[i] * per;
-        k[2 + i] = px[i] / 2.0;
-    }
-    let row = |r: usize| {
-        let t = -(rows[r][0] * eye[0] + rows[r][1] * eye[1] + rows[r][2] * eye[2]);
-        [rows[r][0], rows[r][1], rows[r][2], t]
-    };
-    SplatCamera {
-        rows: [row(0), row(1), row(2)],
-        k,
-        size: [size.0, size.1, 0, 0],
-        widen: [LOW_PASS * scale.max(1.0).powi(2), 0.0, 0.0, 0.0],
-    }
+    lens(cloud, (rows, eye), (1.0, [0.5; 2]), (extent, window))
 }
 
 #[cfg(test)]
