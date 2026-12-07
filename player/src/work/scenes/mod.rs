@@ -23,6 +23,7 @@ pub mod kept;
 mod layers;
 mod models;
 mod playing;
+pub mod splats;
 mod store;
 
 use image::RgbImage;

@@ -725,6 +725,34 @@ fn story_scene_files_are_pinned() {
     let bytes = to_bytes("a-maker", &plain);
     assert_eq!(from_bytes(&bytes), Some(("a-maker".to_owned(), plain)));
 }
+/// A scene's Gaussians as kept: the layout pinned.
+#[test]
+fn scene_splats_keep_their_layout() {
+    use jodeldiplom::work::scenes::splats::{from_bytes, to_bytes, Splats};
+    let n = 12;
+    let splats = Splats {
+        picture: "fedcba9876543210".into(),
+        focal_x: 0.96,
+        focal_y: 1.68,
+        surface: 7,
+        means: (0..n)
+            .map(|i| [i as f32 * 0.25 - 1.0, 0.5, 2.0 + i as f32])
+            .collect(),
+        opacity: (0..n).map(|i| i as f32 / 11.0).collect(),
+        scales: (0..n)
+            .map(|i| [0.5, 0.25, 0.125 * (i + 1) as f32])
+            .collect(),
+        rotations: (0..n).map(|_| [1.0, 0.0, 0.0, 0.0]).collect(),
+        colours: (0..n).map(|i| [i as u8 * 20, 3, 250]).collect(),
+    };
+    let kept = pinned(&cache::SCENE_SPLATS, "bin", &to_bytes("a-maker", &splats));
+    let (made, back) = from_bytes(&kept).expect("read as written");
+    assert_eq!(made, "a-maker");
+    assert_eq!(back.means, splats.means);
+    assert_eq!(back.colours, splats.colours);
+    assert_eq!(back.rotations, splats.rotations);
+}
+
 /// Every version of every schema keeps its sample.
 #[test]
 fn every_version_keeps_its_sample() {

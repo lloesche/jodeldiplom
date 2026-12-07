@@ -1,0 +1,293 @@
+//! A story scene's picture as 3D Gaussians ([`Splats`]), kept beside the
+//! picture (`<picture>.splats`, [`splats_file`]) like its parts: made by
+//! UniDepth v1 and Flash3D from the picture, read back with
+//! [`splats_kept`].
+//!
+//! The camera the Gaussians are seen from is the picture's own: at the
+//! origin, looking down +z, x to the right, y down (OpenCV's), the
+//! picture's centre on the axis, distances in metres. Flash3D makes two
+//! layers of them, one a pixel of its grid each (the picture resized,
+//! with a ring of its edge pixels repeated around it): the first on the
+//! surface UniDepth sees, the second behind it, filling what the first
+//! leaves open. Kept are those that can show: the first layer's first
+//! ([`Splats::surface`] of them), then the second's.
+//!
+//! To draw them at any size W × H: focal lengths `fx = W · focal_x`,
+//! `fy = H · focal_y` in pixels, the principal point at the centre; the
+//! means need nothing more.
+
+use std::path::{Path, PathBuf};
+
+use jodel_tensors::half::{f16_to_f32, f32_to_f16};
+
+use crate::store::cache;
+
+/// What makes the Gaussians: when it changes, they are made again.
+pub const VERSION: &str = "unidepth-v1-vitl14 flash3d-re10k-v2 splats-1";
+
+/// The picture's horizontal field of view the camera is told, in degrees
+/// (the picture taken as a 55° shot, its principal point at its centre).
+pub const FOV_DEGREES: f32 = 55.0;
+
+/// A picture's Gaussians, in its camera's frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Splats {
+    /// The picture's hash ([`super::picture_hash`]): made from that
+    /// picture.
+    pub picture: String,
+    /// The focal lengths as parts of the picture's width and height.
+    pub focal_x: f32,
+    pub focal_y: f32,
+    /// How many of the first are the surface's (the rest fill behind).
+    pub surface: usize,
+    /// Each Gaussian's centre (metres).
+    pub means: Vec<[f32; 3]>,
+    /// Its opacity, 0..=1.
+    pub opacity: Vec<f32>,
+    /// Its scale along its own axes (standard deviations, metres).
+    pub scales: Vec<[f32; 3]>,
+    /// Its rotation, a unit quaternion (w, x, y, z).
+    pub rotations: Vec<[f32; 4]>,
+    /// Its colour as seen from the camera, sRGB-encoded as the picture is.
+    pub colours: Vec<[u8; 3]>,
+}
+
+impl Splats {
+    /// How many Gaussians.
+    pub fn count(&self) -> usize {
+        self.means.len()
+    }
+
+    /// Whether the fields fit each other (as read, and before keeping).
+    fn whole(&self) -> bool {
+        let n = self.means.len();
+        self.opacity.len() == n
+            && self.scales.len() == n
+            && self.rotations.len() == n
+            && self.colours.len() == n
+            && self.surface <= n
+    }
+}
+
+/// The Gaussians' file of the picture `picture`: beside it.
+pub fn splats_file(picture: &Path) -> PathBuf {
+    picture.with_extension("splats")
+}
+
+/// The Gaussians kept for the picture `picture` of `hash`, where made as
+/// this player makes them ([`VERSION`]) from that picture.
+pub fn splats_kept(picture: &Path, hash: &str) -> Option<Splats> {
+    splats_read(picture, hash).ok().flatten()
+}
+
+/// [`splats_kept`], an error where their file is there but cannot be read
+/// now.
+pub fn splats_read(picture: &Path, hash: &str) -> std::io::Result<Option<Splats>> {
+    let bytes = match std::fs::read(crate::store::mover::locate(&splats_file(picture))) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    Ok(
+        from_bytes(&bytes)
+            .and_then(|(made, s)| (made == VERSION && s.picture == hash).then_some(s)),
+    )
+}
+
+/// Keeps `splats` beside the picture `picture`.
+pub fn keep(picture: &Path, splats: &Splats) -> Result<(), String> {
+    let path = crate::store::mover::current(&splats_file(picture));
+    durable::write_atomic(&path, &to_bytes(VERSION, splats))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+const MAGIC: &[u8; 4] = b"JDLG";
+
+/// Gaussians as kept ([`cache::frame`]d, `JDLG`), 20 bytes each: a text of
+/// what made them, the picture and the focal lengths; then the centres
+/// (f16: within a third of a pixel at any depth), the opacities (a byte,
+/// 1/255 apart: below 1/255 nothing is drawn), the scales' logarithms
+/// (f16: 0.05 % apart over the decades they span), the rotations (a
+/// signed byte a component, normalised again on reading), the colours (a
+/// byte a channel).
+pub fn to_bytes(made: &str, s: &Splats) -> Vec<u8> {
+    assert!(s.whole(), "Gaussians whose fields do not fit");
+    let meta = format!(
+        "made {made}\npicture {}\nfocal {} {}\nsurface {}\n",
+        s.picture, s.focal_x, s.focal_y, s.surface
+    );
+    let halves = |values: &mut dyn Iterator<Item = f32>| -> Vec<u8> {
+        values.flat_map(|v| f32_to_f16(v).to_le_bytes()).collect()
+    };
+    let means = halves(&mut s.means.iter().flatten().copied());
+    let opacity: Vec<u8> = s
+        .opacity
+        .iter()
+        .map(|o| (o.clamp(0.0, 1.0) * 255.0).round() as u8)
+        .collect();
+    let scales = halves(&mut s.scales.iter().flatten().map(|v| v.max(1e-30).ln()));
+    let rotations: Vec<u8> = s
+        .rotations
+        .iter()
+        .flat_map(|q| {
+            let n = q.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-12);
+            q.map(|v| ((v / n * 127.0).round() as i8) as u8)
+        })
+        .collect();
+    let colours: Vec<u8> = s.colours.iter().flatten().copied().collect();
+    cache::frame(
+        MAGIC,
+        &cache::SCENE_SPLATS,
+        &[
+            meta.as_bytes(),
+            &means,
+            &opacity,
+            &scales,
+            &rotations,
+            &colours,
+        ],
+    )
+}
+
+/// What made Gaussians and the Gaussians, from [`to_bytes`]'s bytes; none
+/// where they are not of this schema or do not fit together.
+pub fn from_bytes(bytes: &[u8]) -> Option<(String, Splats)> {
+    let parts = cache::unframe(bytes, MAGIC, &cache::SCENE_SPLATS)?;
+    let [meta, means, opacity, scales, rotations, colours] = parts[..] else {
+        return None;
+    };
+    let meta = std::str::from_utf8(meta).ok()?;
+    let line = |key: &str| -> Option<Vec<&str>> {
+        let rest = meta
+            .lines()
+            .find_map(|l| l.strip_prefix(key)?.strip_prefix(' '))?;
+        Some(rest.split(' ').collect())
+    };
+    let made = line("made")?.join(" ");
+    let picture = line("picture")?.first()?.to_string();
+    let focal: Vec<f32> = line("focal")?
+        .iter()
+        .map(|w| w.parse().ok())
+        .collect::<Option<_>>()?;
+    let [focal_x, focal_y] = focal[..] else {
+        return None;
+    };
+    let surface: usize = line("surface")?.first()?.parse().ok()?;
+    let n = opacity.len();
+    if means.len() != n * 6
+        || scales.len() != n * 6
+        || rotations.len() != n * 4
+        || colours.len() != n * 3
+    {
+        return None;
+    }
+    let halves = |b: &[u8]| -> Vec<f32> {
+        b.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&w| f16_to_f32(u16::from_le_bytes(w)))
+            .collect()
+    };
+    let splats = Splats {
+        picture,
+        focal_x,
+        focal_y,
+        surface,
+        means: halves(means).as_chunks::<3>().0.to_vec(),
+        opacity: opacity.iter().map(|&o| f32::from(o) / 255.0).collect(),
+        scales: halves(scales)
+            .into_iter()
+            .map(f32::exp)
+            .collect::<Vec<_>>()
+            .as_chunks::<3>()
+            .0
+            .to_vec(),
+        rotations: rotations
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|q| {
+                let q = q.map(|b| f32::from(b as i8) / 127.0);
+                let n = q.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-12);
+                q.map(|v| v / n)
+            })
+            .collect(),
+        colours: colours.as_chunks::<3>().0.to_vec(),
+    };
+    splats.whole().then_some((made, splats))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A few Gaussians.
+    fn sample() -> Splats {
+        let n = 24;
+        let f = |i: usize, k: usize| ((i * 7 + k * 3) % 11) as f32 / 11.0;
+        Splats {
+            picture: "abc123".into(),
+            focal_x: 0.96,
+            focal_y: 1.68,
+            surface: 10,
+            means: (0..n)
+                .map(|i| [f(i, 0) - 0.5, f(i, 1) - 0.5, 1.0 + 3.0 * f(i, 2)])
+                .collect(),
+            opacity: (0..n).map(|i| f(i, 3)).collect(),
+            scales: (0..n)
+                .map(|i| [3e-4 + f(i, 4), 1e-3, 0.02 * f(i, 5) + 1e-5])
+                .collect(),
+            rotations: (0..n).map(|i| [0.5, -0.5, 0.5 * f(i, 6), 0.5]).collect(),
+            colours: (0..n).map(|i| [i as u8, 255 - i as u8, 7]).collect(),
+        }
+    }
+
+    #[test]
+    fn gaussians_come_back_as_kept_within_their_precision() {
+        let s = sample();
+        let (made, back) = from_bytes(&to_bytes(VERSION, &s)).expect("read back");
+        assert_eq!(made, VERSION);
+        assert_eq!(back.picture, "abc123");
+        assert_eq!((back.focal_x, back.focal_y, back.surface), (0.96, 1.68, 10));
+        assert_eq!(back.colours, s.colours);
+        for i in 0..s.count() {
+            for k in 0..3 {
+                let m = s.means[i][k];
+                assert!((back.means[i][k] - m).abs() <= m.abs() * 4.9e-4 + 1e-7);
+                let r = back.scales[i][k] / s.scales[i][k];
+                assert!((r - 1.0).abs() < 5e-3, "{r}");
+            }
+            assert!((back.opacity[i] - s.opacity[i]).abs() <= 0.5 / 255.0 + 1e-6);
+            let n = s.rotations[i].iter().map(|v| v * v).sum::<f32>().sqrt();
+            for k in 0..4 {
+                assert!((back.rotations[i][k] - s.rotations[i][k] / n).abs() < 0.01);
+            }
+        }
+    }
+
+    #[test]
+    fn broken_or_other_files_are_not_read() {
+        let bytes = to_bytes(VERSION, &sample());
+        assert!(from_bytes(&bytes[..bytes.len() - 1]).is_none());
+        let mut other = bytes.clone();
+        other[4] = 99;
+        assert!(from_bytes(&other).is_none());
+        assert!(from_bytes(b"JDLS").is_none());
+    }
+
+    #[test]
+    fn kept_gaussians_are_read_only_for_their_picture() {
+        let dir = std::env::temp_dir().join(format!("jodel-splats-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let picture = dir.join("scene-01.png");
+        assert_eq!(splats_file(&picture), dir.join("scene-01.splats"));
+        let s = sample();
+        keep(&picture, &s).unwrap();
+        assert_eq!(
+            splats_kept(&picture, "abc123").map(|b| b.count()),
+            Some(s.count())
+        );
+        assert!(splats_kept(&picture, "another").is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

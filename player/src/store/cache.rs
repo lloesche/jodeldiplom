@@ -22,6 +22,7 @@
 //! | [`STORY_PLAN`] | a song's story planned for the karaoke (`<song>/story.<hash>.txt`, its manifest `<song>/pieces/story-plan.txt`) |
 //! | [`STORY_SCENES`] | a song's story scenes: what made them, each one's span and picture (`<song>/scenes/scenes.txt`, beside the pictures) |
 //! | [`SCENE_PARTS`] | what is derived from a story scene's picture for the backdrop (`<song>/scenes/<picture>.parts`, binary: `JDLS` and the version byte) |
+//! | [`SCENE_SPLATS`] | a story scene's picture as 3D Gaussians (`<song>/scenes/<picture>.splats`, binary: `JDLG` and the version byte) |
 //!
 //! `<song>` is the song's folder, `songs/ab/cd/abcd…` in the data folder,
 //! named by the hash of the file's bytes ([`crate::store::song`]).
@@ -250,8 +251,13 @@ pub const STORY_SCENES: Schema = Schema::cache("story-scenes", 3);
 /// ([`Schema::reads_as_is_from`]: the scenes are not taken apart again).
 pub const SCENE_PARTS: Schema = Schema::cache("scene-parts", 2).reads_as_is_from(1);
 
+/// A story scene's picture as 3D Gaussians: what made them, the picture's
+/// hash, the grid and the camera, then the Gaussians' fields (binary,
+/// versioned by its own byte; `work::scenes::splats`).
+pub const SCENE_SPLATS: Schema = Schema::cache("scene-splats", 1);
+
 /// Every schema.
-pub const ALL: [Schema; 19] = [
+pub const ALL: [Schema; 20] = [
     LAYOUT,
     SONG_INDEX,
     ANALYSIS,
@@ -271,6 +277,7 @@ pub const ALL: [Schema; 19] = [
     STORY_PLAN,
     STORY_SCENES,
     SCENE_PARTS,
+    SCENE_SPLATS,
 ];
 
 /// The first word of a header.
