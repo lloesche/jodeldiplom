@@ -1,7 +1,7 @@
 // Karaoke's backdrop showing a story scene: one full-screen triangle into
 // the backdrop's texture, filling it. The picture is read round the
 // camera's middle at its zoom (`scene_view`), each point moved a little by
-// its nearness against the camera's slide (`shift`: the shape's red, read
+// its nearness against the sway's slide (`shift`: the shape's red, read
 // blurred at the camera's level so a step of depth bends the picture
 // gently, never tears it). Then the far corners' faint shade, and the
 // picture shown as it is, graded by the theme, the lift added as light

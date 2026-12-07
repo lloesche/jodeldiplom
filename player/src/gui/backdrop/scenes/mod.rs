@@ -8,12 +8,12 @@
 //! it (each scene its own way), eased, as fast as the song's tempo has it,
 //! drifting a third of the way towards its subject; under it a little
 //! parallax by its depth (each point moved by its nearness against one
-//! slow slide across the scene, its heads held flat so each moves as one
-//! piece, the depth read blurred so a step of it bends the picture gently,
-//! never tears it). The picture never shows its edge. The beat pushes the
-//! camera in a little (more on a bar's first), a kick drum thumps it, a cut
-//! lands with a punch ([`Pulse`]); a section begun and the singer's glow
-//! lift it as light ([`Felt::lift`]), the far corners are shaded a little
+//! slow sideways sway on the song's clock, [`sway`], never more than
+//! [`SWAY_MOST_DEGREES`] of yaw, the depth read blurred so a step of it
+//! bends the picture gently, never tears it). The picture never shows its
+//! edge. The beat pushes the camera in a little (more on a bar's first), a
+//! kick drum thumps it, a cut lands with a punch ([`Pulse`]); a section
+//! begun and the singer's glow lift it as light ([`Felt::lift`]), the far corners are shaded a little
 //! ([`look::vignette`]), and the
 //! theme grades it ([`crate::theme::Grade`]): the picture otherwise shown
 //! as it is. A look draws over it where there is one (the theme's, the
@@ -39,7 +39,7 @@ use crate::work::picture::Swatch;
 use crate::work::scenes::Story;
 
 /// How much larger than the window the picture is at the least: room for
-/// the pan and the parallax at the fastest speed, so no edge ever shows.
+/// the pan at the fastest speed and the sway, so no edge ever shows.
 pub const MARGIN: f32 = 1.12;
 /// How much the camera pushes in (or pulls out) over a scene, at the
 /// song's own speed ([`speed`]).
@@ -56,9 +56,28 @@ pub const KICK: f32 = 0.6;
 pub const PUNCH: f32 = 0.02;
 /// See [`PUNCH`].
 pub const PUNCH_FALL: f32 = 0.25;
-/// The most a point of the picture moves by its depth, a share of the
-/// picture, at either end of a scene at the fastest speed: a little.
-pub const PARALLAX: f32 = 0.012;
+/// The most the depth's sway may ever turn the camera, in degrees of yaw
+/// either way. Swaying is the camera orbiting the picture's middle depth:
+/// orbiting by an angle moves the farthest things by that angle against the
+/// middle and the nearest by about as much the other way (the nearness is
+/// a disparity, so the shift goes with it in a straight line,
+/// [`look::shift`]). Every degree of it slides a person's edge over the
+/// wall behind and so stretches what the picture never showed behind
+/// them; ±2° keeps that to a sliver the blurred depth bends over.
+pub const SWAY_MOST_DEGREES: f32 = 2.0;
+/// The widest the scene pictures are taken to see across, in degrees: a
+/// wide-normal lens, wider than most generated scenes. The wider, the
+/// more a slide of the picture is turned, so this side is the safe one.
+pub const PICTURE_FOV_DEGREES: f32 = 60.0;
+/// How far the sway moves the farthest and the nearest points by their
+/// depth at its ends, a share of the picture across: 3.33 %, the full ±2°
+/// of [`SWAY_MOST_DEGREES`] at [`PICTURE_FOV_DEGREES`].
+pub const PARALLAX: f32 = 0.0333;
+/// How long one whole sway takes, there and back, in seconds: tens of
+/// seconds, on the song's clock, never quick. At [`PARALLAX`] the fastest
+/// a point moves by it is 2π × 3.33 % / 40 s, about a 190th of the
+/// picture a second.
+pub const SWAY_PERIOD: f32 = 40.0;
 /// How much of a slide or a pan is up or down (the rest across): pictures
 /// are wide.
 pub const UPRIGHT: f32 = 0.5;
@@ -70,7 +89,7 @@ pub const TURN: (f32, f32) = (2.399_963, 0.7);
 pub const EDGE_ROOM: f32 = 0.004;
 /// The share of the picture the nearness is read blurred over: a step of
 /// depth spread wider than twice the parallax, so it bends, never folds.
-pub const DEPTH_BLUR: f32 = 0.03;
+pub const DEPTH_BLUR: f32 = 0.07;
 
 /// How long before its cut the next scene is sent over to the GPU.
 pub const PRELOAD: f64 = 3.0;
@@ -81,6 +100,17 @@ pub const TEMPO: (f32, f32, f32) = (110.0, 0.7, 1.3);
 pub const DOUBLED: f32 = 140.0;
 
 const _: () = assert!(DEPTH_BLUR > 2.0 * PARALLAX);
+const _: () = assert!(PARALLAX * PICTURE_FOV_DEGREES <= SWAY_MOST_DEGREES);
+const _: () = assert!(SWAY_PERIOD >= 20.0);
+
+/// The sway's slide at `at` seconds into the song (the picture's shares,
+/// across only: a yaw): one slow sine of [`SWAY_PERIOD`], never past
+/// [`PARALLAX`]; going on through the cuts, so no scene starts it with a
+/// jerk.
+pub fn sway(at: f64) -> [f32; 2] {
+    let turn = (at / f64::from(SWAY_PERIOD)).fract() as f32;
+    [PARALLAX * (std::f32::consts::TAU * turn).sin(), 0.0]
+}
 
 /// How fast the camera moves for a song at `bpm`: its tempo against
 /// [`TEMPO`]'s (halved over [`DOUBLED`]), within its least and most.
@@ -102,7 +132,7 @@ pub struct SceneLook {
     /// middle seen.
     pub view: [f32; 4],
     /// The zoom, the level the nearness is read at ([`DEPTH_BLUR`]), the
-    /// slide (the picture's shares: the parallax at its fullest).
+    /// sway's slide (the picture's shares, [`sway`]).
     pub cam: [f32; 4],
 
     /// The theme's grade: its tint, how much of its colour a pixel keeps
@@ -147,8 +177,6 @@ pub struct Camera {
     pub base: f32,
     /// The middle seen (the picture's shares).
     pub centre: [f32; 2],
-    /// The slide (the picture's shares): what the parallax moves by.
-    pub slide: [f32; 2],
 }
 
 /// Whether scene `index` pushes in (else it pulls out): the same every
@@ -162,9 +190,9 @@ pub fn inward(index: usize) -> bool {
 /// drum's `thump` (held to [`THUMP_MOST`]), at `speed`, its subject at
 /// `focus`, the window seeing `extent` of the picture at zoom 1: the Ken
 /// Burns pushing in or pulling out ([`inward`]) and panning across (each
-/// scene its own way, [`TURN`]), drifting towards the subject, the
-/// parallax's slide one way across the scene; never nearer the picture's
-/// edge than [`EDGE_ROOM`], the parallax at its fullest included.
+/// scene its own way, [`TURN`]), drifting towards the subject; never
+/// nearer the picture's edge than [`EDGE_ROOM`], the sway ([`sway`]) at
+/// its fullest included.
 pub fn camera(
     (index, e, since): (usize, f32, f32),
     (kick, thump, speed): (f32, f32, f32),
@@ -176,22 +204,16 @@ pub fn camera(
     let zoom = base + KICK * kick.max(0.0) + thump.clamp(0.0, THUMP_MOST) + punch;
     let angle = index as f32 * TURN.0 + TURN.1;
     let way = [angle.cos(), UPRIGHT * angle.sin()];
-    // Clear of the edge by the room and the parallax at its fullest, at
-    // the Ken Burns' zoom (the others' only show less: no jump as they
-    // come and go).
+    // Clear of the edge by the room and the sway at its fullest, at the
+    // Ken Burns' zoom (the others' only show less: no jump as they come
+    // and go).
     let reach = PARALLAX + EDGE_ROOM;
     let centre = [0, 1].map(|i| {
         let half = (extent[i] / (2.0 * base) + reach).min(0.5);
         let pan = PAN * speed * (e - 0.5) * way[i];
         (0.5 + (focus[i] - 0.5) * TOWARDS * e + pan).clamp(half, 1.0 - half)
     });
-    let k = (2.0 * e - 1.0) * PARALLAX * speed / TEMPO.2;
-    Camera {
-        zoom,
-        base,
-        centre,
-        slide: [way[1] / UPRIGHT * k, -UPRIGHT * way[0] * k],
-    }
+    Camera { zoom, base, centre }
 }
 
 /// A song's story as the backdrop shows it: its scenes ready, when each
@@ -274,9 +296,10 @@ impl Showing {
         let levels = super::gpu::levels(scene.shape_size) as f32;
         let blur = (DEPTH_BLUR * long).log2().clamp(0.0, levels - 1.0);
         let [tint, curve] = grade.uniform();
+        let slide = sway(at);
         let look = SceneLook {
             view: [extent[0], extent[1], cam.centre[0], cam.centre[1]],
-            cam: [cam.zoom, blur, cam.slide[0], cam.slide[1]],
+            cam: [cam.zoom, blur, slide[0], slide[1]],
             tint,
             curve: [curve[0], curve[1], felt.lift(), 0.0],
         };

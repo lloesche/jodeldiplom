@@ -1,7 +1,7 @@
 //! The story scenes' shader's maths, each here twice, for the processor and
 //! in WGSL ([`wgsl`]), held to each other in `crate::gui::shader_check`:
 //! where a point of the window reads the picture ([`view`]), how far its
-//! depth moves it against the camera's slide ([`shift`]) and the far
+//! depth moves it against the sway's slide ([`shift`]) and the far
 //! corners' faint shade ([`vignette`]); then how the picture
 //! is shown ([`finish`]): as it is, graded by the theme ([`grade`], in
 //! sRGB's encoding: [`encode`], [`decode`]), the light added over it
@@ -29,7 +29,7 @@ pub fn view(p: [f32; 2], extent: [f32; 2], centre: [f32; 2], zoom: f32) -> [f32;
 }
 
 /// Where the picture's point `uv` is read at nearness `near` (0 to 1):
-/// moved against the camera's slide `cam` (the picture's units) the nearer
+/// moved against the sway's slide `cam` (the picture's units) the nearer
 /// it is, the far the other way; never further than the slide.
 pub fn shift(uv: [f32; 2], near: f32, cam: [f32; 2]) -> [f32; 2] {
     let k = (near.clamp(0.0, 1.0) - 0.5) * 2.0;

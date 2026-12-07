@@ -1524,10 +1524,11 @@ scene, each with its span in the song, cut in on the bars, each filling
 the window, the first from the song's start and each held until the
 next one's cut: a slow Ken Burns, a push in or a pull out and a pan
 across (each scene its own way, eased, at the song's tempo, never showing
-the picture's edge), over a little parallax by its depth (every head held
-flat so it moves as one piece, the depth read blurred so it bends the
-picture, never tears it), the camera pushed in a little on the beat and
-thumped on the kick drum, a cut landing with a punch. The picture shows
+the picture's edge), over a little parallax by its depth (one slow
+sideways sway of 40 s on the song's clock, never more than 2° of the
+camera's yaw either way, the depth read blurred so it bends the picture,
+never tears it), the camera pushed in a little on the beat and thumped
+on the kick drum, a cut landing with a punch. The picture shows
 as it is in its file: only the theme's colour grade changes it (Winter
 icier and a little less colourful, Summer more orange, the contrast
 never lowered), the light a section adds rolls off softly towards white,

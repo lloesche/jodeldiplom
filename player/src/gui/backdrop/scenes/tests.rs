@@ -1,6 +1,6 @@
 //! The scenes' camera: the Ken Burns in or out and across each scene, the
-//! beat, the thump and the cut on top of it, the parallax's slide; never
-//! the picture's edge; and a story's scenes all through the song.
+//! beat, the thump and the cut on top of it, the slow sway; never the
+//! picture's edge; and a story's scenes all through the song.
 
 use super::*;
 
@@ -57,30 +57,32 @@ fn a_cut_lands_with_a_punch_the_beat_kicks_and_the_kick_drum_thumps() {
     assert_eq!(centre(0.0), centre(THUMP_MOST));
 }
 
-/// The parallax: one slide across the scene, from one side through still
-/// to the other, never more than [`PARALLAX`], however fast.
+/// The sway, over ten minutes of a song in 10 ms steps: sideways only (a
+/// yaw), never past [`PARALLAX`], which turns the camera no more than
+/// [`SWAY_MOST_DEGREES`] at [`PICTURE_FOV_DEGREES`]; a point moved by its
+/// depth no further; and slow: no point ever moves faster than one whole
+/// sway of 20 s would move it, and it does reach both sides.
 #[test]
-fn the_parallax_slides_a_little_and_never_more_than_its_most() {
-    for index in 0..6 {
-        for speed in [TEMPO.1, 1.0, TEMPO.2] {
-            for k in 0..=20 {
-                let e = k as f32 / 20.0;
-                let c = camera((index, e, 1.0), (0.0, 0.0, speed), ([0.5; 2], [1.0; 2]));
-                assert!(c.slide[0].hypot(c.slide[1]) <= PARALLAX + 1e-7, "{c:?}");
-                // A point moves by its depth no further than the slide.
-                for near in [0.0, 0.5, 1.0] {
-                    let p = look::shift([0.4, 0.6], near, c.slide);
-                    assert!((p[0] - 0.4).hypot(p[1] - 0.6) <= PARALLAX + 1e-6);
-                }
-            }
+fn the_sway_turns_at_most_two_degrees_and_slowly() {
+    const { assert!(PARALLAX * PICTURE_FOV_DEGREES <= SWAY_MOST_DEGREES) };
+    let fastest = std::f32::consts::TAU * PARALLAX / 20.0;
+    let step = 0.01;
+    let mut last = sway(0.0);
+    let (mut left, mut right) = (0.0f32, 0.0f32);
+    for k in 1..=60_000 {
+        let s = sway(f64::from(k) * step);
+        assert_eq!(s[1], 0.0, "sideways only");
+        assert!(s[0].abs() <= PARALLAX, "{k}: {s:?}");
+        for near in [0.0, 0.3, 0.5, 1.0] {
+            let p = look::shift([0.4, 0.6], near, s);
+            assert!((p[0] - 0.4).abs() <= PARALLAX + 1e-6 && p[1] == 0.6);
         }
-        let (a, m, b) = (
-            at(index, 0.0, [0.5; 2]).slide,
-            at(index, 0.5, [0.5; 2]).slide,
-            at(index, 1.0, [0.5; 2]).slide,
-        );
-        assert!(m[0].abs() < 1e-7 && (a[0] + b[0]).abs() < 1e-7 && a[0].hypot(a[1]) > 0.0);
+        let speed = (s[0] - last[0]).abs() / step as f32;
+        assert!(speed <= fastest * 1.001, "{k}: {speed} a second");
+        (left, right) = (left.min(s[0]), right.max(s[0]));
+        last = s;
     }
+    assert!(left < -0.99 * PARALLAX && right > 0.99 * PARALLAX);
     // The nearness is read blurred wider than twice the parallax: a step of
     // depth bends the picture, never folds it over.
     const { assert!(DEPTH_BLUR > 2.0 * PARALLAX) };
@@ -88,8 +90,9 @@ fn the_parallax_slides_a_little_and_never_more_than_its_most() {
 
 /// Over whole scenes, the Ken Burns at its fastest and the beat, the
 /// thump and the cut at their most together, every point of the window,
-/// moved by any nearness, reads the picture at least [`EDGE_ROOM`] inside
-/// its edge: wide and tall windows, the subject anywhere.
+/// moved by any nearness at the sway's either end, reads the picture at
+/// least [`EDGE_ROOM`] inside its edge: wide and tall windows, the subject
+/// anywhere.
 #[test]
 fn the_view_never_shows_the_picture_s_edge() {
     let extents = [[1.0, 0.5625], [0.5, 1.0], [1.0, 1.0], [0.75, 1.0]];
@@ -106,9 +109,11 @@ fn the_view_never_shows_the_picture_s_edge() {
                         assert!(c.zoom >= c.base && c.base >= MARGIN, "{c:?}");
                         for (x, y) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
                             let uv = look::view([x, y], extent, c.centre, c.zoom);
-                            for near in [0.0, 1.0] {
-                                let p = look::shift(uv, near, c.slide);
-                                for v in p {
+                            for (near, slide) in [0.0, 1.0]
+                                .iter()
+                                .flat_map(|&n| [[PARALLAX, 0.0], [-PARALLAX, 0.0]].map(|s| (n, s)))
+                            {
+                                for v in look::shift(uv, near, slide) {
                                     nearest = nearest.min(v).min(1.0 - v);
                                 }
                             }
