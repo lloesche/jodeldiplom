@@ -5,8 +5,10 @@
 //! The pickle is read by a small machine that knows the opcodes such files
 //! use and builds plain values: dictionaries, lists, tuples, numbers,
 //! strings, and tensors (`torch._utils._rebuild_tensor_v2` on a storage
-//! named by a persistent id). Nothing else is called: a global it does not
-//! know becomes an opaque value, never code. Every tensor in the object is
+//! named by a persistent id). Nothing is called: the globals it may name
+//! are a fixed table (`GLOBALS`), each building a plain value or nothing;
+//! any other is an error. The object it builds is walked within a depth
+//! and a count of values, so a crafted file is refused, not followed. Every tensor in the object is
 //! named by the keys that lead to it, joined by `.` (a checkpoint's
 //! `{"model": {"encoder.conv1.weight": ...}}` gives
 //! `model.encoder.conv1.weight`).
@@ -86,52 +88,15 @@ impl TorchFile {
                 return Err("a big-endian checkpoint".into());
             }
         }
-        let root = Machine::default().run(&bytes[zip[&pickle_name].clone()])?;
+        let pickle = &bytes[zip[&pickle_name].clone()];
+        let root = Machine::default().run(pickle)?;
+        let mut found = Vec::new();
+        let mut budget = pickle.len().max(1 << 16);
+        walk(&root, String::new(), 0, &mut budget, &mut found)?;
         let mut entries = HashMap::new();
-        let mut failed = None;
-        walk(&root, String::new(), &mut |name, t| {
-            let place = || -> Result<Entry, String> {
-                let data = zip
-                    .get(&format!("{prefix}data/{}", t.key))
-                    .ok_or_else(|| format!("{name}: no storage {}", t.key))?;
-                let mut entry = Entry {
-                    dtype: t.dtype.clone(),
-                    shape: t.shape.clone(),
-                    strides: t.strides.clone(),
-                    bytes: 0..0,
-                };
-                let size = entry
-                    .size()
-                    .ok_or_else(|| format!("{name}: a storage of {:?}", t.dtype))?;
-                let from = t
-                    .offset
-                    .checked_mul(size)
-                    .and_then(|o| o.checked_add(data.start))
-                    .filter(|&o| o <= data.end)
-                    .ok_or_else(|| format!("{name}: its offset is past its storage"))?;
-                entry.bytes = from..data.end;
-                // The last value it reaches must lie in its storage.
-                if entry.shape.iter().all(|&d| d > 0) {
-                    let last = (entry.shape.iter().zip(&entry.strides))
-                        .try_fold(0usize, |a, (&d, &s)| a.checked_add((d - 1).checked_mul(s)?))
-                        .and_then(|l| l.checked_add(1)?.checked_mul(size));
-                    if last.is_none_or(|l| l > entry.bytes.len()) {
-                        return Err(format!("{name}: it reaches past its storage"));
-                    }
-                }
-                Ok(entry)
-            };
-            match place() {
-                Ok(e) => {
-                    entries.insert(name.to_owned(), e);
-                }
-                Err(e) => {
-                    failed.get_or_insert(e);
-                }
-            }
-        });
-        if let Some(e) = failed {
-            return Err(e);
+        for (name, t) in found {
+            let entry = place(&zip, &prefix, &name, &t)?;
+            entries.insert(name, entry);
         }
         Ok(TorchFile { bytes, entries })
     }
@@ -206,8 +171,65 @@ impl Tensors for TorchFile {
     }
 }
 
-/// Every tensor in `v`, named by the keys leading to it from `name`.
-fn walk(v: &Value, name: String, found: &mut dyn FnMut(&str, &TensorRef)) {
+/// Where tensor `t` (named `name`) lies in the archive's `zip` entries
+/// (the storages under `prefix`): checked to lie inside its storage.
+fn place(
+    zip: &HashMap<String, std::ops::Range<usize>>,
+    prefix: &str,
+    name: &str,
+    t: &TensorRef,
+) -> Result<Entry, String> {
+    let data = zip
+        .get(&format!("{prefix}data/{}", t.key))
+        .ok_or_else(|| format!("{name}: no storage {}", t.key))?;
+    let mut entry = Entry {
+        dtype: t.dtype.clone(),
+        shape: t.shape.clone(),
+        strides: t.strides.clone(),
+        bytes: 0..0,
+    };
+    let size = entry
+        .size()
+        .ok_or_else(|| format!("{name}: a storage of {:?}", t.dtype))?;
+    let from = t
+        .offset
+        .checked_mul(size)
+        .and_then(|o| o.checked_add(data.start))
+        .filter(|&o| o <= data.end)
+        .ok_or_else(|| format!("{name}: its offset is past its storage"))?;
+    entry.bytes = from..data.end;
+    // The last value it reaches must lie in its storage.
+    if entry.shape.iter().all(|&d| d > 0) {
+        let last = (entry.shape.iter().zip(&entry.strides))
+            .try_fold(0usize, |a, (&d, &s)| a.checked_add((d - 1).checked_mul(s)?))
+            .and_then(|l| l.checked_add(1)?.checked_mul(size));
+        if last.is_none_or(|l| l > entry.bytes.len()) {
+            return Err(format!("{name}: it reaches past its storage"));
+        }
+    }
+    Ok(entry)
+}
+
+/// How deep a checkpoint's object may nest.
+const DEEPEST: usize = 64;
+
+/// Every tensor in `v` into `found`, named by the keys leading to it from
+/// `name` (`depth` deep). Each value visited takes one of `budget`: a
+/// pickle that shares its lists over and over (or holds one inside itself)
+/// is refused, not walked for ever.
+fn walk(
+    v: &Value,
+    name: String,
+    depth: usize,
+    budget: &mut usize,
+    found: &mut Vec<(String, Rc<TensorRef>)>,
+) -> Result<(), String> {
+    if depth > DEEPEST {
+        return Err("a pickle nested too deep".into());
+    }
+    *budget = budget
+        .checked_sub(1)
+        .ok_or("a pickle whose values are shared too often")?;
     let join = |key: &str| {
         if name.is_empty() {
             key.to_owned()
@@ -216,7 +238,7 @@ fn walk(v: &Value, name: String, found: &mut dyn FnMut(&str, &TensorRef)) {
         }
     };
     match v {
-        Value::Tensor(t) => found(&name, t),
+        Value::Tensor(t) => found.push((name.clone(), Rc::clone(t))),
         Value::Dict(items) => {
             for (k, v) in items.borrow().iter() {
                 let key = match k {
@@ -224,35 +246,47 @@ fn walk(v: &Value, name: String, found: &mut dyn FnMut(&str, &TensorRef)) {
                     Value::Int(i) => i.to_string(),
                     _ => continue,
                 };
-                walk(v, join(&key), found);
+                walk(v, join(&key), depth + 1, budget, found)?;
             }
         }
         Value::List(items) => {
             for (i, v) in items.borrow().iter().enumerate() {
-                walk(v, join(&i.to_string()), found);
+                walk(v, join(&i.to_string()), depth + 1, budget, found)?;
             }
         }
         Value::Tuple(items) => {
             for (i, v) in items.iter().enumerate() {
-                walk(v, join(&i.to_string()), found);
+                walk(v, join(&i.to_string()), depth + 1, budget, found)?;
             }
         }
         _ => {}
     }
+    Ok(())
 }
-
 // ---- The ZIP archive.
 
+/// The `n` bytes of `b` from `at`, where they are all there (offsets read
+/// from the file never wrap).
+fn span(b: &[u8], at: usize, n: usize) -> Option<&[u8]> {
+    b.get(at..at.checked_add(n)?)
+}
+
 fn u16_at(b: &[u8], at: usize) -> Option<usize> {
-    Some(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?) as usize)
+    Some(u16::from_le_bytes(span(b, at, 2)?.try_into().ok()?) as usize)
 }
 
 fn u32_at(b: &[u8], at: usize) -> Option<usize> {
-    Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?) as usize)
+    Some(u32::from_le_bytes(span(b, at, 4)?.try_into().ok()?) as usize)
 }
 
 fn u64_at(b: &[u8], at: usize) -> Option<usize> {
-    usize::try_from(u64::from_le_bytes(b.get(at..at + 8)?.try_into().ok()?)).ok()
+    usize::try_from(u64::from_le_bytes(span(b, at, 8)?.try_into().ok()?)).ok()
+}
+
+/// `a + b`, an offset into the file: none where it would wrap.
+fn plus(a: usize, b: usize) -> Result<usize, String> {
+    a.checked_add(b)
+        .ok_or_else(|| "a broken ZIP archive".to_owned())
 }
 
 /// The archive's entries: each one's name and its bytes in the file. Only
@@ -271,62 +305,72 @@ fn zip_entries(b: &[u8]) -> Result<HashMap<String, std::ops::Range<usize>>, Stri
     // The ZIP64 end record, through its locator just before.
     if end >= 20 && &b[end - 20..end - 16] == b"PK\x06\x07" {
         let at = u64_at(b, end - 12).ok_or_else(broken)?;
-        if b.get(at..at + 4) != Some(b"PK\x06\x06") {
+        if span(b, at, 4) != Some(b"PK\x06\x06") {
             return Err(broken());
         }
-        count = u64_at(b, at + 32).ok_or_else(broken)?;
-        dir = u64_at(b, at + 48).ok_or_else(broken)?;
+        count = u64_at(b, plus(at, 32)?).ok_or_else(broken)?;
+        dir = u64_at(b, plus(at, 48)?).ok_or_else(broken)?;
     }
     let mut out = HashMap::new();
     let mut at = dir;
     for _ in 0..count {
-        if b.get(at..at + 4) != Some(b"PK\x01\x02") {
+        if span(b, at, 4) != Some(b"PK\x01\x02") {
             return Err(broken());
         }
-        let method = u16_at(b, at + 10).ok_or_else(broken)?;
-        let mut size = u32_at(b, at + 20).ok_or_else(broken)?;
-        let name_len = u16_at(b, at + 28).ok_or_else(broken)?;
-        let extra_len = u16_at(b, at + 30).ok_or_else(broken)?;
-        let comment_len = u16_at(b, at + 32).ok_or_else(broken)?;
-        let mut local = u32_at(b, at + 42).ok_or_else(broken)?;
-        let name = b.get(at + 46..at + 46 + name_len).ok_or_else(broken)?;
+        let field = |off: usize, width: usize| -> Result<usize, String> {
+            let at = plus(at, off)?;
+            match width {
+                2 => u16_at(b, at),
+                _ => u32_at(b, at),
+            }
+            .ok_or_else(broken)
+        };
+        let method = field(10, 2)?;
+        let mut size = field(20, 4)?;
+        let packed = field(24, 4)?;
+        let name_len = field(28, 2)?;
+        let extra_len = field(30, 2)?;
+        let comment_len = field(32, 2)?;
+        let mut local = field(42, 4)?;
+        let name_at = plus(at, 46)?;
+        let name = span(b, name_at, name_len).ok_or_else(broken)?;
         let name = String::from_utf8_lossy(name).into_owned();
         // ZIP64's extra field: the sizes and the offset that did not fit,
         // in this order.
-        let mut extra = at + 46 + name_len;
-        let extra_end = extra + extra_len;
-        while extra + 4 <= extra_end {
+        let mut extra = plus(name_at, name_len)?;
+        let extra_end = plus(extra, extra_len)?;
+        while plus(extra, 4)? <= extra_end {
             let id = u16_at(b, extra).ok_or_else(broken)?;
             let len = u16_at(b, extra + 2).ok_or_else(broken)?;
             if id == 1 {
                 let mut f = extra + 4;
                 if size == 0xFFFF_FFFF {
                     // The uncompressed size first, then the compressed.
-                    f += 8;
+                    f = plus(f, 8)?;
                     size = u64_at(b, f).ok_or_else(broken)?;
-                    f += 8;
-                } else if u32_at(b, at + 24) == Some(0xFFFF_FFFF) {
-                    f += 8;
+                    f = plus(f, 8)?;
+                } else if packed == 0xFFFF_FFFF {
+                    f = plus(f, 8)?;
                 }
                 if local == 0xFFFF_FFFF {
                     local = u64_at(b, f).ok_or_else(broken)?;
                 }
             }
-            extra += 4 + len;
+            extra = plus(extra, 4 + len)?;
         }
         if method != 0 {
             return Err(format!("{name}: compressed in the archive"));
         }
-        if b.get(local..local + 4) != Some(b"PK\x03\x04") {
+        if span(b, local, 4) != Some(b"PK\x03\x04") {
             return Err(broken());
         }
-        let local_name = u16_at(b, local + 26).ok_or_else(broken)?;
-        let local_extra = u16_at(b, local + 28).ok_or_else(broken)?;
-        let start = local + 30 + local_name + local_extra;
+        let local_name = u16_at(b, plus(local, 26)?).ok_or_else(broken)?;
+        let local_extra = u16_at(b, plus(local, 28)?).ok_or_else(broken)?;
+        let start = plus(plus(local, 30)?, local_name + local_extra)?;
         let stop = start.checked_add(size).filter(|&s| s <= b.len());
         let stop = stop.ok_or_else(|| format!("{name}: past the archive's end"))?;
         out.insert(name, start..stop);
-        at = extra_end + comment_len;
+        at = plus(extra_end, comment_len)?;
     }
     Ok(out)
 }
@@ -405,6 +449,50 @@ fn storage_type(name: &str) -> DType {
     }
 }
 
+/// What a global of the pickle builds when called (or named): the only
+/// globals read, [`GLOBALS`]; any other is an error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Built {
+    /// An empty dictionary, its items set after.
+    Dict,
+    /// A tensor on a storage (`_rebuild_tensor_v2`'s arguments).
+    Tensor,
+    /// A parameter: its tensor, its first argument.
+    Parameter,
+    /// Nothing looked into (a storage's class named in a persistent id, a
+    /// checkpoint's own settings): never called.
+    Inert,
+}
+
+/// Every global a checkpoint may name, by module and name, and what it
+/// builds. `torch.*Storage` are inert too ([`storage_type`]).
+const GLOBALS: &[(&str, &str, Built)] = &[
+    ("collections", "OrderedDict", Built::Dict),
+    ("builtins", "dict", Built::Dict),
+    ("torch._utils", "_rebuild_tensor_v2", Built::Tensor),
+    ("torch._utils", "_rebuild_tensor", Built::Tensor),
+    ("torch._utils", "_rebuild_parameter", Built::Parameter),
+    ("torch", "device", Built::Inert),
+    ("torch", "Size", Built::Inert),
+    ("argparse", "Namespace", Built::Inert),
+    ("numpy.core.multiarray", "scalar", Built::Inert),
+    ("numpy._core.multiarray", "scalar", Built::Inert),
+    ("numpy", "dtype", Built::Inert),
+    ("_codecs", "encode", Built::Inert),
+];
+
+/// What the global `module.name` builds; an error for one not in
+/// [`GLOBALS`].
+fn built(module: &str, name: &str) -> Result<Built, String> {
+    if module == "torch" && name.ends_with("Storage") {
+        return Ok(Built::Inert);
+    }
+    (GLOBALS.iter())
+        .find(|g| g.0 == module && g.1 == name)
+        .map(|g| g.2)
+        .ok_or_else(|| format!("a pickle names {module}.{name}, which is not read here"))
+}
+
 /// The pickle machine: its stack, its marks and its memo.
 #[derive(Default)]
 struct Machine {
@@ -463,8 +551,8 @@ impl Machine {
         }
     }
 
-    /// What calling `f` with `args` builds: a tensor, a dictionary, or an
-    /// opaque value.
+    /// What calling `f` with `args` builds ([`Built`]): a dictionary, a
+    /// tensor, or an inert value; never code run.
     fn call(&self, f: Value, args: Value) -> Result<Value, String> {
         let Value::Global(module, name) = f else {
             return Ok(Value::Opaque);
@@ -473,20 +561,18 @@ impl Machine {
             Value::Tuple(t) => t.as_ref().clone(),
             _ => Vec::new(),
         };
-        Ok(match (module.as_str(), name.as_str()) {
-            ("collections", "OrderedDict") | ("builtins", "dict") => {
-                Value::Dict(Rc::new(RefCell::new(Vec::new())))
-            }
-            ("torch._utils", "_rebuild_tensor_v2" | "_rebuild_tensor") => {
-                let bad = || format!("a tensor rebuilt from {args:?}");
+        Ok(match built(&module, &name)? {
+            Built::Dict => Value::Dict(Rc::new(RefCell::new(Vec::new()))),
+            Built::Tensor => {
+                let bad = || "a tensor rebuilt from what is not (storage, offset, sizes, strides)";
                 let Some(Value::Storage(key, dtype)) = args.first() else {
-                    return Err(bad());
+                    return Err(bad().into());
                 };
                 let offset = args.get(1).and_then(Value::int).ok_or_else(bad)?;
                 let shape = args.get(2).and_then(Value::sizes).ok_or_else(bad)?;
                 let strides = args.get(3).and_then(Value::sizes).ok_or_else(bad)?;
                 if shape.len() != strides.len() {
-                    return Err(bad());
+                    return Err(bad().into());
                 }
                 Value::Tensor(Rc::new(TensorRef {
                     key: key.clone(),
@@ -496,20 +582,16 @@ impl Machine {
                     strides,
                 }))
             }
-            // A parameter is its tensor.
-            ("torch._utils", "_rebuild_parameter") => {
-                args.into_iter().next().unwrap_or(Value::None)
-            }
-            _ => Value::Opaque,
+            Built::Parameter => args.into_iter().next().unwrap_or(Value::None),
+            Built::Inert => Value::Opaque,
         })
     }
-
     /// The object pickled in `p`.
     fn run(mut self, p: &[u8]) -> Result<Value, String> {
         let mut at = 0usize;
         let short = || "a pickle cut short".to_owned();
         let take = |at: &mut usize, n: usize| -> Result<&[u8], String> {
-            let s = p.get(*at..*at + n).ok_or_else(short)?;
+            let s = span(p, *at, n).ok_or_else(short)?;
             *at += n;
             Ok(s)
         };
@@ -651,13 +733,17 @@ impl Machine {
                 b'c' => {
                     let module = line(&mut at)?;
                     let name = line(&mut at)?;
+                    built(&module, &name)?;
                     self.stack.push(Value::Global(module, name));
                 }
                 0x93 => {
                     let name = self.pop()?;
                     let module = self.pop()?;
                     match (module, name) {
-                        (Value::Str(m), Value::Str(n)) => self.stack.push(Value::Global(m, n)),
+                        (Value::Str(m), Value::Str(n)) => {
+                            built(&m, &n)?;
+                            self.stack.push(Value::Global(m, n));
+                        }
                         _ => return Err("a pickle's global named by what is not text".into()),
                     }
                 }
@@ -885,5 +971,70 @@ mod tests {
         let p = [0x80, 2, b'I', b'1', b'\n', b'.'];
         let err = TorchFile::parse(zip(&[("a/data.pkl", &p)])).err().unwrap();
         assert!(err.contains("opcode"), "{err}");
+    }
+
+    /// The error parsing a checkpoint whose pickle is `p` (no storages).
+    fn refused(p: &[u8]) -> String {
+        TorchFile::parse(zip(&[("a/data.pkl", p)]))
+            .err()
+            .expect("refused")
+    }
+
+    #[test]
+    fn a_global_not_in_the_table_is_refused_and_nothing_is_called() {
+        let err = refused(b"\x80\x02cos\nsystem\n(S'echo'\ntR.");
+        assert!(err.contains("os.system"), "{err}");
+        let err = refused(b"\x80\x02\x8c\x08builtins\x8c\x04eval\x93.");
+        assert!(err.contains("builtins.eval"), "{err}");
+        // A checkpoint's own settings: inert, the tensors still read.
+        let p = [vec![0x80, 2, b'}', b'('], text("args")]
+            .concat()
+            .into_iter()
+            .chain(*b"cargparse\nNamespace\n)R}b")
+            .chain(*b"u.")
+            .collect::<Vec<u8>>();
+        let t = TorchFile::parse(zip(&[("a/data.pkl", &p)])).unwrap();
+        assert_eq!(t.names().count(), 0);
+    }
+
+    #[test]
+    fn a_list_inside_itself_is_refused() {
+        // A list memoised, then appended to itself, under a key.
+        let p = [
+            vec![0x80, 2, b'}', b'('],
+            text("w"),
+            vec![b']', b'q', 0, b'h', 0, b'a', b'u', b'.'],
+        ]
+        .concat();
+        let err = refused(&p);
+        assert!(
+            err.contains("nested too deep") || err.contains("shared"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn lists_shared_over_and_over_are_refused() {
+        // L0 = [], then each L(k+1) = [Lk, Lk], 60 deep: few bytes, 2^60
+        // paths.
+        let mut p = vec![0x80, 2, b']', b'q', 0];
+        for k in 0..60u8 {
+            p.extend([b'(', b'h', k, b'h', k, b'l', b'q', k + 1]);
+        }
+        p.push(b'.');
+        let err = refused(&p);
+        assert!(err.contains("shared"), "{err}");
+    }
+
+    #[test]
+    fn offsets_past_the_file_are_refused_without_wrapping() {
+        let mut whole = checkpoint();
+        let n = whole.len();
+        // The end record's directory offset, as far as it goes.
+        whole[n - 6..n - 2].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(TorchFile::parse(whole).is_err());
+        assert_eq!(span(b"abc", usize::MAX, 2), None);
+        assert_eq!(u64_at(b"abc", usize::MAX - 1), None);
+        assert!(plus(usize::MAX, 1).is_err());
     }
 }
