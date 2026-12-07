@@ -1,15 +1,18 @@
 //! The pictures' vision network on the GPU (a karaoke story's scenes taken
-//! apart): Depth Anything 3 Small (its depth, [`GpuDepth`], `depth.rs`).
+//! apart): Depth Anything 3 Small (its depth, [`GpuDepth`], `depth.rs`);
+//! for research, UniDepth and Flash3D ([`GpuUniDepth`], [`GpuFlash3d`]) and
+//! SHARP ([`GpuSharp`]: a picture as 3D Gaussians).
 //!
 //! It runs on one small set of kernels (`prelude.wgsl` and
-//! `../common.wgsl`, then `conv.wgsl`, `ops.wgsl`, `attention.wgsl`): a
+//! `../common.wgsl`, then `conv.wgsl`, `ops.wgsl`, `attention.wgsl`,
+//! `stats.wgsl`): a
 //! convolution as a matrix multiply that reads its patches where they lie
 //! (a linear layer is a 1 × 1 one, a transposed one with its stride as its
 //! size writes its pixels spread out), LayerNorm, attention as two batched
 //! matrix multiplies around a softmax, resizing as PyTorch's bilinear
 //! interpolate with the corners aligned does, strided copies, 2-D rotary
 //! positions, tables, GELU (with the error function, as PyTorch's) and
-//! ReLU. Images lie as views × rows × columns × channels; everything is
+//! ReLU, statistics over whole images (GroupNorm's, the largest value). Images lie as views × rows × columns × channels; everything is
 //! f32, the weights as the checkpoint holds them.
 //!
 //! A network is planned for its input's size ([`Plan`]: its buffers and
@@ -24,6 +27,7 @@ pub mod flash3d;
 mod net;
 mod ops;
 pub mod prep;
+pub mod sharp;
 pub mod splat;
 #[cfg(test)]
 mod tests;
@@ -37,6 +41,7 @@ use crate::engine::{Access, Kernels};
 pub use depth::{Depth, GpuDepth};
 pub use flash3d::GpuFlash3d;
 pub(crate) use ops::Plan;
+pub use sharp::{GpuSharp, SharpGaussians};
 pub use unidepth::GpuUniDepth;
 
 pub(crate) use crate::packer::{Named, Packer};
@@ -54,6 +59,10 @@ pub(crate) enum Kernel {
     Softmax,
     DwConv,
     MaxPool,
+    Stats,
+    Finish,
+    GroupNorm,
+    InverseDepth,
 }
 
 impl Kernels for Kernel {
@@ -68,6 +77,10 @@ impl Kernels for Kernel {
         Kernel::Softmax,
         Kernel::DwConv,
         Kernel::MaxPool,
+        Kernel::Stats,
+        Kernel::Finish,
+        Kernel::GroupNorm,
+        Kernel::InverseDepth,
     ];
     const PARAM_BYTES: u64 = 96;
     /// After the parameters: the second buffer read.
@@ -85,6 +98,10 @@ impl Kernels for Kernel {
             Kernel::Softmax => "softmax",
             Kernel::DwConv => "dwconv",
             Kernel::MaxPool => "maxpool",
+            Kernel::Stats => "stats",
+            Kernel::Finish => "finish",
+            Kernel::GroupNorm => "groupnorm",
+            Kernel::InverseDepth => "inverse_depth",
         }
     }
 }
@@ -97,6 +114,7 @@ pub(crate) fn source() -> String {
         include_str!("conv.wgsl"),
         include_str!("ops.wgsl"),
         include_str!("attention.wgsl"),
+        include_str!("stats.wgsl"),
     ]
     .join("\n")
 }

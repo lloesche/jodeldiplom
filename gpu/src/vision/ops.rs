@@ -442,6 +442,129 @@ impl Plan {
         );
     }
 
+    /// A statistic of each of `groups` groups of `x`'s channels (`gather`:
+    /// 0 sums, 1 squares about the mean, 2 the largest), its parts into
+    /// `parts` (buffer, `groups × count` f32s) and then summed into
+    /// `stats` (buffer, offset; see `stats.wgsl`), over `count` values a
+    /// group.
+    fn group_stats(
+        &mut self,
+        x: Img,
+        groups: usize,
+        gather: usize,
+        (parts, stats): ((usize, usize), (usize, usize)),
+        eps: f32,
+    ) {
+        let (buf, count) = parts;
+        let pixels = x.pixels();
+        let per = pixels.div_ceil(count);
+        self.grow(buf, groups * count);
+        let p = params(&[
+            pixels,
+            x.c,
+            x.c / groups,
+            count,
+            per,
+            x.off,
+            x.ld,
+            stats.1,
+            0,
+            gather,
+        ]);
+        self.push(
+            Kernel::Stats,
+            x.buf,
+            stats.0,
+            buf,
+            p,
+            [count as u32, groups as u32, 1],
+        );
+        let values = pixels * (x.c / groups);
+        let p = params(&[count, values, 0, stats.1, gather, eps.to_bits() as usize]);
+        self.push(
+            Kernel::Finish,
+            buf,
+            SPARE,
+            stats.0,
+            p,
+            [groups as u32, 1, 1],
+        );
+    }
+
+    /// The parts a statistic over `pixels` is gathered in: about a
+    /// thousand pixels each, at most 256.
+    fn parts(pixels: usize) -> usize {
+        pixels.div_ceil(1024).clamp(1, 256)
+    }
+
+    /// `out` = `x` through GroupNorm of `groups` groups (eps `eps`, its
+    /// weights at `w` and `b`), ReLU after it if `relu`; its statistics
+    /// worked out in `scratch` (two buffers: the parts, and two values a
+    /// group).
+    pub(crate) fn group_norm(
+        &mut self,
+        (x, out): (Img, Img),
+        (w, b): (usize, usize),
+        (groups, eps): (usize, f32),
+        relu: bool,
+        scratch: (usize, usize),
+    ) {
+        assert_eq!((x.pixels(), x.c), (out.pixels(), out.c));
+        assert_eq!(x.c % groups, 0, "channels the groups share");
+        let parts = (scratch.0, Plan::parts(x.pixels()));
+        self.grow(scratch.1, 2 * groups);
+        self.group_stats(x, groups, 0, (parts, (scratch.1, 0)), eps);
+        self.group_stats(x, groups, 1, (parts, (scratch.1, 0)), eps);
+        let p = params(&[
+            x.pixels(),
+            x.c,
+            x.c / groups,
+            x.off,
+            x.ld,
+            0,
+            w,
+            b,
+            out.off,
+            out.ld,
+            usize::from(relu),
+        ]);
+        self.push(
+            Kernel::GroupNorm,
+            x.buf,
+            scratch.1,
+            out.buf,
+            p,
+            spread(x.pixels() * x.c),
+        );
+    }
+
+    /// The largest of all of `x`'s values into `stats` (buffer, offset),
+    /// its parts gathered in buffer `parts`.
+    pub(crate) fn largest(&mut self, x: Img, parts: usize, stats: (usize, usize)) {
+        let count = Plan::parts(x.pixels());
+        self.grow(stats.0, stats.1 + 1);
+        self.group_stats(x, 1, 2, ((parts, count), stats), 0.0);
+    }
+
+    /// SHARP's inverse depths of the disparity `d` (channels side by side)
+    /// into `out` (`stats.wgsl`'s `inverse_depth`), by the statistics at
+    /// `stats` (buffer, offset: the largest disparity, then the disparity
+    /// factor).
+    pub(crate) fn inverse_depth(&mut self, d: Img, stats: (usize, usize), out: Img) {
+        assert_eq!((d.pixels(), d.c), (out.pixels(), out.c));
+        assert_eq!((d.off, d.ld), (0, d.c), "the disparity whole");
+        let count = d.pixels() * d.c;
+        let p = params(&[count, out.off, out.ld, stats.1, d.c]);
+        self.push(
+            Kernel::InverseDepth,
+            d.buf,
+            stats.0,
+            out.buf,
+            p,
+            spread(count),
+        );
+    }
+
     /// 2-D rotary positions on the queries and keys (heads of 64) of the
     /// qkv rows `qkv` (`tokens` of 3·C, C = 64·heads), from the table at
     /// `table`, a grid `cols` wide, each token placed as `grid` says.

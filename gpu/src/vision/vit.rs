@@ -31,7 +31,9 @@ pub(super) fn block_weights(
 
 /// The buffers a block works in, for `n` tokens `c` wide: the tokens
 /// (changed in place), them normed, the queries, keys and values side by
-/// side, the attention's output, the MLP's hidden layer.
+/// side, the attention's output, the MLP's hidden layer. The tokens are
+/// `views` pictures' one after another, `n / views` each, and attend only
+/// within their own picture.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Buffers {
     pub x: usize,
@@ -41,10 +43,11 @@ pub(super) struct Buffers {
     pub up: usize,
     pub n: usize,
     pub c: usize,
+    pub views: usize,
 }
 
 impl Buffers {
-    /// The buffers for `n` tokens `c` wide, made in `p`.
+    /// The buffers for `n` tokens `c` wide (one picture's), made in `p`.
     pub(super) fn new(p: &mut Plan, n: usize, c: usize) -> Buffers {
         Buffers {
             x: p.buffer(n * c),
@@ -54,6 +57,7 @@ impl Buffers {
             up: p.buffer(n * 4 * c),
             n,
             c,
+            views: 1,
         }
     }
 
@@ -83,18 +87,23 @@ pub(super) fn block(
     p.linear(xn, at("attn.qkv.weight"), Some(at("attn.qkv.bias")), qkv, 0);
     turn(p);
     assert_eq!(c % heads, 0, "a width the heads share");
+    assert_eq!(n % b.views, 0, "the pictures' tokens alike");
     let d = c / heads;
-    p.attend(&Attend {
-        q: qkv,
-        k: Img { off: c, ..qkv },
-        v: Img { off: 2 * c, ..qkv },
-        out: b.rows(b.att, c),
-        nq: n,
-        nk: n,
-        heads,
-        d,
-        scale: (d as f32).powf(-0.5),
-    });
+    let per = n / b.views;
+    for view in 0..b.views {
+        let at = |img: Img| img.tokens(view * per, per);
+        p.attend(&Attend {
+            q: at(qkv),
+            k: at(Img { off: c, ..qkv }),
+            v: at(Img { off: 2 * c, ..qkv }),
+            out: at(b.rows(b.att, c)),
+            nq: per,
+            nk: per,
+            heads,
+            d,
+            scale: (d as f32).powf(-0.5),
+        });
+    }
     let proj = (at("attn.proj.weight"), Some(at("attn.proj.bias")));
     p.linear(b.rows(b.att, c), proj.0, proj.1, x, ADD);
     p.layernorm(x, xn, at("norm2.weight"), at("norm2.bias"), eps);
