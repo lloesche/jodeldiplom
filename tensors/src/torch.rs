@@ -410,7 +410,46 @@ enum Value {
     Opaque,
 }
 
+/// A value goes without recursion: what it alone holds is taken out level
+/// by level onto a list, so a pickle nested a million deep (a few bytes a
+/// level) is let go of as safely as it was refused. A list shared with a
+/// value still held only loses one holder.
+impl Drop for Value {
+    fn drop(&mut self) {
+        let mut held = Vec::new();
+        self.give_up(&mut held);
+        while let Some(mut v) = held.pop() {
+            v.give_up(&mut held);
+        }
+    }
+}
+
 impl Value {
+    /// What this value alone holds, moved onto `held`.
+    fn give_up(&mut self, held: &mut Vec<Value>) {
+        match self {
+            Value::List(l) => {
+                if let Some(items) = Rc::get_mut(l) {
+                    held.append(items.get_mut());
+                }
+            }
+            Value::Tuple(t) => {
+                if let Some(items) = Rc::get_mut(t) {
+                    held.append(items);
+                }
+            }
+            Value::Dict(d) => {
+                if let Some(items) = Rc::get_mut(d) {
+                    for (k, v) in items.get_mut().drain(..) {
+                        held.push(k);
+                        held.push(v);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn int(&self) -> Option<i64> {
         match self {
             Value::Int(i) => Some(*i),
@@ -554,14 +593,14 @@ impl Machine {
     /// What calling `f` with `args` builds ([`Built`]): a dictionary, a
     /// tensor, or an inert value; never code run.
     fn call(&self, f: Value, args: Value) -> Result<Value, String> {
-        let Value::Global(module, name) = f else {
+        let Value::Global(module, name) = &f else {
             return Ok(Value::Opaque);
         };
-        let args: Vec<Value> = match args {
+        let args: Vec<Value> = match &args {
             Value::Tuple(t) => t.as_ref().clone(),
             _ => Vec::new(),
         };
-        Ok(match built(&module, &name)? {
+        Ok(match built(module, name)? {
             Built::Dict => Value::Dict(Rc::new(RefCell::new(Vec::new()))),
             Built::Tensor => {
                 let bad = || "a tensor rebuilt from what is not (storage, offset, sizes, strides)";
@@ -739,10 +778,10 @@ impl Machine {
                 0x93 => {
                     let name = self.pop()?;
                     let module = self.pop()?;
-                    match (module, name) {
+                    match (&module, &name) {
                         (Value::Str(m), Value::Str(n)) => {
-                            built(&m, &n)?;
-                            self.stack.push(Value::Global(m, n));
+                            built(m, n)?;
+                            self.stack.push(Value::Global(m.clone(), n.clone()));
                         }
                         _ => return Err("a pickle's global named by what is not text".into()),
                     }
@@ -759,7 +798,7 @@ impl Machine {
                 }
                 b'Q' => {
                     let id = self.pop()?;
-                    let Value::Tuple(t) = id else {
+                    let Value::Tuple(t) = &id else {
                         return Err("a persistent id that is not a tuple".into());
                     };
                     let storage = match (t.first(), t.get(1), t.get(2)) {
@@ -1007,10 +1046,18 @@ mod tests {
         ]
         .concat();
         let err = refused(&p);
-        assert!(
-            err.contains("nested too deep") || err.contains("shared"),
-            "{err}"
-        );
+        assert!(err.contains("nested too deep"), "{err}");
+    }
+
+    #[test]
+    fn a_pickle_nested_a_million_deep_is_refused_and_let_go_of() {
+        let n = 1_000_000;
+        let mut p = vec![0x80, 2];
+        p.extend(std::iter::repeat_n(b'(', n));
+        p.extend(std::iter::repeat_n(b'l', n));
+        p.push(b'.');
+        let err = refused(&p);
+        assert!(err.contains("nested too deep"), "{err}");
     }
 
     #[test]
