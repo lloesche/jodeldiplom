@@ -1432,7 +1432,7 @@ really found, as its workers tell it: never a progress they did not tell.
   - `spring_s_diploma_is_wreathed_in_flowers` (`gui::stage::result::trim`)
   - `summer_is_its_own` (`theme`)
   - `the_sun_flares_in_the_top_right_corner`,
-    `the_wash_is_teal_above_and_warm_low_down`,
+    `the_corners_are_teal_above_and_warm_low_down`,
     `the_heat_shimmers_along_the_bottom`,
     `a_bar_s_first_beat_brightens_the_sun` (`gui::backdrop::summer`)
   - `the_balls_bounce_lower_each_time_and_roll_across`,
