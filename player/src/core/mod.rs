@@ -67,9 +67,9 @@ use jodel_output::StreamInfo;
 use jodel_playback::{PlayState, Route, TrackInfo};
 
 pub use action::{
-    Action, Bench, Effect, Facts, Heard, Job, LyricsFacts, Placing, QueueFacts, RhythmFacts,
-    SettledLyrics, StemOutlines, StoryFact, StoryTold, Struck, Took, WalkPurpose, OUTLINE_POINTS,
-    STORY_THUMB_WIDTH,
+    Action, Bench, Effect, Facts, GaussiansTold, Heard, Job, LyricsFacts, Placing, QueueFacts,
+    RhythmFacts, SettledLyrics, StemOutlines, StoryFact, StoryTold, Struck, Took, WalkPurpose,
+    OUTLINE_POINTS, STORY_THUMB_WIDTH,
 };
 pub use browse::{browser_rows, list_cursor, list_height, list_len, row_entry, shown_title, Row};
 pub use fit::Fit;

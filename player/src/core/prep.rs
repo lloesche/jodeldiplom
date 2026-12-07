@@ -687,7 +687,7 @@ pub(crate) fn heard(state: &mut State, path: &Path, part: &Heard) {
             }
         }
         // For the queue's icons alone (`crate::core::work::heard`).
-        Heard::Outlines(_) | Heard::Told(_) => {}
+        Heard::Outlines(_) | Heard::Told(_) | Heard::Gaussians(_) => {}
     }
 }
 

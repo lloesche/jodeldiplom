@@ -461,7 +461,10 @@ no source has lyrics for is heard from its voice instead, once a run, and
 the icon lights once it is), `§`, an open book, its karaoke story (the
 plan of its scenes the language model writes) and `▣`, a framed
 landscape, its pictures (each scene drawn and taken apart in the
-background, by the GPU's models in turn; the game's backdrop). Under the
+background, by the GPU's models in turn; the game's backdrop) and `◈`, a
+cube, its scenes in 3D (Flash3D's Gaussians of every scene, and SHARP's
+after them in research mode, made after the pictures, SHARP's only once
+the queue has settled). Under the
 pointer each icon shows what is known: the key (`Key: D major (10B)`) and
 the tempo (`124.4 BPM`) in a line; the rough outlines of the four stems,
 a row each (vocals, drums, bass, other: each stem's loudness at 300
@@ -470,8 +473,10 @@ song's folder as `stems.outlines.txt`, about 2.5 kB; `…` until they are
 read); where the lyrics came from, how their words were timed and how
 well they fit the song; the story's scenes in its plan's words, each cut
 short; its pictures small, four a row (read once, when the story is
-made, and sent to the GPU once). A step's last icon (the tempo, the
-lyrics, the pictures) lights only once that step is done, so with every
+made, and sent to the GPU once); how many of its scenes each model has
+made in 3D (`3D by Flash3D: 12 of 14 scenes`), lit once every scene has
+every model's. A step's last icon (the tempo, the lyrics, the pictures)
+lights only once that step is done, so with every
 icon lit nothing is left
 to do for the track. They show where the row has room for its title too. Left of its number, a
 spinner turns while work on the track is on (its analysis, its lyrics

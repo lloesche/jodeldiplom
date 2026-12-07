@@ -106,6 +106,27 @@ pub fn owed(maker: Maker, scenes: &Scenes) -> Result<bool, String> {
     }
     Ok(false)
 }
+
+/// How many of `scenes` have Gaussians kept for their pictures as they are,
+/// by each model making them on this run ([`Maker::in_use`]); each
+/// picture's bytes read once for its hash, each Gaussians' file only for
+/// its head. A picture that cannot be read counts as none made.
+pub fn gaussians_told(scenes: &Scenes) -> crate::core::GaussiansTold {
+    let hashes: Vec<Option<String>> = scenes.scenes.iter().map(|s| hash_of(s).ok()).collect();
+    let made = (Maker::in_use().iter())
+        .map(|&maker| {
+            let kept = (scenes.scenes.iter().zip(&hashes))
+                .filter(|(s, h)| h.as_ref().is_some_and(|h| !maker.owed(&s.picture, h)))
+                .count();
+            (maker.label(), kept)
+        })
+        .collect();
+    crate::core::GaussiansTold {
+        scenes: scenes.scenes.len(),
+        made,
+    }
+}
+
 /// How taking a story's scenes apart ended ([`take_apart`]), or making
 /// their SHARP Gaussians (each scene's time a [`std::time::Duration`]).
 #[derive(Clone, Debug, PartialEq)]

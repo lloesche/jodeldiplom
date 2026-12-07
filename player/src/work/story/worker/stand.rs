@@ -3,6 +3,7 @@
 //! icons show it ([`said_of`]).
 
 use super::*;
+use crate::core::GaussiansTold;
 use crate::work::scenes::splats::Maker;
 use crate::work::story::kept::Judged;
 
@@ -84,8 +85,9 @@ const SAID_CHARS: usize = 900;
 /// `song`'s story made as the queue's icons show it, read once (nothing
 /// done: only a plan that stands is shown): its scenes' words as its plan
 /// has them (each cut short, all of them too), and its pictures made
-/// [`STORY_THUMB_WIDTH`] across; none where they are not read.
-pub(super) fn said_of(song: &StorySong, ask: &Ask) -> Option<StoryTold> {
+/// [`STORY_THUMB_WIDTH`] across; and its scenes in 3D so far
+/// ([`scenes::gaussians_told`]); none where they are not read.
+pub(super) fn said_of(song: &StorySong, ask: &Ask) -> Option<(StoryTold, GaussiansTold)> {
     let places = ask.places;
     let lyrics = (places.lyrics)(&song.path).ok()??;
     let job = job_of(&song.path, &lyrics, places).ok()?;
@@ -106,7 +108,8 @@ pub(super) fn said_of(song: &StorySong, ask: &Ask) -> Option<StoryTold> {
     }
     let then = plan_lines(&job).ok()?;
     let drawing = Drawing::new(song.path.clone(), (job.song(), &plan, &then), job.folder()).ok()?;
-    let thumbs = (drawing.scenes().ok()?.scenes.iter())
+    let scenes = drawing.scenes().ok()?;
+    let thumbs = (scenes.scenes.iter())
         .filter_map(|s| {
             let bytes = std::fs::read(crate::store::mover::locate(&s.picture)).ok()?;
             let picture = image::load_from_memory(&bytes).ok()?;
@@ -119,7 +122,7 @@ pub(super) fn said_of(song: &StorySong, ask: &Ask) -> Option<StoryTold> {
             ))
         })
         .collect();
-    Some(StoryTold { said, thumbs })
+    Some((StoryTold { said, thumbs }, scenes::gaussians_told(&scenes)))
 }
 
 /// `text` cut to `most` characters, an ellipsis at its end where it was.

@@ -1085,6 +1085,13 @@ fn a_queue_rows_icons_are_all_lit_only_when_nothing_is_left_for_it() {
             if Some(job) == skip {
                 continue;
             }
+            if job == Job::Story {
+                // Its scenes in 3D, every one, told before it is ready.
+                let made = vec![("Flash3D", 3)];
+                let part = Heard::Gaussians(jodeldiplom::core::GaussiansTold { scenes: 3, made });
+                let path = path.clone();
+                update(&mut state, Action::Heard { path, part });
+            }
             update(
                 &mut state,
                 Action::Ready {
@@ -1101,7 +1108,7 @@ fn a_queue_rows_icons_are_all_lit_only_when_nothing_is_left_for_it() {
             panic!("the queue");
         };
         let row = q.rows.iter().find(|r| r.index == current + 1).unwrap();
-        assert_eq!(row.facts.len(), 6);
+        assert_eq!(row.facts.len(), 7);
         row.facts.iter().all(|s| s.lit)
     };
     let state = done(None);
@@ -1421,7 +1428,8 @@ fn every_queue_icon_shows_what_is_known() {
             Fact::Tempo,
             Fact::Lyrics,
             Fact::Story,
-            Fact::Pictures
+            Fact::Pictures,
+            Fact::Gaussians
         ]
     );
     let tip = |fact| tips.iter().find(|(f, _)| *f == fact).unwrap().1.clone();
@@ -1452,4 +1460,38 @@ fn every_queue_icon_shows_what_is_known() {
     let tips = fact_tips(&state, 0);
     let stems = tips.iter().find(|(f, _)| *f == Fact::Stems).unwrap();
     assert_eq!(stems.1, Some(Tip::Outlines(None)));
+}
+
+/// The 3D icon says how many of a story's scenes each model has made in 3D
+/// so far, and lights only once every scene has every model's.
+#[test]
+fn the_3d_icon_counts_each_models_scenes_and_lights_when_all_are_made() {
+    use jodeldiplom::core::GaussiansTold;
+    use jodeldiplom::view::list::{Body, Fact, Tip};
+    let three_d = |state: &State| {
+        let Body::Queue(q) = Pane::of(state, 960.0).body else {
+            panic!("the queue");
+        };
+        let s = q.rows[0].facts.iter().find(|s| s.fact == Fact::Gaussians);
+        let s = s.expect("a 3D icon").clone();
+        (s.lit, s.tip)
+    };
+    let mut state = common::queue_with_facts();
+    assert_eq!(three_d(&state), (false, None), "not told yet");
+    let path = state.queue.paths[0].clone();
+    let mut told = |made| {
+        state.facts.get_mut(&path).unwrap().gaussians = Some(GaussiansTold { scenes: 3, made });
+        three_d(&state)
+    };
+    assert_eq!(
+        told(vec![("Flash3D", 3), ("SHARP (research)", 1)]),
+        (
+            false,
+            Some(Tip::Words(
+                "3D by Flash3D: 3 of 3 scenes\n3D by SHARP (research): 1 of 3 scenes".into()
+            ))
+        )
+    );
+    let (lit, _) = told(vec![("Flash3D", 3), ("SHARP (research)", 3)]);
+    assert!(lit, "every scene made by every model");
 }

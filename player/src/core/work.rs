@@ -220,6 +220,7 @@ pub(crate) fn heard(state: &mut State, path: PathBuf, part: &Heard) {
         Heard::Stems => state.facts.entry(path).or_default().stems = Some(true),
         Heard::Outlines(o) => state.facts.entry(path).or_default().outlines = Some(Arc::clone(o)),
         Heard::Told(t) => state.facts.entry(path).or_default().told = Some(Arc::clone(t)),
+        Heard::Gaussians(g) => state.facts.entry(path).or_default().gaussians = Some(g.clone()),
         Heard::Separating(_) | Heard::Beats(_) | Heard::Lyrics(_) | Heard::Story(_) => {}
     }
 }

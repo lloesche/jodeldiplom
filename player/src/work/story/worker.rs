@@ -802,14 +802,15 @@ fn not_now(ask: &Ask, tried: &mut Tried, song: &StorySong, why: String) {
 }
 
 /// `song`'s story told ready with `fact`; made, its scenes in a few words
-/// and small before it, for the queue's icons ([`said_of`]).
+/// and small and its scenes in 3D so far before it, for the queue's icons
+/// ([`said_of`]).
 fn told(ask: &Ask, song: &StorySong, fact: StoryFact) {
     if fact == StoryFact::Made {
-        if let Some(said) = said_of(song, ask) {
-            ask.outbox.send(Action::Heard {
-                path: song.path.clone(),
-                part: Heard::Told(Arc::new(said)),
-            });
+        if let Some((said, gaussians)) = said_of(song, ask) {
+            for part in [Heard::Told(Arc::new(said)), Heard::Gaussians(gaussians)] {
+                let path = song.path.clone();
+                ask.outbox.send(Action::Heard { path, part });
+            }
         }
     }
     ask.outbox.send(Action::Ready {

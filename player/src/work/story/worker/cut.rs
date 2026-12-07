@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use super::{finish, not_now, turn, Ask, Stands, Tried};
 use crate::core::prep::Story;
-use crate::core::{StoryFact, StorySong};
+use crate::core::{Action, Heard, StoryFact, StorySong};
 use crate::work::scenes::splats::Maker;
 use crate::work::scenes::{self, Scenes, TakenApart, Took};
 use crate::work::song_name;
@@ -32,6 +32,7 @@ pub(super) fn cut(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands)
                 made,
                 Took::to_string,
             );
+            tell_gaussians(ask, song, &scenes);
             return sharp_owed(ask, scenes);
         }
         stand => return Some(stand),
@@ -85,7 +86,17 @@ pub(super) fn sharp(ask: &Ask, song: &StorySong, stand: Stands) -> Option<Stands
         made,
         said,
     );
+    tell_gaussians(ask, song, &scenes);
     None
+}
+
+/// How many of `song`'s `scenes` have their Gaussians now, told for the
+/// queue's 3D icon.
+fn tell_gaussians(ask: &Ask, song: &StorySong, scenes: &Scenes) {
+    ask.outbox.send(Action::Heard {
+        path: song.path.clone(),
+        part: Heard::Gaussians(scenes::gaussians_told(scenes)),
+    });
 }
 
 /// `job` for `song`, its story made, in `stage`'s turn: Gaussians made

@@ -20,8 +20,9 @@ use crate::core::keymap::{self, Context, Op};
 use crate::core::prep::StoryStand;
 use crate::core::text::{self, clock};
 use crate::core::{
-    browser_rows, list_cursor, list_height, readiness, row_entry, Job, ListKind, LyricsFacts,
-    QueueFacts, Readiness, Rhythm, RhythmFacts, Row, SettledLyrics, Side, State, StemOutlines,
+    browser_rows, list_cursor, list_height, readiness, row_entry, GaussiansTold, Job, ListKind,
+    LyricsFacts, QueueFacts, Readiness, Rhythm, RhythmFacts, Row, SettledLyrics, Side, State,
+    StemOutlines,
 };
 
 /// What the empty queue says, and how to fill it.
@@ -220,6 +221,9 @@ pub enum Fact {
     Story,
     /// Its story's pictures: its scenes drawn (and taken apart).
     Pictures,
+    /// Its story's scenes in 3D: every scene's Gaussians made, by each
+    /// model making them (SHARP's too in research mode).
+    Gaussians,
 }
 
 impl Fact {
@@ -232,6 +236,7 @@ impl Fact {
             Fact::Lyrics => "¶",
             Fact::Story => "§",
             Fact::Pictures => "▣",
+            Fact::Gaussians => "◈",
         }
     }
 
@@ -244,6 +249,7 @@ impl Fact {
             Fact::Lyrics => "lyrics",
             Fact::Story => "story",
             Fact::Pictures => "pictures",
+            Fact::Gaussians => "gaussians",
         }
     }
 }
@@ -562,6 +568,7 @@ fn facts(state: &State, path: &Path) -> Vec<Status> {
         lyrics,
         outlines,
         told,
+        gaussians,
         ..
     } = facts;
     let key_tip = key.map(|found| match (found, &camelot) {
@@ -620,11 +627,24 @@ fn facts(state: &State, path: &Path) -> Vec<Status> {
                 out.extend([
                     status(Fact::Story, Some(made || planned(state, path)), said),
                     status(Fact::Pictures, Some(made), small),
+                    status(
+                        Fact::Gaussians,
+                        Some(made && gaussians.as_ref().is_some_and(GaussiansTold::whole)),
+                        gaussians.as_ref().filter(|_| made).map(gaussians_tip),
+                    ),
                 ]);
             }
         }
     }
     out
+}
+
+/// The 3D icon's tip: each model's scenes made of all, a line each.
+fn gaussians_tip(g: &GaussiansTold) -> Tip {
+    let lines: Vec<String> = (g.made.iter())
+        .map(|(name, n)| format!("3D by {name}: {n} of {} scenes", g.scenes))
+        .collect();
+    Tip::Words(lines.join("\n"))
 }
 
 impl Queue {

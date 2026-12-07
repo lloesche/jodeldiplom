@@ -70,6 +70,8 @@ pub enum Icon {
     Story,
     /// A song's story's pictures: a framed landscape.
     Pictures,
+    /// A song's story's scenes in 3D: a cube.
+    Gaussians,
     /// The microphone.
     Mic,
     /// Set by hand, to stay where it is (a pushpin).
@@ -84,7 +86,7 @@ pub enum Icon {
 
 impl Icon {
     /// Every icon, for the look sheet.
-    pub const ALL: [Icon; 31] = [
+    pub const ALL: [Icon; 32] = [
         Icon::Check,
         Icon::Cross,
         Icon::Retry,
@@ -111,6 +113,7 @@ impl Icon {
         Icon::Lyrics,
         Icon::Story,
         Icon::Pictures,
+        Icon::Gaussians,
         Icon::Mic,
         Icon::Pin,
         Icon::Undo,
@@ -147,6 +150,7 @@ impl Icon {
             Icon::Lyrics => "lyrics",
             Icon::Story => "story",
             Icon::Pictures => "pictures",
+            Icon::Gaussians => "gaussians",
             Icon::Mic => "mic",
             Icon::Pin => "pin",
             Icon::Undo => "undo",
@@ -488,6 +492,23 @@ fn paint(frame: &mut Frame, icon: Icon, size: f32, color: Color, turn: f32) {
                 stroke,
             );
             frame.stroke(&bar(14.5, 7.0, 3.0, 3.0, 1.5), stroke);
+        }
+        Icon::Gaussians => {
+            // A cube seen from a corner: its outline, the three edges
+            // that meet at the near corner.
+            frame.stroke(
+                &polygon(&[
+                    (12.0, 3.5),
+                    (19.5, 7.75),
+                    (19.5, 16.25),
+                    (12.0, 20.5),
+                    (4.5, 16.25),
+                    (4.5, 7.75),
+                ]),
+                stroke,
+            );
+            frame.stroke(&lines(&[(4.5, 7.75), (12.0, 12.0), (19.5, 7.75)]), stroke);
+            frame.stroke(&lines(&[(12.0, 12.0), (12.0, 20.5)]), stroke);
         }
         Icon::Mic => {
             // A capsule on a stand, a cradle round its lower half.

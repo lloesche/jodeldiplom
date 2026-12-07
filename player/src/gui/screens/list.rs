@@ -553,6 +553,7 @@ fn queue_row<'a>(state: &State, r: &QueueRow, slot: usize, shown: usize) -> Elem
             Fact::Lyrics => Icon::Lyrics,
             Fact::Story => Icon::Story,
             Fact::Pictures => Icon::Pictures,
+            Fact::Gaussians => Icon::Gaussians,
         };
         let color = match (s.lit, s.heard) {
             (true, true) => Tone::Warn,

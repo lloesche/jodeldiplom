@@ -181,6 +181,8 @@ pub struct QueueFacts {
     pub outlines: Option<Arc<StemOutlines>>,
     /// Its story made, as the queue's icons show it.
     pub told: Option<Arc<StoryTold>>,
+    /// Its story's scenes in 3D, as last told.
+    pub gaussians: Option<GaussiansTold>,
 }
 
 impl QueueFacts {
@@ -236,7 +238,7 @@ impl QueueFacts {
                 self.outlines = None;
             }
             Job::Lyrics => self.lyrics = None,
-            Job::Story => (self.story, self.told) = (None, None),
+            Job::Story => (self.story, self.told, self.gaussians) = (None, None, None),
         }
     }
 }
@@ -264,6 +266,9 @@ pub enum Heard {
     Outlines(Arc<StemOutlines>),
     /// Its story made: its scenes in a few words and small.
     Told(Arc<StoryTold>),
+    /// How many of its story's scenes have their 3D Gaussians, told once
+    /// its story is made and again as more are.
+    Gaussians(GaussiansTold),
 }
 
 /// The points of a stem's outline ([`StemOutlines`]).
@@ -288,6 +293,25 @@ pub struct StoryTold {
     pub said: String,
     /// Its pictures, small, in order.
     pub thumbs: Vec<Arc<image::RgbaImage>>,
+}
+
+/// A song's story's scenes in 3D as the queue's icon shows it: how many
+/// scenes it has, and of them how many have their Gaussians kept, by each
+/// model that makes them on this run (Flash3D's; SHARP's after them in
+/// research mode), named as the screen names it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GaussiansTold {
+    /// Its scenes.
+    pub scenes: usize,
+    /// Each model's name and how many scenes have its Gaussians.
+    pub made: Vec<(&'static str, usize)>,
+}
+
+impl GaussiansTold {
+    /// Every scene has every model's Gaussians.
+    pub fn whole(&self) -> bool {
+        self.made.iter().all(|&(_, n)| n == self.scenes)
+    }
 }
 
 /// How wide a story's picture is kept for the queue's pictures icon
