@@ -16,7 +16,7 @@ use jodel_tensors::{Tensors, TorchFile};
 use super::camera::Camera;
 use super::net::{Io, Net, SizedNet, UPLOAD_PIECE};
 use super::ops::{Img, Plan, ADD, ELU, REFLECT, RELU};
-use super::{At, Named, Packer, Sizing};
+use super::{At, Named, Packer, Shapes, Sizing};
 use crate::engine::OnDevice;
 use crate::Footprint;
 
@@ -140,8 +140,7 @@ impl Decoder {
     }
 }
 /// The checkpoint's tensors this port uses, read and packed.
-fn read(t: &dyn Tensors) -> Result<Named, String> {
-    let mut w = Named::default();
+fn read(t: &dyn Tensors, mut w: Named) -> Result<Named, String> {
     let e = |n: &str| format!("{PRE}encoder.encoder.{n}");
     // The stem twice: as it is (its output is the first level) and with
     // its norm folded in (on the way on).
@@ -430,26 +429,15 @@ pub fn input(picture: &[f32], depth: &[f32]) -> Vec<f32> {
 impl GpuFlash3d {
     /// What the model takes on the GPU for a `width × height` input, from
     /// the shapes in its checkpoint (`model_re10k_v2.pth`, not read): its
-    /// weights (every convolution with a bias, its batch norm folded in;
-    /// the stem twice); while it runs, its plan's buffers and read-back
+    /// weights as they are packed (counted); while it runs, its plan's
+    /// buffers and read-back
     /// and, on the run that sets it up, a piece of its weights while they
     /// go up.
     pub fn footprint(
         checkpoint: &TorchFile,
         (width, height): (usize, usize),
     ) -> Result<Footprint, String> {
-        let used = |n: &str| {
-            n.starts_with(&format!("{PRE}encoder.encoder."))
-                || n.starts_with(&format!("{PRE}models."))
-        };
-        let convs: usize = checkpoint
-            .names()
-            .filter(|n| used(n) && n.ends_with(".weight"))
-            .filter_map(|n| checkpoint.shape(n))
-            .filter(|s| s.len() == 4)
-            .map(|s| s.iter().product::<usize>() + s[0])
-            .sum();
-        let weights = convs + 64 * 4 * 49 + 64;
+        let weights = read(&Shapes(checkpoint), Named::counting())?.packer.len();
         let (plan, io) = plan(&Sizing::default(), (width, height), Reading::Decoded);
         let planned: usize = plan.sizes.iter().sum::<usize>() + io.count;
         Ok(Footprint {
@@ -461,7 +449,7 @@ impl GpuFlash3d {
     /// The model from its checkpoint (`model_re10k_v2.pth`), its weights on
     /// the GPU (planned when it first runs).
     pub fn new(checkpoint: &dyn Tensors) -> Result<GpuFlash3d, String> {
-        let mut weights = read(checkpoint)?;
+        let mut weights = read(checkpoint, Named::default())?;
         let values = weights.take_values();
         let net = Net::new("jodel-gpu flash3d", &values, 0)?;
         Ok(GpuFlash3d {
@@ -528,7 +516,7 @@ mod tests {
 
     #[test]
     fn the_plan_asks_only_for_what_is_read() {
-        let w = read(&crate::vision::tests::Ones).unwrap();
+        let w = read(&crate::vision::tests::Ones, Named::counting()).unwrap();
         let sizing = Sizing::default();
         for reading in [Reading::Levels, Reading::Decoded] {
             plan(&sizing, (64, 64), reading);

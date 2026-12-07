@@ -8,12 +8,23 @@ use jodel_tensors::kernels::transposed;
 
 /// Values packed one after another, each push's offset (in f32s) given
 /// back; offsets count from `origin` (a packer for the part of a buffer
-/// after another's).
-#[derive(Clone, Debug, Default)]
+/// after another's). A counting packer ([`Packer::counting`]) keeps no
+/// values, only how many there are: what a network's weights take, worked
+/// out from its checkpoint's shapes alone.
+#[derive(Clone, Debug)]
 pub(crate) struct Packer {
     /// Where the first value sits in the buffer.
     pub(crate) origin: usize,
     pub(crate) data: Vec<f32>,
+    /// How many values are packed (kept in `data`, or only counted).
+    len: usize,
+    keeps: bool,
+}
+
+impl Default for Packer {
+    fn default() -> Packer {
+        Packer::at(0)
+    }
 }
 
 impl Packer {
@@ -22,26 +33,53 @@ impl Packer {
         Packer {
             origin,
             data: Vec::new(),
+            len: 0,
+            keeps: true,
         }
+    }
+
+    /// A packer that only counts what is packed.
+    pub(crate) fn counting() -> Packer {
+        Packer {
+            keeps: false,
+            ..Packer::at(0)
+        }
+    }
+
+    /// How many values are packed.
+    pub(crate) fn len(&self) -> usize {
+        self.len
+    }
+
+    /// `n` values appended (where it keeps them, by `fill`); their offset.
+    fn append(&mut self, n: usize, fill: impl FnOnce(&mut Vec<f32>)) -> usize {
+        let at = self.origin + self.len;
+        if self.keeps {
+            fill(&mut self.data);
+            debug_assert_eq!(self.data.len(), self.len + n);
+        }
+        self.len += n;
+        at
     }
 
     /// `values` appended; their offset.
     pub(crate) fn push(&mut self, values: &[f32]) -> usize {
-        let at = self.origin + self.data.len();
-        self.data.extend_from_slice(values);
-        at
+        self.append(values.len(), |d| d.extend_from_slice(values))
     }
 
     /// A linear layer's weight (`[out][in]`, as PyTorch keeps it) as
     /// `[in][out]`.
     pub(crate) fn linear(&mut self, w: &[f32], outs: usize, ins: usize) -> usize {
-        self.push(&transposed(w, outs, ins))
+        self.append(w.len(), |d| d.extend(transposed(w, outs, ins)))
     }
 
     /// A convolution's weight (`[out][in][k][k]`) as `[(ky·k + kx)·in +
     /// ci][out]`.
     pub(crate) fn conv(&mut self, w: &[f32], outs: usize, ins: usize, k: usize) -> usize {
         assert_eq!(w.len(), outs * ins * k * k);
+        if !self.keeps {
+            return self.append(w.len(), |_| {});
+        }
         let mut t = vec![0.0; w.len()];
         for o in 0..outs {
             for i in 0..ins {
@@ -60,6 +98,9 @@ impl Packer {
     /// size) as `[in][(dy·s + dx)·out + o]`.
     pub(crate) fn deconv(&mut self, w: &[f32], ins: usize, outs: usize, s: usize) -> usize {
         assert_eq!(w.len(), outs * ins * s * s);
+        if !self.keeps {
+            return self.append(w.len(), |_| {});
+        }
         let mut t = vec![0.0; w.len()];
         for i in 0..ins {
             for o in 0..outs {
@@ -84,6 +125,14 @@ pub(crate) struct Named {
 }
 
 impl Named {
+    /// One that only counts what is packed ([`Packer::counting`]).
+    pub(crate) fn counting() -> Named {
+        Named {
+            packer: Packer::counting(),
+            names: HashMap::new(),
+        }
+    }
+
     /// A network's tensors as `visit` gives them (by name, each as the
     /// kernels read it), packed in that order.
     pub(crate) fn visited(visit: impl FnOnce(&mut dyn FnMut(&str, &[f32]))) -> Named {
@@ -137,5 +186,11 @@ mod tests {
         // [out 2][in 3] → [in 3][out 2].
         assert_eq!(p.linear(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 2, 3), 12);
         assert_eq!(&p.data[2..], &[1.0, 4.0, 2.0, 5.0, 3.0, 6.0]);
+        assert_eq!(p.len(), 8);
+        // Counted alone: the same offsets, nothing kept.
+        let mut c = Packer::counting();
+        assert_eq!(c.push(&[1.0, 2.0]), 0);
+        assert_eq!(c.conv(&[0.0; 24], 2, 3, 2), 2);
+        assert_eq!((c.len(), c.data.len()), (26, 0));
     }
 }

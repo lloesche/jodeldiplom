@@ -88,7 +88,7 @@ impl Unreadable {
     }
 
     /// `again` run each time the model of `file` is got again.
-    fn when_got(&self, file: &str, again: impl Fn() + Send + Sync + 'static) {
+    pub fn when_got(&self, file: &str, again: impl Fn() + Send + Sync + 'static) {
         if let Some(repair) = &self.0 {
             let mut got = locked(&repair.shared.got);
             got.entry(file.to_owned())
@@ -278,16 +278,14 @@ impl Shared {
         };
         let places = self.places_now();
         let title = capital(&need.title);
-        // A model got later, got the first time: downloaded, not repaired.
-        let first = need.later && matches!(look(need, &places), Lookup::Missing);
         match self.got_again(need, &places, fresh) {
-            Ok(false) => {
+            Ok(Got::Whole) => {
                 crate::trace::note(format_args!(
                     "setup: {title} could not be set up, but its files are whole"
                 ));
                 State::Whole
             }
-            Ok(true) => {
+            Ok(got) => {
                 let used = self.in_use.iter().find(|(f, _)| f == file);
                 let elsewhere =
                     used.is_some_and(|(_, p)| !mover::current(p).starts_with(&places.store));
@@ -299,9 +297,9 @@ impl Shared {
                         places.store.display()
                     )));
                 } else {
-                    self.say(Ok(match first {
-                        true => format!("{title} is downloaded and checked."),
-                        false => format!("{title} is got again and checked."),
+                    self.say(Ok(match got {
+                        Got::First => format!("{title} is downloaded and checked."),
+                        _ => format!("{title} is got again and checked."),
                     }));
                     for again in locked(&self.got).get(file).into_iter().flatten() {
                         again();
@@ -328,10 +326,10 @@ impl Shared {
         }
     }
 
-    /// Whether `need` had to be got again into `places` (and was): where
-    /// `fresh`, its stamps forgotten and every file hashed first (whole, it
-    /// is not got); then those of its files not right got.
-    fn got_again(&self, need: &Need, places: &Places, fresh: bool) -> Result<bool, Failure> {
+    /// Whether `need` had to be got into `places` (and was): where `fresh`,
+    /// its stamps forgotten and every file hashed first (whole, it is not
+    /// got); then those of its files not right got.
+    fn got_again(&self, need: &Need, places: &Places, fresh: bool) -> Result<Got, Failure> {
         let job = Job::new(Status::default(), Arc::new(|| {}));
         let mut teller = job.teller(Duration::from_secs(1));
         if fresh {
@@ -346,11 +344,12 @@ impl Shared {
                 Lookup::Missing => false,
             };
             if whole {
-                return Ok(false);
+                return Ok(Got::Whole);
             }
         } else if matches!(look(need, places), Lookup::Checked(_)) {
-            return Ok(false);
+            return Ok(Got::Whole);
         }
+        // A model got later, got the first time: downloaded, not repaired.
         let first = need.later && matches!(look(need, places), Lookup::Missing);
         self.say(Ok(match first {
             true => format!(
@@ -368,8 +367,19 @@ impl Shared {
             places,
             &*self.work,
             &mut teller,
-            false,
+            &|_| true,
         )?;
-        Ok(true)
+        Ok(if first { Got::First } else { Got::Again })
     }
+}
+
+/// What getting a model again came to ([`Shared::got_again`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Got {
+    /// Whole as it was: nothing got.
+    Whole,
+    /// Got again, missing or damaged.
+    Again,
+    /// Got for the first time (a model got later, [`Need::later`]).
+    First,
 }

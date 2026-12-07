@@ -600,6 +600,8 @@ enum Stands {
     Draw(Drawing, Option<Encoded>),
     /// Drawn, its scenes to be taken apart.
     Cut(Scenes),
+    /// Made (told so), its scenes' Gaussians alone to be made.
+    Splats(Scenes),
 }
 
 /// The songs of a round, each where its story stands.
@@ -629,6 +631,11 @@ pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
     let mut stands = Songs::new();
     for song in looked {
         match stands_of(song, ask) {
+            Ok(Stands::Splats(scenes)) => {
+                // Its story is there to play while they are made.
+                finish(ask, tried, song, StoryFact::Made);
+                stands.push((song, Stands::Splats(scenes)));
+            }
             Ok(stand) => stands.push((song, stand)),
             Err(fact) => finish(ask, tried, song, fact),
         }
@@ -819,8 +826,13 @@ fn tell_driver_fault(outbox: &Outbox, fault: Option<&str>) {
 /// each picture taken apart noted in the trace with its time; none where
 /// it was given up (what is taken apart kept) or not done now.
 fn cut(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands) -> Option<Stands> {
-    let Stands::Cut(scenes) = stand else {
-        return Some(stand);
+    let scenes = match stand {
+        Stands::Cut(scenes) => scenes,
+        Stands::Splats(scenes) => {
+            splat(ask, song, &scenes);
+            return None;
+        }
+        stand => return Some(stand),
     };
     let still = || (ask.still)(song);
     let store = &ask.places.scenes;
@@ -842,6 +854,37 @@ fn cut(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands) -> Option<
         Err(why) => not_now(ask, tried, song, why),
     }
     None
+}
+
+/// The scenes' models' turn for `song`, its story made, where its scenes'
+/// Gaussians alone are owed: made quietly (the queue shows the story made,
+/// not cut again), the backdrop told of them once kept; where they are not
+/// made, why noted in the trace (the story stays made).
+fn splat(ask: &Ask, song: &StorySong, scenes: &Scenes) {
+    let name = song_name(&song.path);
+    let still = || (ask.still)(song);
+    let store = &ask.places.scenes;
+    ask.models.stages().run(&[Stage::Scenes], &name, || {
+        let started = Instant::now();
+        let made = ask.models.take_apart(scenes, store, &still);
+        match &made {
+            Ok(TakenApart::All(took)) => {
+                for (k, t) in took.iter().enumerate() {
+                    if let Some(t) = t {
+                        crate::trace::note(format_args!("scenes: {name} scene {k}: {t}"));
+                    }
+                }
+                (ask.on_drawn)(&song.path);
+            }
+            Ok(TakenApart::GivenUp) => {}
+            Err(why) => crate::trace::note(format_args!("story: {name}: no Gaussians: {why}")),
+        }
+        crate::trace::took(
+            format_args!("story: {name}: Gaussians"),
+            started,
+            made.is_ok(),
+        );
+    });
 }
 
 /// `job` for `song`, in `stage`'s turn in the models' stages

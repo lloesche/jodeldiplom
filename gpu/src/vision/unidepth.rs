@@ -20,7 +20,7 @@ use super::depth::bicubic_positions;
 use super::net::{Io, Net, SizedNet, UPLOAD_PIECE};
 use super::ops::{Attend, Img, Land, Plan, ADD, GELU};
 use super::prep::resize_aa;
-use super::{vit, At, Named, Sizing};
+use super::{vit, At, Named, Shapes, Sizing};
 use crate::engine::OnDevice;
 use crate::Footprint;
 
@@ -67,10 +67,10 @@ const BLOCKS_16: [&str; 3] = ["layers_16.0", "layers_16.1", "layers_16.2"];
 const BLOCKS_8: [&str; 2] = ["layers_8.0", "layers_8.1"];
 const BLOCKS_4: [&str; 1] = ["layers_4.0"];
 
-/// The checkpoint's tensors this port uses, read and packed, and the
-/// constants its one input size needs.
-fn read(t: &dyn Tensors) -> Result<Named, String> {
-    let mut w = Named::default();
+/// The checkpoint's tensors this port uses, read and packed into `w` (or
+/// counted: [`Named::counting`]), and the constants its one input size
+/// needs.
+fn read(t: &dyn Tensors, mut w: Named) -> Result<Named, String> {
     let e = |n: &str| format!("{ENC}{n}");
     let cls = t.get(&e("cls_token"), &[1, 1, C])?;
     let pos = t.get(&e("pos_embed"), &[1, GRID * GRID + 1, C])?;
@@ -746,32 +746,18 @@ impl GpuUniDepth {
     /// plan's buffers and read-back and, on the run that sets it up, a
     /// piece of its weights while they go up.
     pub fn footprint(checkpoint: &TorchFile) -> Result<Footprint, String> {
-        let used = |n: &str| {
-            n.starts_with(ENC) && !n.ends_with("norm.weight") && !n.ends_with("norm.bias")
-                || n.starts_with(DEC)
-                    && !n.contains("camera_layer")
-                    && !n.contains("token_adapter")
-                    && !n.contains("level_embed")
-        };
-        let weights: usize = checkpoint
-            .names()
-            .filter(|n| used(n))
-            .filter_map(|n| checkpoint.shape(n))
-            .map(|s| s.iter().product::<usize>())
-            .sum();
-        let constants = C + PATCHES * C + 4 * PATCHES * D;
+        let weights = read(&Shapes(checkpoint), Named::counting())?.packer.len();
         let (plan, _) = plan(&Sizing::default(), Reading::Depths);
         let planned: usize = plan.sizes.iter().sum::<usize>() + OUTPUT;
         Ok(Footprint {
-            resident: ((weights + constants) * 4) as u64,
+            resident: (weights * 4) as u64,
             working: ((planned + weights.min(UPLOAD_PIECE)) * 4) as u64,
         })
     }
-
     /// The model from its checkpoint (`pytorch_model.bin`), its weights on
     /// the GPU (planned when it first runs).
     pub fn new(checkpoint: &dyn Tensors) -> Result<GpuUniDepth, String> {
-        let mut weights = read(checkpoint)?;
+        let mut weights = read(checkpoint, Named::default())?;
         let values = weights.take_values();
         let net = Net::new("jodel-gpu unidepth", &values, 0)?;
         Ok(GpuUniDepth {
@@ -862,6 +848,19 @@ mod tests {
         assert!((t[4] - (3.0 / (3.0 + 1e-6) * tau).sin()).abs() < 1e-5);
         // The third pair's frequency: 10000^(2/4).
         assert!((t[6] - (3.0 / (3.0 + 1e-6) * tau / 100.0).sin()).abs() < 1e-5);
+    }
+
+    #[test]
+    fn the_plan_asks_only_for_what_is_read() {
+        let w = read(&crate::vision::tests::Ones, Named::counting()).unwrap();
+        let sizing = Sizing::default();
+        for reading in [Reading::Levels, Reading::Depths] {
+            plan(&sizing, reading);
+        }
+        let asked = sizing.asked();
+        assert!(asked.len() > 300, "{}", asked.len());
+        let missing: Vec<&String> = asked.iter().filter(|n| !w.has(n)).collect();
+        assert!(missing.is_empty(), "{missing:?}");
     }
 
     #[test]

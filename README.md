@@ -171,8 +171,9 @@ UniDepth v1 ViT-L/14 (`lpiccinelli/unidepth-v1-vitl14`) as
 `unidepth-v1-vitl14.bin`, whose licence, CC BY-NC 4.0, allows non-commercial
 use only: setup downloads it from its authors' repository for the user, and it
 is never bundled. These two are got while the player runs, after the rest;
-stories are made without them, and their scenes' Gaussians once they are there. Nor are karaoke story mode's models, downloaded the
-same way at fixed revisions, as published, into `story/` in the data
+stories are made without them, and their scenes' Gaussians follow from the
+next start once they are there. Nor are karaoke story mode's models,
+downloaded the same way at fixed revisions, as published, into `story/` in the data
 folder's `models`: its language model Gemma 4 E4B-it (Google DeepMind,
 Apache 2.0) as Unsloth's 4-bit `gemma-4-E4B-it-Q4_K_M.gguf`
 (`unsloth/gemma-4-E4B-it-GGUF`), which `jodel_gpu::llm` reads as it is;

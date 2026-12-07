@@ -107,8 +107,10 @@ pub struct GpuNets {
 pub struct GpuSplats {
     nets: Arc<Kept<SplatPair>>,
     files: SplatModels,
-    /// Making them failed this run: none asked again until the next start.
-    failed: AtomicBool,
+    /// Making them failed (a checkpoint that cannot be read, or a passing
+    /// fault: the GPU lost, too little memory on one picture): none asked
+    /// again until one of their files is got again or the next start.
+    failed: Arc<AtomicBool>,
 }
 
 /// What the depth model takes on the GPU, from its checkpoint's shapes;
@@ -161,7 +163,8 @@ impl GpuNets {
     }
 
     /// The Gaussians' models, where they are there now and have not failed
-    /// this run: the one place that says Gaussians are owed.
+    /// since their files were last got: the one place that says Gaussians
+    /// are owed.
     pub fn splats(&self) -> Option<&GpuSplats> {
         (self.splats.as_ref()).filter(|s| !s.failed.load(Ordering::Relaxed) && s.files.there())
     }
@@ -220,25 +223,29 @@ impl GpuSplats {
                 Ok((SplatPair { unidepth, flash3d }, name))
             }),
         ));
+        let failed = Arc::new(AtomicBool::new(false));
         for (file, path) in [
             (UNIDEPTH_FILE, &files.unidepth),
             (FLASH3D_FILE, &files.flash3d),
         ] {
             unreadable.retries(file, &nets);
+            let failed = Arc::clone(&failed);
+            unreadable.when_got(file, move || failed.store(false, Ordering::Relaxed));
             unreadable.present(file, path);
         }
         stages::register(Stage::Scenes, Arc::clone(&nets) as Arc<dyn Resident>);
         GpuSplats {
             nets,
             files,
-            failed: AtomicBool::new(false),
+            failed,
         }
     }
 }
 
 /// Their working buffers let go once they have run; set up first where
 /// they are not. Only inside the scenes' turn. A failure (a checkpoint
-/// that cannot be read, too little memory) holds them off for the run.
+/// that cannot be read, too little memory) holds them off until their
+/// files are got again (or the next start).
 impl SplatNets for GpuSplats {
     fn splats(&self, picture: &Rgb, hash: &str) -> Result<Splats, String> {
         let shot = splat::shot(picture, FOV_DEGREES);

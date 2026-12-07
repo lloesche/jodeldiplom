@@ -82,6 +82,7 @@ pub(super) fn block(
     p.layernorm(x, xn, at("norm1.weight"), at("norm1.bias"), eps);
     p.linear(xn, at("attn.qkv.weight"), Some(at("attn.qkv.bias")), qkv, 0);
     turn(p);
+    assert_eq!(c % heads, 0, "a width the heads share");
     let d = c / heads;
     p.attend(&Attend {
         q: qkv,

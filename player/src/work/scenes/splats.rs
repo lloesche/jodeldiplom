@@ -70,6 +70,16 @@ impl Splats {
             && self.colours.len() == n
             && self.surface <= n
     }
+
+    /// Whether every value is a finite number (as kept, and as read).
+    fn finite(&self) -> bool {
+        [self.focal_x, self.focal_y].iter().all(|v| v.is_finite())
+            && (self.means.iter().flatten())
+                .chain(&self.opacity)
+                .chain(self.scales.iter().flatten())
+                .chain(self.rotations.iter().flatten())
+                .all(|v| v.is_finite())
+    }
 }
 
 /// The Gaussians' file of the picture `picture`: beside it.
@@ -97,16 +107,51 @@ pub fn splats_read(picture: &Path, hash: &str) -> std::io::Result<Option<Splats>
     )
 }
 
-/// Keeps `splats` beside the picture `picture`.
+/// Whether the Gaussians kept for the picture `picture` of `hash` were
+/// made as this player makes them ([`VERSION`]) from that picture: only
+/// their file's head is read (what made them and from what), never the
+/// Gaussians; an error where their file is there but cannot be read now.
+pub fn splats_made(picture: &Path, hash: &str) -> std::io::Result<bool> {
+    use std::io::Read;
+    let mut file = match std::fs::File::open(crate::store::mover::locate(&splats_file(picture))) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    let mut head = [0u8; 9];
+    if file.read_exact(&mut head).is_err() {
+        return Ok(false);
+    }
+    let Some(len) = cache::first_len(&head, MAGIC, &cache::SCENE_SPLATS) else {
+        return Ok(false);
+    };
+    if len > MOST_META {
+        return Ok(false);
+    }
+    let mut meta = vec![0u8; len];
+    if file.read_exact(&mut meta).is_err() {
+        return Ok(false);
+    }
+    Ok(Meta::of(&meta).is_some_and(|m| m.made == VERSION && m.picture == hash))
+}
+
+/// The most bytes the text at a Gaussians' file's head takes.
+const MOST_META: usize = 4096;
+
+/// Keeps `splats` beside the picture `picture`; refused where their fields
+/// do not fit or a value is not a finite number (what is kept always reads
+/// back).
 pub fn keep(picture: &Path, splats: &Splats) -> Result<(), String> {
     if !splats.whole() {
         return Err("Gaussians whose fields do not fit".into());
+    }
+    if !splats.finite() {
+        return Err("Gaussians with a value that is not a number".into());
     }
     let path = crate::store::mover::current(&splats_file(picture));
     durable::write_atomic(&path, &to_bytes(VERSION, splats))
         .map_err(|e| format!("{}: {e}", path.display()))
 }
-
 /// How far past the picture's edge the Gaussians of the ring are kept, in
 /// pixels of the grid: the camera's sway and a turn of 2° bring some 26
 /// into view.
@@ -144,7 +189,13 @@ pub fn from_gaussians(hash: String, g: &Gaussians, shot: &Shot) -> Splats {
         colours: Vec::new(),
     };
     for i in 0..g.means.len() {
-        if g.opacity[i] < LEAST_OPACITY || !inside(i % (w * h)) {
+        let finite = (g.means[i].iter())
+            .chain([&g.opacity[i]])
+            .chain(&g.scales[i])
+            .chain(&g.rotations[i])
+            .chain(&g.colours[i])
+            .all(|v| v.is_finite());
+        if !finite || g.opacity[i] < LEAST_OPACITY || !inside(i % (w * h)) {
             continue;
         }
         let m = g.means[i];
@@ -175,6 +226,9 @@ const PLACE_STEP: f32 = 1.0 / 16384.0;
 
 /// The nearest a centre is kept (metres): nearer is clamped to it.
 const LEAST_DEPTH: f32 = 1e-3;
+/// The farthest (f16's largest finite value, metres): farther is clamped
+/// to it.
+const MOST_DEPTH: f32 = 65504.0;
 
 /// Gaussians as kept ([`cache::frame`]d, `JDLG`), 20 bytes each: a text of
 /// what made them, the picture and the focal lengths; then the centres
@@ -196,7 +250,7 @@ pub fn to_bytes(made: &str, s: &Splats) -> Vec<u8> {
     };
     let means: Vec<u8> = (s.means.iter())
         .flat_map(|&[x, y, z]| {
-            let z = z.max(LEAST_DEPTH);
+            let z = z.clamp(LEAST_DEPTH, MOST_DEPTH);
             let place = |v: f32| (v / z / PLACE_STEP).round().clamp(-32767.0, 32767.0) as i16;
             let [a, b] = place(x).to_le_bytes();
             let [c, d] = place(y).to_le_bytes();
@@ -241,23 +295,12 @@ pub fn from_bytes(bytes: &[u8]) -> Option<(String, Splats)> {
     let [meta, means, opacity, scales, rotations, colours] = parts[..] else {
         return None;
     };
-    let meta = std::str::from_utf8(meta).ok()?;
-    let line = |key: &str| -> Option<Vec<&str>> {
-        let rest = meta
-            .lines()
-            .find_map(|l| l.strip_prefix(key)?.strip_prefix(' '))?;
-        Some(rest.split(' ').collect())
-    };
-    let made = line("made")?.join(" ");
-    let picture = line("picture")?.first()?.to_string();
-    let focal: Vec<f32> = line("focal")?
-        .iter()
-        .map(|w| w.parse().ok())
-        .collect::<Option<_>>()?;
-    let [focal_x, focal_y] = focal[..] else {
-        return None;
-    };
-    let surface: usize = line("surface")?.first()?.parse().ok()?;
+    let Meta {
+        made,
+        picture,
+        focal: (focal_x, focal_y),
+        surface,
+    } = Meta::of(meta)?;
     let n = opacity.len();
     if means.len() != n * 6
         || scales.len() != n * 6
@@ -305,11 +348,41 @@ pub fn from_bytes(bytes: &[u8]) -> Option<(String, Splats)> {
             .collect(),
         colours: colours.as_chunks::<3>().0.to_vec(),
     };
-    let finite = [focal_x, focal_y].iter().all(|v| v.is_finite())
-        && (splats.means.iter().flatten())
-            .chain(splats.scales.iter().flatten())
-            .all(|v| v.is_finite());
-    (finite && splats.whole()).then_some((made, splats))
+    (splats.finite() && splats.whole()).then_some((made, splats))
+}
+
+/// The text at a Gaussians' file's head ([`to_bytes`]).
+struct Meta {
+    made: String,
+    picture: String,
+    focal: (f32, f32),
+    surface: usize,
+}
+
+impl Meta {
+    /// It read from its bytes; none where a line is missing or not read.
+    fn of(meta: &[u8]) -> Option<Meta> {
+        let meta = std::str::from_utf8(meta).ok()?;
+        let line = |key: &str| -> Option<Vec<&str>> {
+            let rest = meta
+                .lines()
+                .find_map(|l| l.strip_prefix(key)?.strip_prefix(' '))?;
+            Some(rest.split(' ').collect())
+        };
+        let focal: Vec<f32> = line("focal")?
+            .iter()
+            .map(|w| w.parse().ok())
+            .collect::<Option<_>>()?;
+        let [x, y] = focal[..] else {
+            return None;
+        };
+        Some(Meta {
+            made: line("made")?.join(" "),
+            picture: line("picture")?.first()?.to_string(),
+            focal: (x, y),
+            surface: line("surface")?.first()?.parse().ok()?,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -382,6 +455,59 @@ mod tests {
         assert!(from_bytes(&to_bytes(VERSION, &s)).is_none());
     }
 
+    /// Gaussians as Flash3D gives them over a grid of `side × side`, every
+    /// one a metre away, opaque and grey.
+    fn gaussians(side: usize) -> Gaussians {
+        let n = 2 * side * side;
+        Gaussians {
+            width: side,
+            height: side,
+            depths: [vec![1.0; side * side], vec![2.0; side * side]],
+            means: vec![[0.0, 0.0, 1.0]; n],
+            opacity: vec![0.9; n],
+            scales: vec![[0.01; 3]; n],
+            rotations: vec![[1.0, 0.0, 0.0, 0.0]; n],
+            colours: vec![[0.0; 12]; n],
+        }
+    }
+
+    #[test]
+    fn gaussians_not_numbers_are_left_out_and_the_far_kept_at_the_farthest() {
+        let side = 2 * PAD - 2 * RING_KEPT + 2;
+        let mut g = gaussians(side);
+        // The kept square's first Gaussian, the one after it, the one below.
+        let lo = PAD - RING_KEPT;
+        let centre = lo * side + lo;
+        g.means[centre][0] = f32::NAN;
+        g.means[centre + 1][2] = 1e6;
+        g.colours[centre + side][4] = f32::INFINITY;
+        let shot = Shot {
+            width: side,
+            height: side,
+            pixels: Vec::new(),
+            camera: jodel_gpu::vision::camera::Camera {
+                fx: 1.0,
+                fy: 1.0,
+                cx: 0.0,
+                cy: 0.0,
+            },
+            focal: (0.96, 1.68),
+        };
+        let s = from_gaussians("abc123".into(), &g, &shot);
+        // A 2 × 2 square kept in each layer, two of the first left out.
+        assert_eq!((s.count(), s.surface), (6, 2));
+        let dir = jodel_testkit::TempDir::new("splats-finite");
+        let picture = dir.join("scene-01.png");
+        keep(&picture, &s).unwrap();
+        assert!(splats_made(&picture, "abc123").unwrap());
+        assert!(!splats_made(&picture, "another").unwrap());
+        let back = splats_kept(&picture, "abc123").expect("read back");
+        assert!(back.means.iter().any(|m| m[2] == MOST_DEPTH));
+        let mut bad = s.clone();
+        bad.opacity[0] = f32::NAN;
+        assert!(keep(&picture, &bad).is_err());
+    }
+
     #[test]
     fn kept_gaussians_are_read_only_for_their_picture() {
         let dir = jodel_testkit::TempDir::new("splats");
@@ -394,5 +520,6 @@ mod tests {
             Some(s.count())
         );
         assert!(splats_kept(&picture, "another").is_none());
+        assert!(!splats_made(&dir.join("scene-02.png"), "abc123").unwrap());
     }
 }

@@ -1299,7 +1299,8 @@ fn a_song_without_gaussians_gets_them_from_its_pictures_alone() {
     let mut want = vec!["cut".to_owned()];
     want.extend(vec!["splats".to_owned(); pictures.len()]);
     assert_eq!(fakes.took(), want, "only taken apart, for the Gaussians");
-    assert_eq!(of(&told(&rx), &paths[0]), ["on", "cutting", "off", "story"]);
+    // Its story told made at once, never cut again: they come quietly.
+    assert_eq!(of(&told(&rx), &paths[0]), ["story"]);
     let after = files_under(&song_folder);
     for (path, bytes) in &before {
         assert!(after.get(path) == Some(bytes), "{} changed", path.display());

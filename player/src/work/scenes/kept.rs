@@ -51,12 +51,12 @@ pub fn commit(folder: &Path, pictures: &[PathBuf], adopted: Option<&str>) -> io:
 
 /// Commits, as the Gaussians of the song in `folder` (`scene-splats`),
 /// those kept beside each of `pictures` that stand for the picture as it
-/// is ([`super::splats::splats_read`]); as [`commit`] does the parts.
+/// is ([`super::splats::splats_made`]: their file's head); as [`commit`] does the parts.
 pub fn commit_splats(folder: &Path, pictures: &[PathBuf]) -> io::Result<bool> {
     let splats = Kept {
         piece: SCENE_SPLATS,
         file: super::splats::splats_file,
-        stands: |picture, hash| Ok(super::splats::splats_read(picture, hash)?.is_some()),
+        stands: super::splats::splats_made,
     };
     splats.commit(folder, pictures, None)
 }

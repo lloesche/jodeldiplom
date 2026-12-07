@@ -80,20 +80,34 @@ fn picture_of(scene: &Scene) -> Result<(String, RgbImage), String> {
 /// asked for here ([`splats_owed`]): a story is never held back for them.
 pub fn taken_apart(scenes: &Scenes, store: &SceneStore) -> Result<bool, String> {
     for scene in &scenes.scenes {
-        let hash = picture_of(scene)?.0;
-        if store.load(&scene.picture, &hash).is_none() {
+        if store.load(&scene.picture, &hash_of(scene)?).is_none() {
             return Ok(false);
         }
     }
     Ok(true)
 }
 
+/// The hash of `scene`'s picture (its bytes read, not decoded).
+fn hash_of(scene: &Scene) -> Result<String, String> {
+    let path = &scene.picture;
+    let bytes = std::fs::read(crate::store::mover::locate(path))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(picture_hash(&bytes))
+}
+
+/// Whether the Gaussians of the picture at `picture` of `hash` are owed:
+/// none made from it as this player makes them (only their file's head
+/// read: [`splats::splats_made`]; one that cannot be read now is owed).
+fn owed(picture: &std::path::Path, hash: &str) -> bool {
+    !matches!(splats::splats_made(picture, hash), Ok(true))
+}
+
 /// Whether one of `scenes` has no Gaussians kept for its picture as it is
-/// (to be made where there are [`SplatNets`]).
+/// (to be made where there are [`SplatNets`]): each picture's bytes read
+/// for its hash, each Gaussians' file only for its head.
 pub fn splats_owed(scenes: &Scenes) -> Result<bool, String> {
     for scene in &scenes.scenes {
-        let hash = picture_of(scene)?.0;
-        if splats::splats_kept(&scene.picture, &hash).is_none() {
+        if owed(&scene.picture, &hash_of(scene)?) {
             return Ok(true);
         }
     }
@@ -113,8 +127,9 @@ pub enum TakenApart {
 /// there are (none: their models not there), while `still` says they are
 /// wanted (asked before each picture: what is kept stays, so a story given
 /// up goes on from there the next time). Gaussians that cannot be made
-/// (a damaged checkpoint, too little memory) are said in the trace and
-/// not asked for again in this call: the scenes are made without them.
+/// or kept (a damaged checkpoint, too little memory, a full disk) are said
+/// in the trace and not asked for again in this call: the scenes are made
+/// without them.
 pub fn take_apart(
     scenes: &Scenes,
     store: &SceneStore,
@@ -126,7 +141,7 @@ pub fn take_apart(
     for scene in &scenes.scenes {
         let (hash, picture) = picture_of(scene)?;
         let parts = store.load(&scene.picture, &hash).is_some();
-        let owed = splats.is_some() && splats::splats_kept(&scene.picture, &hash).is_none();
+        let owed = splats.is_some() && owed(&scene.picture, &hash);
         if parts && !owed {
             took.push(None);
             continue;
@@ -145,15 +160,13 @@ pub fn take_apart(
             let started = std::time::Instant::now();
             let (w, h) = picture.dimensions();
             let rgb = Rgb::new(w as usize, h as usize, picture.into_raw());
-            match nets.splats(&rgb, &hash) {
-                Ok(made) => match splats::keep(&scene.picture, &made) {
-                    Ok(()) => commit_splats(scenes),
-                    Err(why) => {
-                        crate::trace::note(format_args!("scenes: Gaussians not kept: {why}"))
-                    }
-                },
+            let kept = nets
+                .splats(&rgb, &hash)
+                .and_then(|made| splats::keep(&scene.picture, &made));
+            match kept {
+                Ok(()) => commit_splats(scenes),
                 Err(why) => {
-                    crate::trace::note(format_args!("scenes: no Gaussians: {why}"));
+                    crate::trace::note(format_args!("scenes: no Gaussians kept: {why}"));
                     splats = None;
                 }
             }

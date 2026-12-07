@@ -305,8 +305,8 @@ mod tests {
         // (weights 1, 3, 3, 1 over 8).
         let line: Vec<f32> = (0..8).map(|i| i as f32).collect();
         let half = resize_aa(&line, 1, (1, 8), (1, 4));
-        // The first: inputs 0..3 with weights 3/7, 3/7, 1/7 after the edge.
         assert!((half[1] - (1.0 + 3.0 * 2.0 + 3.0 * 3.0 + 4.0) / 8.0).abs() < 1e-5);
+        // The first: inputs 0..3 with weights 3/7, 3/7, 1/7 after the edge.
         assert!((half[0] - (3.0 * 0.0 + 3.0 * 1.0 + 2.0) / 7.0).abs() < 1e-5);
         // Growing: plain bilinear, the edges held.
         let grown = resize_aa(&[0.0, 1.0], 1, (1, 2), (1, 4));

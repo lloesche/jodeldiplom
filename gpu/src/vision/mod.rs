@@ -180,6 +180,25 @@ impl Named {
     }
 }
 
+/// A checkpoint's tensors as zeros, in the shapes it holds them: to count
+/// what a network packs of it ([`Named::counting`]) without reading it. A
+/// tensor asked for in another shape, or not there, is an error, as read.
+pub(crate) struct Shapes<'a>(pub(crate) &'a jodel_tensors::TorchFile);
+
+impl Tensors for Shapes<'_> {
+    fn raw(&self, name: &str) -> Result<(&jodel_tensors::DType, &[usize], &[u8]), String> {
+        Err(format!("{name}: not read"))
+    }
+
+    fn get(&self, name: &str, shape: &[usize]) -> Result<Vec<f32>, String> {
+        match self.0.shape(name) {
+            Some(s) if s == shape => Ok(vec![0.0; shape.iter().product()]),
+            Some(s) => Err(format!("{name} is {s:?}, not {shape:?}")),
+            None => Err(format!("no tensor {name}")),
+        }
+    }
+}
+
 /// Where a plan finds its tensors by name: the weights read ([`Named`],
 /// every name there or a panic), or, to size a plan without them,
 /// [`Sizing`].
