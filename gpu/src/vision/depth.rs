@@ -11,10 +11,10 @@
 
 use jodel_tensors::SafeTensors;
 
-use super::net::{Io, Net, SizedNet};
-use super::ops::{Grid, Img, Plan, ADD, GELU, RELU, RELU_IN};
+use super::net::{Io, Net, SizedNet, UPLOAD_PIECE};
+use super::ops::{Grid, Img, Plan, ADD, RELU, RELU_IN};
 use super::prep::{self, Rgb};
-use super::{Named, Packer};
+use super::{vit, At, Named, Packer};
 use crate::engine::{rotary, Angles, Freqs, OnDevice};
 use crate::Footprint;
 
@@ -61,16 +61,7 @@ impl Weights {
         w.conv(t, &b("patch_embed.proj"), (3, C, 14), true)?;
         for l in 0..LAYERS {
             let n = |s: &str| b(&format!("blocks.{l}.{s}"));
-            for norm in ["norm1", "norm2"] {
-                w.vector(t, &n(&format!("{norm}.weight")), C)?;
-                w.vector(t, &n(&format!("{norm}.bias")), C)?;
-            }
-            w.linear(t, &n("attn.qkv"), (C, 3 * C), true, None)?;
-            let ls1 = t.get(&n("ls1.gamma"), &[C])?;
-            let ls2 = t.get(&n("ls2.gamma"), &[C])?;
-            w.linear(t, &n("attn.proj"), (C, C), true, Some(&ls1))?;
-            w.linear(t, &n("mlp.fc1"), (C, 4 * C), true, None)?;
-            w.linear(t, &n("mlp.fc2"), (4 * C, C), true, Some(&ls2))?;
+            vit::block_weights(t, &mut w, &b(&format!("blocks.{l}")), C)?;
             if l >= 4 {
                 for norm in ["q_norm", "k_norm"] {
                     w.vector(t, &n(&format!("attn.{norm}.weight")), 64)?;
@@ -241,11 +232,8 @@ fn plan(w: &Weights, tail: &mut Packer, width: usize, height: usize) -> (Plan, u
     let (first, pos, camera, rope) = consts;
     let mut p = Plan::new();
     let input = p.buffer(height * width * 3);
-    let x = p.buffer(n * C);
-    let xn = p.buffer(n * C);
-    let qkv = p.buffer(n * 3 * C);
-    let att = p.buffer(n * C);
-    let up = p.buffer(n * 4 * C);
+    let bufs = vit::Buffers::new(&mut p, n, C);
+    let (x, qkv) = (bufs.x, bufs.qkv);
     let feats: Vec<usize> = (0..4).map(|_| p.buffer(n * 2 * C)).collect();
     let rows = |buf: usize, c: usize| Img::rows(buf, n, c);
 
@@ -269,27 +257,17 @@ fn plan(w: &Weights, tail: &mut Packer, width: usize, height: usize) -> (Plan, u
     p.table(x, 0, C, first, C, false);
     p.table(x, C, (n - 1) * C, pos, (n - 1) * C, true);
 
-    let ln_eps = 1e-6;
     for l in 0..LAYERS {
         let name = |s: &str| format!("{BACKBONE}blocks.{l}.{s}");
         if l == 4 {
             p.table(x, 0, C, camera, C, false);
         }
-        p.layernorm(
-            rows(x, C),
-            rows(xn, C),
-            w.at(&name("norm1.weight")),
-            w.at(&name("norm1.bias")),
-            ln_eps,
-        );
-        p.linear(
-            rows(xn, C),
-            w.at(&name("attn.qkv.weight")),
-            Some(w.at(&name("attn.qkv.bias"))),
-            rows(qkv, 3 * C),
-            0,
-        );
-        if l >= 4 {
+        // From the fifth layer on: the queries and keys normed per head,
+        // then turned.
+        let turn = |p: &mut Plan| {
+            if l < 4 {
+                return;
+            }
             for (which, norm) in ["q_norm", "k_norm"].iter().enumerate() {
                 p.layernorm_rows(
                     (qkv, which * C, 3 * C, 64, HEADS),
@@ -309,52 +287,9 @@ fn plan(w: &Weights, tail: &mut Packer, width: usize, height: usize) -> (Plan, u
                 Grid::AfterClass
             };
             p.rope(rows(qkv, 3 * C), HEADS, w0, grid, rope);
-        }
-        p.attend(&super::ops::Attend {
-            q: rows(qkv, 3 * C),
-            k: Img {
-                off: C,
-                ..rows(qkv, 3 * C)
-            },
-            v: Img {
-                off: 2 * C,
-                ..rows(qkv, 3 * C)
-            },
-            out: rows(att, C),
-            nq: n,
-            nk: n,
-            heads: HEADS,
-            d: 64,
-            scale: 64f32.powf(-0.5),
-        });
-        p.linear(
-            rows(att, C),
-            w.at(&name("attn.proj.weight")),
-            Some(w.at(&name("attn.proj.bias"))),
-            rows(x, C),
-            ADD,
-        );
-        p.layernorm(
-            rows(x, C),
-            rows(xn, C),
-            w.at(&name("norm2.weight")),
-            w.at(&name("norm2.bias")),
-            ln_eps,
-        );
-        p.linear(
-            rows(xn, C),
-            w.at(&name("mlp.fc1.weight")),
-            Some(w.at(&name("mlp.fc1.bias"))),
-            rows(up, 4 * C),
-            GELU,
-        );
-        p.linear(
-            rows(up, 4 * C),
-            w.at(&name("mlp.fc2.weight")),
-            Some(w.at(&name("mlp.fc2.bias"))),
-            rows(x, C),
-            ADD,
-        );
+        };
+        let prefix = format!("{BACKBONE}blocks.{l}");
+        vit::block(&mut p, &w.loader, &prefix, &bufs, (HEADS, 1e-6), turn);
         if l >= 4 {
             let f = feats[(l - 4) / 2];
             let local = Img {
@@ -557,8 +492,8 @@ impl GpuDepth {
     /// What the model takes on the GPU, from the shapes in its checkpoint
     /// (`model.safetensors`): its weights and their constants while it is
     /// set up; while it runs, its largest plan's buffers and read-back (a
-    /// square at the longest side) and, on the run that sets it up, its
-    /// weights once more while they go up.
+    /// square at the longest side) and, on the run that sets it up, a
+    /// piece of its weights while they go up.
     pub fn footprint(checkpoint: &SafeTensors) -> Result<Footprint, String> {
         let weights = Weights::read(checkpoint)?;
         let base = weights.packer.data.len();
@@ -567,7 +502,7 @@ impl GpuDepth {
         let planned: usize = plan.sizes.iter().sum::<usize>() + MOST * MOST * 2;
         Ok(Footprint {
             resident: ((base + tail.data.len()) * 4) as u64,
-            working: ((planned + base) * 4) as u64,
+            working: ((planned + base.min(UPLOAD_PIECE)) * 4) as u64,
         })
     }
 

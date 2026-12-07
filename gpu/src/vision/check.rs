@@ -1,6 +1,6 @@
 //! What the networks are checked on and with: a generated scene (a figure
-//! standing on a checkered floor under a sky) and the measures an output is
-//! held to its reference by.
+//! standing on a checkered floor under a sky), the measures an output is
+//! held to its reference by, and a reader for references kept as `.npy`.
 
 use super::prep::Rgb;
 
@@ -107,4 +107,47 @@ pub fn pooled(values: &[f32], h: usize, w: usize, k: usize) -> Vec<f32> {
     let n = (k * k) as f32;
     out.iter_mut().for_each(|v| *v /= n);
     out
+}
+
+/// An `.npy` file of f32 (little-endian, C order, as NumPy writes it):
+/// its shape and values.
+pub fn npy(path: &std::path::Path) -> Result<(Vec<usize>, Vec<f32>), String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bad = || format!("{}: not an .npy file of f32", path.display());
+    if bytes.len() < 10 || &bytes[..6] != b"\x93NUMPY" {
+        return Err(bad());
+    }
+    let (len, start) = match bytes[6] {
+        1 => (usize::from(u16::from_le_bytes([bytes[8], bytes[9]])), 10),
+        _ if bytes.len() >= 12 => {
+            let len: [u8; 4] = bytes[8..12].try_into().map_err(|_| bad())?;
+            (u32::from_le_bytes(len) as usize, 12)
+        }
+        _ => return Err(bad()),
+    };
+    let header = bytes
+        .get(start..start + len)
+        .and_then(|h| std::str::from_utf8(h).ok())
+        .ok_or_else(bad)?;
+    if !header.contains("'<f4'") || !header.contains("'fortran_order': False") {
+        return Err(bad());
+    }
+    let shape: Vec<usize> = header
+        .split("'shape': (")
+        .nth(1)
+        .and_then(|s| s.split(')').next())
+        .ok_or_else(bad)?
+        .split(',')
+        .filter_map(|v| v.trim().parse().ok())
+        .collect();
+    let values: Vec<f32> = bytes[start + len..]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&b| f32::from_le_bytes(b))
+        .collect();
+    if values.len() != shape.iter().product::<usize>() {
+        return Err(bad());
+    }
+    Ok((shape, values))
 }

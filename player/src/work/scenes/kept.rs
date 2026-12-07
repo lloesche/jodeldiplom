@@ -88,7 +88,7 @@ impl Kept {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 bytes => bytes?,
             };
-            // Parts not read now: not committed now (never left out to be
+            // Files not read now: not committed now (never left out to be
             // swept and taken apart again).
             if !(self.stands)(picture, &picture_hash(&bytes))? {
                 continue;

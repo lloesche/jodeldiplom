@@ -17,9 +17,10 @@ use jodel_tensors::{Tensors, TorchFile};
 
 use super::camera::{self, Camera, HARMONICS};
 use super::depth::bicubic_positions;
-use super::net::{Io, Net, SizedNet};
+use super::net::{Io, Net, SizedNet, UPLOAD_PIECE};
 use super::ops::{Attend, Img, Land, Plan, ADD, GELU};
-use super::Named;
+use super::prep::resize_aa;
+use super::{vit, At, Named, Sizing};
 use crate::engine::OnDevice;
 use crate::Footprint;
 
@@ -78,17 +79,7 @@ fn read(t: &dyn Tensors) -> Result<Named, String> {
     w.put("positions", &bicubic_positions(&pos, C, ROWS, COLS));
     w.conv(t, &e("patch_embed.proj"), (3, C, 14), true)?;
     for l in 0..LAYERS {
-        let n = |s: &str| e(&format!("blocks.{l}.{s}"));
-        for norm in ["norm1", "norm2"] {
-            w.vector(t, &n(&format!("{norm}.weight")), C)?;
-            w.vector(t, &n(&format!("{norm}.bias")), C)?;
-        }
-        w.linear(t, &n("attn.qkv"), (C, 3 * C), true, None)?;
-        let ls1 = t.get(&n("ls1.gamma"), &[C])?;
-        let ls2 = t.get(&n("ls2.gamma"), &[C])?;
-        w.linear(t, &n("attn.proj"), (C, C), true, Some(&ls1))?;
-        w.linear(t, &n("mlp.fc1"), (C, 4 * C), true, None)?;
-        w.linear(t, &n("mlp.fc2"), (4 * C, C), true, Some(&ls2))?;
+        vit::block_weights(t, &mut w, &e(&format!("blocks.{l}")), C)?;
     }
     for l in 0..4 {
         let a = format!("{DEC}input_adapter.input_adapters.{l}");
@@ -220,7 +211,7 @@ fn context_positions(t: &dyn Tensors) -> Result<Vec<f32>, String> {
             })
             .collect()
     };
-    let sines = camera::sine_positions((ROWS, COLS), D / 2);
+    let sines = sine_positions((ROWS, COLS), D / 2);
     let mut out = Vec::with_capacity(4 * PATCHES * D);
     for level in embeds.as_chunks::<D>().0 {
         let h: Vec<f32> = linear(level, &w0, &b0)
@@ -239,6 +230,39 @@ fn context_positions(t: &dyn Tensors) -> Result<Vec<f32>, String> {
         }
     }
     Ok(out)
+}
+
+/// DETR's sine positions of an `h × w` grid, `2 · half` channels a token:
+/// the row's (its sines and cosines interleaved) and then the column's,
+/// each position normalised to (0, 2π].
+fn sine_positions((h, w): (usize, usize), half: usize) -> Vec<f32> {
+    let tau = std::f32::consts::TAU;
+    let dims: Vec<f32> = (0..half)
+        .map(|i| 10000f32.powf((2 * (i / 2)) as f32 / half as f32))
+        .collect();
+    let line = |at: usize, n: usize| -> Vec<f32> {
+        let e = (at + 1) as f32 / (n as f32 + 1e-6) * tau;
+        dims.iter()
+            .enumerate()
+            .map(|(i, d)| {
+                let v = e / d;
+                if i % 2 == 0 {
+                    v.sin()
+                } else {
+                    v.cos()
+                }
+            })
+            .collect()
+    };
+    let mut out = Vec::with_capacity(h * w * 2 * half);
+    for y in 0..h {
+        let row = line(y, h);
+        for x in 0..w {
+            out.extend_from_slice(&row);
+            out.extend(line(x, w));
+        }
+    }
+    out
 }
 
 /// GELU with the error function (as PyTorch's), the error function by
@@ -272,7 +296,7 @@ struct Work {
 #[allow(clippy::too_many_arguments)]
 fn block(
     p: &mut Plan,
-    w: &Named,
+    w: &dyn At,
     b: &Work,
     name: &str,
     x: Img,
@@ -331,7 +355,7 @@ fn block(
 /// `out` (+)= the MLP `name` of `x` (`hidden` wide).
 fn mlp(
     p: &mut Plan,
-    w: &Named,
+    w: &dyn At,
     b: &Work,
     name: &str,
     x: Img,
@@ -350,7 +374,7 @@ fn mlp(
 /// The grid `x` (changed in place) through the upsampling `name`: two
 /// ConvNeXt blocks, a 1 × 1 convolution to half its width, a bilinear
 /// doubling (the corners aligned), a 3 × 3 convolution into `out`.
-fn upsample(p: &mut Plan, w: &Named, b: &Work, name: &str, x: Img, out: Img) {
+fn upsample(p: &mut Plan, w: &dyn At, b: &Work, name: &str, x: Img, out: Img) {
     let dim = x.c;
     for c in 0..2 {
         let at = |s: &str| w.at(&format!("{name}.convs.{c}.{s}"));
@@ -384,15 +408,12 @@ pub enum Reading {
 }
 
 /// The plan: the buffer the input goes to ([`INPUT`]) and what comes back.
-fn plan(w: &Named, reading: Reading) -> (Plan, Io) {
+fn plan(w: &dyn At, reading: Reading) -> (Plan, Io) {
     let n = 1 + PATCHES;
     let mut p = Plan::new();
     let input = p.buffer(INPUT);
-    let x = p.buffer(n * C);
-    let xn = p.buffer(n * C);
-    let qkv = p.buffer(n * 3 * C);
-    let att = p.buffer(n * C);
-    let up = p.buffer(n * 4 * C);
+    let bufs = vit::Buffers::new(&mut p, n, C);
+    let x = bufs.x;
     let pc = p.buffer(PATCHES * C);
     let levels = p.buffer(4 * PATCHES * C);
     let rows = |buf: usize, c: usize| Img::rows(buf, n, c);
@@ -413,60 +434,13 @@ fn plan(w: &Named, reading: Reading) -> (Plan, Io) {
     p.table(x, C, PATCHES * C, w.at("positions"), PATCHES * C, true);
     let level_img = |l: usize| Img::rows(levels, 4 * PATCHES, C).tokens(l * PATCHES, PATCHES);
     for l in 0..LAYERS {
-        let at = |s: &str| w.at(&e(&format!("blocks.{l}.{s}")));
-        p.layernorm(
-            rows(x, C),
-            rows(xn, C),
-            at("norm1.weight"),
-            at("norm1.bias"),
-            1e-6,
-        );
-        p.linear(
-            rows(xn, C),
-            at("attn.qkv.weight"),
-            Some(at("attn.qkv.bias")),
-            rows(qkv, 3 * C),
-            0,
-        );
-        let q = rows(qkv, 3 * C);
-        p.attend(&Attend {
-            q,
-            k: Img { off: C, ..q },
-            v: Img { off: 2 * C, ..q },
-            out: rows(att, C),
-            nq: n,
-            nk: n,
-            heads: HEADS,
-            d: 64,
-            scale: 0.125,
-        });
-        p.linear(
-            rows(att, C),
-            at("attn.proj.weight"),
-            Some(at("attn.proj.bias")),
-            rows(x, C),
-            ADD,
-        );
-        p.layernorm(
-            rows(x, C),
-            rows(xn, C),
-            at("norm2.weight"),
-            at("norm2.bias"),
-            1e-6,
-        );
-        p.linear(
-            rows(xn, C),
-            at("mlp.fc1.weight"),
-            Some(at("mlp.fc1.bias")),
-            rows(up, 4 * C),
-            GELU,
-        );
-        p.linear(
-            rows(up, 4 * C),
-            at("mlp.fc2.weight"),
-            Some(at("mlp.fc2.bias")),
-            rows(x, C),
-            ADD,
+        vit::block(
+            &mut p,
+            w,
+            &e(&format!("blocks.{l}")),
+            &bufs,
+            (HEADS, 1e-6),
+            |_| {},
         );
         // The patches plus the class token, onto their level.
         let summed = Img::rows(pc, PATCHES, C);
@@ -658,16 +632,18 @@ pub struct Fit {
 }
 
 impl Fit {
-    /// The fit of an `h × w` picture, and the scale it is resized by.
-    pub fn of((h, w): (usize, usize)) -> (Fit, f32) {
+    /// The fit of an `h × w` picture, and the scale it is resized by; an error for an
+    /// empty one.
+    pub fn of((h, w): (usize, usize)) -> Result<(Fit, f32), String> {
+        if h == 0 || w == 0 {
+            return Err(format!("a picture of {w} × {h}"));
+        }
         let ratio = if WIDTH as f64 / HEIGHT as f64 > w as f64 / h as f64 {
             HEIGHT as f64 / h as f64
         } else {
             WIDTH as f64 / w as f64
         };
-        let side = |n: usize| {
-            ((n as f64 * ratio - 0.5).ceil() as usize).min(if n == h { HEIGHT } else { WIDTH })
-        };
+        let side = |n: usize| (n as f64 * ratio - 0.5).ceil() as usize;
         let (rh, rw) = (side(h).min(HEIGHT), side(w).min(WIDTH));
         let (top, left) = ((HEIGHT - rh) / 2, (WIDTH - rw) / 2);
         let fit = Fit {
@@ -675,10 +651,9 @@ impl Fit {
             width: rw,
             pads: [left, WIDTH - rw - left, top, HEIGHT - rh - top],
         };
-        (fit, ratio as f32)
+        Ok((fit, ratio as f32))
     }
 }
-
 /// ImageNet's mean and spread, per channel.
 const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
 const STD: [f32; 3] = [0.229, 0.224, 0.225];
@@ -686,14 +661,18 @@ const STD: [f32; 3] = [0.229, 0.224, 0.225];
 /// The network's input for `picture` (`h × w` pixels of three channels in
 /// 0..=1) seen through `camera`: the picture normalised, resized and
 /// padded, then its rays' harmonics; and how it sits there.
-pub fn input(picture: &[f32], (h, w): (usize, usize), camera: &Camera) -> (Vec<f32>, Fit) {
-    let (fit, ratio) = Fit::of((h, w));
+pub fn input(
+    picture: &[f32],
+    (h, w): (usize, usize),
+    camera: &Camera,
+) -> Result<(Vec<f32>, Fit), String> {
+    let (fit, ratio) = Fit::of((h, w))?;
     let normal: Vec<f32> = picture
         .iter()
         .enumerate()
         .map(|(i, v)| (v - MEAN[i % 3]) / STD[i % 3])
         .collect();
-    let resized = camera::resize_aa(&normal, 3, (h, w), (fit.height, fit.width));
+    let resized = resize_aa(&normal, 3, (h, w), (fit.height, fit.width));
     let mut out = vec![0.0f32; INPUT];
     let [left, _, top, _] = fit.pads;
     for y in 0..fit.height {
@@ -713,7 +692,7 @@ pub fn input(picture: &[f32], (h, w): (usize, usize), camera: &Camera) -> (Vec<f
         let at = harmonics_at(s);
         out[at..at + harmonics.len()].copy_from_slice(&harmonics);
     }
-    (out, fit)
+    Ok((out, fit))
 }
 
 /// The three depths of a run ([`OUTPUT`]: before their exponential), each
@@ -737,7 +716,7 @@ pub fn finish(raw: &[f32], fit: &Fit, (h, w): (usize, usize)) -> Vec<f32> {
     let mut mean = vec![0.0f32; HEIGHT * WIDTH];
     for (i, d) in depths(raw).iter().enumerate() {
         let s = 2 << i;
-        let full = camera::resize_aa(d, 1, (ROWS * s, COLS * s), (HEIGHT, WIDTH));
+        let full = resize_aa(d, 1, (ROWS * s, COLS * s), (HEIGHT, WIDTH));
         for (m, v) in mean.iter_mut().zip(full) {
             *m += v;
         }
@@ -752,7 +731,7 @@ pub fn finish(raw: &[f32], fit: &Fit, (h, w): (usize, usize)) -> Vec<f32> {
                 .collect::<Vec<_>>()
         })
         .collect();
-    camera::resize_aa(&cut, 1, (fit.height, fit.width), (h, w))
+    resize_aa(&cut, 1, (fit.height, fit.width), (h, w))
 }
 
 /// UniDepth v1 ViT-L/14 on the GPU.
@@ -769,7 +748,10 @@ impl GpuUniDepth {
     pub fn footprint(checkpoint: &TorchFile) -> Result<Footprint, String> {
         let used = |n: &str| {
             n.starts_with(ENC) && !n.ends_with("norm.weight") && !n.ends_with("norm.bias")
-                || n.starts_with(DEC) && !n.contains("camera_layer") && !n.contains("token_adapter")
+                || n.starts_with(DEC)
+                    && !n.contains("camera_layer")
+                    && !n.contains("token_adapter")
+                    && !n.contains("level_embed")
         };
         let weights: usize = checkpoint
             .names()
@@ -778,11 +760,11 @@ impl GpuUniDepth {
             .map(|s| s.iter().product::<usize>())
             .sum();
         let constants = C + PATCHES * C + 4 * PATCHES * D;
-        let (plan, _) = plan(&Named::stand_in(), Reading::Depths);
+        let (plan, _) = plan(&Sizing::default(), Reading::Depths);
         let planned: usize = plan.sizes.iter().sum::<usize>() + OUTPUT;
         Ok(Footprint {
             resident: ((weights + constants) * 4) as u64,
-            working: ((planned + (1 << 24)) * 4) as u64,
+            working: ((planned + weights.min(UPLOAD_PIECE)) * 4) as u64,
         })
     }
 
@@ -831,7 +813,7 @@ impl GpuUniDepth {
         (h, w): (usize, usize),
         camera: &Camera,
     ) -> Result<Vec<f32>, String> {
-        let (input, fit) = input(picture, (h, w), camera);
+        let (input, fit) = input(picture, (h, w), camera)?;
         let raw = self.raw(&input, Reading::Depths)?;
         Ok(finish(&raw, &fit, (h, w)))
     }
@@ -849,7 +831,7 @@ mod tests {
 
     #[test]
     fn a_wide_picture_fits_the_width_and_is_padded_above_and_below() {
-        let (fit, ratio) = Fit::of((576, 896));
+        let (fit, ratio) = Fit::of((576, 896)).unwrap();
         assert_eq!(ratio, 0.6875);
         assert_eq!(
             fit,
@@ -859,9 +841,27 @@ mod tests {
                 pads: [0, 0, 33, 33]
             }
         );
-        let (tall, _) = Fit::of((800, 400));
+        let (tall, _) = Fit::of((800, 400)).unwrap();
         assert_eq!((tall.height, tall.width), (462, 231));
         assert_eq!(tall.pads, [192, 193, 0, 0]);
+        let (square, _) = Fit::of((300, 300)).unwrap();
+        assert_eq!((square.height, square.width), (462, 462));
+        assert_eq!(square.pads, [77, 77, 0, 0]);
+        assert!(Fit::of((0, 400)).is_err());
+    }
+
+    #[test]
+    fn sine_positions_start_with_the_row() {
+        let p = sine_positions((2, 3), 4);
+        assert_eq!(p.len(), 2 * 3 * 8);
+        let tau = std::f32::consts::TAU;
+        // Token (1, 2): the row's first sine at 2/2·2π, the column's at 3/3·2π.
+        let t = &p[(3 + 2) * 8..(3 + 3) * 8];
+        assert!((t[0] - (2.0 / (2.0 + 1e-6) * tau).sin()).abs() < 1e-5);
+        assert!((t[1] - (2.0 / (2.0 + 1e-6) * tau).cos()).abs() < 1e-5);
+        assert!((t[4] - (3.0 / (3.0 + 1e-6) * tau).sin()).abs() < 1e-5);
+        // The third pair's frequency: 10000^(2/4).
+        assert!((t[6] - (3.0 / (3.0 + 1e-6) * tau / 100.0).sin()).abs() < 1e-5);
     }
 
     #[test]
@@ -875,7 +875,7 @@ mod tests {
         // Every number of every dispatch within 32 bits, and the buffers
         // within what one binding may hold (2 GB).
         for reading in [Reading::Levels, Reading::Depths] {
-            let (p, io) = plan(&Named::stand_in(), reading);
+            let (p, io) = plan(&Sizing::default(), reading);
             assert!(p.sizes.iter().all(|&s| s * 4 < 1 << 31));
             assert!(p
                 .ops

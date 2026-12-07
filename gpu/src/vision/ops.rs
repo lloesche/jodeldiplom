@@ -188,6 +188,10 @@ impl Plan {
     pub(crate) fn conv(&mut self, x: Img, w: &ConvW, out: Img, flags: u32) {
         let (in_h, in_w) = (x.h, x.w);
         assert_eq!(x.c, w.cin, "the input's channels");
+        assert!(
+            flags & REFLECT == 0 || w.pad <= 1,
+            "a reflected padding of one at most"
+        );
         let (out_h, out_w) = if w.up > 1 {
             assert_eq!((out.h, out.w), (in_h * w.up, in_w * w.up));
             (in_h, in_w)

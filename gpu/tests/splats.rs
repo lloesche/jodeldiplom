@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use jodel_gpu::vision::camera::Camera;
-use jodel_gpu::vision::check::stats;
+use jodel_gpu::vision::check::{self, stats};
 use jodel_gpu::vision::flash3d::{self, GpuFlash3d, CHANNELS};
 use jodel_gpu::vision::unidepth::{self, GpuUniDepth, Reading, HEIGHT, WIDTH};
 use jodel_tensors::TorchFile;
@@ -32,41 +32,10 @@ fn checkpoint(var: &str) -> Option<TorchFile> {
     Some(TorchFile::open(&PathBuf::from(path)).unwrap())
 }
 
-/// An `.npy` array of f32 (little-endian, C order): its shape and values.
+/// The fixture's array `name`: its shape and values.
 fn npy(dir: &std::path::Path, name: &str) -> (Vec<usize>, Vec<f32>) {
-    let path = dir.join(format!("{name}.npy"));
-    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    assert_eq!(&bytes[..6], b"\x93NUMPY");
-    let (len, start) = if bytes[6] == 1 {
-        (u16::from_le_bytes([bytes[8], bytes[9]]) as usize, 10)
-    } else {
-        (
-            u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize,
-            12,
-        )
-    };
-    let header = std::str::from_utf8(&bytes[start..start + len]).unwrap();
-    assert!(
-        header.contains("'<f4'") && header.contains("'fortran_order': False"),
-        "{header}"
-    );
-    let shape: Vec<usize> = header
-        .split("'shape': (")
-        .nth(1)
-        .and_then(|s| s.split(')').next())
-        .unwrap()
-        .split(',')
-        .filter_map(|v| v.trim().parse().ok())
-        .collect();
-    let values = bytes[start + len..]
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|&b| f32::from_le_bytes(b))
-        .collect();
-    (shape, values)
+    check::npy(&dir.join(format!("{name}.npy"))).unwrap()
 }
-
 /// Channels-first (c × h × w) as each pixel's channels side by side.
 fn last(values: &[f32], c: usize) -> Vec<f32> {
     let n = values.len() / c;
@@ -101,7 +70,7 @@ fn unidepth_matches_its_authors_stage_by_stage() {
     let (h, w) = (shape[2], shape[3]);
     let picture = last(&picture, 3);
     let cam = camera(&dir);
-    let (input, fit) = unidepth::input(&picture, (h, w), &cam);
+    let (input, fit) = unidepth::input(&picture, (h, w), &cam).unwrap();
     let (_, reference) = npy(&dir, "02_unidepth_input");
     check(
         "input",
@@ -197,7 +166,7 @@ fn flash3d_matches_its_authors_stage_by_stage() {
             return;
         }
     };
-    let levels = model.raw(&input, (w, h), true).unwrap();
+    let levels = model.raw(&input, (w, h), flash3d::Reading::Levels).unwrap();
     let mut at = 0;
     for (l, c) in [64, 256, 512, 1024, 2048].into_iter().enumerate() {
         let n = (h >> (l + 1)) * (w >> (l + 1)) * c;
@@ -212,9 +181,13 @@ fn flash3d_matches_its_authors_stage_by_stage() {
         at += n;
     }
     model.release();
-    let raw = model.raw(&input, (w, h), false).unwrap();
+    let raw = model
+        .raw(&input, (w, h), flash3d::Reading::Decoded)
+        .unwrap();
     let started = Instant::now();
-    let raw2 = model.raw(&input, (w, h), false).unwrap();
+    let raw2 = model
+        .raw(&input, (w, h), flash3d::Reading::Decoded)
+        .unwrap();
     eprintln!(
         "Flash3D's run: {:?}, sizes {:?}",
         started.elapsed(),

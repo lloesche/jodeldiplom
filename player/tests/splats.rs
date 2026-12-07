@@ -4,36 +4,18 @@
 //! and that they read back within what the eye can tell. Skipped with a
 //! note where the fixture is missing.
 
-#![allow(
-    clippy::disallowed_methods,
-    reason = "tests: the fixture read as it is"
-)]
-
 use std::path::{Path, PathBuf};
 
 use jodel_gpu::vision::camera::Camera;
+use jodel_gpu::vision::check;
 use jodel_gpu::vision::flash3d::Gaussians;
 use jodel_gpu::vision::splat::{Shot, PAD, SIZE};
 use jodeldiplom::work::scenes::splats::{from_bytes, from_gaussians, to_bytes, VERSION};
 
-/// An `.npy` array of f32 (little-endian, C order): its values.
+/// The fixture's array `name`: its values.
 fn npy(dir: &Path, name: &str) -> Vec<f32> {
-    let path = dir.join(format!("{name}.npy"));
-    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    assert_eq!(&bytes[..6], b"\x93NUMPY");
-    let (len, start) = if bytes[6] == 1 {
-        (u16::from_le_bytes([bytes[8], bytes[9]]) as usize, 10)
-    } else {
-        let len: [u8; 4] = bytes[8..12].try_into().unwrap();
-        (u32::from_le_bytes(len) as usize, 12)
-    };
-    let header = std::str::from_utf8(&bytes[start..start + len]).unwrap();
-    assert!(header.contains("'<f4'"), "{header}");
-    (bytes[start + len..].as_chunks::<4>().0.iter())
-        .map(|&b| f32::from_le_bytes(b))
-        .collect()
+    check::npy(&dir.join(format!("{name}.npy"))).unwrap().1
 }
-
 fn chunks<const N: usize>(values: &[f32]) -> Vec<[f32; N]> {
     values.as_chunks::<N>().0.to_vec()
 }

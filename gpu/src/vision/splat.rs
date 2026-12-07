@@ -84,7 +84,7 @@ pub fn gaussians(
     unidepth.release();
     let depth = depth?;
     let input = flash3d::input(&shot.pixels, &depth);
-    let raw = flash3d.raw(&input, (shot.width, shot.height), false);
+    let raw = flash3d.raw(&input, (shot.width, shot.height), flash3d::Reading::Decoded);
     flash3d.release();
     Ok(flash3d::gaussians(
         &raw?,

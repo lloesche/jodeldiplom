@@ -14,9 +14,9 @@
 use jodel_tensors::{Tensors, TorchFile};
 
 use super::camera::Camera;
-use super::net::{Io, Net, SizedNet};
-use super::ops::{ConvW, Img, Plan, ADD, ELU, REFLECT, RELU};
-use super::{Named, Packer};
+use super::net::{Io, Net, SizedNet, UPLOAD_PIECE};
+use super::ops::{Img, Plan, ADD, ELU, REFLECT, RELU};
+use super::{At, Named, Packer, Sizing};
 use crate::engine::OnDevice;
 use crate::Footprint;
 
@@ -32,15 +32,14 @@ pub const CHANNELS: usize = 23;
 /// The ResNet-50's blocks per layer.
 const BLOCKS: [usize; 4] = [3, 4, 6, 3];
 
-/// A convolution's weight and bias with the batch norm `bn` after it
-/// folded in, under `name`.
-fn conv_bn(
+/// A convolution's weight (`[outs][ins][k][k]`) and bias with the batch
+/// norm `bn` after it folded in.
+fn fold_bn(
     t: &dyn Tensors,
-    w: &mut Named,
     (conv, bn): (&str, &str),
     (ins, outs, k): (usize, usize, usize),
     bias: bool,
-) -> Result<(), String> {
+) -> Result<(Vec<f32>, Vec<f32>), String> {
     let mut weight = t.get(&format!("{conv}.weight"), &[outs, ins, k, k])?;
     let mut b = if bias {
         t.get(&format!("{conv}.bias"), &[outs])?
@@ -59,30 +58,87 @@ fn conv_bn(
         }
         b[o] = (b[o] - mean[o]) * s + beta[o];
     }
-    let at = w.packer.conv(&weight, outs, ins, k);
-    w.name(&format!("{conv}.weight"), at);
-    w.put(&format!("{conv}.bias"), &b);
-    Ok(())
+    Ok((weight, b))
 }
 
-/// A decoder's weights (`name.decoder.N.conv.conv`, N = 2·(4 − i) + j).
-fn decoder_weights(
+/// A convolution (no bias of its own) with its batch norm folded in,
+/// under the convolution's name.
+fn conv_bn(
     t: &dyn Tensors,
     w: &mut Named,
-    name: &str,
-    ch: &[usize; 5],
+    (conv, bn): (&str, &str),
+    (ins, outs, k): (usize, usize, usize),
 ) -> Result<(), String> {
-    for i in (0..5).rev() {
-        let first_in = if i == 4 { ENC[4] } else { ch[i + 1] };
-        let second_in = ch[i] + if i > 0 { ENC[i - 1] } else { 0 };
-        for (j, ins) in [first_in, second_in].into_iter().enumerate() {
-            let n = format!("{name}.decoder.{}.conv.conv", 2 * (4 - i) + j);
-            w.conv(t, &n, (ins, ch[i], 3), true)?;
-        }
-    }
+    let (weight, bias) = fold_bn(t, (conv, bn), (ins, outs, k), false)?;
+    w.put_conv(&format!("{conv}.weight"), &weight, outs, ins, k);
+    w.put(&format!("{conv}.bias"), &bias);
     Ok(())
 }
 
+/// What a decoder ends in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Head {
+    /// A reflection-padded 3 × 3 convolution to one channel
+    /// (`name.decoder.10.conv`): the second layer's depth.
+    Depth,
+    /// A 1 × 1 convolution to a Gaussian's channels (`name.out`).
+    Gaussians,
+}
+
+/// One of the three decoders: its name, its channels at each level, its
+/// head.
+struct Decoder {
+    name: String,
+    ch: [usize; 5],
+    head: Head,
+}
+
+impl Decoder {
+    /// The three, in the order their outputs lie.
+    fn all() -> [Decoder; 3] {
+        let d = |name: &str, ch, head| Decoder {
+            name: format!("{PRE}models.{name}"),
+            ch,
+            head,
+        };
+        [
+            d("depth", DEPTH, Head::Depth),
+            d("gauss_decoder_0", GAUSS, Head::Gaussians),
+            d("gauss_decoder_1", GAUSS, Head::Gaussians),
+        ]
+    }
+
+    /// Block `j` (0 or 1) of level `i`'s convolution.
+    fn block(&self, i: usize, j: usize) -> String {
+        format!("{}.decoder.{}.conv.conv", self.name, 2 * (4 - i) + j)
+    }
+
+    /// The head's convolution: its name, outputs, size, flags.
+    fn head(&self) -> (String, usize, usize, u32) {
+        match self.head {
+            Head::Depth => (format!("{}.decoder.10.conv", self.name), 1, 3, REFLECT),
+            Head::Gaussians => (format!("{}.out", self.name), CHANNELS, 1, 0),
+        }
+    }
+
+    /// The inputs of level `i`'s two convolutions.
+    fn ins(&self, i: usize) -> [usize; 2] {
+        let first = if i == 4 { ENC[4] } else { self.ch[i + 1] };
+        let second = self.ch[i] + if i > 0 { ENC[i - 1] } else { 0 };
+        [first, second]
+    }
+
+    /// Its weights.
+    fn read(&self, t: &dyn Tensors, w: &mut Named) -> Result<(), String> {
+        for i in (0..5).rev() {
+            for (j, ins) in self.ins(i).into_iter().enumerate() {
+                w.conv(t, &self.block(i, j), (ins, self.ch[i], 3), true)?;
+            }
+        }
+        let (head, outs, k, _) = self.head();
+        w.conv(t, &head, (self.ch[0], outs, k), true)
+    }
+}
 /// The checkpoint's tensors this port uses, read and packed.
 fn read(t: &dyn Tensors) -> Result<Named, String> {
     let mut w = Named::default();
@@ -90,63 +146,44 @@ fn read(t: &dyn Tensors) -> Result<Named, String> {
     // The stem twice: as it is (its output is the first level) and with
     // its norm folded in (on the way on).
     w.conv(t, &e("conv1"), (4, 64, 7), true)?;
-    let mut folded = Named::default();
-    conv_bn(t, &mut folded, (&e("conv1"), &e("bn1")), (4, 64, 7), true)?;
-    w.put("stem.weight", &folded.packer.data[..64 * 4 * 49]);
-    w.put("stem.bias", &folded.packer.data[64 * 4 * 49..]);
+    let (stem, stem_bias) = fold_bn(t, (&e("conv1"), &e("bn1")), (4, 64, 7), true)?;
+    w.put_conv("stem.weight", &stem, 64, 4, 7);
+    w.put("stem.bias", &stem_bias);
     let mut ins = 64;
     for (l, &blocks) in BLOCKS.iter().enumerate() {
         let planes = 64 << l;
         for b in 0..blocks {
             let n = |s: &str| e(&format!("layer{}.{b}.{s}", l + 1));
-            conv_bn(t, &mut w, (&n("conv1"), &n("bn1")), (ins, planes, 1), false)?;
-            conv_bn(
-                t,
-                &mut w,
-                (&n("conv2"), &n("bn2")),
-                (planes, planes, 3),
-                false,
-            )?;
-            conv_bn(
-                t,
-                &mut w,
-                (&n("conv3"), &n("bn3")),
-                (planes, 4 * planes, 1),
-                false,
-            )?;
+            conv_bn(t, &mut w, (&n("conv1"), &n("bn1")), (ins, planes, 1))?;
+            conv_bn(t, &mut w, (&n("conv2"), &n("bn2")), (planes, planes, 3))?;
+            conv_bn(t, &mut w, (&n("conv3"), &n("bn3")), (planes, 4 * planes, 1))?;
             if b == 0 {
-                conv_bn(
-                    t,
-                    &mut w,
-                    (&n("downsample.0"), &n("downsample.1")),
-                    (ins, 4 * planes, 1),
-                    false,
-                )?;
+                let (conv, bn) = (n("downsample.0"), n("downsample.1"));
+                conv_bn(t, &mut w, (&conv, &bn), (ins, 4 * planes, 1))?;
             }
             ins = 4 * planes;
         }
     }
-    let depth = format!("{PRE}models.depth");
-    decoder_weights(t, &mut w, &depth, &DEPTH)?;
-    w.conv(
-        t,
-        &format!("{depth}.decoder.10.conv"),
-        (DEPTH[0], 1, 3),
-        true,
-    )?;
-    for g in 0..2 {
-        let gauss = format!("{PRE}models.gauss_decoder_{g}");
-        decoder_weights(t, &mut w, &gauss, &GAUSS)?;
-        w.conv(t, &format!("{gauss}.out"), (GAUSS[0], CHANNELS, 1), true)?;
+    for decoder in Decoder::all() {
+        decoder.read(t, &mut w)?;
     }
     Ok(w)
 }
 
+/// What a run gives back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reading {
+    /// The depth decoder's raw output, then the two Gaussian decoders'
+    /// (each a pixel's channels side by side).
+    Decoded,
+    /// The encoder's five levels (for checking).
+    Levels,
+}
+
 /// The plan for a `width × height` input (both multiples of 32: the
-/// picture and its depth, four channels normalised); its output the depth
-/// decoder's raw output, then the two Gaussian decoders' (each a pixel's
-/// channels side by side), and with `levels` the encoder's levels instead.
-fn plan(w: &Named, (width, height): (usize, usize), levels: bool) -> (Plan, Io) {
+/// picture and its depth, four channels normalised), giving back what
+/// `reading` asks for.
+fn plan(w: &dyn At, (width, height): (usize, usize), reading: Reading) -> (Plan, Io) {
     let mut p = Plan::new();
     let input = p.buffer(width * height * 4);
     let x = Img::new(input, 1, height, width, 4);
@@ -157,15 +194,8 @@ fn plan(w: &Named, (width, height): (usize, usize), levels: bool) -> (Plan, Io) 
         Img::new(p.buffer(h * wd * ENC[l]), 1, h, wd, ENC[l])
     });
     let e = |n: &str| format!("{PRE}encoder.encoder.{n}");
-    let cw = |name: &str, (ins, outs, k): (usize, usize, usize), stride: usize| ConvW {
-        at: w.at(&format!("{name}.weight")),
-        bias: Some(w.at(&format!("{name}.bias"))),
-        cin: ins,
-        cout: outs,
-        k,
-        stride,
-        pad: k / 2,
-        up: 1,
+    let cw = |name: &str, (ins, outs, k): (usize, usize, usize), stride: usize| {
+        w.cw(name, (ins, outs, k), stride, k / 2, true)
     };
     p.conv(x, &cw(&e("conv1"), (4, 64, 7), 2), f[0], 0);
     let stem = Img::new(p.buffer(h2 * w2 * 64), 1, h2, w2, 64);
@@ -216,7 +246,7 @@ fn plan(w: &Named, (width, height): (usize, usize), levels: bool) -> (Plan, Io) 
             ins = 4 * planes;
         }
     }
-    if levels {
+    if reading == Reading::Levels {
         let total: usize = f.iter().map(|l| l.pixels() * l.c).sum();
         let all = p.buffer(total);
         let mut at = 0;
@@ -246,21 +276,14 @@ fn plan(w: &Named, (width, height): (usize, usize), levels: bool) -> (Plan, Io) 
     let most = (full * GAUSS[0]).max(h2 * w2 * (GAUSS[1] + ENC[0]));
     let (y, cat) = (p.buffer(most), p.buffer(most));
     let half = p.buffer(h2 * w2 * GAUSS[0]);
-    let decoders = [
-        (format!("{PRE}models.depth"), DEPTH, 0),
-        (format!("{PRE}models.gauss_decoder_0"), GAUSS, full),
-        (
-            format!("{PRE}models.gauss_decoder_1"),
-            GAUSS,
-            full * (1 + CHANNELS),
-        ),
-    ];
-    for (name, ch, out_at) in &decoders {
+    let mut out_at = 0;
+    for decoder in Decoder::all() {
+        let ch = decoder.ch;
         let mut x = f[4];
         for i in (0..5).rev() {
-            let block = |j: usize| format!("{name}.decoder.{}.conv.conv", 2 * (4 - i) + j);
             let first = Img::new(half, 1, x.h, x.w, ch[i]);
-            p.conv(x, &cw(&block(0), (x.c, ch[i], 3), 1), first, REFLECT | ELU);
+            let conv = cw(&decoder.block(i, 0), (x.c, ch[i], 3), 1);
+            p.conv(x, &conv, first, REFLECT | ELU);
             let skip = if i > 0 { ENC[i - 1] } else { 0 };
             let doubled = Img::new(cat, 1, 2 * x.h, 2 * x.w, ch[i] + skip);
             for dy in 0..2 {
@@ -287,25 +310,17 @@ fn plan(w: &Named, (width, height): (usize, usize), levels: bool) -> (Plan, Io) 
                 );
             }
             let second = Img::new(y, 1, doubled.h, doubled.w, ch[i]);
-            p.conv(
-                doubled,
-                &cw(&block(1), (doubled.c, ch[i], 3), 1),
-                second,
-                REFLECT | ELU,
-            );
+            let conv = cw(&decoder.block(i, 1), (doubled.c, ch[i], 3), 1);
+            p.conv(doubled, &conv, second, REFLECT | ELU);
             x = second;
         }
-        let (outs, head, flags) = if *out_at == 0 {
-            (1, format!("{name}.decoder.10.conv"), REFLECT)
-        } else {
-            (CHANNELS, format!("{name}.out"), 0)
-        };
+        let (head, outs, k, flags) = decoder.head();
         let out = Img {
-            off: *out_at,
+            off: out_at,
             ..Img::new(output, 1, height, width, outs)
         };
-        let k = if outs == 1 { 3 } else { 1 };
         p.conv(x, &cw(&head, (ch[0], outs, k), 1), out, flags);
+        out_at += full * outs;
     }
     let io = Io {
         input,
@@ -374,7 +389,7 @@ pub fn gaussians(
             g.means.push(std::array::from_fn(|k| d * ray[k] + c[k]));
             g.opacity.push(1.0 / (1.0 + (-c[3]).exp()));
             g.scales.push(std::array::from_fn(|k| {
-                c[4 + k].clamp(-80.0, 80.0).exp() * 0.01
+                (c[4 + k].clamp(-30.0, 30.0).exp() * 0.01).min(MOST_SCALE)
             }));
             let q = [c[7], c[8], c[9], c[10]];
             let norm = q.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-12);
@@ -385,10 +400,14 @@ pub fn gaussians(
     g
 }
 
+/// The largest a Gaussian's scale is taken (metres): what a picture's
+/// Gaussians span, a long way past the largest any of them should be.
+pub const MOST_SCALE: f32 = 10.0;
+
 /// Flash3D on the GPU.
 pub struct GpuFlash3d {
     weights: Named,
-    net: SizedNet<(usize, usize, bool)>,
+    net: SizedNet<(usize, usize, Reading)>,
 }
 
 /// The input's mean and spread (every channel alike).
@@ -410,22 +429,32 @@ pub fn input(picture: &[f32], depth: &[f32]) -> Vec<f32> {
 
 impl GpuFlash3d {
     /// What the model takes on the GPU for a `width × height` input, from
-    /// the shapes in its checkpoint (`model_re10k_v2.pth`, not read).
+    /// the shapes in its checkpoint (`model_re10k_v2.pth`, not read): its
+    /// weights (every convolution with a bias, its batch norm folded in;
+    /// the stem twice); while it runs, its plan's buffers and read-back
+    /// and, on the run that sets it up, a piece of its weights while they
+    /// go up.
     pub fn footprint(
         checkpoint: &TorchFile,
         (width, height): (usize, usize),
     ) -> Result<Footprint, String> {
-        let weights: usize = checkpoint
+        let used = |n: &str| {
+            n.starts_with(&format!("{PRE}encoder.encoder."))
+                || n.starts_with(&format!("{PRE}models."))
+        };
+        let convs: usize = checkpoint
             .names()
-            .filter(|n| n.starts_with(PRE) && !n.contains("num_batches"))
+            .filter(|n| used(n) && n.ends_with(".weight"))
             .filter_map(|n| checkpoint.shape(n))
-            .map(|s| s.iter().product::<usize>())
+            .filter(|s| s.len() == 4)
+            .map(|s| s.iter().product::<usize>() + s[0])
             .sum();
-        let (plan, io) = plan(&Named::stand_in(), (width, height), false);
+        let weights = convs + 64 * 4 * 49 + 64;
+        let (plan, io) = plan(&Sizing::default(), (width, height), Reading::Decoded);
         let planned: usize = plan.sizes.iter().sum::<usize>() + io.count;
         Ok(Footprint {
             resident: (weights * 4) as u64,
-            working: ((planned + weights) * 4) as u64,
+            working: ((planned + weights.min(UPLOAD_PIECE)) * 4) as u64,
         })
     }
 
@@ -453,12 +482,12 @@ impl GpuFlash3d {
     }
 
     /// A run on `input` ([`input`], `width × height`, both multiples of
-    /// 32): the decoders' raw outputs, or with `levels` the encoder's.
+    /// 32), giving back what `reading` asks for.
     pub fn raw(
         &self,
         input: &[f32],
         (width, height): (usize, usize),
-        levels: bool,
+        reading: Reading,
     ) -> Result<Vec<f32>, String> {
         if input.len() != width * height * 4
             || !width.is_multiple_of(32)
@@ -469,8 +498,8 @@ impl GpuFlash3d {
                 input.len()
             ));
         }
-        let planned = |_: &mut Packer| plan(&self.weights, (width, height), levels);
-        self.net.run((width, height, levels), planned, input)
+        let planned = |_: &mut Packer| plan(&self.weights, (width, height), reading);
+        self.net.run((width, height, reading), planned, input)
     }
 }
 
@@ -486,8 +515,8 @@ mod tests {
 
     #[test]
     fn the_plan_fits_the_gpus_numbers() {
-        for levels in [true, false] {
-            let (p, io) = plan(&Named::stand_in(), (896, 576), levels);
+        for reading in [Reading::Levels, Reading::Decoded] {
+            let (p, io) = plan(&Sizing::default(), (896, 576), reading);
             assert!(p.sizes.iter().all(|&s| s * 4 < 1 << 31));
             assert!(p
                 .ops
@@ -495,6 +524,19 @@ mod tests {
                 .all(|op| op.params.iter().all(|&v| v < 1 << 32)));
             assert_eq!(p.sizes[io.input], 896 * 576 * 4);
         }
+    }
+
+    #[test]
+    fn the_plan_asks_only_for_what_is_read() {
+        let w = read(&crate::vision::tests::Ones).unwrap();
+        let sizing = Sizing::default();
+        for reading in [Reading::Levels, Reading::Decoded] {
+            plan(&sizing, (64, 64), reading);
+        }
+        let asked = sizing.asked();
+        assert!(asked.len() > 100, "{}", asked.len());
+        let missing: Vec<&String> = asked.iter().filter(|n| !w.has(n)).collect();
+        assert!(missing.is_empty(), "{missing:?}");
     }
 
     #[test]

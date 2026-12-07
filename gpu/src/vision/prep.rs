@@ -1,6 +1,7 @@
 //! The network's input made from a picture as its authors' code makes it:
 //! OpenCV's area and bicubic resampling (Depth Anything 3's input
-//! processor), to 8 bits as OpenCV rounds, then ImageNet's normalisation.
+//! processor), to 8 bits as OpenCV rounds, then ImageNet's normalisation;
+//! and PyTorch's antialiased bilinear resizing (UniDepth's).
 
 /// ImageNet's means and deviations, red, green, blue.
 const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
@@ -75,38 +76,95 @@ fn to_byte(v: f64) -> u8 {
     v.round_ties_even().clamp(0.0, 255.0) as u8
 }
 
+/// The `h × w` pixels of `c` channels whose values `at` gives (by index,
+/// rows of pixels side by side) resampled along x by `xs` then along y by
+/// `ys`, summed in f64.
+fn separable(
+    at: impl Fn(usize) -> f64,
+    (h, w): (usize, usize),
+    c: usize,
+    xs: &Taps,
+    ys: &Taps,
+) -> Vec<f64> {
+    let ow = xs.len();
+    let mut wide = vec![0f64; h * ow * c];
+    for y in 0..h {
+        for (x, (first, taps)) in xs.iter().enumerate() {
+            for ch in 0..c {
+                let mut sum = 0.0;
+                for (i, k) in taps.iter().enumerate() {
+                    sum += k * at((y * w + first + i) * c + ch);
+                }
+                wide[(y * ow + x) * c + ch] = sum;
+            }
+        }
+    }
+    let mut out = vec![0f64; ys.len() * ow * c];
+    for (y, (first, taps)) in ys.iter().enumerate() {
+        for x in 0..ow {
+            for ch in 0..c {
+                let mut sum = 0.0;
+                for (i, k) in taps.iter().enumerate() {
+                    sum += k * wide[((first + i) * ow + x) * c + ch];
+                }
+                out[(y * ow + x) * c + ch] = sum;
+            }
+        }
+    }
+    out
+}
+
 /// `image` resampled along x by `xs` then along y by `ys`, rounded to
 /// bytes once at the end (as OpenCV's area pass sums both axes before it
 /// rounds).
 fn resample(image: &Rgb, xs: &Taps, ys: &Taps) -> Rgb {
-    let (w, h) = (xs.len(), ys.len());
-    let mut wide = vec![0f64; image.height * w * 3];
-    for y in 0..image.height {
-        for (x, (first, taps)) in xs.iter().enumerate() {
-            for c in 0..3 {
-                let mut sum = 0.0;
-                for (i, k) in taps.iter().enumerate() {
-                    sum += k * f64::from(image.data[(y * image.width + first + i) * 3 + c]);
-                }
-                wide[(y * w + x) * 3 + c] = sum;
-            }
-        }
-    }
-    let mut out = vec![0u8; w * h * 3];
-    for (y, (first, taps)) in ys.iter().enumerate() {
-        for x in 0..w {
-            for c in 0..3 {
-                let mut sum = 0.0;
-                for (i, k) in taps.iter().enumerate() {
-                    sum += k * wide[((first + i) * w + x) * 3 + c];
-                }
-                out[(y * w + x) * 3 + c] = to_byte(sum);
-            }
-        }
-    }
-    Rgb::new(w, h, out)
+    let at = |i: usize| f64::from(image.data[i]);
+    let out = separable(at, (image.height, image.width), 3, xs, ys);
+    Rgb::new(xs.len(), ys.len(), out.into_iter().map(to_byte).collect())
 }
 
+/// PyTorch's taps for resizing `from` to `to` (bilinear, the corners not
+/// aligned, antialiased: the triangle widened by the scale when shrinking).
+fn bilinear_taps(from: usize, to: usize) -> Taps {
+    let scale = from as f64 / to as f64;
+    let (support, inv) = if scale >= 1.0 {
+        (scale, 1.0 / scale)
+    } else {
+        (1.0, 1.0)
+    };
+    (0..to)
+        .map(|i| {
+            let center = scale * (i as f64 + 0.5);
+            let first = ((center - support + 0.5) as i64).max(0) as usize;
+            let last = ((center + support + 0.5) as i64).min(from as i64) as usize;
+            let mut weights: Vec<f64> = (first..last)
+                .map(|j| (1.0 - ((j as f64 - center + 0.5) * inv).abs()).max(0.0))
+                .collect();
+            let total: f64 = weights.iter().sum();
+            if total != 0.0 {
+                for w in &mut weights {
+                    *w /= total;
+                }
+            }
+            (first, weights)
+        })
+        .collect()
+}
+
+/// `src` (`h × w` pixels of `c` channels side by side) resized to
+/// `oh × ow` as PyTorch's `interpolate(mode="bilinear", antialias=True)`:
+/// along rows first, then columns.
+pub fn resize_aa(
+    src: &[f32],
+    c: usize,
+    (h, w): (usize, usize),
+    (oh, ow): (usize, usize),
+) -> Vec<f32> {
+    assert_eq!(src.len(), h * w * c);
+    let at = |i: usize| f64::from(src[i]);
+    let out = separable(at, (h, w), c, &bilinear_taps(w, ow), &bilinear_taps(h, oh));
+    out.into_iter().map(|v| v as f32).collect()
+}
 /// `image` at `width × height` by OpenCV's area resampling (for shrinking:
 /// a side that grows takes the nearest pixel, as OpenCV's area does).
 pub fn area(image: &Rgb, width: usize, height: usize) -> Rgb {
@@ -235,6 +293,24 @@ mod tests {
         assert!(reds.windows(2).all(|w| w[0] <= w[1]), "{reds:?}");
         assert_eq!(reds[0], 0);
         assert!((240..=250).contains(&reds[7]), "{reds:?}");
+    }
+
+    #[test]
+    fn resizing_keeps_a_flat_picture_and_averages_when_shrinking() {
+        let flat = vec![0.25f32; 6 * 8 * 2];
+        for v in resize_aa(&flat, 2, (6, 8), (3, 5)) {
+            assert!((v - 0.25).abs() < 1e-6);
+        }
+        // Halving: each output the mean of a triangle over four inputs
+        // (weights 1, 3, 3, 1 over 8).
+        let line: Vec<f32> = (0..8).map(|i| i as f32).collect();
+        let half = resize_aa(&line, 1, (1, 8), (1, 4));
+        // The first: inputs 0..3 with weights 3/7, 3/7, 1/7 after the edge.
+        assert!((half[1] - (1.0 + 3.0 * 2.0 + 3.0 * 3.0 + 4.0) / 8.0).abs() < 1e-5);
+        assert!((half[0] - (3.0 * 0.0 + 3.0 * 1.0 + 2.0) / 7.0).abs() < 1e-5);
+        // Growing: plain bilinear, the edges held.
+        let grown = resize_aa(&[0.0, 1.0], 1, (1, 2), (1, 4));
+        assert_eq!(grown, vec![0.0, 0.25, 0.75, 1.0]);
     }
 
     #[test]

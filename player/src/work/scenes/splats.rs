@@ -234,7 +234,8 @@ pub fn to_bytes(made: &str, s: &Splats) -> Vec<u8> {
 }
 
 /// What made Gaussians and the Gaussians, from [`to_bytes`]'s bytes; none
-/// where they are not of this schema or do not fit together.
+/// where they are not of this schema, do not fit together or hold a value
+/// that is not a finite number.
 pub fn from_bytes(bytes: &[u8]) -> Option<(String, Splats)> {
     let parts = cache::unframe(bytes, MAGIC, &cache::SCENE_SPLATS)?;
     let [meta, means, opacity, scales, rotations, colours] = parts[..] else {
@@ -304,7 +305,11 @@ pub fn from_bytes(bytes: &[u8]) -> Option<(String, Splats)> {
             .collect(),
         colours: colours.as_chunks::<3>().0.to_vec(),
     };
-    splats.whole().then_some((made, splats))
+    let finite = [focal_x, focal_y].iter().all(|v| v.is_finite())
+        && (splats.means.iter().flatten())
+            .chain(splats.scales.iter().flatten())
+            .all(|v| v.is_finite());
+    (finite && splats.whole()).then_some((made, splats))
 }
 
 #[cfg(test)]
@@ -368,9 +373,18 @@ mod tests {
     }
 
     #[test]
+    fn values_that_are_not_numbers_are_not_read() {
+        let mut s = sample();
+        s.focal_x = f32::NAN;
+        assert!(from_bytes(&to_bytes(VERSION, &s)).is_none());
+        let mut s = sample();
+        s.scales[3][1] = f32::INFINITY;
+        assert!(from_bytes(&to_bytes(VERSION, &s)).is_none());
+    }
+
+    #[test]
     fn kept_gaussians_are_read_only_for_their_picture() {
-        let dir = std::env::temp_dir().join(format!("jodel-splats-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = jodel_testkit::TempDir::new("splats");
         let picture = dir.join("scene-01.png");
         assert_eq!(splats_file(&picture), dir.join("scene-01.splats"));
         let s = sample();
@@ -380,6 +394,5 @@ mod tests {
             Some(s.count())
         );
         assert!(splats_kept(&picture, "another").is_none());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -28,6 +28,7 @@ pub mod splat;
 #[cfg(test)]
 mod tests;
 pub mod unidepth;
+mod vit;
 
 use jodel_tensors::Tensors;
 
@@ -157,8 +158,7 @@ impl Named {
         bias: bool,
     ) -> Result<(), String> {
         let w = t.get(&format!("{name}.weight"), &[outs, ins, k, k])?;
-        let at = self.packer.conv(&w, outs, ins, k);
-        self.name(&format!("{name}.weight"), at);
+        self.put_conv(&format!("{name}.weight"), &w, outs, ins, k);
         if bias {
             self.vector(t, &format!("{name}.bias"), outs)?;
         }
@@ -178,9 +178,17 @@ impl Named {
         self.name(&format!("{name}.weight"), at);
         self.vector(t, &format!("{name}.bias"), ch)
     }
+}
+
+/// Where a plan finds its tensors by name: the weights read ([`Named`],
+/// every name there or a panic), or, to size a plan without them,
+/// [`Sizing`].
+pub(crate) trait At {
+    /// Where `name` is.
+    fn at(&self, name: &str) -> usize;
 
     /// The convolution `name` (`cin`, `cout`, size), its stride and padding.
-    pub(crate) fn cw(
+    fn cw(
         &self,
         name: &str,
         (cin, cout, k): (usize, usize, usize),
@@ -198,5 +206,33 @@ impl Named {
             pad,
             up: 1,
         }
+    }
+}
+
+impl At for Named {
+    fn at(&self, name: &str) -> usize {
+        Named::at(self, name)
+    }
+}
+
+/// A plan's tensors all at 0, each name asked for kept: to size a plan
+/// without its weights, and to check that it asks only for what is read.
+#[derive(Default)]
+pub(crate) struct Sizing {
+    asked: std::cell::RefCell<std::collections::BTreeSet<String>>,
+}
+
+impl Sizing {
+    /// The names asked for.
+    #[cfg(test)]
+    pub(crate) fn asked(&self) -> Vec<String> {
+        self.asked.borrow().iter().cloned().collect()
+    }
+}
+
+impl At for Sizing {
+    fn at(&self, name: &str) -> usize {
+        self.asked.borrow_mut().insert(name.to_owned());
+        0
     }
 }

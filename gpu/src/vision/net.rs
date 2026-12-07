@@ -73,6 +73,10 @@ struct Planned {
     bytes: u64,
 }
 
+/// The f32s of weights that go up at a time: what a network takes on the
+/// GPU once more while it is set up.
+pub(crate) const UPLOAD_PIECE: usize = 1 << 24;
+
 /// One network's part on the GPU.
 pub(crate) struct Net {
     gpu: Arc<Turned<Gpu>>,
@@ -96,9 +100,8 @@ impl Net {
             let mut upload = program.upload((base.len() * 4) as u64);
             let w = upload.storage(label, base.len() + tail, true)?;
             // In pieces: a large network's bytes are not held twice.
-            const PIECE: usize = 1 << 24;
-            for (i, piece) in base.chunks(PIECE).enumerate() {
-                upload.write(&w, (i * PIECE * 4) as u64, &bytes(piece))?;
+            for (i, piece) in base.chunks(UPLOAD_PIECE).enumerate() {
+                upload.write(&w, (i * UPLOAD_PIECE * 4) as u64, &bytes(piece))?;
             }
             upload.finish()?;
             Ok(w)

@@ -81,8 +81,6 @@ impl Packer {
 pub(crate) struct Named {
     pub(crate) packer: Packer,
     names: HashMap<String, usize>,
-    /// Every name at 0 ([`Named::stand_in`]).
-    any: bool,
 }
 
 impl Named {
@@ -105,20 +103,21 @@ impl Named {
         self.names.insert(name.to_owned(), at);
     }
 
-    /// A stand-in with every name at 0: to size a plan without its weights.
-    pub(crate) fn stand_in() -> Named {
-        Named {
-            any: true,
-            ..Named::default()
-        }
-    }
-
     /// Where `name` is.
     pub(crate) fn at(&self, name: &str) -> usize {
-        if self.any {
-            return 0;
-        }
         *self.names.get(name).unwrap_or_else(|| panic!("no {name}"))
+    }
+
+    /// Whether there is a tensor `name`.
+    #[cfg(test)]
+    pub(crate) fn has(&self, name: &str) -> bool {
+        self.names.contains_key(name)
+    }
+
+    /// `w` (`[out][in][k][k]`) packed as a convolution's weight under `name`.
+    pub(crate) fn put_conv(&mut self, name: &str, w: &[f32], outs: usize, ins: usize, k: usize) {
+        let at = self.packer.conv(w, outs, ins, k);
+        self.name(name, at);
     }
 
     /// The values packed, taken out (the names stay, to plan with).
