@@ -68,9 +68,10 @@ Work agreed on but not started, roughly in the order it was raised.
   linear colours if they do.
 - **Research mode: SHARP's cover.** It has no ring past the picture, so a
   scene is zoomed in up to `Maker::cover_most` (1.5) to keep the sway
-  inside it; the corner label says the zoom. See how often a scene falls
-  back to its picture, and whether a ring (the picture's edge repeated, as
-  Flash3D's input has) helps.
+  inside it; the corner label says the zoom. On 198 real scenes at
+  1920 × 1080 (2026-12-07) 167 fit within 1.5 (Flash3D's: all 198 within
+  1.25), 22 would need more than 3: try a ring (the picture's edge
+  repeated, as Flash3D's input has) or a wider SHARP input.
 - **Research mode: the principal point** of SHARP's camera is moved to the
   picture's middle by sliding each Gaussian's centre; its spread is not
   sheared with it (a fraction of a pixel near the edges). Shear the
@@ -78,6 +79,10 @@ Work agreed on but not started, roughly in the order it was raised.
 - **The scenes' depth model is never counted by the stages:** the Gaussians'
   pair is registered for `Stage::Scenes` after it and takes its slot, so
   the depth model's memory is neither planned nor let go by the plan.
+- **`the_stage_draws_the_same_frames` (`player/tests/fx_digest.rs`)** holds
+  only in debug builds: a release build rounds the frames' floats
+  otherwise and its digest differs (on main as well). Pin a digest that
+  both builds share, or compare with a tolerance.
 - **UniDepth's licence at download time:** it is CC BY-NC 4.0 and fetched
   in the background on every GPU machine; decide whether setup should ask
   first and show the licence.
