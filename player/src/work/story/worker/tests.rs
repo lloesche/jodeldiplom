@@ -63,8 +63,8 @@ struct Fakes {
     none: bool,
     no_encoder: bool,
     splats: bool,
-    /// SHARP's Gaussians made too.
-    sharp: bool,
+    /// The camera models whose Gaussians are made too.
+    cameras: &'static [Maker],
 }
 
 impl Fakes {
@@ -79,7 +79,7 @@ impl Fakes {
             none: false,
             no_encoder: false,
             splats: false,
-            sharp: false,
+            cameras: &[],
         }
     }
 
@@ -216,10 +216,14 @@ fn one_gaussian(hash: &str) -> scenes::splats::Splats {
     }
 }
 
-/// One Gaussian a picture as SHARP's too, each logged ("sharp splats").
-impl scenes::sharp::SharpNets for OneSplat<'_> {
-    fn sharp(&self, _: &Rgb, hash: &str) -> Result<scenes::splats::Splats, String> {
-        self.0.did("sharp splats".into());
+/// The fakes as a camera model's network.
+struct OneCamera<'a>(&'a Fakes, Maker);
+
+/// One Gaussian a picture as the camera model's too, each logged ("SHARP
+/// splats").
+impl scenes::camera::CameraNets for OneCamera<'_> {
+    fn gaussians(&self, _: &Rgb, hash: &str) -> Result<scenes::splats::Splats, String> {
+        self.0.did(format!("{} splats", self.1.label()));
         Ok(one_gaussian(hash))
     }
 }
@@ -284,18 +288,19 @@ impl Models for Fakes {
         self.splats
     }
 
-    fn makes_sharp(&self) -> bool {
-        self.sharp
+    fn makes(&self, maker: Maker) -> bool {
+        self.cameras.contains(&maker)
     }
 
-    fn sharp(
+    fn gaussians(
         &self,
+        maker: Maker,
         scenes: &Scenes,
         still: &dyn Fn() -> bool,
     ) -> Result<TakenApart<Duration>, String> {
         self.up()?;
-        self.did("sharp".into());
-        scenes::sharp::make_sharp(scenes, &OneSplat(self), still)
+        self.did(maker.label().into());
+        scenes::camera::make_gaussians(maker, scenes, &OneCamera(self, maker), still)
     }
 }
 
@@ -865,11 +870,11 @@ fn a_round_plans_no_more_songs_than_it_can_draw() {
     assert_eq!(plans(fakes.took()), 1);
 }
 
-/// SHARP's turn is part of the preparation: in each round,
-/// right after the scenes', for every song made in it, even where songs are
-/// left to plan; each song's made once.
+/// The camera models' turns are part of the preparation: in each round,
+/// right after the scenes', SHARP's then InfiniSplat's, for every song made
+/// in it, even where songs are left to plan; each song's made once.
 #[test]
-fn sharp_s_turn_comes_with_the_story() {
+fn the_camera_models_turns_come_with_the_story() {
     let pictures = pictures_of(&good());
     let songs = AHEAD.div_ceil(pictures * PROMPT_BYTES) + 1;
     let (_dir, places, paths, _) = setting("sharp-settled", songs);
@@ -880,7 +885,7 @@ fn sharp_s_turn_comes_with_the_story() {
         durable::write_atomic(path, &jodel_dsp::wav::pcm16(RATE, 1, &samples)).unwrap();
     }
     let fakes = Fakes {
-        sharp: true,
+        cameras: &[Maker::Sharp, Maker::InfiniSplat],
         ..Fakes::new()
     };
     let (out, rx) = outbox();
@@ -892,17 +897,39 @@ fn sharp_s_turn_comes_with_the_story() {
     let (_, next) = next_round(&wanted_all, with, &always, &mut tried);
     assert_eq!(next, Next::Round, "songs left to plan");
     let log = fakes.took();
-    assert_eq!(turns(&log, "sharp"), songs - 1, "while the queue fills");
-    assert_eq!(turns(&log, "sharp splats"), (songs - 1) * pictures);
+    for maker in [Maker::Sharp, Maker::InfiniSplat] {
+        let label = maker.label();
+        assert_eq!(turns(&log, label), songs - 1, "while the queue fills");
+        assert_eq!(
+            turns(&log, &format!("{label} splats")),
+            (songs - 1) * pictures
+        );
+    }
+    let last_sharp = log.iter().rposition(|e| e == "SHARP");
+    let first_infinisplat = log.iter().position(|e| e == "InfiniSplat");
+    assert!(
+        last_sharp < first_infinisplat,
+        "each model's turn whole: {log:?}"
+    );
     let made = |news: Vec<(PathBuf, String)>| news.iter().filter(|(_, n)| n == "story").count();
     assert_eq!(made(told(&rx)), songs - 1);
     let (_, next) = next_round(&wanted_all, with, &always, &mut tried);
     assert_eq!(next, Next::Wait);
     assert_eq!(made(told(&rx)), 1, "the made not told again");
-    assert_eq!(turns(&fakes.took(), "sharp"), 1, "the last song's");
+    let log = fakes.took();
+    assert_eq!(
+        (turns(&log, "SHARP"), turns(&log, "InfiniSplat")),
+        (1, 1),
+        "the last song's"
+    );
     let (_, next) = next_round(&wanted_all, with, &always, &mut tried);
     assert_eq!(next, Next::Wait);
-    assert_eq!(turns(&fakes.took(), "sharp"), 0, "made once");
+    let log = fakes.took();
+    assert_eq!(
+        (turns(&log, "SHARP"), turns(&log, "InfiniSplat")),
+        (0, 0),
+        "made once"
+    );
 }
 
 /// A song left without its story now (its encoder failing) is left out

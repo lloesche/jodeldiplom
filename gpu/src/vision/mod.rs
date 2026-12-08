@@ -1,7 +1,8 @@
 //! The pictures' vision network on the GPU (a karaoke story's scenes taken
 //! apart): Depth Anything 3 Small (its depth, [`GpuDepth`], `depth.rs`);
-//! for research, UniDepth and Flash3D ([`GpuUniDepth`], [`GpuFlash3d`]) and
-//! SHARP ([`GpuSharp`]: a picture as 3D Gaussians).
+//! UniDepth and Flash3D ([`GpuUniDepth`], [`GpuFlash3d`]), SHARP
+//! ([`GpuSharp`]) and InfiniSplat ([`GpuInfiniSplat`]), each a picture as 3D
+//! Gaussians (the last two share Depth Pro, `depth_pro`).
 //!
 //! It runs on one small set of kernels (`prelude.wgsl` and
 //! `../common.wgsl`, then `conv.wgsl`, `ops.wgsl`, `attention.wgsl`,
@@ -10,8 +11,9 @@
 //! with its stride as its size writes its pixels spread out), LayerNorm,
 //! attention as two batched matrix multiplies around a softmax, resizing
 //! as PyTorch's bilinear interpolate with the corners aligned does,
-//! strided copies, 2-D rotary positions, tables, GELU (with the error
-//! function, as PyTorch's) and ReLU, and statistics over whole images
+//! strided copies, 2-D rotary positions, tables, sampling at points,
+//! blends, GELU (with the error function, as PyTorch's), ReLU and the
+//! sigmoid, and statistics over whole images
 //! (GroupNorm's, the largest value). Images lie as views × rows × columns
 //! × channels; everything is f32, the weights as the checkpoint holds
 //! them.
@@ -24,7 +26,10 @@
 pub mod camera;
 pub mod check;
 mod depth;
+mod depth_pro;
 pub mod flash3d;
+pub mod gaussians;
+pub mod infinisplat;
 mod net;
 mod ops;
 pub mod prep;
@@ -41,9 +46,12 @@ use crate::engine::{Access, Kernels};
 
 pub use depth::{Depth, GpuDepth};
 pub use flash3d::GpuFlash3d;
-pub(crate) use ops::Plan;
-pub use sharp::{GpuSharp, SharpGaussians};
+pub use gaussians::CameraGaussians;
+pub use infinisplat::GpuInfiniSplat;
+pub use sharp::GpuSharp;
 pub use unidepth::GpuUniDepth;
+
+pub(crate) use ops::Plan;
 
 pub(crate) use crate::packer::{Named, Packer};
 
@@ -64,6 +72,8 @@ pub(crate) enum Kernel {
     Finish,
     GroupNorm,
     InverseDepth,
+    Gather,
+    Blend,
 }
 
 impl Kernels for Kernel {
@@ -82,6 +92,8 @@ impl Kernels for Kernel {
         Kernel::Finish,
         Kernel::GroupNorm,
         Kernel::InverseDepth,
+        Kernel::Gather,
+        Kernel::Blend,
     ];
     const PARAM_BYTES: u64 = 96;
     /// After the parameters: the second buffer read.
@@ -103,6 +115,8 @@ impl Kernels for Kernel {
             Kernel::Finish => "finish",
             Kernel::GroupNorm => "groupnorm",
             Kernel::InverseDepth => "inverse_depth",
+            Kernel::Gather => "gather",
+            Kernel::Blend => "blend",
         }
     }
 }

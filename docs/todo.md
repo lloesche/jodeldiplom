@@ -57,14 +57,26 @@ Work agreed on but not started, roughly in the order it was raised.
   vision tests on the M4 Max (the shared `fold256` reduction changed for
   every kernel set; a 1.2 GB binding, a 1.4 GB weight network in one
   binding, conv row tiles up to 36,864 workgroups along y).
+- **InfiniSplat on the Mac.** Run `gpu/tests/infinisplat.rs` with the
+  fixture and the checkpoint set (`JODEL_INFINISPLAT_FIXTURE`,
+  `JODEL_INFINISPLAT_MODEL`) and the vision tests on the M4 Max: the new
+  `gather` and `blend` kernels, the sigmoid flag of the convolution, the
+  rope table with prefix tokens, Depth Pro's head made in bands; then
+  `examples/scene_gaussians.rs` on a copied song for its time a scene.
+- **InfiniSplat's look.** On a real scene (2026-12-08) its sway shows a
+  faint copy of a near figure on the background just behind it, and the
+  figure moves more against the background than in SHARP's (the same
+  geometry as its authors' code makes: checked stage by stage). Likely
+  the points at a figure's edge, whose depth is between the two; compare
+  across songs and judge whether to drop or fade the Gaussians there.
 - **SHARP in 8 GB.** It takes 2.62 GB of weights and
   4.51 GB working (7.13 GB), tight on an 8 GB card. Pack its weights to
   8 bits on the user's machine (as Qwen3-ASR's are packed to 4), keep the
   full-precision run to measure what 8 bits cost; Flash3D and UniDepth
   stay as they are.
-- **SHARP's colours** are kept as sRGB bytes and blended
-  so, as Flash3D's are; SHARP blends in linear light. Compare on real
-  scenes whether its edges look darker than its own renderer's, and keep
+- **SHARP's and InfiniSplat's colours** are kept as sRGB bytes and
+  blended so, as Flash3D's are; both blend in linear light. Compare on real
+  scenes whether their edges look darker than their own renderers', and keep
   linear colours if they do.
 - **SHARP's cover.** It has no ring past the picture, so a
   scene is zoomed in up to `Maker::cover_most` (1.5) to keep the sway

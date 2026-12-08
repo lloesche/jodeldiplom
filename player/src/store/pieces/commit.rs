@@ -754,37 +754,40 @@ mod tests {
         assert!(bare.join("story.txt").is_file());
     }
 
-    /// SHARP's Gaussians (`.sharp`) beside Flash3D's (`.splats`): each set
-    /// swept by its own manifest, neither's files taken for the other's.
+    /// Every maker's Gaussians (`.splats`, `.sharp`, `.infinisplat`) side by
+    /// side: each set swept by its own manifest, none's files taken for
+    /// another's.
     #[test]
     fn each_maker_s_set_is_swept_by_its_own_manifest() {
-        use super::super::registry::{piece, SCENE_SHARP, SCENE_SPLATS};
-        let dir = jodel_testkit::TempDir::new("pieces-sweep-sharp");
+        use super::super::registry::piece;
+        use crate::work::scenes::splats::Maker;
+        let dir = jodel_testkit::TempDir::new("pieces-sweep-makers");
         let song = dir.to_path_buf();
         let scenes = song.join("scenes");
-        let names = ["00.splats", "00.sharp", "01.splats", "01.sharp"];
-        for name in names {
-            durable::write_atomic(&scenes.join(name), b"x").unwrap();
-        }
-        // Each set's manifest names its first picture's file alone.
-        for (id, name) in [(SCENE_SPLATS, "00.splats"), (SCENE_SHARP, "00.sharp")] {
-            let set = piece(id);
+        let name = |k: usize, m: Maker| format!("{k:02}.{}", m.extension());
+        for m in Maker::ALL {
+            for k in 0..2 {
+                durable::write_atomic(&scenes.join(name(k, m)), b"x").unwrap();
+            }
+            // Each set's manifest names its first picture's file alone.
+            let set = piece(m.piece());
             let named = OutputStamp {
-                name: format!("scenes/{name}"),
+                name: format!("scenes/{}", name(0, m)),
                 hash: Hash::of(b"x"),
                 bytes: 1,
             };
             let digests: Vec<_> = (set.inputs.iter())
                 .map(|_| Some(Digest::Xxh3(Hash::of(&[1]))))
                 .collect();
-            let m = Manifest::of(set, &digests, vec![named], None);
-            durable::write_atomic(&manifest_path(&song, id), m.to_text().as_bytes()).unwrap();
+            let manifest = Manifest::of(set, &digests, vec![named], None);
+            let path = manifest_path(&song, m.piece());
+            durable::write_atomic(&path, manifest.to_text().as_bytes()).unwrap();
         }
         // Each set's leftover goes; each set's named file stays.
-        assert_eq!(sweep(&song, &PIECES, Duration::ZERO), 2);
-        for gone in ["01.splats", "01.sharp"] {
-            assert!(!scenes.join(gone).exists(), "{gone}");
+        assert_eq!(sweep(&song, &PIECES, Duration::ZERO), Maker::ALL.len());
+        for m in Maker::ALL {
+            assert!(!scenes.join(name(1, m)).exists(), "{}", name(1, m));
+            assert!(scenes.join(name(0, m)).is_file(), "{}", name(0, m));
         }
-        assert!(scenes.join("00.splats").is_file() && scenes.join("00.sharp").is_file());
     }
 }

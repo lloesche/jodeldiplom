@@ -111,11 +111,14 @@ pub enum Stage {
     /// 7 GB), planned apart
     /// from the scenes' others.
     SceneSharp,
+    /// InfiniSplat making a song's scenes' Gaussians: a model of its own
+    /// too, after SHARP's.
+    SceneInfiniSplat,
 }
 
 impl Stage {
     /// Every stage.
-    pub const ALL: [Stage; 9] = [
+    pub const ALL: [Stage; 10] = [
         Stage::Stems,
         Stage::Beats,
         Stage::Hearing,
@@ -125,6 +128,7 @@ impl Stage {
         Stage::StoryDraw,
         Stage::Scenes,
         Stage::SceneSharp,
+        Stage::SceneInfiniSplat,
     ];
 
     /// Whether it is one of the story's (its language model, its image
@@ -141,6 +145,7 @@ impl Stage {
                 | Stage::StoryDraw
                 | Stage::Scenes
                 | Stage::SceneSharp
+                | Stage::SceneInfiniSplat
         )
     }
 }

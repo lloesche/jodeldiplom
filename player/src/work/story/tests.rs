@@ -5,6 +5,7 @@
 //! over from before manifests.
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use super::*;
@@ -308,28 +309,29 @@ fn a_story_stays_for_its_song_and_goes_for_another() {
     assert!(scenes.join("seeds.txt").is_file());
 }
 
-/// A story purged takes every maker's Gaussians with it, SHARP's beside
-/// Flash3D's, their files and their manifests together.
+/// A story purged takes every maker's Gaussians with it (SHARP's and
+/// InfiniSplat's beside Flash3D's), their files and their manifests
+/// together.
 #[test]
 fn a_purge_takes_every_maker_s_gaussians() {
     use crate::store::pieces::commit::manifest_path;
-    use crate::store::pieces::registry::{SCENE_SHARP, SCENE_SPLATS};
+    use crate::work::scenes::splats::Maker;
     let dir = jodel_testkit::TempDir::new("story-purge-makers");
     let scenes = dir.join(crate::store::song::SCENES);
-    let (sharp, flash) = (
-        scenes.join("scene-00-x.sharp"),
-        scenes.join("scene-00-x.splats"),
-    );
-    let manifests = [SCENE_SHARP, SCENE_SPLATS].map(|id| manifest_path(&dir, id));
-    for file in [&sharp, &flash].into_iter().chain(&manifests) {
+    let files: Vec<PathBuf> = (Maker::ALL.iter())
+        .flat_map(|m| {
+            let file = m.file(&scenes.join("scene-00-x.png"));
+            [file, manifest_path(&dir, m.piece())]
+        })
+        .collect();
+    for file in &files {
         durable::write_atomic(file, b"x").unwrap();
     }
     kept::purge(&dir).unwrap();
-    for gone in [&sharp, &flash].into_iter().chain(&manifests) {
+    for gone in &files {
         assert!(!gone.exists(), "{}", gone.display());
     }
 }
-
 /// Judging only reads: lyrics respelt are judged to be carried, another
 /// song's to be purged, and nothing is written or removed until it is
 /// applied; a plan kept before manifests left beside one goes once it is.

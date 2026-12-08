@@ -991,9 +991,11 @@ mod tests {
             "scenes/scenes.0123456789abcdef.txt",
             "scenes/scene-01.parts",
             "scenes/scene-01.splats",
-            // SHARP's: its files and manifest together.
+            // SHARP's and InfiniSplat's: their files and manifests together.
             "scenes/scene-01.sharp",
             "pieces/scene-sharp.txt",
+            "scenes/scene-01.infinisplat",
+            "pieces/scene-infinisplat.txt",
         ];
         let kept = [
             LYRIC_EDITS,

@@ -11,6 +11,7 @@ mod vision_fixture;
 use std::path::Path;
 use std::time::Instant;
 
+use jodel_gpu::vision::gaussians::{covariance, diagonal};
 use jodel_gpu::vision::prep::Rgb;
 use jodel_gpu::vision::sharp::stages::{self, COUNT, DELTAS, HALF, SIDE};
 use jodel_gpu::vision::sharp::{GpuSharp, Reading};
@@ -45,7 +46,7 @@ fn shapes(rotations: &[[f32; 4]], scales: &[[f32; 3]], unit: &[[f32; 3]]) -> Vec
         .zip(scales)
         .zip(unit)
         .flat_map(|((&q, &s), u)| {
-            let c = stages::covariance(q, s, [1.0; 3]);
+            let c = covariance(q, s, &diagonal([1.0; 3]));
             let by = f64::from(u[0]).powi(2).max(1e-30);
             [c[0][0], c[0][1], c[0][2], c[1][1], c[1][2], c[2][2]].map(|v| (v / by) as f32)
         })

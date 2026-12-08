@@ -1,4 +1,4 @@
-//! SHARP's encoder: two DINOv2-style ViT-L/16 at 384 × 384 (timm's, a
+//! Depth Pro's encoder: two DINOv2-style ViT-L/16 at 384 × 384 (timm's, a
 //! class token, learned positions, no registers) and the sliding pyramid
 //! around them.
 //!
@@ -18,34 +18,35 @@ use jodel_tensors::Tensors;
 
 use super::super::ops::{ConvW, Img, Plan};
 use super::super::{vit, At, Named};
-use super::{Input, SIDE};
+use super::{DepthPro, Input, SIDE};
 
 /// The ViTs' width, heads, blocks, input side, patch side, tokens a side
 /// and tokens (the class token first).
-pub(super) const C: usize = 1024;
+pub(crate) const C: usize = 1024;
 const HEADS: usize = 16;
 const LAYERS: usize = 24;
-pub(super) const PATCH: usize = 384;
+pub(crate) const PATCH: usize = 384;
 const PATCH_SIDE: usize = 16;
-pub(super) const GRID: usize = PATCH / PATCH_SIDE;
-pub(super) const TOKENS: usize = GRID * GRID + 1;
+pub(crate) const GRID: usize = PATCH / PATCH_SIDE;
+pub(crate) const TOKENS: usize = GRID * GRID + 1;
 /// The patches: 5 × 5 at full size, 3 × 3 at half, the quarter whole.
-pub(super) const VIEWS: usize = 25 + 9 + 1;
+pub(crate) const VIEWS: usize = 25 + 9 + 1;
 /// The blocks whose raw tokens (of the full-size patches) are kept.
 const LATENTS: [usize; 2] = [5, 11];
 
-/// The tensor names' prefixes.
-pub(super) const SPN: &str = "monodepth_model.monodepth_predictor.encoder.";
-pub(super) const PATCHES: &str = "monodepth_model.monodepth_predictor.encoder.patch_encoder.";
-pub(super) const IMAGE: &str = "monodepth_model.monodepth_predictor.encoder.image_encoder.";
+/// The tensor names' prefixes after Depth Pro's own: the encoder's, its
+/// patch encoder's and its image encoder's.
+const SPN: &str = "encoder.";
+const PATCHES: &str = "encoder.patch_encoder.";
+const IMAGE: &str = "encoder.image_encoder.";
 
 /// The encodings' widths and sides, finest first.
-pub(super) const DIMS: [usize; 5] = [256, 256, 512, 1024, 1024];
-pub(super) const SIDES: [usize; 5] = [768, 384, 192, 96, 48];
+pub(crate) const DIMS: [usize; 5] = [256, 256, 512, 1024, 1024];
+pub(crate) const SIDES: [usize; 5] = [768, 384, 192, 96, 48];
 
 /// A ViT's weights (`prefix`): its patches' embedding, its positions (the
 /// class token added to the first), its blocks and its last norm.
-pub(super) fn vit_weights(t: &dyn Tensors, w: &mut Named, prefix: &str) -> Result<(), String> {
+fn vit_weights(t: &dyn Tensors, w: &mut Named, prefix: &str) -> Result<(), String> {
     let n = |s: &str| format!("{prefix}{s}");
     let class = t.get(&n("cls_token"), &[1, 1, C])?;
     let mut positions = t.get(&n("pos_embed"), &[1, TOKENS, C])?;
@@ -63,7 +64,7 @@ pub(super) fn vit_weights(t: &dyn Tensors, w: &mut Named, prefix: &str) -> Resul
 
 /// A transposed convolution of stride and size 2 (`name.weight`,
 /// `[ins][outs][2][2]`; its bias if `bias`).
-pub(super) fn deconv_weights(
+pub(crate) fn deconv_weights(
     t: &dyn Tensors,
     w: &mut Named,
     name: &str,
@@ -80,7 +81,7 @@ pub(super) fn deconv_weights(
 }
 
 /// The transposed convolution `name` (stride and size 2).
-pub(super) fn deconv(w: &dyn At, name: &str, (ins, outs): (usize, usize), bias: bool) -> ConvW {
+pub(crate) fn deconv(w: &dyn At, name: &str, (ins, outs): (usize, usize), bias: bool) -> ConvW {
     ConvW {
         up: 2,
         ..w.cw(name, (ins, outs, 1), 1, 0, bias)
@@ -99,9 +100,9 @@ struct Upsample {
 impl Upsample {
     /// The five: the two latents, the full- and half-size patches, the
     /// quarter.
-    fn all() -> [Upsample; 5] {
+    fn all(dp: DepthPro) -> [Upsample; 5] {
         let u = |name: &str, mid, out, doublings| Upsample {
-            name: format!("{SPN}{name}"),
+            name: dp.name(&format!("{SPN}{name}")),
             mid,
             out,
             doublings,
@@ -142,20 +143,36 @@ impl Upsample {
     }
 }
 
+/// The image encoder's weights.
+pub(crate) fn read_image(t: &dyn Tensors, w: &mut Named, dp: DepthPro) -> Result<(), String> {
+    vit_weights(t, w, &dp.name(IMAGE))
+}
+
 /// The patch encoder's and the pyramid's weights.
-pub(super) fn read(t: &dyn Tensors, w: &mut Named) -> Result<(), String> {
-    vit_weights(t, w, PATCHES)?;
-    for u in Upsample::all() {
+pub(crate) fn read(t: &dyn Tensors, w: &mut Named, dp: DepthPro) -> Result<(), String> {
+    vit_weights(t, w, &dp.name(PATCHES))?;
+    for u in Upsample::all(dp) {
         u.read(t, w)?;
     }
-    deconv_weights(t, w, &format!("{SPN}upsample_lowres"), (C, C), true)?;
-    w.conv(t, &format!("{SPN}fuse_lowres"), (2 * C, C, 1), true)
+    deconv_weights(
+        t,
+        w,
+        &dp.name(&format!("{SPN}upsample_lowres")),
+        (C, C),
+        true,
+    )?;
+    w.conv(
+        t,
+        &dp.name(&format!("{SPN}fuse_lowres")),
+        (2 * C, C, 1),
+        true,
+    )
 }
 
 /// The ViT `prefix` over `pictures` (views of 384 × 384 × 3) in the
 /// buffers `b` (its tokens left normed in `b.x`); `keep` is called after
 /// each block with its index.
-pub(super) fn vit(
+fn vit(
     p: &mut Plan,
     w: &dyn At,
     prefix: &str,
@@ -201,14 +218,14 @@ pub(super) fn vit(
 
 /// The image encoder's plan (its own network): the quarter (384 × 384 × 3)
 /// in, its tokens (the class token first, normed) out.
-pub(super) fn image_plan(w: &dyn At) -> (Plan, super::super::net::Io) {
+pub(crate) fn image_plan(w: &dyn At, dp: DepthPro) -> (Plan, super::super::net::Io) {
     let mut p = Plan::new();
     let input = p.buffer(PATCH * PATCH * 3);
     let b = vit::Buffers::new(&mut p, TOKENS, C);
     vit(
         &mut p,
         w,
-        IMAGE,
+        &dp.name(IMAGE),
         Img::new(input, 1, PATCH, PATCH, 3),
         &b,
         |_, _| {},
@@ -258,14 +275,14 @@ fn merge(p: &mut Plan, x: usize, (first, steps, pad): (usize, usize, usize), out
 /// The buffers the encoder works in: the ViT's (`vit`), three for the
 /// steps of the pyramid's doublings and merges, and the encodings (all
 /// five in one buffer, finest first).
-pub(super) struct Work {
-    pub(super) vit: vit::Buffers,
-    pub(super) scratch: [usize; 2],
-    pub(super) encodings: usize,
+pub(crate) struct Work {
+    pub(crate) vit: vit::Buffers,
+    pub(crate) scratch: [usize; 2],
+    pub(crate) encodings: usize,
 }
 
 /// The encodings in their buffer, finest first.
-pub(super) fn encodings(buf: usize) -> [Img; 5] {
+pub(crate) fn encodings(buf: usize) -> [Img; 5] {
     let mut at = 0;
     std::array::from_fn(|i| {
         let img = Img {
@@ -278,14 +295,14 @@ pub(super) fn encodings(buf: usize) -> [Img; 5] {
 }
 
 /// The f32s of the five encodings.
-pub(super) fn encodings_len() -> usize {
+pub(crate) fn encodings_len() -> usize {
     (0..5).map(|i| SIDES[i] * SIDES[i] * DIMS[i]).sum()
 }
 
 /// The patch encoder and the pyramid on the input ([`Input`]'s layout in
 /// buffer `input`) into the encodings, in the buffers of `work`; the
 /// merged grids in buffers of their own.
-pub(super) fn plan(p: &mut Plan, w: &dyn At, input: usize, work: &Work) {
+pub(crate) fn plan(p: &mut Plan, w: &dyn At, dp: DepthPro, input: usize, work: &Work) {
     let b = work.vit;
     // The 35 patches side by side in the MLP's buffer (free until the
     // first block).
@@ -321,7 +338,7 @@ pub(super) fn plan(p: &mut Plan, w: &dyn At, input: usize, work: &Work) {
     let latents = [96, 96].map(|s| p.buffer(s * s * C));
     let grids = [96, 48].map(|s| p.buffer(s * s * C));
     let pictures = Img::new(batch, VIEWS, PATCH, PATCH, 3);
-    vit(p, w, PATCHES, pictures, &b, |p, l| {
+    vit(p, w, &dp.name(PATCHES), pictures, &b, |p, l| {
         if let Some(k) = LATENTS.iter().position(|&k| k == l) {
             merge(p, b.x, (0, 5, 3), Img::new(latents[k], 1, 96, 96, C));
         }
@@ -348,15 +365,21 @@ pub(super) fn plan(p: &mut Plan, w: &dyn At, input: usize, work: &Work) {
         quarter,
     ];
     let targets = [enc[0], enc[1], enc[2], enc[3], half(0)];
-    for ((u, x), out) in Upsample::all().iter().zip(sources).zip(targets) {
+    for ((u, x), out) in Upsample::all(dp).iter().zip(sources).zip(targets) {
         u.plan(p, w, x, work.scratch, out);
     }
     let lowres = Img {
         off: Input::TOKENS,
         ..Img::new(input, 1, GRID, GRID, C)
     };
-    let up = deconv(w, &format!("{SPN}upsample_lowres"), (C, C), true);
+    let up = deconv(w, &dp.name(&format!("{SPN}upsample_lowres")), (C, C), true);
     p.conv(lowres, &up, half(C), 0);
-    let fuse = w.cw(&format!("{SPN}fuse_lowres"), (2 * C, C, 1), 1, 0, true);
+    let fuse = w.cw(
+        &dp.name(&format!("{SPN}fuse_lowres")),
+        (2 * C, C, 1),
+        1,
+        0,
+        true,
+    );
     p.conv(Img::new(fused, 1, 48, 48, 2 * C), &fuse, enc[4], 0);
 }

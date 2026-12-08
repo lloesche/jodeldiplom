@@ -41,12 +41,10 @@ pub(super) fn stands_of(song: &StorySong, ask: &Ask) -> Result<Stands, StoryFact
     // Made once its parts are kept; its Gaussians owed alone made after,
     // where they are made now (nothing drawn or taken apart again for them).
     let splats = || ask.models.makes_splats() && scenes::owed(Maker::Flash3d, &scenes) == Ok(true);
-    // SHARP's Gaussians the same way, after Flash3D's.
-    let sharp = || ask.models.makes_sharp() && scenes::owed(Maker::Sharp, &scenes) == Ok(true);
     match scenes::taken_apart(&scenes, &places.scenes) {
         Ok(true) if splats() => Ok(Stands::Splats(scenes)),
-        Ok(true) if sharp() => Ok(Stands::Sharp(scenes)),
-        Ok(true) => Err(StoryFact::Made),
+        // The camera models' Gaussians the same way, after Flash3D's.
+        Ok(true) => super::cut::cameras_owed(ask, scenes, None).ok_or(StoryFact::Made),
         Ok(false) | Err(_) => Ok(Stands::Cut(scenes)),
     }
 }

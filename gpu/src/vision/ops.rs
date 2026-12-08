@@ -93,6 +93,8 @@ pub(crate) const RELU: u32 = 16;
 /// The padding reflects the edge (a padding of one only).
 pub(crate) const REFLECT: u32 = 32;
 pub(crate) const ELU: u32 = 64;
+/// The logistic function on the output.
+pub(crate) const SIGMOID: u32 = 128;
 
 /// What a statistic over an image gathers (`stats.wgsl`'s `GATHER_*`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,6 +154,11 @@ pub(crate) enum Grid {
     AfterClass,
     /// A class token first at (0, 0), every patch at (1, 1).
     Flat,
+    /// `prefix` tokens first, not turned, then a grid of `rows` rows of
+    /// patches, a head's halves paired value by value, the first 16 pairs
+    /// turned by the row (DINOv3's): the table holds the rows' angles,
+    /// then the columns'.
+    Prefixed { prefix: usize, rows: usize },
 }
 
 /// An attention's operands (see `attention.wgsl`).
@@ -635,11 +642,22 @@ impl Plan {
     pub(crate) fn rope(&mut self, qkv: Img, heads: usize, cols: usize, grid: Grid, table: usize) {
         assert_eq!(qkv.off, 0);
         let tokens = qkv.pixels();
-        let mode = match grid {
-            Grid::AfterClass => 0,
-            Grid::Flat => 1,
+        let (mode, prefix, rows) = match grid {
+            Grid::AfterClass => (0, 0, 0),
+            Grid::Flat => (1, 0, 0),
+            Grid::Prefixed { prefix, rows } => (2, prefix, rows),
         };
-        let p = params(&[tokens, heads, qkv.ld, cols, heads * 64, mode, table]);
+        let p = params(&[
+            tokens,
+            heads,
+            qkv.ld,
+            cols,
+            heads * 64,
+            mode,
+            table,
+            prefix,
+            rows,
+        ]);
         self.push(
             Kernel::Rope,
             SPARE,
@@ -648,6 +666,29 @@ impl Plan {
             p,
             spread(tokens * heads * 64),
         );
+    }
+
+    /// `out` (a row a point) = the map `x` (one view) sampled bilinearly
+    /// at the points (`n` of them: y, x in -1..1) in buffer `points` from
+    /// `at`, zeros past its edge (`ops.wgsl`'s `gather`).
+    pub(crate) fn gather(&mut self, x: Img, (points, at, n): (usize, usize, usize), out: Img) {
+        assert_eq!(x.views, 1);
+        assert_eq!((out.pixels(), out.c), (n, x.c));
+        let p = params(&[n, x.c, x.h, x.w, x.off, x.ld, at, out.off, out.ld]);
+        self.push(Kernel::Gather, x.buf, points, out.buf, p, spread(n * x.c));
+    }
+
+    /// `out` = `g`·`a` + (1 - `g`)·`b`, row by row (`ops.wgsl`'s `blend`):
+    /// `a` and `b` in one buffer, `g` and `out` with their channels side
+    /// by side.
+    pub(crate) fn blend(&mut self, (a, b): (Img, Img), g: Img, out: Img) {
+        let rows = a.pixels();
+        assert_eq!((a.buf, a.ld), (b.buf, b.ld), "a and b side by side");
+        assert!(b.off >= a.off);
+        assert_eq!((g.ld, out.ld), (g.c, out.c), "channels side by side");
+        assert!([b, g, out].iter().all(|i| (i.pixels(), i.c) == (rows, a.c)));
+        let p = params(&[rows, a.c, a.off, a.ld, g.off, b.off - a.off, out.off]);
+        self.push(Kernel::Blend, a.buf, g.buf, out.buf, p, spread(rows * a.c));
     }
 
     /// `count` values of the table at `table` into `buf` from `off`

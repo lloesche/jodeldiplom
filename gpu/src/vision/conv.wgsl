@@ -15,7 +15,8 @@
 // as its size).
 // Flags: 1 add the bias, 2 add to dst, 4 ReLU on the input, 8 GELU on the
 // output, 16 ReLU on the output, 32 the padding reflects the edge (row -1
-// reads row 1) instead of zeros, 64 ELU on the output.
+// reads row 1) instead of zeros, 64 ELU on the output, 128 the logistic
+// function on the output.
 // Tiles of 64 × 64 through k in steps of 16; each invocation keeps 4 rows ×
 // 4 columns in four vectors (`common.wgsl`'s tiles).
 
@@ -101,6 +102,9 @@ fn conv_store(r: u32, col: u32, value: f32) {
     }
     if ((p.f8 & 64u) != 0u) {
         v = select(v, exp_held(min(v, 0.0)) - 1.0, v < 0.0);
+    }
+    if ((p.f8 & 128u) != 0u) {
+        v = 1.0 / (1.0 + exp_held(-v));
     }
     dst[at] = v;
 }

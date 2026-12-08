@@ -1,4 +1,4 @@
-//! SHARP's Gaussians as kept: its camera brought to the picture's middle,
+//! A camera model's Gaussians as kept (SHARP's here): its camera brought to the picture's middle,
 //! its colours as sRGB bytes, those that cannot show left out; made once a
 //! picture beside Flash3D's, read back on their own grid.
 
@@ -16,8 +16,8 @@ use crate::work::scenes::{owed, picture_hash, SceneStore};
 /// SHARP's Gaussians of a 1536 × 1024 picture, its principal point off the
 /// middle: one in front, one too faint, one behind the camera, one not a
 /// number.
-fn made() -> SharpGaussians {
-    SharpGaussians {
+fn made() -> CameraGaussians {
+    CameraGaussians {
         width: 1536,
         height: 1024,
         fx: 1400.0,
@@ -39,7 +39,7 @@ fn made() -> SharpGaussians {
 
 #[test]
 fn sharp_s_gaussians_are_kept_seen_from_the_picture_s_middle() {
-    let s = from_sharp("abc".into(), &made());
+    let s = from_camera("abc".into(), &made());
     assert_eq!((s.count(), s.surface), (1, 1), "the one that shows");
     assert_eq!(s.grid, (1536, 1024));
     assert!((s.focal_x - 1400.0 / 1536.0).abs() < 1e-6);
@@ -68,8 +68,8 @@ struct Stand {
     calls: AtomicUsize,
 }
 
-impl SharpNets for Stand {
-    fn sharp(&self, _: &Rgb, hash: &str) -> Result<Splats, String> {
+impl CameraNets for Stand {
+    fn gaussians(&self, _: &Rgb, hash: &str) -> Result<Splats, String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let mut g = made();
         // As many as a picture's: past the sizes Flash3D's files hold.
@@ -87,7 +87,7 @@ impl SharpNets for Stand {
         g.scales = vec![[0.004; 3]; n];
         g.rotations = vec![[1.0, 0.0, 0.0, 0.0]; n];
         g.colours = vec![[1.0, 0.5, 0.0]; n];
-        Ok(from_sharp(hash.into(), &g))
+        Ok(from_camera(hash.into(), &g))
     }
 }
 
@@ -105,10 +105,10 @@ fn sharp_s_gaussians_are_made_once_beside_each_picture() {
     let nets = Stand::default();
     assert_eq!(owed(Maker::Sharp, &scenes), Ok(true));
     assert_eq!(
-        make_sharp(&scenes, &nets, &|| false),
+        make_gaussians(Maker::Sharp, &scenes, &nets, &|| false),
         Ok(TakenApart::GivenUp)
     );
-    let took = make_sharp(&scenes, &nets, &|| true).unwrap();
+    let took = make_gaussians(Maker::Sharp, &scenes, &nets, &|| true).unwrap();
     assert!(matches!(&took, TakenApart::All(t) if t.iter().all(Option::is_some)));
     assert_eq!(nets.calls.load(Ordering::SeqCst), 2);
     assert_eq!(owed(Maker::Sharp, &scenes), Ok(false));
@@ -121,14 +121,61 @@ fn sharp_s_gaussians_are_made_once_beside_each_picture() {
         assert_eq!(back.colours[0], [255, 188, 0]);
     }
     // Again: nothing made.
-    make_sharp(&scenes, &nets, &|| true).unwrap();
+    make_gaussians(Maker::Sharp, &scenes, &nets, &|| true).unwrap();
     assert_eq!(nets.calls.load(Ordering::SeqCst), 2);
     // A picture drawn again: its Gaussians anew, alone.
     crate::work::scenes::job::tests::picture(Some(100.0))
         .save(&paths[1])
         .unwrap();
     assert_eq!(owed(Maker::Sharp, &scenes), Ok(true));
-    let took = make_sharp(&scenes, &nets, &|| true).unwrap();
+    let took = make_gaussians(Maker::Sharp, &scenes, &nets, &|| true).unwrap();
     assert!(matches!(&took, TakenApart::All(t) if t[0].is_none() && t[1].is_some()));
     assert_eq!(nets.calls.load(Ordering::SeqCst), 3);
+}
+
+/// Every maker but Flash3D has its camera model, each its own file, ending,
+/// stage and checkpoint, InfiniSplat's after SHARP's.
+#[test]
+fn each_camera_model_is_its_maker_s_own() {
+    assert!(camera(Maker::Flash3d).is_none());
+    let makers: Vec<Maker> = CAMERAS.iter().map(|c| c.maker).collect();
+    assert_eq!(makers, [Maker::Sharp, Maker::InfiniSplat]);
+    for (i, a) in CAMERAS.iter().enumerate() {
+        assert_eq!(camera(a.maker).map(|c| c.file), Some(a.file));
+        assert_eq!(a.maker.extension(), a.extension);
+        assert_eq!(a.maker.version(), a.version);
+        assert_eq!(a.sha256.len(), 64);
+        assert!(a.url.starts_with("https://huggingface.co/") && a.bytes > 1 << 30);
+        for b in &CAMERAS[i + 1..] {
+            assert!(a.file != b.file && a.extension != b.extension && a.stage != b.stage);
+        }
+    }
+    assert_eq!(INFINISPLAT.file, "infinisplat-rgb.ckpt");
+    assert!(INFINISPLAT.licence.contains("PRL"));
+}
+
+/// InfiniSplat's Gaussians kept beside SHARP's, neither touching the
+/// other's: each owed and made on its own.
+#[test]
+fn infinisplat_s_gaussians_are_kept_beside_sharp_s() {
+    let dir = jodel_testkit::TempDir::new("scenes-infinisplat");
+    let song = dir.join("a song.wav");
+    durable::write_atomic(&song, b"a song").unwrap();
+    let store = SceneStore::new(crate::store::song::Songs::open(dir.join("songs")));
+    let paths = drawn(&store, &song);
+    let scenes = store.scenes_of(&song).unwrap();
+    let nets = Stand::default();
+    make_gaussians(Maker::InfiniSplat, &scenes, &nets, &|| true).unwrap();
+    assert_eq!(owed(Maker::InfiniSplat, &scenes), Ok(false));
+    assert_eq!(owed(Maker::Sharp, &scenes), Ok(true), "SHARP's still owed");
+    for path in &paths {
+        assert_eq!(
+            Maker::InfiniSplat.file(path),
+            path.with_extension("infinisplat")
+        );
+        assert!(!path.with_extension("sharp").exists());
+    }
+    make_gaussians(Maker::Sharp, &scenes, &nets, &|| true).unwrap();
+    assert_eq!(nets.calls.load(Ordering::SeqCst), 2 * paths.len());
+    assert_eq!(owed(Maker::InfiniSplat, &scenes), Ok(false));
 }

@@ -226,6 +226,7 @@ fn downstream_waits_for_a_stale_input() {
 fn each_input_rebuilds_what_reads_it() {
     let story = [
         "pictures",
+        "scene-infinisplat",
         "scene-layers",
         "scene-sharp",
         "scene-spans",
@@ -253,13 +254,14 @@ fn each_input_rebuilds_what_reads_it() {
     ];
     let drawn = [
         "pictures",
+        "scene-infinisplat",
         "scene-layers",
         "scene-sharp",
         "scene-spans",
         "scene-splats",
     ];
     let timed = ["edited-timing", "scene-spans", "shine", "word-timing"];
-    let cases: [(&str, &str, &[&str]); 19] = [
+    let cases: [(&str, &str, &[&str]); 20] = [
         // The edits by hand (their words, or only a word's times set by
         // hand): their timing and what reads it; never the story, the text
         // found's timing nor the pictures.
@@ -280,6 +282,7 @@ fn each_input_rebuilds_what_reads_it() {
             "seed-key/1",
             &[
                 "pictures",
+                "scene-infinisplat",
                 "scene-layers",
                 "scene-sharp",
                 "scene-spans",
@@ -296,6 +299,7 @@ fn each_input_rebuilds_what_reads_it() {
             "weights/1",
             &[
                 "pictures",
+                "scene-infinisplat",
                 "scene-layers",
                 "scene-sharp",
                 "scene-spans",
@@ -307,6 +311,7 @@ fn each_input_rebuilds_what_reads_it() {
             "weights/1",
             &[
                 "pictures",
+                "scene-infinisplat",
                 "scene-layers",
                 "scene-sharp",
                 "scene-spans",
@@ -317,6 +322,7 @@ fn each_input_rebuilds_what_reads_it() {
         ("model:unidepth", "weights/1", &["scene-splats"]),
         ("model:flash3d", "weights/1", &["scene-splats"]),
         ("model:sharp", "weights/1", &["scene-sharp"]),
+        ("model:infinisplat", "weights/1", &["scene-infinisplat"]),
         ("setting:karaoke-voice-db", "voice-db/1", &["loudness"]),
     ];
     for (from, view, rebuilt) in cases {
@@ -332,6 +338,7 @@ fn each_input_rebuilds_what_reads_it() {
             PICTURES,
             &[
                 "pictures",
+                "scene-infinisplat",
                 "scene-layers",
                 "scene-sharp",
                 "scene-spans",
@@ -341,6 +348,7 @@ fn each_input_rebuilds_what_reads_it() {
         (SCENE_LAYERS, &["scene-layers"][..]),
         (SCENE_SPLATS, &["scene-splats"][..]),
         (SCENE_SHARP, &["scene-sharp"][..]),
+        (SCENE_INFINISPLAT, &["scene-infinisplat"][..]),
         (LOUDNESS, &["loudness"][..]),
     ] {
         let mut sim = Sim::new();
@@ -353,6 +361,7 @@ fn each_input_rebuilds_what_reads_it() {
     sim.refetch(&[]);
     let words = [
         "pictures",
+        "scene-infinisplat",
         "scene-layers",
         "scene-sharp",
         "scene-spans",

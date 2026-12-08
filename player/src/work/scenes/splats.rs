@@ -17,9 +17,9 @@
 //! means need nothing more. They are made to be drawn at about their grid
 //! ([`Splats::grid`]): no gaps there.
 //!
-//! A picture's Gaussians are made by SHARP too ([`super::sharp`]), kept
-//! beside Flash3D's in a file of their own of the same layout ([`Maker`]);
-//! the backdrop shows either, chosen in turn.
+//! A picture's Gaussians are made by SHARP and InfiniSplat too
+//! ([`super::camera`]), each kept beside Flash3D's in a file of its own of
+//! the same layout ([`Maker`]); the backdrop shows any, chosen in turn.
 
 use std::path::{Path, PathBuf};
 
@@ -28,7 +28,7 @@ use jodel_gpu::vision::splat::{Shot, PAD, SIZE};
 use jodel_tensors::half::{f16_to_f32, f32_to_f16};
 
 use crate::store::cache;
-use crate::store::pieces::registry::{SCENE_SHARP, SCENE_SPLATS};
+use crate::store::pieces::registry::{SCENE_INFINISPLAT, SCENE_SHARP, SCENE_SPLATS};
 use crate::store::pieces::PieceId;
 
 /// What makes the Gaussians: when it changes, they are made again.
@@ -51,12 +51,15 @@ pub enum Maker {
     Flash3d,
     /// SHARP: `<picture>.sharp`.
     Sharp,
+    /// InfiniSplat: `<picture>.infinisplat`.
+    InfiniSplat,
 }
 
 impl Maker {
-    /// Every maker, SHARP's first (the reference the others are held to):
-    /// each one's Gaussians made, swept and purged always.
-    pub const ALL: [Maker; 2] = [Maker::Sharp, Maker::Flash3d];
+    /// Every maker, SHARP's first (the reference the others are held to),
+    /// InfiniSplat's last: each one's Gaussians made, swept and purged
+    /// always.
+    pub const ALL: [Maker; 3] = [Maker::Sharp, Maker::Flash3d, Maker::InfiniSplat];
 
     /// The next maker in [`Maker::ALL`] (none after the last).
     pub fn next(self) -> Option<Maker> {
@@ -66,10 +69,7 @@ impl Maker {
 
     /// The ending of its Gaussians' files.
     pub fn extension(self) -> &'static str {
-        match self {
-            Maker::Flash3d => "splats",
-            Maker::Sharp => super::sharp::EXTENSION,
-        }
+        super::camera::camera(self).map_or("splats", |c| c.extension)
     }
 
     /// Whether its Gaussians of the picture at `picture` of `hash` are
@@ -84,6 +84,7 @@ impl Maker {
         match self {
             Maker::Flash3d => SCENE_SPLATS,
             Maker::Sharp => SCENE_SHARP,
+            Maker::InfiniSplat => SCENE_INFINISPLAT,
         }
     }
 
@@ -92,16 +93,18 @@ impl Maker {
         match self {
             Maker::Flash3d => "Flash3D",
             Maker::Sharp => "SHARP",
+            Maker::InfiniSplat => "InfiniSplat",
         }
     }
 
     /// The most the backdrop zooms its Gaussians in to cover the frame
     /// (more: drawn as the picture). Flash3D's have a ring past the
-    /// picture's edge; SHARP's stop at it, so the sway needs more.
+    /// picture's edge; SHARP's and InfiniSplat's stop at it, so the sway
+    /// needs more.
     pub const fn cover_most(self) -> f32 {
         match self {
             Maker::Flash3d => 1.25,
-            Maker::Sharp => 1.5,
+            Maker::Sharp | Maker::InfiniSplat => 1.5,
         }
     }
 
@@ -112,10 +115,7 @@ impl Maker {
 
     /// What makes its Gaussians as this player makes them.
     pub fn version(self) -> &'static str {
-        match self {
-            Maker::Flash3d => VERSION,
-            Maker::Sharp => super::sharp::VERSION,
-        }
+        super::camera::camera(self).map_or(VERSION, |c| c.version)
     }
 
     /// Its Gaussians kept for the picture `picture` of `hash`, where made

@@ -3,66 +3,49 @@
 //!
 //! The network as its authors' code runs it (`predict_image`), at its one
 //! size: the picture resized to 1536 × 1536 (its aspect not kept) and
-//! seen with a focal length it is told. Depth Pro's encoder (`encoder.rs`:
-//! two ViT-L/16 over a sliding pyramid of the picture) and its decoder and
-//! head give two disparities a pixel; their inverse depths, scaled so the
-//! nearest is 1, and the picture are fused into a second decoder of the
-//! same encodings (`decoder.rs`), whose heads give each Gaussian's change
-//! from an initial one. The initial Gaussians (on the nearer surface of
-//! each 2 × 2 of pixels, sized by their depth, coloured by the picture),
-//! the activations and the move into the camera's frame are worked out on
-//! the CPU (`compose.rs`).
+//! seen with a focal length it is told. Depth Pro (`depth_pro`: its
+//! encoder of two ViT-L/16 over a sliding pyramid of the picture, its
+//! decoder and head) gives two disparities a pixel; their inverse depths,
+//! scaled so the nearest is 1, and the picture are fused into a second
+//! decoder of the same encodings (`decoder.rs`), whose heads give each
+//! Gaussian's change from an initial one. The initial Gaussians (on the
+//! nearer surface of each 2 × 2 of pixels, sized by their depth, coloured
+//! by the picture), the activations and the move into the camera's frame
+//! are worked out on the CPU (`compose.rs`).
 //!
-//! The image encoder's ViT is a network of its own on the device (one
-//! buffer would not hold both ViTs' weights), run first on the picture's
-//! quarter; its tokens go up with the picture into the rest.
+//! Depth Pro's image encoder is a network of its own on the device, run
+//! first on the picture's quarter; its tokens go up with the picture into
+//! the rest.
 
 mod compose;
 mod decoder;
-mod encoder;
 
 use jodel_tensors::{Tensors, TorchFile};
 
+use super::depth_pro::{self, encoder, DepthPro, Stage, SIDE};
+use super::gaussians::CameraGaussians;
 use super::net::{Io, Net, SizedNet, UPLOAD_PIECE};
 use super::ops::{Img, Plan, StatsScratch};
 use super::prep::Rgb;
-use super::{vit, At, Named, Packer, Shapes, Sizing};
+use super::{At, Named, Packer, Shapes, Sizing};
 use crate::engine::OnDevice;
 use crate::Footprint;
 
 use compose::{DELTAS, DEPTH_LIMITS, HALF};
-use decoder::{Dpt, GaussWork};
-use encoder::{C, GRID, TOKENS, VIEWS};
-use stages::{input, quarter, SIDE};
+use decoder::GaussWork;
+use encoder::C;
 
-/// Where the parts of the network's input lie: the picture normalised to
-/// -1..1 (1536 × 1536 × 3), its half and its quarter, the image encoder's
-/// tokens of the quarter (24 × 24 × 1024), the disparity factor.
-struct Input;
+/// Depth Pro as SHARP's checkpoint keeps it: two disparities a pixel.
+const DEPTH_PRO: DepthPro = DepthPro::new("monodepth_model.monodepth_predictor.", 2);
 
-impl Input {
-    const X0: usize = 0;
-    const X1: usize = SIDE * SIDE * 3;
-    const X2: usize = Input::X1 + SIDE * SIDE / 4 * 3;
-    const TOKENS: usize = Input::X2 + SIDE * SIDE / 16 * 3;
-    const FACTOR: usize = Input::TOKENS + GRID * GRID * C;
-    const LEN: usize = Input::FACTOR + 1;
-}
-
+/// Where the disparity factor lies in the network's input, after Depth
+/// Pro's ([`depth_pro::Input`]).
+const FACTOR: usize = depth_pro::Input::LEN;
 /// The input's f32s.
-const INPUT: usize = Input::LEN;
-/// The quarter's (the image encoder's input).
-const QUARTER: usize = SIDE * SIDE / 16 * 3;
+const INPUT: usize = FACTOR + 1;
 /// The output's: the two disparities at 1536 × 1536, then the changes at
 /// 768 × 768 ([`DELTAS`] a grid point).
 const OUTPUT: usize = SIDE * SIDE * 2 + HALF * HALF * DELTAS;
-
-/// `input` with the image encoder's `tokens` and the disparity factor (the
-/// focal length over the picture's width).
-fn complete(input: &mut [f32], tokens: &[f32], factor: f32) {
-    input[Input::TOKENS..Input::FACTOR].copy_from_slice(tokens);
-    input[Input::FACTOR] = factor;
-}
 
 /// What a run ([`GpuSharp::raw`]) gives back: all but
 /// [`Reading::Gaussians`] for checking a stage.
@@ -97,51 +80,27 @@ fn plan(w: &dyn At, reading: Reading) -> (Plan, Io) {
     assert_ne!(reading, Reading::ImageTokens, "the image encoder's own");
     let mut p = Plan::new();
     let input = p.buffer(INPUT);
-    // Three buffers as large as the depth decoder's finest level, and one
-    // twice that: the ViT's and every later step's.
-    let fine = HALF * HALF * 256;
-    let s = [p.buffer(fine), p.buffer(fine), p.buffer(fine)];
-    let big = p.buffer(SIDE * SIDE * 128);
-    let att = p.buffer(VIEWS * TOKENS * C);
-    let vit = vit::Buffers {
-        x: s[2],
-        xn: s[0],
-        qkv: s[1],
-        att,
-        up: big,
-        n: VIEWS * TOKENS,
-        c: C,
-        views: VIEWS,
+    let work = depth_pro::Work::new(&mut p, 1);
+    let output = p.buffer(OUTPUT);
+    let disparity = Img::new(output, 1, SIDE, SIDE, 2);
+    let last = match reading {
+        Reading::Patches => Stage::Patches,
+        Reading::Encodings => Stage::Encodings,
+        Reading::Decoder => Stage::Decoder,
+        _ => Stage::InverseDepth,
     };
-    let encodings = p.buffer(encoder::encodings_len());
-    let work = encoder::Work {
-        vit,
-        scratch: [s[0], s[1]],
-        encodings,
-    };
-    encoder::plan(&mut p, w, input, &work);
+    let at = (input, &work);
+    let (made, count) = depth_pro::plan(&mut p, w, DEPTH_PRO, at, last, disparity);
     let read = |output: usize, count: usize| Io {
         input,
         output,
         count,
     };
-    if reading == Reading::Patches {
-        return (p, read(vit.x, VIEWS * TOKENS * C));
+    if last != Stage::InverseDepth {
+        return (p, read(made, count));
     }
-    if reading == Reading::Encodings {
-        return (p, read(encodings, encoder::encodings_len()));
-    }
-
-    let enc = encoder::encodings(encodings);
-    let depth = Dpt::depth().plan(&mut p, w, &enc, s);
-    if reading == Reading::Decoder {
-        return (p, read(depth.buf, depth.pixels() * depth.c));
-    }
-
-    let output = p.buffer(OUTPUT);
-    let disparity = Img::new(output, 1, SIDE, SIDE, 2);
-    let spare = *s.iter().find(|&&b| b != depth.buf).expect("a spare buffer");
-    decoder::head(&mut p, w, depth, (spare, big), disparity);
+    let (s, big) = (work.s, work.big);
+    let enc = encoder::encodings(work.encodings);
     // The largest disparity (the nearest depth) and the disparity factor
     // beside it, then the Gaussian model's input: the picture and the two
     // inverse depths.
@@ -153,7 +112,7 @@ fn plan(w: &dyn At, reading: Reading) -> (Plan, Io) {
     p.largest(disparity, nearest, 0);
     p.copy(
         [1, 1, 1, 1],
-        (input, Input::FACTOR, [0, 0, 0]),
+        (input, FACTOR, [0, 0, 0]),
         (nearest.stats, 1, [0, 0, 0]),
         false,
     );
@@ -193,58 +152,16 @@ fn plan(w: &dyn At, reading: Reading) -> (Plan, Io) {
 
 /// The image encoder's weights.
 fn read_image(t: &dyn Tensors, mut w: Named) -> Result<Named, String> {
-    encoder::vit_weights(t, &mut w, encoder::IMAGE)?;
+    encoder::read_image(t, &mut w, DEPTH_PRO)?;
     Ok(w)
 }
 
 /// The rest's weights.
 fn read_rest(t: &dyn Tensors, mut w: Named) -> Result<Named, String> {
-    encoder::read(t, &mut w)?;
+    encoder::read(t, &mut w, DEPTH_PRO)?;
+    depth_pro::decoder::read(t, &mut w, DEPTH_PRO)?;
     decoder::read(t, &mut w)?;
     Ok(w)
-}
-
-/// Gaussians in a picture's camera, as [`GpuSharp::gaussians`] gives them:
-/// two layers over a 768 × 768 grid, layer-major, each layer's in rows top
-/// to bottom.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SharpGaussians {
-    /// The picture's width the camera is for (pixels).
-    pub width: usize,
-    /// The picture's height the camera is for (pixels).
-    pub height: usize,
-    /// The camera's horizontal focal length (pixels of that picture).
-    pub fx: f32,
-    /// The camera's vertical focal length (pixels; SHARP's pixels are
-    /// square, so `fx`).
-    pub fy: f32,
-    /// The principal point's x (pixels from the left edge: the middle).
-    pub cx: f32,
-    /// The principal point's y (pixels from the top edge: the middle).
-    pub cy: f32,
-    /// Centres in the camera's frame (x right, y down, z forward), in
-    /// SHARP's units (about metres).
-    pub means: Vec<[f32; 3]>,
-    /// 0..1.
-    pub opacity: Vec<f32>,
-    /// Standard deviations along the Gaussian's axes, largest first.
-    pub scales: Vec<[f32; 3]>,
-    /// Unit quaternions (w, x, y, z), w not negative.
-    pub rotations: Vec<[f32; 4]>,
-    /// Linear light, 0..1.
-    pub colours: Vec<[f32; 3]>,
-}
-
-impl SharpGaussians {
-    /// Their camera, as the rest of the vision code takes one.
-    pub fn camera(&self) -> super::camera::Camera {
-        super::camera::Camera {
-            fx: self.fx,
-            fy: self.fy,
-            cx: self.cx,
-            cy: self.cy,
-        }
-    }
 }
 
 /// SHARP on the GPU.
@@ -264,7 +181,7 @@ impl GpuSharp {
         let weights = read_image(&shapes, Named::counting())?.packer.len()
             + read_rest(&shapes, Named::counting())?.packer.len();
         let sizing = Sizing::default();
-        let (image, image_io) = encoder::image_plan(&sizing);
+        let (image, image_io) = encoder::image_plan(&sizing, DEPTH_PRO);
         let (rest, rest_io) = plan(&sizing, Reading::Gaussians);
         let planned: usize = image.sizes.iter().sum::<usize>()
             + rest.sizes.iter().sum::<usize>()
@@ -325,21 +242,22 @@ impl GpuSharp {
         if !(factor.is_finite() && factor > 0.0) {
             return Err(format!("a disparity factor of {factor}"));
         }
-        let mut input = input(picture);
-        let planned = |_: &mut Packer| encoder::image_plan(&self.image.0);
-        let mut tokens = self.image.1.run((), planned, quarter(&input))?;
+        let mut input = depth_pro::input(picture, INPUT - FACTOR);
+        let planned = |_: &mut Packer| encoder::image_plan(&self.image.0, DEPTH_PRO);
+        let mut tokens = self.image.1.run((), planned, depth_pro::quarter(&input))?;
         tokens.drain(..C);
         if let Reading::ImageTokens = reading {
             return Ok(tokens);
         }
-        complete(&mut input, &tokens, factor);
+        depth_pro::complete(&mut input, &tokens);
+        input[FACTOR] = factor;
         let planned = |_: &mut Packer| plan(&self.rest.0, reading);
         self.rest.1.run(reading, planned, &input)
     }
 
     /// The Gaussians of `image` (any size; resized as SHARP does), seen
     /// with a horizontal field of view of `fov_degrees`.
-    pub fn gaussians(&self, image: &Rgb, fov_degrees: f32) -> Result<SharpGaussians, String> {
+    pub fn gaussians(&self, image: &Rgb, fov_degrees: f32) -> Result<CameraGaussians, String> {
         if image.width == 0 || image.height == 0 {
             return Err(format!("a picture of {} × {}", image.width, image.height));
         }
@@ -370,33 +288,16 @@ impl OnDevice for GpuSharp {
 /// use.
 #[doc(hidden)]
 pub mod stages {
-    use super::{compose, Input, INPUT, QUARTER};
+    use super::{FACTOR, INPUT};
 
-    pub use super::compose::{
-        covariance, initial, ndc, resized, Initial, Ndc, COUNT, DELTAS, HALF,
-    };
-
-    /// The network's input side.
-    pub const SIDE: usize = 1536;
+    pub use super::super::depth_pro::{quarter, SIDE};
+    pub use super::compose::{initial, ndc, resized, Initial, Ndc, COUNT, DELTAS, HALF};
 
     /// The network's input for `picture` (1536 × 1536 × 3 in 0..1, as
-    /// [`resized`] makes it): normalised, halved and quartered; the image
-    /// encoder's tokens and the disparity factor left at 0.
+    /// [`resized`] makes it): Depth Pro's, the disparity factor after it
+    /// left at 0.
     pub fn input(picture: &[f32]) -> Vec<f32> {
-        assert_eq!(picture.len(), SIDE * SIDE * 3);
-        let mut out = Vec::with_capacity(INPUT);
-        out.extend(picture.iter().map(|v| 2.0 * v - 1.0));
-        let half = compose::shrunk(&out[..Input::X1], SIDE, 2);
-        let quarter = compose::shrunk(&out[..Input::X1], SIDE, 4);
-        out.extend(half);
-        out.extend(quarter);
-        out.resize(INPUT, 0.0);
-        out
-    }
-
-    /// The quarter of an [`input`] (the image encoder's input).
-    pub fn quarter(input: &[f32]) -> &[f32] {
-        &input[Input::X2..Input::X2 + QUARTER]
+        super::depth_pro::input(picture, INPUT - FACTOR)
     }
 }
 
@@ -415,7 +316,7 @@ mod tests {
 
     #[test]
     fn the_plans_fit_the_gpus_numbers() {
-        let mut plans = vec![encoder::image_plan(&Sizing::default())];
+        let mut plans = vec![encoder::image_plan(&Sizing::default(), DEPTH_PRO)];
         plans.extend(READINGS.map(|r| plan(&Sizing::default(), r)));
         for (p, io) in plans {
             assert!(p.sizes.iter().all(|&s| s * 4 < 1 << 31), "{:?}", p.sizes);
@@ -432,7 +333,7 @@ mod tests {
         let image = read_image(&crate::vision::tests::Ones, Named::counting()).unwrap();
         let rest = read_rest(&crate::vision::tests::Ones, Named::counting()).unwrap();
         let sizing = Sizing::default();
-        encoder::image_plan(&sizing);
+        encoder::image_plan(&sizing, DEPTH_PRO);
         let asked = sizing.asked();
         let missing: Vec<&String> = asked.iter().filter(|n| !image.has(n)).collect();
         assert!(missing.is_empty(), "{missing:?}");
@@ -444,16 +345,5 @@ mod tests {
         assert!(asked.len() > 400, "{}", asked.len());
         let missing: Vec<&String> = asked.iter().filter(|n| !rest.has(n)).collect();
         assert!(missing.is_empty(), "{missing:?}");
-    }
-
-    #[test]
-    fn the_input_is_normalised_and_shrunk() {
-        let picture = vec![0.75f32; SIDE * SIDE * 3];
-        let x = input(&picture);
-        assert_eq!(x.len(), INPUT);
-        assert_eq!(x[0], 0.5);
-        assert_eq!(quarter(&x).len(), QUARTER);
-        assert!(quarter(&x).iter().all(|&v| v == 0.5));
-        assert_eq!(x[INPUT - 1], 0.0);
     }
 }

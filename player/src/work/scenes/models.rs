@@ -20,7 +20,7 @@ use jodel_tensors::{SafeTensors, TorchFile};
 
 use image::RgbImage;
 
-use super::splats::{from_gaussians, Splats, FOV_DEGREES};
+use super::splats::{from_gaussians, Maker, Splats, FOV_DEGREES};
 use super::{Face, FaceNet, SceneNets, SplatNets};
 use crate::setup::Unreadable;
 use crate::work::stages::{self, Stage};
@@ -66,8 +66,9 @@ pub struct SceneModels {
     /// The Gaussians' models', as setup got them; none: never
     /// made.
     pub splats: Option<SplatModels>,
-    /// SHARP's: where it is or goes once got; none: never made.
-    pub sharp: Option<PathBuf>,
+    /// The camera models' ([`super::camera::CAMERAS`]), each where it is or
+    /// goes once got; one not here: never made.
+    pub cameras: Vec<(Maker, PathBuf)>,
 }
 
 /// The Gaussians' models' weights.

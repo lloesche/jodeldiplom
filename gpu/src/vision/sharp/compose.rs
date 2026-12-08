@@ -4,8 +4,10 @@
 //! those and the network's changes, and the Gaussians moved from the
 //! network's normalised frame into the camera's.
 
-use jodel_tensors::kernels::{par_chunks, threads};
-
+use super::super::gaussians::{
+    carried, diagonal, inverse_sigmoid, inverse_softplus, linear, sigmoid, softplus,
+    CameraGaussians,
+};
 use super::super::ops::DepthLimits;
 use super::super::prep::Rgb;
 use super::SIDE;
@@ -57,31 +59,6 @@ pub fn resized(image: &Rgb) -> Vec<f32> {
                 let top = w0 * at(y0, x0, c) + w1 * at(y0, x1, c);
                 let bottom = w0 * at(y1, x0, c) + w1 * at(y1, x1, c);
                 out.push(h0 * top + h1 * bottom);
-            }
-        }
-    }
-    out
-}
-
-/// `x` (`side × side` of three channels) shrunk by `k` (2 or 4) as
-/// PyTorch's bilinear interpolate with that scale and the corners not
-/// aligned: each output the mean of the two middle inputs of its `k × k`
-/// along each axis.
-pub(super) fn shrunk(x: &[f32], side: usize, k: usize) -> Vec<f32> {
-    assert!(k == 2 || k == 4, "shrunk by 2 or 4, not {k}");
-    let o = side / k;
-    let first = k / 2 - 1;
-    let half = 0.5f32;
-    let mut out = Vec::with_capacity(o * o * 3);
-    for y in 0..o {
-        for xx in 0..o {
-            for c in 0..3 {
-                let at = |dy: usize, dx: usize| {
-                    x[((k * y + first + dy) * side + k * xx + first + dx) * 3 + c]
-                };
-                let top = half * at(0, 0) + half * at(0, 1);
-                let bottom = half * at(1, 0) + half * at(1, 1);
-                out.push(half * top + half * bottom);
             }
         }
     }
@@ -167,39 +144,6 @@ pub struct Ndc {
     pub opacity: Vec<f32>,
 }
 
-fn sigmoid(x: f32) -> f32 {
-    1.0 / (1.0 + (-x).exp())
-}
-
-fn inverse_sigmoid(x: f32) -> f32 {
-    (x / (1.0 - x)).ln()
-}
-
-/// PyTorch's softplus (linear past 20).
-fn softplus(x: f32) -> f32 {
-    if x > 20.0 {
-        x
-    } else {
-        x.exp().ln_1p()
-    }
-}
-
-/// SHARP's inverse softplus, `x + ln(-expm1(-x))` (its argument at least
-/// 1e-6).
-fn inverse_softplus(x: f32) -> f32 {
-    let x = x.max(1e-6);
-    x + (-(-x).exp_m1()).ln()
-}
-
-/// sRGB to linear light, as SHARP's renderer takes colours.
-fn linear(v: f32) -> f32 {
-    if v <= 0.04045 {
-        v / 12.92
-    } else {
-        ((v + 0.055) / 1.055).powf(2.4)
-    }
-}
-
 /// The Gaussians composed from `initial` and the network's changes
 /// (`deltas`, [`DELTAS`] a grid point).
 pub fn ndc(initial: &Initial, deltas: &[f32]) -> Ndc {
@@ -248,143 +192,6 @@ pub fn ndc(initial: &Initial, deltas: &[f32]) -> Ndc {
     g
 }
 
-/// The eigenvalues of the symmetric `a`, largest first, and its unit
-/// eigenvectors (the columns), by Jacobi's rotations.
-fn eigen(mut a: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
-    let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-    for _ in 0..32 {
-        let off = a[0][1] * a[0][1] + a[0][2] * a[0][2] + a[1][2] * a[1][2];
-        let diagonal = a[0][0] * a[0][0] + a[1][1] * a[1][1] + a[2][2] * a[2][2];
-        if off <= 1e-32 * diagonal {
-            break;
-        }
-        for (p, q) in [(0, 1), (0, 2), (1, 2)] {
-            if a[p][q] == 0.0 {
-                continue;
-            }
-            let theta = (a[q][q] - a[p][p]) / (2.0 * a[p][q]);
-            let t = theta.signum() / (theta.abs() + (theta * theta + 1.0).sqrt());
-            let c = 1.0 / (t * t + 1.0).sqrt();
-            let s = t * c;
-            for row in &mut a {
-                let (kp, kq) = (row[p], row[q]);
-                row[p] = c * kp - s * kq;
-                row[q] = s * kp + c * kq;
-            }
-            for k in 0..3 {
-                let (pk, qk) = (a[p][k], a[q][k]);
-                a[p][k] = c * pk - s * qk;
-                a[q][k] = s * pk + c * qk;
-            }
-            for row in &mut v {
-                let (kp, kq) = (row[p], row[q]);
-                row[p] = c * kp - s * kq;
-                row[q] = s * kp + c * kq;
-            }
-        }
-    }
-    let mut order = [0, 1, 2];
-    order.sort_by(|&i, &j| a[j][j].total_cmp(&a[i][i]));
-    let values = order.map(|i| a[i][i]);
-    let vectors = std::array::from_fn(|r| order.map(|i| v[r][i]));
-    (values, vectors)
-}
-
-/// The rotation matrix's quaternion (w, x, y, z), w not negative.
-fn quaternion(r: &[[f64; 3]; 3]) -> [f64; 4] {
-    let trace = r[0][0] + r[1][1] + r[2][2];
-    let q = if trace > 0.0 {
-        let s = (trace + 1.0).sqrt() * 2.0;
-        [
-            s / 4.0,
-            (r[2][1] - r[1][2]) / s,
-            (r[0][2] - r[2][0]) / s,
-            (r[1][0] - r[0][1]) / s,
-        ]
-    } else if r[0][0] > r[1][1] && r[0][0] > r[2][2] {
-        let s = (1.0 + r[0][0] - r[1][1] - r[2][2]).sqrt() * 2.0;
-        [
-            (r[2][1] - r[1][2]) / s,
-            s / 4.0,
-            (r[0][1] + r[1][0]) / s,
-            (r[0][2] + r[2][0]) / s,
-        ]
-    } else if r[1][1] > r[2][2] {
-        let s = (1.0 + r[1][1] - r[0][0] - r[2][2]).sqrt() * 2.0;
-        [
-            (r[0][2] - r[2][0]) / s,
-            (r[0][1] + r[1][0]) / s,
-            s / 4.0,
-            (r[1][2] + r[2][1]) / s,
-        ]
-    } else {
-        let s = (1.0 + r[2][2] - r[0][0] - r[1][1]).sqrt() * 2.0;
-        [
-            (r[1][0] - r[0][1]) / s,
-            (r[0][2] + r[2][0]) / s,
-            (r[1][2] + r[2][1]) / s,
-            s / 4.0,
-        ]
-    };
-    let n = q.iter().map(|v| v * v).sum::<f64>().sqrt().max(1e-300);
-    let sign = if q[0] < 0.0 { -1.0 } else { 1.0 };
-    q.map(|v| sign * v / n)
-}
-
-/// The rotation of the quaternion `q` (w, x, y, z; normalised first).
-pub fn rotation(q: [f32; 4]) -> [[f64; 3]; 3] {
-    let n = q.iter().map(|&v| f64::from(v).powi(2)).sum::<f64>().sqrt();
-    let [w, x, y, z] = q.map(|v| f64::from(v) / n.max(1e-300));
-    [
-        [
-            1.0 - 2.0 * (y * y + z * z),
-            2.0 * (x * y - w * z),
-            2.0 * (x * z + w * y),
-        ],
-        [
-            2.0 * (x * y + w * z),
-            1.0 - 2.0 * (x * x + z * z),
-            2.0 * (y * z - w * x),
-        ],
-        [
-            2.0 * (x * z - w * y),
-            2.0 * (y * z + w * x),
-            1.0 - 2.0 * (x * x + y * y),
-        ],
-    ]
-}
-
-/// The covariance of a Gaussian of rotation `q` and standard deviations
-/// `s`, its axes then scaled by `axes` (a diagonal transform).
-pub fn covariance(q: [f32; 4], s: [f32; 3], axes: [f64; 3]) -> [[f64; 3]; 3] {
-    let r = rotation(q);
-    let s2 = s.map(|v| f64::from(v) * f64::from(v));
-    std::array::from_fn(|i| {
-        std::array::from_fn(|j| {
-            axes[i] * axes[j] * (0..3).map(|k| r[i][k] * s2[k] * r[j][k]).sum::<f64>()
-        })
-    })
-}
-
-/// A Gaussian of covariance `cov` as a rotation (w, x, y, z) and standard
-/// deviations along its axes (largest first).
-fn decompose(cov: [[f64; 3]; 3]) -> ([f32; 4], [f32; 3]) {
-    let (values, mut v) = eigen(cov);
-    let det = v[0][0] * (v[1][1] * v[2][2] - v[1][2] * v[2][1])
-        - v[0][1] * (v[1][0] * v[2][2] - v[1][2] * v[2][0])
-        + v[0][2] * (v[1][0] * v[2][1] - v[1][1] * v[2][0]);
-    if det < 0.0 {
-        for row in &mut v {
-            row[2] = -row[2];
-        }
-    }
-    let q = quaternion(&v);
-    (
-        q.map(|x| x as f32),
-        values.map(|x| x.max(0.0).sqrt() as f32),
-    )
-}
-
 /// The axes' scales of the move from the network's frame into the
 /// camera's for a `width × height` picture of focal length `focal`
 /// (pixels): x and y in normalised device coordinates times the depth back
@@ -403,23 +210,15 @@ pub fn axes((width, height): (usize, usize), focal: f64) -> [f64; 3] {
 /// focal length `focal`: the means scaled, each covariance scaled and
 /// taken apart again into a rotation and sizes (on the threads a network
 /// beside playback takes).
-pub fn unproject(g: Ndc, (width, height): (usize, usize), focal: f64) -> super::SharpGaussians {
-    const CHUNK: usize = 16 * 1024;
+pub fn unproject(g: Ndc, (width, height): (usize, usize), focal: f64) -> CameraGaussians {
     let axes = axes((width, height), focal);
-    let mut taken = vec![([0.0f32; 4], [0.0f32; 3]); g.means.len()];
-    par_chunks(&mut taken, CHUNK, threads(), |c, piece| {
-        for (k, out) in piece.iter_mut().enumerate() {
-            let i = c * CHUNK + k;
-            *out = decompose(covariance(g.quaternions[i], g.scales[i], axes));
-        }
-    });
-    let (rotations, scales) = taken.into_iter().unzip();
+    let (rotations, scales) = carried(&g.quaternions, &g.scales, &diagonal(axes));
     let means = g
         .means
         .iter()
         .map(|m| [m[0] * axes[0] as f32, m[1] * axes[1] as f32, m[2]])
         .collect();
-    super::SharpGaussians {
+    CameraGaussians {
         width,
         height,
         fx: focal as f32,
@@ -437,36 +236,6 @@ pub fn unproject(g: Ndc, (width, height): (usize, usize), focal: f64) -> super::
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_covariance_taken_apart_is_put_back_together() {
-        let q = [0.9f32, 0.2, -0.3, 0.25];
-        let s = [0.02f32, 0.5, 0.1];
-        let axes = [0.7, 1.3, 1.0];
-        let cov = covariance(q, s, axes);
-        let (r, sizes) = decompose(cov);
-        assert!(sizes[0] >= sizes[1] && sizes[1] >= sizes[2]);
-        let back = covariance(r, sizes, [1.0; 3]);
-        for i in 0..3 {
-            for j in 0..3 {
-                assert!((back[i][j] - cov[i][j]).abs() < 1e-6, "{back:?} {cov:?}");
-            }
-        }
-        let n: f32 = r.iter().map(|v| v * v).sum();
-        assert!((n - 1.0).abs() < 1e-6 && r[0] >= 0.0);
-    }
-
-    #[test]
-    fn halving_averages_and_quartering_takes_the_middle_two() {
-        let side = 8;
-        let x: Vec<f32> = (0..side * side * 3).map(|i| (i / 3) as f32).collect();
-        let half = shrunk(&x, side, 2);
-        // Pixel (0, 0): the mean of 0, 1, 8, 9.
-        assert_eq!(half[0], 4.5);
-        let quarter = shrunk(&x, side, 4);
-        // Pixel (0, 1): rows 1, 2 and columns 5, 6.
-        assert_eq!(quarter[3], (13.0 + 14.0 + 21.0 + 22.0) / 4.0);
-    }
 
     #[test]
     fn a_resized_picture_keeps_its_corners() {

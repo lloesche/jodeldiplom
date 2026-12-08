@@ -69,21 +69,31 @@ window also takes `--save-frame FILE.png`.
 ### The 3D scene makers
 
 Every story scene's Gaussians are made by more than one model, so the
-backdrop can show each to compare them: Flash3D's (with UniDepth v1's
-depth), the player's first, and Apple's SHARP:
+backdrop can show each to compare them: Apple's SHARP (the reference
+the others are held to), Flash3D (with UniDepth v1's depth) and
+InfiniSplat. SHARP and InfiniSplat each make a whole scene of Gaussians
+in the picture's camera (`work/scenes/camera.rs`):
 
-- setup gets SHARP (`sharp.pt`, about 2.8 GB, into the models
-  folder, before the player starts, where there is a GPU). Its licence,
-  the Apple ML Research Model licence, allows research use only; it is
-  got from Apple's repository at a fixed revision and checked against its
-  SHA-256, never bundled.
-- each scene picture of a story also gets SHARP's Gaussians beside it
-  (`<picture>.sharp`, the same layout as Flash3D's `.splats`, its
-  grid and camera in it), made after Flash3D's in a model turn of their
-  own (some 7 GB on the card) right after them in the same round, in
-  the queue's order like every other model, quietly: a
-  story is never held back for them, and a scene without them shows its
-  picture.
+- setup gets SHARP (`sharp.pt`, about 2.8 GB) and InfiniSplat v1's RGB
+  checkpoint (`infinisplat-rgb.ckpt`, about 3.1 GB) into the models
+  folder, before the player starts, where there is a GPU. SHARP's
+  licence, the Apple ML Research Model licence, allows research use only;
+  InfiniSplat's is its authors' Project Registration License (PRL) v1.0
+  (ZJU3DV, Zhejiang University). Each is got from its authors' repository
+  at a fixed revision and checked against its SHA-256, never bundled.
+- each scene picture of a story also gets SHARP's Gaussians and
+  InfiniSplat's beside it (`<picture>.sharp`, `<picture>.infinisplat`,
+  the same layout as Flash3D's `.splats`, its grid and camera in it),
+  made after Flash3D's, each model in a turn of its own (some 7 GB on the
+  card each) right after them in the same round, SHARP's first, in the
+  queue's order like every other model, quietly: a story is never held
+  back for them, and a scene without them shows its picture.
+- InfiniSplat runs Depth Pro on the picture (resized to 1536 × 1152, its
+  aspect not kept), picks 1.5 million points on the surface its depth
+  makes, and makes a Gaussian at each from DINOv3's features and a small
+  encoder's; those far from their 16 nearest neighbours (floaters) are
+  dropped. Its weights take 3.8 GB on the card, its largest plan 3.3 GB
+  more (Depth Pro's head is made a quarter at a time to keep it so).
 - in Karaoke mode, `b` turns the backdrop through every maker's Gaussians
   in turn (SHARP's first: the reference the others are held to), then
   the picture alone, and back, at once; a
@@ -92,9 +102,9 @@ depth), the player's first, and Apple's SHARP:
   not covering the frame), for two seconds after each press, then fades
   out (clear of the score top right). A scene changed over is looked for
   until the next scene's are read ahead of its cut, or found to have
-  none. SHARP's Gaussians stop at the picture's edge, so a scene is
-  zoomed in a little further to keep the sway inside them (the caption
-  says by how much).
+  none. SHARP's and InfiniSplat's Gaussians stop at the picture's edge,
+  so a scene is zoomed in a little further to keep the sway inside them
+  (the caption says by how much).
 
 ## Folders and setup
 
@@ -2163,7 +2173,7 @@ the right, above, the scene's span, the lyric lines it covers, the story
 model's prompt for it and the picture's prompt as FLUX.2 klein was given
 it. Below, its views as tabs: the FLUX.2 klein picture, its depth (as the
 backdrop's parallax reads it), then each maker's Gaussians (Flash3D,
-SHARP: a maker added is a tab more). A maker's view is the karaoke
+SHARP, InfiniSplat: a maker added is a tab more). A maker's view is the karaoke
 backdrop's own scene drawing with its camera in your hands: drag to turn
 it about the scene's middle depth, right-drag to move it across, the
 wheel to move it in and out, `0` for the picture's own camera, `-` `=`

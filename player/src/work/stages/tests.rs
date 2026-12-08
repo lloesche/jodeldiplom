@@ -694,8 +694,10 @@ fn the_models_register_themselves_where_they_are_made() {
             unidepth: "unidepth".into(),
             flash3d: "flash3d".into(),
         }),
-        // SHARP's own stage too.
-        sharp: Some("sharp.pt".into()),
+        // Each camera model's own stage too.
+        cameras: (crate::work::scenes::camera::CAMERAS.iter())
+            .map(|c| (c.maker, c.file.into()))
+            .collect(),
     };
     let _story = crate::work::story::worker::GpuModels::new(
         &story,

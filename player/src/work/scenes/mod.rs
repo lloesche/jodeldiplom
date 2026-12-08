@@ -15,6 +15,7 @@
 //! thread of their own: [`PlayingStory`]), so a scene showing costs the
 //! window no more than sending them over.
 
+pub mod camera;
 pub mod cloud;
 pub mod clouds;
 mod derive;
@@ -27,7 +28,6 @@ pub mod kept;
 mod layers;
 mod models;
 mod playing;
-pub mod sharp;
 pub mod splats;
 mod store;
 

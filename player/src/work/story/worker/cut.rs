@@ -1,13 +1,14 @@
 //! The scenes' turns of a round: their parts taken apart ([`cut`]),
-//! Flash3D's Gaussians made where only they are owed, and
-//! SHARP's after them, in a model turn of their own ([`sharp`]); both
-//! of those quietly ([`quiet_turn`]).
+//! Flash3D's Gaussians made where only they are owed, and each camera
+//! model's after them, each in a model turn of its own ([`gaussians`]);
+//! all of those quietly ([`quiet_turn`]).
 
 use std::time::{Duration, Instant};
 
 use super::{finish, not_now, turn, Ask, Stands, Tried};
 use crate::core::prep::Story;
 use crate::core::{Action, Heard, StoryFact, StorySong};
+use crate::work::scenes::camera::{CameraModel, CAMERAS};
 use crate::work::scenes::splats::Maker;
 use crate::work::scenes::{self, Scenes, TakenApart, Took};
 use crate::work::song_name;
@@ -17,8 +18,8 @@ use crate::work::stages::Stage;
 /// apart: finished (told ready, and the song playing's story told of it),
 /// each picture taken apart noted in the trace with its time; none where
 /// it was given up (what is taken apart kept) or not done now. Where only
-/// its Gaussians are owed, they are made quietly. Either way on to SHARP's
-/// turn where its Gaussians are owed.
+/// its Gaussians are owed, they are made quietly. Either way on to the
+/// first camera model's turn whose Gaussians are owed.
 pub(super) fn cut(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands) -> Option<Stands> {
     let scenes = match stand {
         Stands::Cut(scenes) => scenes,
@@ -33,7 +34,7 @@ pub(super) fn cut(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands)
                 Took::to_string,
             );
             tell_gaussians(ask, song, &scenes);
-            return sharp_owed(ask, scenes);
+            return cameras_owed(ask, scenes, None);
         }
         stand => return Some(stand),
     };
@@ -52,7 +53,7 @@ pub(super) fn cut(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands)
             }
             finish(ask, tried, song, StoryFact::Made);
             (ask.on_drawn)(&song.path);
-            sharp_owed(ask, scenes)
+            cameras_owed(ask, scenes, None)
         }
         Ok(TakenApart::GivenUp) => None,
         Err(why) => {
@@ -62,32 +63,40 @@ pub(super) fn cut(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands)
     }
 }
 
-/// `scenes` on to SHARP's turn where its Gaussians are made now and one of
-/// theirs is owed.
-fn sharp_owed(ask: &Ask, scenes: Scenes) -> Option<Stands> {
-    let owed = ask.models.makes_sharp() && scenes::owed(Maker::Sharp, &scenes) == Ok(true);
-    owed.then_some(Stands::Sharp(scenes))
+/// `scenes` on to the turn of the first camera model (after `after`, of
+/// [`CAMERAS`]) whose Gaussians are made now and one of theirs is owed;
+/// none where none is.
+pub(super) fn cameras_owed(ask: &Ask, scenes: Scenes, after: Option<Maker>) -> Option<Stands> {
+    let rest = match after {
+        None => &CAMERAS[..],
+        Some(m) => &CAMERAS[CAMERAS.iter().position(|c| c.maker == m)? + 1..],
+    };
+    let owed = |m: Maker| ask.models.makes(m) && scenes::owed(m, &scenes) == Ok(true);
+    let maker = rest.iter().map(|c| c.maker).find(|&m| owed(m))?;
+    Some(Stands::Gaussians(maker, scenes))
 }
 
-/// SHARP's turn for `song`, its story made, where its scenes' SHARP
-/// Gaussians are owed: made quietly, every song's in one
-/// turn after another (the model loaded once a round).
-pub(super) fn sharp(ask: &Ask, song: &StorySong, stand: Stands) -> Option<Stands> {
-    let Stands::Sharp(scenes) = stand else {
-        return Some(stand);
+/// `model`'s turn for `song`, its story made, where its scenes' Gaussians
+/// of that model are owed: made quietly, every song's in one turn after
+/// another (the model loaded once a round); on to the next camera model's
+/// turn where its are owed.
+pub(super) fn gaussians(
+    ask: &Ask,
+    song: &StorySong,
+    stand: Stands,
+    model: &CameraModel,
+) -> Option<Stands> {
+    let scenes = match stand {
+        Stands::Gaussians(maker, scenes) if maker == model.maker => scenes,
+        stand => return Some(stand),
     };
     let still = || (ask.still)(song);
-    let made = || ask.models.sharp(&scenes, &still);
-    let said = |t: &Duration| format!("SHARP's Gaussians {:.0} ms", t.as_secs_f64() * 1000.0);
-    quiet_turn(
-        ask,
-        song,
-        (Stage::SceneSharp, "SHARP's Gaussians"),
-        made,
-        said,
-    );
+    let made = || ask.models.gaussians(model.maker, &scenes, &still);
+    let what = format!("{}'s Gaussians", model.maker.label());
+    let said = |t: &Duration| format!("{what} {:.0} ms", t.as_secs_f64() * 1000.0);
+    quiet_turn(ask, song, (model.stage, &what), made, said);
     tell_gaussians(ask, song, &scenes);
-    None
+    cameras_owed(ask, scenes, Some(model.maker))
 }
 
 /// How many of `song`'s `scenes` have their Gaussians now, told for the

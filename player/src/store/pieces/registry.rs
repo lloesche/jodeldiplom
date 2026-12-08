@@ -40,6 +40,8 @@ pub const SCENE_LAYERS: PieceId = PieceId("scene-layers");
 pub const SCENE_SPLATS: PieceId = PieceId("scene-splats");
 /// The pictures as SHARP's 3D Gaussians.
 pub const SCENE_SHARP: PieceId = PieceId("scene-sharp");
+/// The pictures as InfiniSplat's 3D Gaussians.
+pub const SCENE_INFINISPLAT: PieceId = PieceId("scene-infinisplat");
 /// The original singer's phrases.
 pub const SHINE: PieceId = PieceId("shine");
 /// The loudness as the karaoke plays it.
@@ -110,7 +112,18 @@ fn splat_params() -> Vec<u8> {
 
 /// SHARP and the way pictures become its Gaussians.
 fn sharp_params() -> Vec<u8> {
-    crate::work::scenes::sharp::VERSION.as_bytes().to_vec()
+    crate::work::scenes::camera::SHARP
+        .version
+        .as_bytes()
+        .to_vec()
+}
+
+/// InfiniSplat and the way pictures become its Gaussians.
+fn infinisplat_params() -> Vec<u8> {
+    crate::work::scenes::camera::INFINISPLAT
+        .version
+        .as_bytes()
+        .to_vec()
 }
 
 /// The speech model times are made with.
@@ -120,7 +133,7 @@ fn speech_params() -> Vec<u8> {
 }
 
 /// Every piece, upstream first.
-pub static PIECES: [Piece; 15] = [
+pub static PIECES: [Piece; 16] = [
     Piece {
         id: STEMS,
         format: Format {
@@ -410,6 +423,28 @@ pub static PIECES: [Piece; 15] = [
         before: &[],
         committed: true,
         about: "each picture as SHARP's 3D Gaussians",
+    },
+    Piece {
+        id: SCENE_INFINISPLAT,
+        format: Format::of(cache::SCENE_SPLATS),
+        maker: Maker {
+            name: "infinisplat",
+            version: 1,
+            params: infinisplat_params,
+        },
+        inputs: &[
+            input(Source::Piece(PICTURES), PICTURE_HASHES),
+            model("infinisplat"),
+        ],
+        outputs: Outputs::Set {
+            dir: "scenes",
+            ext: "infinisplat",
+        },
+        kind: Kind::Derived(Cost::Gpu),
+        sides: &[],
+        before: &[],
+        committed: true,
+        about: "each picture as InfiniSplat's 3D Gaussians",
     },
     Piece {
         id: SHINE,

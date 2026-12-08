@@ -214,7 +214,9 @@ impl Found {
                         flash3d: named(crate::work::scenes::FLASH3D_FILE)?,
                     })
                 })(),
-                sharp: named(crate::work::scenes::sharp::SHARP_FILE),
+                cameras: (crate::work::scenes::camera::CAMERAS.iter())
+                    .filter_map(|c| Some((c.maker, named(c.file)?)))
+                    .collect(),
             })
         })();
         let story = (|| {
@@ -267,31 +269,31 @@ fn download(url: &str, bytes: u64, sha256: &str) -> Source {
 }
 
 /// [`manifest`] for a machine with a usable GPU (`gpu`) or without: with
-/// one, Apple's SHARP last.
+/// one, the camera models last (Apple's SHARP, then InfiniSplat).
 pub fn manifest_for(gpu: bool) -> Vec<Need> {
     let mut needs = player_needs(gpu);
     if gpu {
-        needs.push(sharp_need());
+        needs.extend(crate::work::scenes::camera::CAMERAS.map(camera_need));
     }
     needs
 }
 
-/// Apple's SHARP (research use only): every story scene's Gaussians made
-/// by it too, for the backdrop to show in turn with Flash3D's.
-fn sharp_need() -> Need {
-    use crate::work::scenes::sharp;
+/// A camera model (SHARP: research use only; InfiniSplat: its authors'
+/// registration licence): every story scene's Gaussians made by it too, for
+/// the backdrop to show in turn with Flash3D's.
+fn camera_need(model: &crate::work::scenes::camera::CameraModel) -> Need {
     Need {
-        file: sharp::SHARP_FILE.to_owned(),
-        title: "Apple's 3D scene model".to_owned(),
-        credit: format!("SHARP by Apple ({})", sharp::SHARP_LICENCE),
+        file: model.file.to_owned(),
+        title: model.title.to_owned(),
+        credit: format!("{} ({})", model.by, model.licence),
         why: "It turns each story scene into 3D Gaussians beside Flash3D's, \
-              to compare the two in the game's background."
+              to compare them in the game's background."
             .to_owned(),
-        source: download(sharp::SHARP_URL, sharp::SHARP_BYTES, sharp::SHARP_SHA256),
+        source: download(model.url, model.bytes, model.sha256),
     }
 }
 
-/// The player's own models, SHARP's aside.
+/// The player's own models, the camera models aside.
 fn player_needs(gpu: bool) -> Vec<Need> {
     let need = |file: &str, title: &str, credit: &str, why: &str, source| Need {
         file: file.to_owned(),

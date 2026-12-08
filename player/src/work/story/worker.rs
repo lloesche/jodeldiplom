@@ -28,11 +28,11 @@
 //!    model ([`Stage::Scenes`], [`scenes::take_apart`]), the
 //!    song told ready and the song playing's story told of it
 //!    ([`OnDrawn`]);
-//! 5. then every song's
-//!    scenes made into SHARP's Gaussians too ([`Stage::SceneSharp`],
-//!    [`scenes::sharp::make_sharp`]) in the same round, as part of the
-//!    preparation: quietly, the story already made, the song playing's
-//!    story told of them.
+//! 5. then every song's scenes made into each camera model's Gaussians
+//!    too, SHARP's then InfiniSplat's, each model in its own turn
+//!    ([`camera::CameraModel::stage`], [`camera::make_gaussians`]) in the
+//!    same round, as part of the preparation: quietly, the story already
+//!    made, the song playing's story told of them.
 //!
 //! The turns of a model follow each other, so it stays loaded through
 //! them, and on a small card no model is loaded twice in a round. A song
@@ -87,11 +87,13 @@ use crate::core::{Action, Facts, Heard, Job, StoryFact, StorySong, StoryTold, ST
 use crate::setup::Unreadable;
 use crate::store::mover::locate;
 use crate::work::outbox::Outbox;
+use crate::work::scenes::camera::{self, GpuCameraNet};
+use crate::work::scenes::splats::Maker;
 use crate::work::scenes::{self, GpuNets, SceneModels, SceneStore, Scenes, TakenApart};
 use crate::work::stages::{Stage, Stages};
 use crate::work::story_models::StoryModels;
 use crate::work::{song_name, Queue};
-use cut::{cut, sharp};
+use cut::{cut, gaussians};
 use rounds::Asked;
 pub use rounds::{Next, Tried};
 use stand::{said_of, stands_of};
@@ -162,19 +164,23 @@ pub trait Models: Send + Sync {
     /// failed this run): a story made without them is taken apart again
     /// for them alone.
     fn makes_splats(&self) -> bool;
-    /// Whether SHARP's Gaussians are made now (its model
-    /// there, not failed this run): none where not.
-    fn makes_sharp(&self) -> bool {
+    /// Whether the camera model of `maker` makes its Gaussians now (its
+    /// model there, not failed this run): none where not, nor for Flash3D
+    /// ([`Models::makes_splats`]).
+    fn makes(&self, maker: Maker) -> bool {
+        let _ = maker;
         false
     }
-    /// SHARP's Gaussians of `scenes` made while `still` wanted
-    /// ([`scenes::sharp::make_sharp`]); nothing where it is not made.
-    fn sharp(
+    /// The Gaussians of `scenes` made by the camera model of `maker` while
+    /// `still` wanted ([`scenes::camera::make_gaussians`]); nothing where
+    /// it is not made.
+    fn gaussians(
         &self,
+        maker: Maker,
         scenes: &Scenes,
         still: &dyn Fn() -> bool,
     ) -> Result<TakenApart<Duration>, String> {
-        let _ = (scenes, still);
+        let _ = (maker, scenes, still);
         Ok(TakenApart::All(Vec::new()))
     }
 }
@@ -245,8 +251,8 @@ pub struct GpuModels {
     encoder: Arc<jodel_gpu::Kept<TextEncoder>>,
     drawer: Arc<jodel_gpu::Kept<Drawer>>,
     nets: GpuNets,
-    /// SHARP (its weights in setup's manifest where there is a GPU).
-    sharp: Option<scenes::sharp::GpuSharpNet>,
+    /// The camera models whose weights setup gets (where there is a GPU).
+    cameras: Vec<(Maker, GpuCameraNet)>,
     /// The stages the models are registered in, and take their turns in:
     /// the process's.
     stages: &'static Stages,
@@ -311,17 +317,26 @@ impl GpuModels {
             Arc::clone(&encoder) as Arc<dyn Resident>,
         );
         stages.register(Stage::StoryDraw, Arc::clone(&drawer) as Arc<dyn Resident>);
-        let sharp =
-            (scenes.sharp.clone()).map(|file| scenes::sharp::GpuSharpNet::new(file, &unreadable));
+        let cameras = (scenes.cameras.iter())
+            .filter_map(|(maker, file)| {
+                let model = camera::camera(*maker)?;
+                Some((*maker, GpuCameraNet::new(model, file.clone(), &unreadable)))
+            })
+            .collect();
         GpuModels {
             language,
             writer,
             encoder,
             drawer,
             nets: GpuNets::new(scenes, unreadable),
-            sharp,
+            cameras,
             stages,
         }
+    }
+
+    /// The camera model of `maker` on the GPU, where setup gets it.
+    fn camera(&self, maker: Maker) -> Option<&GpuCameraNet> {
+        (self.cameras.iter()).find_map(|(m, net)| (*m == maker).then_some(net))
     }
 }
 
@@ -382,18 +397,19 @@ impl Models for GpuModels {
         self.nets.splats().is_some()
     }
 
-    fn makes_sharp(&self) -> bool {
-        self.sharp.as_ref().is_some_and(|s| s.usable())
+    fn makes(&self, maker: Maker) -> bool {
+        self.camera(maker).is_some_and(GpuCameraNet::usable)
     }
 
-    fn sharp(
+    fn gaussians(
         &self,
+        maker: Maker,
         scenes: &Scenes,
         still: &dyn Fn() -> bool,
     ) -> Result<TakenApart<Duration>, String> {
-        // Only asked where it makes them ([`Models::makes_sharp`]).
-        match self.sharp.as_ref() {
-            Some(net) => scenes::sharp::make_sharp(scenes, net, still),
+        // Only asked where it makes them ([`Models::makes`]).
+        match self.camera(maker) {
+            Some(net) => camera::make_gaussians(maker, scenes, net, still),
             None => Ok(TakenApart::All(Vec::new())),
         }
     }
@@ -494,8 +510,9 @@ enum Stands {
     Cut(Scenes),
     /// Made (told so), its scenes' Gaussians alone to be made.
     Splats(Scenes),
-    /// Made (told so), its scenes' SHARP Gaussians alone to be made.
-    Sharp(Scenes),
+    /// Made (told so), its scenes' Gaussians of this camera model (and
+    /// those after it) alone to be made.
+    Gaussians(Maker, Scenes),
 }
 
 /// The songs of a round, each where its story stands.
@@ -525,7 +542,7 @@ pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
     let mut stands = Songs::new();
     for song in looked {
         match stands_of(song, ask) {
-            Ok(stand @ (Stands::Splats(_) | Stands::Sharp(_))) => {
+            Ok(stand @ (Stands::Splats(_) | Stands::Gaussians(..))) => {
                 // Its story is there to play while they are made.
                 finish(ask, tried, song, StoryFact::Made);
                 stands.push((song, stand));
@@ -542,10 +559,15 @@ pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
         encode(ask, tried, (song, stand), (&mut held, &mut left))
     });
     let stands = step(stands, ask, |song, stand| draw(ask, tried, song, stand));
-    let stands = step(stands, ask, |song, stand| cut(ask, tried, song, stand));
-    // SHARP as part of the preparation: its turn right after the scenes',
-    // in every round, so its Gaussians come with the story.
-    step(stands, ask, |song, stand| sharp(ask, song, stand));
+    let mut stands = step(stands, ask, |song, stand| cut(ask, tried, song, stand));
+    // The camera models as part of the preparation: each one's turn right
+    // after the scenes' (SHARP's, then InfiniSplat's), in every round, so
+    // their Gaussians come with the story.
+    for model in camera::CAMERAS {
+        stands = step(stands, ask, |song, stand| {
+            gaussians(ask, song, stand, model)
+        });
+    }
     if left {
         return Next::Round;
     }

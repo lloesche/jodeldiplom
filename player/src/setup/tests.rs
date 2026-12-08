@@ -249,7 +249,8 @@ fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
             story::STYLE_FILE,
             story::PIPELINE_DIR,
             story::ENCODER_DIR,
-            crate::work::scenes::sharp::SHARP_FILE,
+            crate::work::scenes::camera::SHARP.file,
+            crate::work::scenes::camera::INFINISPLAT.file,
         ]
     );
     let all = every_file(&m);
@@ -330,39 +331,54 @@ fn the_models_found_are_known_by_their_paths() {
     }
 }
 
-/// With a GPU, SHARP comes last: at a fixed revision, its licence named,
-/// found as the scenes' SHARP; without a GPU, nothing of it.
+/// With a GPU, the camera models come last, SHARP's then InfiniSplat's:
+/// each at a fixed revision from its authors, its licence named, found as
+/// the scenes' camera models; without a GPU, nothing of them.
 #[test]
-fn sharp_comes_last_with_a_gpu() {
-    use crate::work::scenes::sharp;
+fn the_camera_models_come_last_with_a_gpu() {
+    use crate::work::scenes::camera::{CAMERAS, INFINISPLAT, SHARP};
     let off = manifest_for(false);
-    assert!(off.iter().all(|n| n.file != sharp::SHARP_FILE));
+    assert!(off.iter().all(|n| CAMERAS.iter().all(|c| n.file != c.file)));
     let on = manifest_for(true);
-    let sharp_need = on.last().unwrap();
-    assert_eq!(sharp_need.file, "sharp.pt");
+    let last = &on[on.len() - CAMERAS.len()..];
+    let files: Vec<&str> = last.iter().map(|n| n.file.as_str()).collect();
+    assert_eq!(files, ["sharp.pt", "infinisplat-rgb.ckpt"]);
+    let credits: Vec<&str> = last.iter().map(|n| n.credit.as_str()).collect();
+    assert!(credits[0].contains("research use only"), "{credits:?}");
     assert!(
-        sharp_need.credit.contains("research use only"),
-        "{}",
-        sharp_need.credit
+        credits[1].contains("Project Registration License (PRL) v1.0"),
+        "{credits:?}"
     );
-    let Source::Download(part) = &sharp_need.source else {
-        panic!("one file downloaded");
-    };
-    assert_eq!(
-        part.url,
-        "https://huggingface.co/apple/Sharp/resolve/50753d96c1f7ad0bae4184ddfb6aa98bca975f29/sharp_2572gikvuh.pt"
-    );
-    assert_eq!(part.sum.bytes, sharp::SHARP_BYTES);
-    assert!(hex(&part.sum.sha256, 64));
+    let urls = [
+        "https://huggingface.co/apple/Sharp/resolve/50753d96c1f7ad0bae4184ddfb6aa98bca975f29/sharp_2572gikvuh.pt",
+        "https://huggingface.co/PLUS-WAVE/InfiniSplat/resolve/455dc3f21f3b2ddba37df65443112882fc6016d2/checkpoints/infinisplat_rgb.ckpt",
+    ];
+    for ((need, model), url) in last.iter().zip([&SHARP, &INFINISPLAT]).zip(urls) {
+        let Source::Download(part) = &need.source else {
+            panic!("one file downloaded");
+        };
+        assert_eq!(part.url, url);
+        assert_eq!(part.sum.bytes, model.bytes);
+        assert!(hex(&part.sum.sha256, 64));
+    }
     let store = Path::new("/data/models");
     let found = |m: &[Need]| {
         let paths: Paths = m.iter().map(|n| (n.file.clone(), n.at(store))).collect();
-        Found::of(&paths).unwrap().scenes.unwrap().sharp
+        Found::of(&paths).unwrap().scenes.unwrap().cameras
     };
-    assert_eq!(found(&on), Some(store.join("sharp.pt")));
-    assert_eq!(found(&on[..on.len() - 1]), None, "missing, none");
+    assert_eq!(
+        found(&on),
+        [
+            (SHARP.maker, store.join("sharp.pt")),
+            (INFINISPLAT.maker, store.join("infinisplat-rgb.ckpt")),
+        ]
+    );
+    assert_eq!(
+        found(&on[..on.len() - 1]),
+        [(SHARP.maker, store.join("sharp.pt"))],
+        "one missing: the other alone"
+    );
 }
-
 /// A model's folder on the made-up web: two files, one in a folder of
 /// its own; and the web with them.
 fn folder_need() -> (Need, Vec<(String, Vec<u8>)>) {

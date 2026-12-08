@@ -190,11 +190,19 @@ fn maxpool(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroup
 // with f5 = 1 every patch at (1, 1). f0 tokens, f1 heads, f2 the row stride, f3
 // the grid's columns, f4 C (the keys' offset), f5 mode, f6 the table. The
 // heads are 64 wide.
+// With f5 = 2 (DINOv3's) the first f7 tokens are not turned, the rest are a
+// grid's f8 rows of f3 patches, and a head's two halves are the pairs:
+// pair j (< 32) is values j and j + 32, turned by the row for j < 16 (the
+// table's entry of the row), by the column after (the entry f8 + column).
 @compute @workgroup_size(256)
 fn rope(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     let i = linear_id(gid, groups);
     // A token's heads, queries and keys, halves, 16 pairs each.
     if (i >= p.f0 * p.f1 * 2u * 2u * 16u) {
+        return;
+    }
+    if (p.f5 == 2u) {
+        rope_prefixed(i);
         return;
     }
     let j = i % 16u;
@@ -219,6 +227,89 @@ fn rope(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
     let b = dst[at + 16u];
     dst[at] = a * cs - b * sn;
     dst[at + 16u] = b * cs + a * sn;
+}
+
+// The rotary positions' DINOv3 mode (`rope`'s f5 = 2) for invocation `i`:
+// pair j of a head of a token, its query's or its key's.
+fn rope_prefixed(i: u32) {
+    let j = i % 32u;
+    let which = (i / 32u) % 2u;
+    let head = (i / 64u) % p.f1;
+    let t = i / (64u * p.f1);
+    if (t < p.f7) {
+        return;
+    }
+    let cell = t - p.f7;
+    var entry = cell / p.f3;
+    var k = j;
+    if (j >= 16u) {
+        entry = p.f8 + cell % p.f3;
+        k = j - 16u;
+    }
+    let at = t * p.f2 + which * p.f4 + head * 64u + j;
+    let cs = aux[p.f6 + entry * 32u + 2u * k];
+    let sn = aux[p.f6 + entry * 32u + 2u * k + 1u];
+    let a = dst[at];
+    let b = dst[at + 32u];
+    dst[at] = a * cs - b * sn;
+    dst[at + 32u] = b * cs + a * sn;
+}
+
+// ---- A map's bilinear samples at points, as PyTorch's grid_sample with
+// the corners not aligned and zeros past the edge: dst[d_off + n·d_ld + c]
+// = the map (src: f2 rows of f3 pixels, f1 channels each from f4, pixels
+// f5 apart) at point n (src2[f6 + 2n]: its y, then its x, in -1..1, the
+// pixels' centres at ±(1 - 1/side)). f0 points, f1 C, f2 h, f3 w, f4
+// s_off, f5 s_ld, f6 the points' offset, f7 d_off, f8 d_ld.
+@compute @workgroup_size(256)
+fn gather(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = linear_id(gid, groups);
+    if (i >= p.f0 * p.f1) {
+        return;
+    }
+    let c = i % p.f1;
+    let n = i / p.f1;
+    let y = src2[p.f6 + 2u * n];
+    let x = src2[p.f6 + 2u * n + 1u];
+    let fx = ((x + 1.0) * f32(p.f3) - 1.0) * 0.5;
+    let fy = ((y + 1.0) * f32(p.f2) - 1.0) * 0.5;
+    let x0 = floor(fx);
+    let y0 = floor(fy);
+    let ax = fx - x0;
+    let ay = fy - y0;
+    var v = 0.0;
+    for (var dy = 0; dy < 2; dy++) {
+        let yy = i32(y0) + dy;
+        let wy = select(1.0 - ay, ay, dy == 1);
+        for (var dx = 0; dx < 2; dx++) {
+            let xx = i32(x0) + dx;
+            let wx = select(1.0 - ax, ax, dx == 1);
+            if (yy < 0 || xx < 0 || yy >= i32(p.f2) || xx >= i32(p.f3)) {
+                continue;
+            }
+            let at = (u32(yy) * p.f3 + u32(xx)) * p.f5 + c;
+            v += wx * wy * src[p.f4 + at];
+        }
+    }
+    dst[p.f7 + n * p.f8 + c] = v;
+}
+
+// ---- A gated blend of two features side by side: dst[d_off + r·C + c] =
+// g·a + (1 - g)·b, a = src[s_off + r·s_ld + c], b the same f5 further on,
+// g = src2[g_off + r·C + c]. f0 rows, f1 C, f2 s_off, f3 s_ld, f4 g_off,
+// f5 b's offset after a, f6 d_off.
+@compute @workgroup_size(256)
+fn blend(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = linear_id(gid, groups);
+    if (i >= p.f0 * p.f1) {
+        return;
+    }
+    let c = i % p.f1;
+    let r = i / p.f1;
+    let a = src[p.f2 + r * p.f3 + c];
+    let b = src[p.f2 + r * p.f3 + p.f5 + c];
+    let g = src2[p.f4 + i];
+    dst[p.f6 + i] = g * a + (1.0 - g) * b;
 }
 
 // ---- A table into dst: dst[d_off + i] = (or +=, f3 = 1) aux[a_off + i % period].
