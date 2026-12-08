@@ -59,7 +59,11 @@ fn the_kernels_validate() {
     use crate::engine::Kernels;
     crate::gemm::tests::check_sources(
         super::source,
-        |coop| Kernel::on(coop).iter().map(|k| k.entry()).collect(),
+        |coop| {
+            (Kernel::on(coop).iter())
+                .map(|k| (k.entry(), k.constants()))
+                .collect()
+        },
         &["gemm_coop", "attention_coop", "attention8"],
     );
 }

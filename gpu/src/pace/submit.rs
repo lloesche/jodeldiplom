@@ -587,7 +587,7 @@ fn submissions<K: Kernels, B>(
         let stamps = Stamps::new(
             device,
             label,
-            ops[start..end].iter().map(|d| (d.kernel.entry(), d.groups)),
+            ops[start..end].iter().map(|d| (d.kernel.name(), d.groups)),
         );
         program.encode(&mut encoder, groups, &ops[start..end], stamps.as_ref());
         if last {

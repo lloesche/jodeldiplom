@@ -73,7 +73,8 @@ pub(crate) use crate::packer::{Named, Packer};
 pub(crate) enum Kernel {
     Gemm,
     GemmCoop,
-    /// The tensor-core multiply holding its rows of A: a convolution's.
+    /// The tensor-core multiply holding its rows of A (`gemm_coop` with
+    /// `CM_HELD` set): a convolution's.
     GemmCoopRows,
     /// The shared attention on f32, on 16 × 16 and on 8 × 8 ([`Flash`]).
     Attention,
@@ -126,7 +127,7 @@ impl Kernels for Kernel {
         match self {
             Kernel::Gemm => "gemm",
             Kernel::GemmCoop => "gemm_coop",
-            Kernel::GemmCoopRows => "gemm_coop_rows",
+            Kernel::GemmCoopRows => "gemm_coop",
             Kernel::Attention => Flash::F32.entry(),
             Kernel::AttentionCoop => Flash::Sixteen.entry(),
             Kernel::Attention8 => Flash::Eight.entry(),
@@ -144,6 +145,20 @@ impl Kernels for Kernel {
             Kernel::InverseDepth => "inverse_depth",
             Kernel::Gather => "gather",
             Kernel::Blend => "blend",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Kernel::GemmCoopRows => "gemm_coop_rows",
+            k => k.entry(),
+        }
+    }
+
+    fn constants(self) -> &'static [(&'static str, f64)] {
+        match self {
+            Kernel::GemmCoopRows => &[("CM_HELD", 1.0)],
+            _ => &[],
         }
     }
 }
@@ -219,7 +234,7 @@ pub(crate) fn source(coop: Option<Tiles>) -> String {
         ]
         .map(str::to_owned),
     );
-    parts.extend(crate::gemm::kernels(coop, true));
+    parts.extend(crate::gemm::kernels(coop));
     parts.extend(crate::attention::kernels(coop));
     parts.join("\n")
 }

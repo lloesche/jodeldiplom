@@ -237,7 +237,6 @@ impl Net {
             return Err(format!("{} constants, room for {}", tail.len(), self.tail));
         }
         self.planned = None;
-
         let gpu = Arc::clone(&self.gpu);
         let program = &gpu.program;
         let (weights, base, flash) = (&self.weights, self.base, self.flash);

@@ -212,7 +212,7 @@ impl<K: Kernels> Program<K> {
             .iter()
             .map(|&k| {
                 let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                    label: Some(k.entry()),
+                    label: Some(k.name()),
                     layout: Some(&pipeline_layout),
                     module: &module,
                     entry_point: Some(k.entry()),
@@ -221,8 +221,8 @@ impl<K: Kernels> Program<K> {
                     // kernel writes what it reads first (gpu/README.md,
                     // "Rules for kernels", rule 6).
                     compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: k.constants(),
                         zero_initialize_workgroup_memory: false,
-                        ..Default::default()
                     },
                     cache: None,
                 });
@@ -320,7 +320,7 @@ impl<K: Kernels> Program<K> {
             data.resize((i + 1) * PARAM_STRIDE as usize, 0);
             for (j, &v) in op.params.iter().enumerate() {
                 let v = u32::try_from(v).map_err(|_| {
-                    format!("{}'s number {j} is {v}, past 32 bits", op.kernel.entry())
+                    format!("{}'s number {j} is {v}, past 32 bits", op.kernel.name())
                 })?;
                 let at = i * PARAM_STRIDE as usize + 4 * j;
                 data[at..at + 4].copy_from_slice(&v.to_le_bytes());

@@ -144,33 +144,17 @@ pub(crate) fn enables(coop: Option<Tiles>) -> &'static str {
     }
 }
 
-/// Where `gemm_coop.wgsl`'s part made twice starts: once as `gemm_coop`
-/// (`CM_HELD` false), once as `gemm_coop_rows` (`CM_HELD` true).
-const TWICE: &str = "// What follows is made twice";
-
 /// The multiply's kernels for `coop`'s tiles: the f32 one (`gemm`), and
 /// on tiles the tensor-core one (`gemm_coop`) with what it is made of
 /// (`coop.wgsl` and the tiles' layer: the picture models' attention on
-/// them shares those), and where `rows` the one holding its rows of A
-/// (`gemm_coop_rows`). A program puts them after its tail, its source
-/// started with [`enables`].
-pub(crate) fn kernels(coop: Option<Tiles>, rows: bool) -> Vec<String> {
+/// them shares those; its rows of A held where its `CM_HELD` is set). A
+/// program puts them after its tail, its source started with [`enables`].
+pub(crate) fn kernels(coop: Option<Tiles>) -> Vec<String> {
     let mut parts = vec![include_str!("gemm.wgsl").to_owned()];
     if let Some(tiles) = coop {
         parts.push(include_str!("coop.wgsl").to_owned());
         parts.push(tiles.layer().to_owned());
-        let coop = tiles.kernel(include_str!("gemm_coop.wgsl"));
-        let (shared, twice) = coop.split_at(
-            coop.find(TWICE)
-                .expect("gemm_coop.wgsl is made of two parts"),
-        );
-        parts.push(shared.to_owned());
-        parts.push(twice.replace("CM_HELD", "false"));
-        if rows {
-            parts.push(
-                (twice.replace("CM_HELD", "true")).replace("fn gemm_coop(", "fn gemm_coop_rows("),
-            );
-        }
+        parts.push(tiles.kernel(include_str!("gemm_coop.wgsl")));
     }
     parts
 }

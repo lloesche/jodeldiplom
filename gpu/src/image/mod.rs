@@ -205,8 +205,7 @@ pub(crate) fn source(coop: Option<Tiles>) -> String {
         ]
         .map(str::to_owned),
     );
-    // Its convolutions held their rows 7 % slower: no `gemm_coop_rows`.
-    parts.extend(crate::gemm::kernels(coop, false));
+    parts.extend(crate::gemm::kernels(coop));
     parts.extend(crate::attention::kernels(coop));
     parts.join("\n")
 }

@@ -93,7 +93,6 @@ fn mm_a4(row: u32, k0: u32) -> vec4<f32> {
     if (row >= mm_m() || k0 >= mm_k()) {
         return vec4<f32>(0.0);
     }
-
     if ((vx_flags() & VX_CONV) == 0u) {
         let at = mm_a() + mm_z * vx_a_batch() + row * mm_lda() + k0;
         if (k0 + 4u <= mm_k()) {
@@ -374,6 +373,7 @@ fn vx_end(at: u32, k: VxCol, value: f32, old: f32) {
     }
     dst[at] = v;
 }
+
 // Four neighbouring columns of one row through the tail.
 fn mm_put4(row: u32, col: u32, v: vec4<f32>) {
     mm_put(row, col, v.x);

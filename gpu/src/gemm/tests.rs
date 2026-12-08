@@ -6,23 +6,32 @@ use super::Tiles;
 /// A program's source on each tiles: without them (`source(None)`) it
 /// validates and writes for Metal; on each tiles it validates with f16 and
 /// cooperative matrices, its entry points are its kernels there
-/// (`entries`), each of its tensor-core kernels (those of `tiled` it has)
+/// (`entries`: each kernel's entry point and the values of its `override`
+/// constants; kernels may share an entry point), each of its tensor-core
+/// kernels (those of `tiled` it has)
 /// takes no more workgroup memory than the tiles are chosen for
 /// ([`Tiles::memory`]; on 8 × 8 within Apple's 32 KB), and on the 8 × 8
 /// ones (Metal's simdgroup matrices) it writes for Metal in every language
 /// version wgpu may take there (2.3, the first with them, to 4.0), the
-/// products as simdgroup matrices of f16 into f32.
+/// products as simdgroup matrices of f16 into f32, with each kernel's
+/// constants (resolved first, as wgpu does).
 pub(crate) fn check_sources(
     source: impl Fn(Option<Tiles>) -> String,
-    entries: impl Fn(Option<Tiles>) -> Vec<&'static str>,
+    entries: impl Fn(Option<Tiles>) -> Vec<Entry>,
     tiled: &[&str],
 ) {
+    let names = |kernels: &[Entry]| {
+        let mut names: Vec<&str> = kernels.iter().map(|k| k.0).collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    };
     // f16s packed in f32s unpacked (`unpack2x16float`): what wgpu grants on
     // every Vulkan and Metal device.
     crate::engine::check_source(
         &source(None),
         naga::valid::Capabilities::SHADER_FLOAT16_IN_FLOAT32,
-        &entries(None),
+        &names(&entries(None)),
     );
     assert!(
         Tiles::Eight.memory() <= 32 * 1024,
@@ -39,13 +48,13 @@ pub(crate) fn check_sources(
         )
         .validate(&module)
         .unwrap_or_else(|e| panic!("{tiles:?}: {e:?}"));
-        let mut all = entries(Some(tiles));
+        let kernels = entries(Some(tiles));
+        let all = names(&kernels);
         let mut points: Vec<&str> = module
             .entry_points
             .iter()
             .map(|e| e.name.as_str())
             .collect();
-        all.sort_unstable();
         points.sort_unstable();
         assert_eq!(points, all, "{tiles:?}");
         for entry in tiled.iter().filter(|e| all.contains(e)) {
@@ -58,7 +67,23 @@ pub(crate) fn check_sources(
         if tiles == Tiles::Sixteen {
             continue;
         }
-        for lang_version in [(2, 3), (3, 2), (4, 0)] {
+        let mut sets: Vec<&[(&str, f64)]> = Vec::new();
+        for k in &kernels {
+            if !sets.contains(&k.1) {
+                sets.push(k.1);
+            }
+        }
+        for (set, lang_version) in sets
+            .iter()
+            .flat_map(|s| [(2, 3), (3, 2), (4, 0)].map(|v| (*s, v)))
+        {
+            let mut constants = naga::back::PipelineConstants::default();
+            for (name, value) in set {
+                constants.insert((*name).to_owned(), *value);
+            }
+            let (module, info) =
+                naga::back::pipeline_constants::process_overrides(&module, &info, None, &constants)
+                    .unwrap_or_else(|e| panic!("{set:?}: {e}"));
             let options = naga::back::msl::Options {
                 lang_version,
                 ..Default::default()
@@ -69,7 +94,7 @@ pub(crate) fn check_sources(
                 &options,
                 &naga::back::msl::PipelineOptions::default(),
             )
-            .unwrap_or_else(|e| panic!("Metal {lang_version:?}: {e}"));
+            .unwrap_or_else(|e| panic!("Metal {lang_version:?} {set:?}: {e}"));
             for e in &all {
                 assert!(msl.contains(e), "{e} in Metal {lang_version:?}");
             }
@@ -85,6 +110,10 @@ pub(crate) fn check_sources(
         }
     }
 }
+
+/// A kernel as [`check_sources`] takes it: its entry point and the values
+/// of its `override` constants.
+pub(crate) type Entry = (&'static str, &'static [(&'static str, f64)]);
 
 /// The bytes of workgroup memory the entry point `entry` of `module` uses
 /// (its workgroup variables', each counted once).

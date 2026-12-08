@@ -48,7 +48,6 @@ fn cm_read(c: CmC, sg: u32, lane: u32) -> Cm8 {
     return out;
 }
 
-
 // One tile of sums through the tail at (row, col): each lane the column
 // lane % 16 of rows 8·(lane / 16).., so that each write is of 16
 // neighbouring columns of two rows (by rows, each lane's eight columns of
@@ -76,12 +75,13 @@ fn cm_swiglu(g: CmC, u: CmC, sg: u32, lane: u32, row: u32, col: u32) {
     mm_swiglu4(r, c + 4u, gv.hi, uv.hi);
 }
 
-// What follows is made twice (`super::kernels`): `gemm_coop` with
-// `CM_HELD` false and `gemm_coop_rows` with it true, its rows of A held:
-// a convolution's (`mm_a_row`) taken once and held through k made it about
-// a quarter quicker, the other multiplies 3 % slower (one kernel taking
-// whether to hold them as an argument was slower still).
-
+// Whether the kernel holds its rows of A through k: the entry point is
+// made twice, as the plain multiply (false) and as the one holding its
+// rows (true; the vision network's `GemmCoopRows`). A convolution's rows
+// (`mm_a_row`) taken once and held made it about a quarter quicker, the
+// other multiplies 3 % slower; held or not as a kernel's argument, both
+// were slower still.
+override CM_HELD: bool = false;
 
 @compute @workgroup_size(256)
 fn gemm_coop(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {

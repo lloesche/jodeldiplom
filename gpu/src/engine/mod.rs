@@ -68,12 +68,25 @@ pub(crate) enum Access {
 
 /// A program's kernels and the interface they share: every kernel and its
 /// entry point, the bytes of a dispatch's parameters, and the buffers
-/// bound after them.
+/// bound after them. Two kernels may share an entry point, its
+/// pipeline-overridable constants set apart (`constants`); each has a
+/// name of its own (`name`: its pipeline's label and its profiles').
 pub(crate) trait Kernels: Copy + Eq + Hash + 'static {
     const ALL: &'static [Self];
     const PARAM_BYTES: u64;
     const EXTRA: &'static [Access];
     fn entry(self) -> &'static str;
+
+    /// The kernel's name: its entry point's unless two share it.
+    fn name(self) -> &'static str {
+        self.entry()
+    }
+
+    /// The values of its entry point's `override` constants it is made
+    /// with (by name), none by default.
+    fn constants(self) -> &'static [(&'static str, f64)] {
+        &[]
+    }
 }
 
 /// One dispatch as planned: its kernel, the buffers it binds (`B`, a key
