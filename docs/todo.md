@@ -78,8 +78,8 @@ Work agreed on but not started, roughly in the order it was raised.
   geometry as its authors' code makes: checked stage by stage). Likely
   the points at a figure's edge, whose depth is between the two; compare
   across songs and judge whether to drop or fade the Gaussians there.
-- **SHARP in 8 GB.** It takes 2.62 GB of weights and
-  4.51 GB working (7.13 GB), tight on an 8 GB card. Pack its weights to
+- **SHARP in 8 GB.** It takes 1.31 GB of weights (f16 on tensor cores;
+  2.62 GB in f32) and 4.47 GB working (5.78 GB), tight on an 8 GB card. Pack its weights to
   8 bits on the user's machine (as Qwen3-ASR's are packed to 4), keep the
   full-precision run to measure what 8 bits cost; Flash3D and UniDepth
   stay as they are.

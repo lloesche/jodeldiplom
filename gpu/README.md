@@ -662,8 +662,16 @@ wide around it (896 × 576), seen as a shot 55° wide. Its kernels add to the
 depth's: depthwise convolution, max pooling, and the convolution's
 reflection padding and ELU (its exponential's input held).
 
-On an RTX 5080 UniDepth takes 115 ms (1.34 GB of weights, 0.40 GB while it
-runs) and Flash3D 60 ms (0.20 GB, 0.51 GB). Against the authors' code on
+On an RTX 5080, planned, run and let go (`examples/vision_profile.rs`),
+UniDepth takes 104 ms (0.67 GB of weights, 0.40 GB while it runs) and
+Flash3D 95 ms (0.10 GB, 0.51 GB); 123 and 112 ms before their weights
+went to f16 and the multiply's reads and writes were reworked
+(2026-12-08). With `Precision::Fast` on tensor cores the vision networks'
+matrices are kept in f16 (`Packer::halving`), the values their tiles took
+from f32 anyway: the outputs are the same to the bit, in half the memory.
+SHARP takes 889 ms a picture of 1500 × 1002 (1226 before; 1.31 GB of
+weights, 2.62 in f32), InfiniSplat 2.21 s (2.79 s; 1.92 GB, 3.82 in f32).
+Against the authors' code on
 one picture (`tests/splats.rs`, its arrays in the folder
 `JODEL_FLASH3D_FIXTURE` names, the checkpoints at `JODEL_UNIDEPTH_MODEL` and
 `JODEL_FLASH3D_MODEL`), every stage correlates to 0.99999 or better; the
@@ -1095,7 +1103,10 @@ kernel to the processor on small shapes, on both paths.
 
 On an RTX 5080 (Vulkan, tensor cores): a picture of 1344 × 768 with one
 reference in 4.7 s (PyTorch in bf16: 2.9 s; here in f32 without tensor
-cores: 11.8 s). Of its GPU time the matrix multiplies take 70 % (about 44
+cores: 11.8 s; the bake-off's scenes 3.52 s, 3.72 s before the
+multiply's reads and writes were reworked on 2026-12-08, its rate on the
+transformer's shapes 43–47 to 47–51 TFLOP/s). Of its GPU time the matrix
+multiplies take 70 % (about 44
 TFLOPS: the transformer's and the decoder's 146 TFLOPs) and the attention
 28 % (about 29 TFLOPS); the rest is under 2 %. Loading takes 4.0 s for the
 encoder and 3.3 s for the drawer (PyTorch: 4.8 and 3.4 s). The GPU's
