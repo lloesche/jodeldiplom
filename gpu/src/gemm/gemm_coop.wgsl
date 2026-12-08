@@ -7,7 +7,9 @@
 // workgroup memory), the next step's values read while this one is
 // multiplied, and rounded to f16 only as they are written to the tiles
 // (rounded as they were read, the wait for each read came before the
-// multiplies instead of after them: 26 % longer on the 5080). The eight
+// multiplies instead of after them: 26 % longer on the 5080; for the same
+// reason what the tail does to the values it reads, `mm_a_open` and
+// `mm_w_open`, is done here too, not as they are read). The eight
 // subgroups of 32 each keep 32 rows × 64 columns: rows 32·(sg / 2)..,
 // columns 32·(sg % 2).. and 64 more (so a SwiGLU tile's gate and its up
 // are in the same subgroup).
@@ -20,7 +22,8 @@ const CM_B: u32 = 128u * CM_S;
 const CM_Q: u32 = CM_K / 4u;
 const CM_R: u32 = 256u / CM_Q;
 
-// Eight of W's values written to its tile as f16.
+// Eight of W's values (as `mm_w_open` gives them) written to its tile as
+// f16.
 fn cm_put_w(at: u32, w: W8) {
     cm_put_held4(at, w.lo);
     cm_put_held4(at + 4u, w.hi);
@@ -108,20 +111,20 @@ fn gemm_coop(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_ind
     let steps = (mm_k() + CM_K - 1u) / CM_K;
     for (var s = 0u; s < steps; s++) {
         workgroupBarrier();
-        cm_put_held4(ar * CM_S + aq, na0);
-        cm_put_held4((ar + CM_R) * CM_S + aq, na1);
-        cm_put_held4((ar + 2u * CM_R) * CM_S + aq, na2);
-        cm_put_held4((ar + 3u * CM_R) * CM_S + aq, na3);
+        cm_put_held4(ar * CM_S + aq, mm_a_open(na0));
+        cm_put_held4((ar + CM_R) * CM_S + aq, mm_a_open(na1));
+        cm_put_held4((ar + 2u * CM_R) * CM_S + aq, mm_a_open(na2));
+        cm_put_held4((ar + 3u * CM_R) * CM_S + aq, mm_a_open(na3));
         let bw = CM_B + wc * CM_S + wq;
-        cm_put_w(bw, nw0);
-        cm_put_w(bw + 8u, nw1);
+        cm_put_w(bw, mm_w_open(nw0));
+        cm_put_w(bw + 8u, mm_w_open(nw1));
         if (CM_K > 32u) {
-            cm_put_held4((ar + 4u * CM_R) * CM_S + aq, na4);
-            cm_put_held4((ar + 5u * CM_R) * CM_S + aq, na5);
-            cm_put_held4((ar + 6u * CM_R) * CM_S + aq, na6);
-            cm_put_held4((ar + 7u * CM_R) * CM_S + aq, na7);
-            cm_put_w(bw + 16u, nw2);
-            cm_put_w(bw + 24u, nw3);
+            cm_put_held4((ar + 4u * CM_R) * CM_S + aq, mm_a_open(na4));
+            cm_put_held4((ar + 5u * CM_R) * CM_S + aq, mm_a_open(na5));
+            cm_put_held4((ar + 6u * CM_R) * CM_S + aq, mm_a_open(na6));
+            cm_put_held4((ar + 7u * CM_R) * CM_S + aq, mm_a_open(na7));
+            cm_put_w(bw + 16u, mm_w_open(nw2));
+            cm_put_w(bw + 24u, mm_w_open(nw3));
         }
         workgroupBarrier();
         if (s + 1u < steps) {

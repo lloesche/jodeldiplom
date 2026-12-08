@@ -128,12 +128,18 @@ fn splats_footprint(files: &SplatModels) -> Option<Footprint> {
     if !files.there() {
         return None;
     }
-    let unidepth = GpuUniDepth::footprint(&TorchFile::open(&files.unidepth).ok()?).ok()?;
+    let unidepth =
+        GpuUniDepth::footprint(&TorchFile::open(&files.unidepth).ok()?, Precision::Fast).ok()?;
     let grid = (
         splat::SIZE.0 + 2 * splat::PAD,
         splat::SIZE.1 + 2 * splat::PAD,
     );
-    let flash3d = GpuFlash3d::footprint(&TorchFile::open(&files.flash3d).ok()?, grid).ok()?;
+    let flash3d = GpuFlash3d::footprint(
+        &TorchFile::open(&files.flash3d).ok()?,
+        grid,
+        Precision::Fast,
+    )
+    .ok()?;
     Some(Footprint {
         resident: unidepth.resident + flash3d.resident,
         working: unidepth.working.max(flash3d.working),

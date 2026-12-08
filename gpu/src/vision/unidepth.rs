@@ -17,7 +17,7 @@ use jodel_tensors::{Tensors, TorchFile};
 
 use super::camera::{self, Camera, HARMONICS};
 use super::depth::bicubic_positions;
-use super::net::{Io, Net, SizedNet, UPLOAD_PIECE};
+use super::net::{counting, packing, Io, Net, SizedNet, UPLOAD_PIECE};
 use super::ops::{Attend, Img, Land, Plan, ADD, GELU};
 use super::prep::resize_aa;
 use super::{vit, At, Named, Shapes, Sizing};
@@ -742,12 +742,13 @@ pub struct GpuUniDepth {
 }
 
 impl GpuUniDepth {
-    /// What the model takes on the GPU, from the shapes in its checkpoint
-    /// (`pytorch_model.bin`, not read): its weights; while it runs, its
-    /// plan's buffers and read-back and, on the run that sets it up, a
-    /// piece of its weights while they go up.
-    pub fn footprint(checkpoint: &TorchFile) -> Result<Footprint, String> {
-        let weights = read(&Shapes(checkpoint), Named::counting())?.packer.len();
+    /// What the model takes on the GPU at `precision`, from the shapes in
+    /// its checkpoint (`pytorch_model.bin`, not read): its weights as they
+    /// are packed (counted); while it runs, its plan's buffers and
+    /// read-back and, on the run that sets it up, a piece of its weights
+    /// while they go up.
+    pub fn footprint(checkpoint: &TorchFile, precision: Precision) -> Result<Footprint, String> {
+        let weights = read(&Shapes(checkpoint), counting(precision))?.packer.len();
         let (plan, _) = plan(&Sizing::default(), Reading::Depths);
         let planned: usize = plan.sizes.iter().sum::<usize>() + OUTPUT;
         Ok(Footprint {
@@ -759,9 +760,14 @@ impl GpuUniDepth {
     /// the GPU (planned when it first runs), its matrix multiplies on tensor
     /// cores where `precision` is fast and the GPU has them.
     pub fn new(checkpoint: &dyn Tensors, precision: Precision) -> Result<GpuUniDepth, String> {
-        let mut weights = read(checkpoint, Named::default())?;
+        let mut weights = read(checkpoint, packing(precision))?;
         let values = weights.take_values();
-        let net = Net::new("jodel-gpu unidepth", &values, 0, precision)?;
+        let net = Net::new(
+            "jodel-gpu unidepth",
+            (&values, weights.packer.halves()),
+            0,
+            precision,
+        )?;
         Ok(GpuUniDepth {
             weights,
             net: SizedNet::new("depth model", net),

@@ -2,8 +2,11 @@
 // the program's tail's (the picture models' `image/tail.wgsl`, the vision
 // network's `vision/tail.wgsl`): its numbers (`mm_m`, `mm_n`, `mm_k`,
 // `mm_flags`, `mm_y0`), A's values four at a time (`mm_a4`), W's eight
-// (`mm_w8`, a `W8`), and the products through the tail (`mm_put4`, or
-// SwiGLU's pairs with `MM_SWIGLU`: `mm_swiglu4`). Tiles of 128 rows × 128
+// (`mm_w8`), each as it was read, made into the values multiplied as it is
+// written to the tiles (`mm_a_open`, `mm_w_open`, a `W8`: work on a value
+// read waits for the read, which would come before the multiplies
+// instead of after them), and the products through the tail (`mm_put4`,
+// or SwiGLU's pairs with `MM_SWIGLU`: `mm_swiglu4`). Tiles of 128 rows × 128
 // columns through k in steps of 16, the next step's values read while
 // this one is multiplied; each of 256 invocations keeps 8 rows × 8 columns
 // (rows ty·4.. and 64 + ty·4.., columns likewise).
@@ -48,9 +51,9 @@ fn gemm_f32(wg: vec3<u32>, li: u32) {
     var acc4 = vec4<f32>(0.0); var acc5 = vec4<f32>(0.0); var acc6 = vec4<f32>(0.0); var acc7 = vec4<f32>(0.0);
     var acc8 = vec4<f32>(0.0); var acc9 = vec4<f32>(0.0); var acc10 = vec4<f32>(0.0); var acc11 = vec4<f32>(0.0);
     var acc12 = vec4<f32>(0.0); var acc13 = vec4<f32>(0.0); var acc14 = vec4<f32>(0.0); var acc15 = vec4<f32>(0.0);
-    var na0 = mm_a4(row0 + ar, aq);
-    var na1 = mm_a4(row0 + ar + 64u, aq);
-    var nw = mm_w8(col0 + wc, wh);
+    var ra0 = mm_a4(row0 + ar, aq);
+    var ra1 = mm_a4(row0 + ar + 64u, aq);
+    var rw = mm_w8(col0 + wc, wh);
     let steps = (mm_k() + 15u) / 16u;
     let ra = ar / 4u;
     let ca = ar % 4u;
@@ -58,6 +61,9 @@ fn gemm_f32(wg: vec3<u32>, li: u32) {
     let cb = wc % 4u;
     for (var s = 0u; s < steps; s++) {
         workgroupBarrier();
+        let na0 = mm_a_open(ra0);
+        let na1 = mm_a_open(ra1);
+        let nw = mm_w_open(rw);
         // Transposed: value j of A's four is k = aq + j.
         gemm_tile_a[4u * ((aq + 0u) * 32u + ra) + ca] = na0.x;
         gemm_tile_a[4u * ((aq + 1u) * 32u + ra) + ca] = na0.y;
@@ -78,9 +84,9 @@ fn gemm_f32(wg: vec3<u32>, li: u32) {
         workgroupBarrier();
         if (s + 1u < steps) {
             let k1 = (s + 1u) * 16u;
-            na0 = mm_a4(row0 + ar, k1 + aq);
-            na1 = mm_a4(row0 + ar + 64u, k1 + aq);
-            nw = mm_w8(col0 + wc, k1 + wh);
+            ra0 = mm_a4(row0 + ar, k1 + aq);
+            ra1 = mm_a4(row0 + ar + 64u, k1 + aq);
+            rw = mm_w8(col0 + wc, k1 + wh);
         }
         for (var kk = 0u; kk < 16u; kk++) {
             let a0 = gemm_a4(kk * 32u + ty);

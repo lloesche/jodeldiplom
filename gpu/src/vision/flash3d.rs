@@ -14,7 +14,7 @@
 use jodel_tensors::{Tensors, TorchFile};
 
 use super::camera::Camera;
-use super::net::{Io, Net, SizedNet, UPLOAD_PIECE};
+use super::net::{counting, packing, Io, Net, SizedNet, UPLOAD_PIECE};
 use super::ops::{Img, Plan, ADD, ELU, REFLECT, RELU};
 use super::{At, Named, Packer, Shapes, Sizing};
 use crate::engine::OnDevice;
@@ -428,17 +428,18 @@ pub fn input(picture: &[f32], depth: &[f32]) -> Vec<f32> {
 }
 
 impl GpuFlash3d {
-    /// What the model takes on the GPU for a `width × height` input, from
-    /// the shapes in its checkpoint (`model_re10k_v2.pth`, not read): its
-    /// weights as they are packed (counted); while it runs, its plan's
+    /// What the model takes on the GPU for a `width × height` input at
+    /// `precision`, from the shapes in its checkpoint (`model_re10k_v2.pth`,
+    /// not read): its weights as they are packed (counted); while it runs, its plan's
     /// buffers and read-back
     /// and, on the run that sets it up, a piece of its weights while they
     /// go up.
     pub fn footprint(
         checkpoint: &TorchFile,
         (width, height): (usize, usize),
+        precision: Precision,
     ) -> Result<Footprint, String> {
-        let weights = read(&Shapes(checkpoint), Named::counting())?.packer.len();
+        let weights = read(&Shapes(checkpoint), counting(precision))?.packer.len();
         let (plan, io) = plan(&Sizing::default(), (width, height), Reading::Decoded);
         let planned: usize = plan.sizes.iter().sum::<usize>() + io.count;
         Ok(Footprint {
@@ -451,9 +452,14 @@ impl GpuFlash3d {
     /// the GPU (planned when it first runs), its matrix multiplies on tensor
     /// cores where `precision` is fast and the GPU has them.
     pub fn new(checkpoint: &dyn Tensors, precision: Precision) -> Result<GpuFlash3d, String> {
-        let mut weights = read(checkpoint, Named::default())?;
+        let mut weights = read(checkpoint, packing(precision))?;
         let values = weights.take_values();
-        let net = Net::new("jodel-gpu flash3d", &values, 0, precision)?;
+        let net = Net::new(
+            "jodel-gpu flash3d",
+            (&values, weights.packer.halves()),
+            0,
+            precision,
+        )?;
         Ok(GpuFlash3d {
             weights,
             net: SizedNet::new("splat model", net),

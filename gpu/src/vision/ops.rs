@@ -99,10 +99,12 @@ pub(crate) const ELU: u32 = 64;
 pub(crate) const SIGMOID: u32 = 128;
 /// A matrix multiply's own: A a convolution's patches, read where they
 /// lie; W as n rows of k (else k rows of n); W the second input (else the
-/// weights).
+/// weights); the weights in f16 (`Packer::matrix`'s blocks: set where the
+/// plan runs on a network packed so, [`Plan::on_device`]).
 pub(crate) const CONV: u32 = 1;
 pub(crate) const W_ROWS: u32 = 256;
 pub(crate) const W_INPUT: u32 = 512;
+pub(crate) const W_HALF: u32 = 1024;
 
 /// Where a matrix multiply's numbers after the engine's ten are, by the
 /// names `tail.wgsl` reads them by: W's row stride, the flags above, the
@@ -883,14 +885,23 @@ impl Plan {
 
     /// The dispatches on a device's kernels (the plan is made for the f32
     /// ones): the multiplies on the tensor cores where `coop`, the attention
-    /// on `flash`'s kernel, its workgroups counted again by its queries.
-    pub(crate) fn on_device(&self, coop: bool, flash: Flash) -> Vec<Op> {
+    /// on `flash`'s kernel, its workgroups counted again by its queries; the
+    /// multiplies by the weights read in f16 where the network's matrices
+    /// are packed so (`half`).
+    pub(crate) fn on_device(&self, coop: bool, flash: Flash, half: bool) -> Vec<Op> {
+        let flags = MM_NUMBERS[1].1;
         (self.ops.iter())
             .map(|op| match op.kernel {
-                Kernel::Gemm if coop => Op {
-                    kernel: Kernel::GemmCoop,
-                    ..op.clone()
-                },
+                Kernel::Gemm => {
+                    let mut op = op.clone();
+                    if coop {
+                        op.kernel = Kernel::GemmCoop;
+                    }
+                    if half && op.params[flags] & W_INPUT as usize == 0 {
+                        op.params[flags] |= W_HALF as usize;
+                    }
+                    op
+                }
                 Kernel::Attention => Op {
                     kernel: Kernel::attention(flash),
                     groups: [

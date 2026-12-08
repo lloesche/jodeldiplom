@@ -95,6 +95,13 @@ fn tiles(adapter: &wgpu::Adapter) -> Option<Tiles> {
     })
 }
 
+/// The tiles the tensor-core kernels take on the process's GPU
+/// ([`crate::chosen`]), where it has them: what a device [`open`] makes
+/// there is given.
+pub(crate) fn chosen_tiles() -> Option<Tiles> {
+    crate::chosen().adapter.as_ref().ok().and_then(tiles)
+}
+
 /// A device of its own ([`crate::device::open_with`], labelled `label`)
 /// with the cooperative matrices and f16 where the adapter has tiles for
 /// them, and what `make` sets up on it, given those tiles; with the GPU's

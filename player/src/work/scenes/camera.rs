@@ -196,7 +196,7 @@ macro_rules! camera_net {
     ($net:ty) => {
         impl CameraNet for $net {
             fn footprint(checkpoint: &TorchFile) -> Result<Footprint, String> {
-                <$net>::footprint(checkpoint)
+                <$net>::footprint(checkpoint, jodel_gpu::Precision::Fast)
             }
             fn open(checkpoint: &dyn Tensors) -> Result<Self, String> {
                 <$net>::new(checkpoint, jodel_gpu::Precision::Fast)

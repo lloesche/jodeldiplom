@@ -26,6 +26,7 @@ use jodel_gpu::vision::gaussians::{covariance, diagonal};
 use jodel_gpu::vision::prep::Rgb;
 use jodel_gpu::vision::sharp::stages::{self, COUNT, DELTAS, HALF, SIDE};
 use jodel_gpu::vision::sharp::{GpuSharp, Reading};
+use jodel_gpu::Precision;
 use jodel_tensors::json::Json;
 use vision_fixture::{check, checkpoint, fixture, held, last, npy, on_gpu};
 
@@ -69,7 +70,7 @@ fn the_footprint_is_read_from_the_shapes_alone() {
     let Some(t) = checkpoint("JODEL_SHARP_MODEL") else {
         return;
     };
-    let f = GpuSharp::footprint(&t).unwrap();
+    let f = GpuSharp::footprint(&t, Precision::Full).unwrap();
     eprintln!("footprint: {f:?}");
     // About 2.6 GB of weights (the checkpoint's less what is not run), and
     // working buffers of a few GB.
@@ -78,6 +79,15 @@ fn the_footprint_is_read_from_the_shapes_alone() {
         "{f:?}"
     );
     assert!((2_000_000_000..8_000_000_000).contains(&f.working), "{f:?}");
+    // On tensor cores the matrices in f16: about half (the rest, norms and
+    // biases, stays f32); else the same.
+    let fast = GpuSharp::footprint(&t, Precision::Fast).unwrap();
+    eprintln!("on the fast path: {fast:?}");
+    assert!(
+        fast.resident == f.resident
+            || (f.resident * 45 / 100..f.resident * 55 / 100).contains(&fast.resident),
+        "{fast:?}"
+    );
 }
 
 #[test]
@@ -343,7 +353,7 @@ fn sharp_matches_its_authors_stage_by_stage() {
     // A focal length past f32's range: an error, not NaN Gaussians.
     assert!(model.gaussians(&image, 1e-40).is_err());
 
-    let footprint = GpuSharp::footprint(&t).unwrap();
+    let footprint = GpuSharp::footprint(&t, jodel_gpu::vision::check::precision()).unwrap();
     let (weights, working) = model.gpu_sizes();
     eprintln!("footprint {footprint:?}, on the GPU {weights} + {working}");
     assert!(weights.abs_diff(footprint.resident) < footprint.resident / 100);

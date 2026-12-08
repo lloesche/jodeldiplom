@@ -13,7 +13,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use super::{source, Kernel, Packer, Plan};
+use super::{source, Kernel, Named, Packer, Plan};
 use crate::attention::Flash;
 use crate::engine::{bytes, guarded, Input, OnDevice, Output, Program, Recorded, SharedDevice};
 use crate::gemm::Tiles;
@@ -94,6 +94,33 @@ struct Planned {
     bytes: u64,
 }
 
+/// Whether a network's matrices are packed in f16 for `precision`: where
+/// its multiplies run on tensor cores ([`Precision::Fast`] on a GPU with
+/// them, [`crate::gemm::chosen_tiles`]), which round them to f16 as they
+/// read them anyway, so the products are the same to the bit in half the
+/// memory ([`Packer::matrix`](super::Packer::matrix)).
+pub(crate) fn halves(precision: Precision) -> bool {
+    precision == Precision::Fast && crate::gemm::chosen_tiles().is_some()
+}
+
+/// What a network's weights are packed by for `precision` ([`halves`]).
+pub(crate) fn packing(precision: Precision) -> Named {
+    if halves(precision) {
+        Named::halving()
+    } else {
+        Named::default()
+    }
+}
+
+/// What counts a network's weights as [`packing`]'s packer packs them.
+pub(crate) fn counting(precision: Precision) -> Named {
+    if halves(precision) {
+        Named::counting_halved()
+    } else {
+        Named::counting()
+    }
+}
+
 /// The f32s of weights that go up at a time: what a network takes on the
 /// GPU once more while it is set up.
 pub(crate) const UPLOAD_PIECE: usize = 1 << 24;
@@ -109,6 +136,8 @@ pub(crate) struct Net {
     /// Whether its matrix multiplies run on tensor cores
     /// ([`Precision::Fast`] on a GPU with them).
     coop: bool,
+    /// Whether its weights' matrices are f16 ([`packing`]).
+    half: bool,
     /// The attention's kernel: on the tensor cores where the multiplies
     /// are and the picture models' check trusts their attention there
     /// (the same kernels), else on f32.
@@ -119,13 +148,14 @@ pub(crate) struct Net {
 }
 
 impl Net {
-    /// The network's weights (`base`) on the GPU, with room for `tail`
-    /// f32s of constants after them; its matrix multiplies and attention on
-    /// tensor cores where `precision` is fast and the GPU has them (the
-    /// attention where they compute it right, [`crate::image::attention_fault`]).
+    /// The network's weights (`base`, its matrices f16 where `half`: packed
+    /// by [`packing`]'s packer) on the GPU, with room for `tail` f32s of
+    /// constants after them; its matrix multiplies and attention on tensor
+    /// cores where `precision` is fast and the GPU has them (the attention
+    /// where they compute it right, [`crate::image::attention_fault`]).
     pub(crate) fn new(
         label: &'static str,
-        base: &[f32],
+        (base, half): (&[f32], bool),
         tail: usize,
         precision: Precision,
     ) -> Result<Net, String> {
@@ -142,12 +172,16 @@ impl Net {
             Ok(w)
         })?;
         let coop = gpu.coop.filter(|_| precision == Precision::Fast);
+        if half && coop.is_none() {
+            return Err(format!("{label}: f16 weights off the tensor cores"));
+        }
         let flash = match coop {
             Some(tiles) if crate::image::tensor_core_attention_right(tiles) => Flash::on(coop),
             _ => Flash::F32,
         };
         Ok(Net {
             coop: coop.is_some(),
+            half,
             flash,
             gpu,
             weights,
@@ -203,9 +237,11 @@ impl Net {
             return Err(format!("{} constants, room for {}", tail.len(), self.tail));
         }
         self.planned = None;
+
         let gpu = Arc::clone(&self.gpu);
         let program = &gpu.program;
-        let (weights, base, coop, flash) = (&self.weights, self.base, self.coop, self.flash);
+        let (weights, base, flash) = (&self.weights, self.base, self.flash);
+        let (coop, half) = (self.coop, self.half);
         let planned = guarded(&program.device, || {
             let mut upload = program.upload((tail.len() * 4) as u64);
             upload.write(weights, (base * 4) as u64, &bytes(tail))?;
@@ -217,7 +253,7 @@ impl Net {
                 .map(|i| made.remove(&i).expect("every buffer made"))
                 .collect();
             let staging = program.staging(read);
-            let ops = plan.on_device(coop, flash);
+            let ops = plan.on_device(coop, flash, half);
             // A kernel's buffers: src, the weights, dst, then src2.
             let recorded = program.record(&ops, |[src, src2, dst]: [usize; 3]| {
                 vec![&buffers[src], weights, &buffers[dst], &buffers[src2]]

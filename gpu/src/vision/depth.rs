@@ -517,7 +517,7 @@ impl GpuDepth {
         plan(&weights, &mut tail, MOST, MOST);
         let net = Net::new(
             "jodel-gpu depth",
-            &weights.packer.data,
+            (&weights.packer.data, false),
             tail.data.len(),
             precision,
         )?;

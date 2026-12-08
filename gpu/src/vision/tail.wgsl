@@ -12,7 +12,9 @@
 // row -1 reads row 1), its pixels lda apart. W is the weights (`aux`) or
 // the second input (`src2`, `VX_W_INPUT`), as k rows of n (value (k, c) at
 // w_off + k·ldw + c) or n rows of k (`VX_W_ROWS`: at w_off + c·ldw + k);
-// zeros past k on both sides. The products are scaled (`vx_scale`, f32
+// zeros past k on both sides. The weights may be f16 (`VX_W_HALF`): blocks
+// of eight rows of a column, four words of two f16s each, block (b, c) at
+// w_off + 4·(b·ldw + c) (`Packer::matrix`). The products are scaled (`vx_scale`, f32
 // bits), the bias added (`MM_BIAS`), added to what is there (`MM_ADD`),
 // then GELU (with the error function), ReLU, ELU or the logistic function
 // taken (`VX_*`). With `up` > 1 (a transposed convolution with its stride
@@ -41,14 +43,6 @@ fn vx_patch(row: u32) -> Patch {
     let stride = i32((cv_shape() >> 8u) & 255u);
     let pad = i32((cv_shape() >> 16u) & 255u);
     return Patch((row / per) * cv_h() * cv_w(), i32(rem / cv_ow()) * stride - pad, i32(rem % cv_ow()) * stride - pad);
-}
-
-// ReLU where the input asks for it.
-fn vx_in(v: f32) -> f32 {
-    if ((vx_flags() & VX_RELU_IN) != 0u) {
-        return max(v, 0.0);
-    }
-    return v;
 }
 
 // The input's pixel at the patch's tap (ky, kx), its first channel's
@@ -82,7 +76,7 @@ fn vx_patch_at(at: Patch, k: u32) -> f32 {
     if (pixel < 0) {
         return 0.0;
     }
-    return vx_in(src[u32(pixel) + k % cin]);
+    return src[u32(pixel) + k % cin];
 }
 
 // A row's value at `at` of `src`, its k `k` (0 past k).
@@ -90,20 +84,20 @@ fn vx_row_at(at: u32, k: u32) -> f32 {
     if (k >= mm_k()) {
         return 0.0;
     }
-    return vx_in(src[at]);
+    return src[at];
 }
 
-// A's values k0.. k0 + 3 of row `row` (k0 a multiple of 4; zeros past m
-// and k).
+// A's values k0.. k0 + 3 of row `row` as they are read (k0 a multiple of
+// 4; zeros past m and k), the input's ReLU taken later (`mm_a_open`).
 fn mm_a4(row: u32, k0: u32) -> vec4<f32> {
     if (row >= mm_m() || k0 >= mm_k()) {
         return vec4<f32>(0.0);
     }
+
     if ((vx_flags() & VX_CONV) == 0u) {
         let at = mm_a() + mm_z * vx_a_batch() + row * mm_lda() + k0;
         if (k0 + 4u <= mm_k()) {
-            let v = vec4<f32>(src[at], src[at + 1u], src[at + 2u], src[at + 3u]);
-            return select(v, max(v, vec4<f32>(0.0)), (vx_flags() & VX_RELU_IN) != 0u);
+            return vec4<f32>(src[at], src[at + 1u], src[at + 2u], src[at + 3u]);
         }
         return vec4<f32>(vx_row_at(at, k0), vx_row_at(at + 1u, k0 + 1u), vx_row_at(at + 2u, k0 + 2u), vx_row_at(at + 3u, k0 + 3u));
     }
@@ -118,9 +112,14 @@ fn mm_a4(row: u32, k0: u32) -> vec4<f32> {
             return vec4<f32>(0.0);
         }
         let i = u32(pixel) + k0 % cin;
-        return vec4<f32>(vx_in(src[i]), vx_in(src[i + 1u]), vx_in(src[i + 2u]), vx_in(src[i + 3u]));
+        return vec4<f32>(src[i], src[i + 1u], src[i + 2u], src[i + 3u]);
     }
     return vec4<f32>(vx_patch_at(at, k0), vx_patch_at(at, k0 + 1u), vx_patch_at(at, k0 + 2u), vx_patch_at(at, k0 + 3u));
+}
+
+// A's four values as multiplied: ReLU where the input asks for it.
+fn mm_a_open(v: vec4<f32>) -> vec4<f32> {
+    return select(v, max(v, vec4<f32>(0.0)), (vx_flags() & VX_RELU_IN) != 0u);
 }
 
 // W's value at `i`, of the weights or the second input.
@@ -141,17 +140,23 @@ fn vx_w_at(first: u32, step: u32, j: u32, k0: u32) -> f32 {
 }
 
 // Eight values of W's column `col` from k0 (a multiple of 8; zeros past n
-// and k).
+// and k) as they are read: f16 weights still as their words, in `lo`'s
+// bits (`mm_w_open` takes them apart).
 struct W8 {
     lo: vec4<f32>,
     hi: vec4<f32>,
 }
 
 fn mm_w8(col: u32, k0: u32) -> W8 {
-    if (col >= mm_n()) {
+    if (col >= mm_n() || k0 >= mm_k()) {
         return W8(vec4<f32>(0.0), vec4<f32>(0.0));
     }
     let base = mm_w() + mm_z * vx_w_batch();
+    if ((vx_flags() & VX_W_HALF) != 0u) {
+        // The block of rows k0.. k0 + 7 of the column (zeros past k).
+        let i = base + 4u * ((k0 / 8u) * mm_ldw() + col);
+        return W8(vec4<f32>(aux[i], aux[i + 1u], aux[i + 2u], aux[i + 3u]), vec4<f32>(0.0));
+    }
     var first = base + k0 * mm_ldw() + col;
     var step = mm_ldw();
     if ((vx_flags() & VX_W_ROWS) != 0u) {
@@ -169,6 +174,18 @@ fn mm_w8(col: u32, k0: u32) -> W8 {
         vec4<f32>(vx_w_at(first, step, 0u, k0), vx_w_at(first, step, 1u, k0), vx_w_at(first, step, 2u, k0), vx_w_at(first, step, 3u, k0)),
         vec4<f32>(vx_w_at(first, step, 4u, k0), vx_w_at(first, step, 5u, k0), vx_w_at(first, step, 6u, k0), vx_w_at(first, step, 7u, k0)),
     );
+}
+
+// W's eight values as multiplied: f16 weights' words taken apart (the
+// first of each word's two in its low half). A word's bits are never a
+// NaN's or an infinity's as an f32 (its high f16's exponent, clamped, is
+// never all ones), so they pass through f32s as they are.
+fn mm_w_open(w: W8) -> W8 {
+    if ((vx_flags() & VX_W_HALF) == 0u) {
+        return w;
+    }
+    let b = bitcast<vec4<u32>>(w.lo);
+    return W8(vec4<f32>(unpack2x16float(b.x), unpack2x16float(b.y)), vec4<f32>(unpack2x16float(b.z), unpack2x16float(b.w)));
 }
 
 // The tail of one value: scaled, the bias, added to what is there, the

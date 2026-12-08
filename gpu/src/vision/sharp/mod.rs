@@ -24,7 +24,7 @@ use jodel_tensors::{Tensors, TorchFile};
 
 use super::depth_pro::{self, encoder, DepthPro, Stage, SIDE};
 use super::gaussians::CameraGaussians;
-use super::net::{Io, Net, SizedNet, UPLOAD_PIECE};
+use super::net::{counting, packing, Io, Net, SizedNet, UPLOAD_PIECE};
 use super::ops::{Img, Plan, StatsScratch};
 use super::prep::Rgb;
 use super::{At, Named, Packer, Shapes, Sizing};
@@ -172,15 +172,15 @@ pub struct GpuSharp {
 }
 
 impl GpuSharp {
-    /// What the model takes on the GPU, from the shapes in its checkpoint
-    /// (`sharp_2572gikvuh.pt`, not read): its weights as they are packed
-    /// (counted); while it runs, both plans' buffers and read-backs and,
-    /// on the run that sets it up, a piece of its weights while they go
-    /// up.
-    pub fn footprint(checkpoint: &TorchFile) -> Result<Footprint, String> {
+    /// What the model takes on the GPU at `precision`, from the shapes in
+    /// its checkpoint (`sharp_2572gikvuh.pt`, not read): its weights as
+    /// they are packed (counted); while it runs, both plans' buffers and
+    /// read-backs and, on the run that sets it up, a piece of its weights
+    /// while they go up.
+    pub fn footprint(checkpoint: &TorchFile, precision: Precision) -> Result<Footprint, String> {
         let shapes = Shapes(checkpoint);
-        let weights = read_image(&shapes, Named::counting())?.packer.len()
-            + read_rest(&shapes, Named::counting())?.packer.len();
+        let weights = read_image(&shapes, counting(precision))?.packer.len()
+            + read_rest(&shapes, counting(precision))?.packer.len();
         let sizing = Sizing::default();
         let (image, image_io) = encoder::image_plan(&sizing, DEPTH_PRO);
         let (rest, rest_io) = plan(&sizing, Reading::Gaussians);
@@ -198,14 +198,24 @@ impl GpuSharp {
     /// on the GPU (planned when it first runs), its matrix multiplies on
     /// tensor cores where `precision` is fast and the GPU has them.
     pub fn new(checkpoint: &dyn Tensors, precision: Precision) -> Result<GpuSharp, String> {
-        let mut image = read_image(checkpoint, Named::default())?;
+        let mut image = read_image(checkpoint, packing(precision))?;
         let values = image.take_values();
-        let net = Net::new("jodel-gpu sharp image encoder", &values, 0, precision)?;
+        let net = Net::new(
+            "jodel-gpu sharp image encoder",
+            (&values, image.packer.halves()),
+            0,
+            precision,
+        )?;
         drop(values);
         let image = (image, SizedNet::new("SHARP's image encoder", net));
-        let mut rest = read_rest(checkpoint, Named::default())?;
+        let mut rest = read_rest(checkpoint, packing(precision))?;
         let values = rest.take_values();
-        let net = Net::new("jodel-gpu sharp", &values, 0, precision)?;
+        let net = Net::new(
+            "jodel-gpu sharp",
+            (&values, rest.packer.halves()),
+            0,
+            precision,
+        )?;
         Ok(GpuSharp {
             image,
             rest: (rest, SizedNet::new("SHARP", net)),

@@ -18,7 +18,9 @@
 //! function, as PyTorch's), ReLU and the sigmoid, and statistics over
 //! whole images (GroupNorm's, the largest value). Images lie as views ×
 //! rows × columns × channels, in f32; the weights are f32 as the
-//! checkpoint holds them. With [`crate::Precision::Fast`], where the GPU
+//! checkpoint holds them, but for the matrices of the multiplies on tensor
+//! cores, f16 (`net::packing`: they are rounded to f16 there anyway). With
+//! [`crate::Precision::Fast`], where the GPU
 //! has cooperative matrices, the multiplies and the attention run on them
 //! (the picture models' tiles and kernels, [`crate::gemm`],
 //! [`crate::attention`]; the attention only where the picture models'
@@ -185,6 +187,7 @@ fn constants() -> String {
         ("VX_SIGMOID", ops::SIGMOID as usize),
         ("VX_W_ROWS", ops::W_ROWS as usize),
         ("VX_W_INPUT", ops::W_INPUT as usize),
+        ("VX_W_HALF", ops::W_HALF as usize),
     ]);
     let engine_ten = (0..)
         .zip(engine::MUL_NUMBERS)

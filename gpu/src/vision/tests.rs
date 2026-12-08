@@ -54,6 +54,18 @@ fn run(
     count: usize,
     build: impl FnOnce(&mut Plan, usize) -> usize,
 ) -> Option<Vec<f32>> {
+    run_packed((weights, false), precision, input, count, build)
+}
+
+/// [`run`] on weights whose matrices are f16 where `weights.1` (a halving
+/// packer's: [`Net::new`]).
+fn run_packed(
+    weights: (&[f32], bool),
+    precision: Precision,
+    input: &[f32],
+    count: usize,
+    build: impl FnOnce(&mut Plan, usize) -> usize,
+) -> Option<Vec<f32>> {
     if let Err(e) = &crate::chosen().adapter {
         eprintln!("no usable GPU ({e}): skipped");
         return None;
@@ -324,6 +336,79 @@ fn convolutions_match_the_processor() {
     }
 }
 
+/// A convolution and a linear layer on the tensor cores with their weights
+/// packed in f16 (a halving packer's, `Packer::matrix`) give the same
+/// values to the bit as with them in f32, which the multiply rounds to f16
+/// as it reads them: the packer's rounding (to the nearest, ties to even,
+/// clamped to f16's range) is the GPU's. The weights span f16's range and
+/// past it both ways (subnormals, values that round to 0, values past
+/// 65504), k is odd (a block of eight rows cut short).
+#[test]
+fn half_weights_give_the_same_values() {
+    if !super::net::halves(Precision::Fast) {
+        eprintln!("no tensor cores (or no usable GPU): the weights stay f32");
+        return;
+    }
+    // Each weight scaled by a power of ten from 1e-8 to 1e5.
+    let spread = |v: Vec<f32>| -> Vec<f32> {
+        (v.iter().enumerate())
+            .map(|(i, x)| x * 10f32.powi((i % 14) as i32 - 8))
+            .collect()
+    };
+    let (h, w, cin, cout) = (9, 10, 37, 130);
+    let x = values(h * w * cin, 21);
+    let wts = spread(values(cout * cin * 9, 22));
+    let bias = values(cout, 23);
+    let (rows, ins, outs) = (300, 75, 40);
+    let xl = values(rows * ins, 24);
+    let lin = spread(values(outs * ins, 25));
+    let mut got = Vec::new();
+    for mut packer in [Packer::default(), Packer::halving()] {
+        let conv = packer.conv(&wts, cout, cin, 3);
+        let conv_bias = packer.push(&bias);
+        let linear = packer.linear(&lin, outs, ins);
+        let weights = (packer.data.as_slice(), packer.halves());
+        let mut input = x.clone();
+        input.extend(&xl);
+        let count = h * w * cout + rows * outs;
+        let out = run_packed(weights, Precision::Fast, &input, count, |p, xb| {
+            let out = p.buffer(count);
+            let cw = ConvW {
+                at: conv,
+                bias: Some(conv_bias),
+                cin,
+                cout,
+                k: 3,
+                stride: 1,
+                pad: 1,
+                up: 1,
+            };
+            p.conv(
+                Img::new(xb, 1, h, w, cin),
+                &cw,
+                Img::new(out, 1, h, w, cout),
+                0,
+            );
+            let from = Img {
+                off: h * w * cin,
+                ..Img::rows(xb, rows, ins)
+            };
+            let into = Img {
+                off: h * w * cout,
+                ..Img::rows(out, rows, outs)
+            };
+            p.linear(from, linear, None, into, 0);
+            out
+        })
+        .unwrap();
+        got.push(out);
+    }
+    let differ = (got[0].iter().zip(&got[1]))
+        .filter(|(a, b)| a.to_bits() != b.to_bits())
+        .count();
+    assert_eq!(differ, 0, "{differ} of {} values differ", got[0].len());
+}
+
 /// Attention on the processor: `n` tokens of q, k, v (`heads` of `d` each,
 /// side by side in rows of 3·heads·d), token `t`'s head `h` against keys
 /// `keys(t)` (their heads `head(h)`).
@@ -413,6 +498,136 @@ fn attention_matches_the_processor() {
                 );
             }
         }
+    }
+}
+
+/// The vision networks' largest matrix multiplies (from SHARP's,
+/// InfiniSplat's and Depth Pro's plans), each timed on the GPU on the fast
+/// path: a name, m (or the convolution's input side), n, k (or the input
+/// channels), the kernel's size (1: a linear layer) and the flags.
+const RATE_SHAPES: [(&str, usize, usize, usize, usize, u32); 9] = [
+    (
+        "DINOv3 gate, 22464 x 1024 x 2048",
+        22_464,
+        1024,
+        2048,
+        1,
+        ops::SIGMOID,
+    ),
+    (
+        "ViT-L fc1, 20195 x 4096 x 1024",
+        20_195,
+        4096,
+        1024,
+        1,
+        ops::GELU,
+    ),
+    (
+        "ViT-L fc2, 20195 x 1024 x 4096",
+        20_195,
+        1024,
+        4096,
+        1,
+        ops::ADD,
+    ),
+    ("ViT-L qkv, 20195 x 3072 x 1024", 20_195, 3072, 1024, 1, 0),
+    (
+        "DINOv3 1024, 22464 x 1024 x 1024",
+        22_464,
+        1024,
+        1024,
+        1,
+        ops::RELU,
+    ),
+    (
+        "3 x 3 conv 768^2, 256 -> 256",
+        768,
+        256,
+        256,
+        3,
+        ops::RELU_IN,
+    ),
+    ("3 x 3 conv 768^2, 256 -> 128", 768, 128, 256, 3, 0),
+    ("3 x 3 conv 768^2, 128 -> 32", 768, 32, 128, 3, ops::RELU),
+    ("3 x 3 conv 768^2, 64 -> 64", 768, 64, 64, 3, 0),
+];
+
+/// Each of [`RATE_SHAPES`] timed on the fast path (the median of a few
+/// dispatches, from the GPU's stamps), its rate printed. Not a check: run
+/// it alone, `--ignored --nocapture`, on an idle GPU.
+#[test]
+#[ignore]
+fn matmul_rates() {
+    const REPEATS: usize = 8;
+    for (name, side, n, k, size, flags) in RATE_SHAPES {
+        let (m, ins) = if size == 1 {
+            (side, k)
+        } else {
+            (side * side, k * size * size)
+        };
+        // Packed as the networks pack them on the fast path.
+        let mut packer = super::net::packing(Precision::Fast).packer;
+        let at = packer.matrix(|| values(ins * n, 1), ins, n);
+        let bias = packer.push(&values(n, 2));
+        let input = values(m * k, 3);
+        let weights = (packer.data.as_slice(), packer.halves());
+        let mut net = Net::new("vision rates", weights, 0, Precision::Fast).unwrap();
+        let mut plan = Plan::new();
+        let x = plan.buffer(input.len());
+        let out = plan.buffer(m * n);
+        for _ in 0..REPEATS {
+            if size == 1 {
+                plan.linear(
+                    Img::rows(x, m, k),
+                    at,
+                    Some(bias),
+                    Img::rows(out, m, n),
+                    flags,
+                );
+            } else {
+                let cw = ConvW {
+                    at,
+                    bias: Some(bias),
+                    cin: k,
+                    cout: n,
+                    k: size,
+                    stride: 1,
+                    pad: size / 2,
+                    up: 1,
+                };
+                let into = Img::new(out, 1, side, side, n);
+                plan.conv(Img::new(x, 1, side, side, k), &cw, into, flags);
+            }
+        }
+        net.plan(&plan, &[], 1).unwrap();
+        let go = |net: &mut Net| {
+            let input = Input {
+                buf: x,
+                at: 0,
+                values: &input,
+            };
+            let output = Output {
+                buf: out,
+                first: 0,
+                count: 1,
+            };
+            net.run(input, output).unwrap();
+        };
+        go(&mut net);
+        crate::profile::start(crate::profile::Detail::Kernels);
+        go(&mut net);
+        let found = crate::profile::take();
+        let gemm = (found.shapes.iter())
+            .find(|s| s.kernel.starts_with("gemm"))
+            .unwrap();
+        let each = gemm.typical.as_secs_f64() / gemm.calls as f64;
+        let flop = 2.0 * (m * n * ins) as f64;
+        println!(
+            "RATE {name:<36} {:>8.3} ms {:>6.1} TFLOP/s ({})",
+            each * 1e3,
+            flop / each / 1e12,
+            gemm.kernel
+        );
     }
 }
 

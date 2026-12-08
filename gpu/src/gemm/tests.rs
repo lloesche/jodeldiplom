@@ -17,9 +17,11 @@ pub(crate) fn check_sources(
     entries: impl Fn(Option<Tiles>) -> Vec<&'static str>,
     tiled: &[&str],
 ) {
+    // f16s packed in f32s unpacked (`unpack2x16float`): what wgpu grants on
+    // every Vulkan and Metal device.
     crate::engine::check_source(
         &source(None),
-        naga::valid::Capabilities::empty(),
+        naga::valid::Capabilities::SHADER_FLOAT16_IN_FLOAT32,
         &entries(None),
     );
     assert!(
@@ -32,6 +34,7 @@ pub(crate) fn check_sources(
         let info = naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
             naga::valid::Capabilities::SHADER_FLOAT16
+                | naga::valid::Capabilities::SHADER_FLOAT16_IN_FLOAT32
                 | naga::valid::Capabilities::COOPERATIVE_MATRIX,
         )
         .validate(&module)

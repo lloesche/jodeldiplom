@@ -14,7 +14,8 @@
 //! out on the CPU (`compose.rs`, `floaters.rs`).
 //!
 //! Each network's plan is let go once it has run: their weights stay (in
-//! f32: 3.8 GB), one plan's buffers at a time beside them.
+//! f32: 3.8 GB; their matrices in f16 on tensor cores: 1.9 GB), one plan's
+//! buffers at a time beside them.
 
 mod compose;
 mod features;
@@ -25,7 +26,7 @@ use jodel_tensors::{Tensors, TorchFile};
 
 use super::depth_pro::{self, encoder, DepthPro, Stage, SIDE};
 use super::gaussians::CameraGaussians;
-use super::net::{Io, Net, SizedNet, UPLOAD_PIECE};
+use super::net::{counting, packing, Io, Net, SizedNet, UPLOAD_PIECE};
 use super::ops::{Img, Plan};
 use super::prep::Rgb;
 use super::{At, Named, Packer, Shapes, Sizing};
@@ -129,9 +130,9 @@ impl<K: Copy + PartialEq> Part<K> {
         (label, what): (&'static str, &'static str),
         precision: Precision,
     ) -> Result<Part<K>, String> {
-        let mut named = read(t, Named::default())?;
+        let mut named = read(t, packing(precision))?;
         let values = named.take_values();
-        let net = Net::new(label, &values, 0, precision)?;
+        let net = Net::new(label, (&values, named.packer.halves()), 0, precision)?;
         Ok(Part {
             named,
             net: SizedNet::new(what, net),
@@ -147,16 +148,16 @@ pub struct GpuInfiniSplat {
 }
 
 impl GpuInfiniSplat {
-    /// What the model takes on the GPU, from the shapes in its checkpoint
-    /// (`infinisplat_rgb.ckpt`, not read): its weights as they are packed
-    /// (counted); while it runs, the largest plan's buffers and read-back
-    /// (one at a time) and, on the run that sets it up, a piece of its
-    /// weights while they go up.
-    pub fn footprint(checkpoint: &TorchFile) -> Result<Footprint, String> {
+    /// What the model takes on the GPU at `precision`, from the shapes in
+    /// its checkpoint (`infinisplat_rgb.ckpt`, not read): its weights as
+    /// they are packed (counted); while it runs, the largest plan's buffers
+    /// and read-back (one at a time) and, on the run that sets it up, a
+    /// piece of its weights while they go up.
+    pub fn footprint(checkpoint: &TorchFile, precision: Precision) -> Result<Footprint, String> {
         let shapes = Shapes(checkpoint);
         let weights = [read_image, read_depth, read_features]
             .iter()
-            .map(|read| read(&shapes, Named::counting()).map(|w| w.packer.len()))
+            .map(|read| read(&shapes, counting(precision)).map(|w| w.packer.len()))
             .sum::<Result<usize, String>>()?;
         let sizing = Sizing::default();
         let planned = |(plan, io): (Plan, Io)| plan.sizes.iter().sum::<usize>() + io.count;

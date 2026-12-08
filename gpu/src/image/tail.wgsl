@@ -107,6 +107,11 @@ fn mm_a4(row: u32, k0: u32) -> vec4<f32> {
     return v;
 }
 
+// A's four values as multiplied: as they were read.
+fn mm_a_open(v: vec4<f32>) -> vec4<f32> {
+    return v;
+}
+
 // The scale of W's row `col` at k0 (FP8).
 fn mm_scale(col: u32, k0: u32) -> f32 {
     return small[mm_scales() + (col / 64u) * mm_per() + k0 / 128u];
@@ -118,22 +123,43 @@ struct W8 {
     hi: vec4<f32>,
 }
 
-fn mm_w8(col: u32, k0: u32) -> W8 {
+// Eight values of W's row as they are read (`mm_w_open` makes them
+// values): bf16's four words in `a`, f32's eight in `a` and `b`, FP8's
+// two words in `a.xy` and their scale in `s`.
+struct MmW {
+    a: vec4<u32>,
+    b: vec4<u32>,
+    s: f32,
+}
+
+fn mm_w8(col: u32, k0: u32) -> MmW {
     if (col >= mm_n()) {
-        return W8(vec4<f32>(0.0), vec4<f32>(0.0));
+        return MmW(vec4<u32>(0u), vec4<u32>(0u), 0.0);
     }
     let i = col * mm_ldw() + k0;
     if ((mm_flags() & MM_BF16) != 0u) {
-        let w = wts[mm_w() + i / 8u];
-        return W8(vec4<f32>(bf16x2(w.x), bf16x2(w.y)), vec4<f32>(bf16x2(w.z), bf16x2(w.w)));
+        return MmW(wts[mm_w() + i / 8u], vec4<u32>(0u), 0.0);
     }
     if ((mm_flags() & MM_F32) != 0u) {
-        return W8(bitcast<vec4<f32>>(wts[mm_w() + i / 4u]), bitcast<vec4<f32>>(wts[mm_w() + i / 4u + 1u]));
+        return MmW(wts[mm_w() + i / 4u], wts[mm_w() + i / 4u + 1u], 0.0);
     }
-    let w = wts[mm_w() + i / 16u];
-    let pair = select(w.xy, w.zw, (i & 8u) != 0u);
-    let s = mm_scale(col, k0);
-    return W8(e4m3x4(pair.x) * s, e4m3x4(pair.y) * s);
+    // The two words of the eight values (a vector's first half or its
+    // second).
+    let at = mm_w() + i / 16u;
+    let half = (i / 4u) & 2u;
+    let pair = vec2<u32>(wts[at][half], wts[at][half + 1u]);
+    return MmW(vec4<u32>(pair, 0u, 0u), vec4<u32>(0u), mm_scale(col, k0));
+}
+
+// W's eight values as multiplied, from what was read.
+fn mm_w_open(w: MmW) -> W8 {
+    if ((mm_flags() & MM_BF16) != 0u) {
+        return W8(vec4<f32>(bf16x2(w.a.x), bf16x2(w.a.y)), vec4<f32>(bf16x2(w.a.z), bf16x2(w.a.w)));
+    }
+    if ((mm_flags() & MM_F32) != 0u) {
+        return W8(bitcast<vec4<f32>>(w.a), bitcast<vec4<f32>>(w.b));
+    }
+    return W8(e4m3x4(w.a.x) * w.s, e4m3x4(w.a.y) * w.s);
 }
 
 // The shared attention's operands (`../attention/attention.wgsl`): the

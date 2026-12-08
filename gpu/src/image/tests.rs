@@ -1254,3 +1254,70 @@ fn the_small_kernels_match_the_processor() {
         &wrong[..wrong.len().min(12)]
     );
 }
+
+/// klein's multiplies on FP8 weights (rows of tokens times the
+/// transformer's widths), each timed on the tensor cores as the vision
+/// networks' are (`vision::tests::matmul_rates`): m, n, k.
+const RATE_SHAPES: [(usize, usize, usize); 2] = [(4608, 3072, 3072), (4608, 9216, 3072)];
+
+/// Each of [`RATE_SHAPES`] timed (its dispatches' GPU time over the
+/// repeats, from the GPU's stamps), its rate printed. Not a check: run it
+/// alone, `--ignored --nocapture`, on an idle GPU.
+#[test]
+#[ignore]
+fn matmul_rates() {
+    const REPEATS: usize = 8;
+    let Some(tiles) = coop() else {
+        return;
+    };
+    for (m, n, k) in RATE_SHAPES {
+        let w8 = fp8_bytes(1, n * k);
+        let mut pack = Packing::new();
+        let scales = vec![0.01; n / 64 * k.div_ceil(128)];
+        let w = pack.fp8(Fp8 {
+            bytes: Some(Bytes::Borrowed(&w8)),
+            n,
+            k,
+            scales,
+        });
+        let loaded = pack.upload("rates").unwrap();
+        let mut p = Plan::new(Some(tiles));
+        for _ in 0..4 {
+            p.slot(0);
+        }
+        p.need(0, m * k);
+        p.need(1, m * n);
+        for _ in 0..REPEATS {
+            p.gemm((At::new(0, 0), k), m, &w, (At::new(1, 0), n), Tail::Store);
+        }
+        let mut made = Made::new(&loaded, &p, 1).unwrap();
+        let a = values(2, m * k);
+        let mut go = || {
+            let input = Input {
+                buf: 0u8,
+                at: 0,
+                values: &a,
+            };
+            let output = Output {
+                buf: 1u8,
+                first: 0,
+                count: 1,
+            };
+            made.run(&loaded, &[input], output).unwrap();
+        };
+        go();
+        crate::profile::start(crate::profile::Detail::Kernels);
+        go();
+        let found = crate::profile::take();
+        let gemm: Duration = (found.shapes.iter())
+            .filter(|s| s.kernel.starts_with("gemm"))
+            .map(|s| s.typical)
+            .sum();
+        let each = gemm.as_secs_f64() / REPEATS as f64;
+        println!(
+            "RATE klein FP8 {m} x {n} x {k}            {:>8.3} ms {:>6.1} TFLOP/s",
+            each * 1e3,
+            2.0 * (m * n * k) as f64 / each / 1e12
+        );
+    }
+}
