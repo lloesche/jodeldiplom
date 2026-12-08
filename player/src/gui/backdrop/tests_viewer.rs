@@ -103,10 +103,10 @@ impl Shown {
     }
 
     /// Where the square of `side` pixels at `at` (its top left) is found
-    /// in `other`, moved by up to `reach` pixels each way: the move that
-    /// matches it best (the least mean difference of brightness). None
-    /// where the square is too plain to place (its brightness spread under
-    /// 6 of 255).
+    /// in `other`, moved by up to `reach` pixels each way: the shortest
+    /// move that matches it about as well as the best (the mean difference
+    /// of brightness within a tenth of the least). None where the square is
+    /// too plain to place (its brightness spread under 6 of 255).
     fn found_in(&self, other: &Shown, at: (i32, i32), side: i32, reach: i32) -> Option<(i32, i32)> {
         let w = self.size.0 as i32;
         let px = |s: &Shown, x: i32, y: i32| s.luma[(y * w + x) as usize];
@@ -121,19 +121,24 @@ impl Shown {
         if spread < 6.0 {
             return None;
         }
-        let mut best = (f32::INFINITY, (0, 0));
-        for dy in -reach..=reach {
-            for dx in -reach..=reach {
+        let moves: Vec<(f32, (i32, i32))> = (-reach..=reach)
+            .flat_map(|dy| (-reach..=reach).map(move |dx| (dx, dy)))
+            .map(|(dx, dy)| {
                 let d = cells()
                     .map(|(x, y)| (px(self, x, y) - px(other, x + dx, y + dy)).abs())
                     .sum::<f32>()
                     / n;
-                if d < best.0 {
-                    best = (d, (dx, dy));
-                }
-            }
-        }
-        Some(best.1)
+                (d, (dx, dy))
+            })
+            .collect();
+        let best = moves.iter().map(|m| m.0).fold(f32::INFINITY, f32::min);
+        // Along a stripe the matches are about as good for pixels on end,
+        // and which wins is the GPU's rounding: of the moves within a tenth
+        // of the best, the shortest.
+        (moves.iter())
+            .filter(|m| m.0 <= best * 1.1)
+            .map(|m| m.1)
+            .min_by_key(|&(dx, dy)| dx.abs().max(dy.abs()))
     }
 
     /// Where each of a grid of `across` × `down` squares of `side` pixels
@@ -300,6 +305,37 @@ pub(super) fn wall_splats(
 /// squares a little: within 10 of 255 on average). Moved in by 0.3, each
 /// looks most like itself at rest enlarged by 1 / 0.7 about the window's
 /// middle (of the zooms 1 to 1.8 a fiftieth apart; within 0.03).
+/// A frame moved by a few pixels is found moved by them, square by square,
+/// though a square on a stripe matches about as well for moves along it
+/// ([`Shown::found_in`] takes the shortest of those): what the viewer's
+/// tests read as within a pixel is.
+#[test]
+fn a_square_moved_is_found_moved() {
+    let size = (384u32, 224u32);
+    let of = |rgb: Vec<[u8; 3]>| Shown {
+        luma: (rgb.iter())
+            .map(|c| 0.2126 * f32::from(c[0]) + 0.7152 * f32::from(c[1]) + 0.0722 * f32::from(c[2]))
+            .collect(),
+        rgb,
+        size,
+    };
+    let rgb = pattern(size);
+    let (w, h) = (size.0 as i32, size.1 as i32);
+    for by in [(3, 2), (-4, 0), (0, -3), (2, 2)] {
+        let moved = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                let (sx, sy) = ((x - by.0).clamp(0, w - 1), (y - by.1).clamp(0, h - 1));
+                rgb[(sy * w + sx) as usize]
+            })
+            .collect();
+        let tiles = of(rgb.clone()).tiles_in(&of(moved), (5, 3), 40, 6);
+        assert!(tiles.len() >= 12, "{by:?}: {tiles:?}");
+        let found = tiles.iter().filter(|(_, m)| *m == by).count();
+        assert!(found >= 12, "{by:?}: {tiles:?}");
+    }
+}
+
 #[test]
 fn a_dolly_enlarges_the_picture_and_the_gaussians_alike() {
     let Some(mut gpu) = offscreen() else {
