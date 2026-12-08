@@ -1,7 +1,9 @@
 //! SHARP's checkpoint (setup's `sharp.pt`: `JODEL_SHARP_MODEL`, else the
-//! player's data folder's): its footprint read from the shapes alone.
-//! Skipped with a note where the checkpoint is not there (`make test`: a
-//! failure, `jodel_testkit::needs`).
+//! player's data folder's): its footprint read from the shapes alone, and
+//! the generated scene (`jodel_gpu::vision::check::scene`) made into
+//! Gaussians on the GPU and checked to be the picture seen in 3D. Skipped
+//! with a note where the checkpoint or a usable GPU is not there
+//! (`jodel_testkit::needs`: no GPU fails `make test`).
 //!
 //! The network was held stage by stage to its authors' PyTorch outputs on
 //! one picture (f32, TF32 off) while it was written, a check that needed
@@ -16,16 +18,29 @@
 //! encoder runs in f32 there; ours in f16 moved the encodings by up to
 //! 0.014, which the heads' amplification swamps.
 
-use jodel_gpu::vision::sharp::GpuSharp;
+use std::time::Instant;
+
+use jodel_gpu::vision::sharp::{stages, GpuSharp};
 use jodel_gpu::Precision;
 use jodel_tensors::TorchFile;
+use jodel_testkit::needs;
+
+mod seen;
+
+/// The generated scene's side, in pixels: about a story scene's height.
+const SIDE: usize = 768;
+
+/// The checkpoint, where it is (with a note where not).
+fn checkpoint() -> Option<TorchFile> {
+    let file = needs::model("JODEL_SHARP_MODEL", "sharp.pt")?;
+    Some(TorchFile::open(&file).unwrap())
+}
 
 #[test]
 fn the_footprint_is_read_from_the_shapes_alone() {
-    let Some(file) = jodel_testkit::needs::model("JODEL_SHARP_MODEL", "sharp.pt") else {
+    let Some(t) = checkpoint() else {
         return;
     };
-    let t = TorchFile::open(&file).unwrap();
     let f = GpuSharp::footprint(&t, Precision::Full).unwrap();
     eprintln!("footprint: {f:?}");
     // About 2.6 GB of weights (the checkpoint's less what is not run), and
@@ -44,4 +59,31 @@ fn the_footprint_is_read_from_the_shapes_alone() {
             || (f.resident * 45 / 100..f.resident * 55 / 100).contains(&fast.resident),
         "{fast:?}"
     );
+}
+
+/// The generated scene made into Gaussians: one for each of the two
+/// layers' points, held as `seen::camera_gaussians` holds them (their
+/// depths in the scene's order), and most seen inside the picture (each is
+/// a pixel's, moved a little).
+#[test]
+fn the_generated_scene_is_seen_in_3d() {
+    let Some(t) = checkpoint() else {
+        return;
+    };
+    let image = jodel_gpu::vision::check::scene(SIDE);
+    let model = match GpuSharp::new(&t, jodel_gpu::vision::check::precision()) {
+        Ok(model) => model,
+        Err(e) => {
+            needs::no_gpu(e);
+            return;
+        }
+    };
+    let started = Instant::now();
+    let g = model.gaussians(&image, 55.0).unwrap();
+    eprintln!("{} Gaussians in {:?}", g.means.len(), started.elapsed());
+    assert_eq!(g.means.len(), stages::COUNT);
+    let (exactly, near) = seen::camera_gaussians(&g, &image, true);
+    // Measured 95.9 % inside and 97.6 % within 2 % of its edge on both
+    // precisions (2026-12-08).
+    assert!(exactly >= 0.95 && near >= 0.97, "{exactly} {near}");
 }

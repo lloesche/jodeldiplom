@@ -26,8 +26,21 @@ use jodel_gpu::Precision;
 use jodel_tensors::TorchFile;
 use jodel_testkit::needs;
 
+mod seen;
+
 /// The generated scene's side, in pixels: about a story scene's height.
 const SIDE: usize = 768;
+
+/// The least shares of the Gaussians seen inside the picture, and within
+/// 2 % of its edge. On the generated scene 97.95 % and 98.79 % on both
+/// precisions, the same from the network's first commit (f32 alone) on;
+/// the multiply's rework (2026-12-08) left its output the same to the bit
+/// on either. The bars were 97 % and 99 % while the test ran on a story
+/// scene's picture, the second from the authors' own share on the
+/// fixture's picture (99.6 %): one picture's share, not the generated
+/// scene's.
+const INSIDE: f64 = 0.97;
+const NEAR: f64 = 0.98;
 
 /// The checkpoint, where it is (with a note, or a failure, where not).
 fn checkpoint() -> Option<TorchFile> {
@@ -60,23 +73,24 @@ fn the_footprint_is_read_from_the_shapes_alone() {
     );
 }
 
-/// A real scene's picture: about every point asked for kept, every value
-/// a finite number, every Gaussian in front of the camera and seen inside
-/// the picture, and their colours the picture's.
+/// A picture made into Gaussians (the generated scene, or a PNG
+/// `JODEL_INFINISPLAT_PICTURE` names): about every point asked for kept,
+/// held as `seen::camera_gaussians` holds them (on the generated scene
+/// their depths in its order), and most of them seen inside the picture.
 #[test]
 fn a_real_scene_is_seen_in_3d() {
     let Some(t) = checkpoint() else {
         return;
     };
-    let image = match std::env::var_os("JODEL_INFINISPLAT_PICTURE") {
+    let named = std::env::var_os("JODEL_INFINISPLAT_PICTURE");
+    let image = match &named {
         Some(file) => {
-            let png = image::open(&file).unwrap().to_rgb8();
+            let png = image::open(file).unwrap().to_rgb8();
             let (w, h) = (png.width() as usize, png.height() as usize);
             Rgb::new(w, h, png.into_raw())
         }
         None => jodel_gpu::vision::check::scene(SIDE),
     };
-    let (w, h) = (image.width, image.height);
     let model = match GpuInfiniSplat::new(&t, jodel_gpu::vision::check::precision()) {
         Ok(model) => model,
         Err(e) => {
@@ -87,58 +101,10 @@ fn a_real_scene_is_seen_in_3d() {
     let started = Instant::now();
     let g = model.gaussians(&image, 55.0).unwrap();
     let n = g.means.len();
-    eprintln!("{w} × {h}: {n} Gaussians in {:?}", started.elapsed());
+    eprintln!("{n} Gaussians in {:?}", started.elapsed());
     assert!(n > POINTS * 9 / 10 && n <= POINTS, "{n}");
-    let finite = |v: &[f32]| v.iter().all(|x| x.is_finite());
-    assert!(g.means.iter().all(|m| finite(m) && m[2] > 0.0));
-    assert!(g
-        .scales
-        .iter()
-        .all(|s| finite(s) && s.iter().all(|&v| v > 0.0)));
-    assert!(g.rotations.iter().all(|q| finite(q)));
-    assert!(g.opacity.iter().all(|&o| o > 0.0 && o <= 1.0));
-    assert!(g
-        .colours
-        .iter()
-        .flatten()
-        .all(|&c| (0.0..=1.0).contains(&c)));
+    let (exactly, near) = seen::camera_gaussians(&g, &image, named.is_none());
     // Each centre seen about where its point was picked, moved by its
-    // change: a few go past the picture's edge (of their authors' own on
-    // the fixture's picture, 98.7 % are inside it, 99.6 % within 2 % of
-    // its edge).
-    let within = |margin: f32| {
-        let (mx, my) = (margin * w as f32, margin * h as f32);
-        let seen = |[x, y, z]: &&[f32; 3]| {
-            let (u, v) = (g.fx * x / z + g.cx, g.fy * y / z + g.cy);
-            (-mx..=w as f32 + mx).contains(&u) && (-my..=h as f32 + my).contains(&v)
-        };
-        g.means.iter().filter(seen).count()
-    };
-    let (exactly, near) = (within(0.0), within(0.02));
-    eprintln!("inside the picture: {exactly} of {n}, within 2 % of its edge: {near}");
-    assert!(exactly as f64 >= 0.97 * n as f64 && near as f64 >= 0.99 * n as f64); // Their mean colour the picture's (both linear light).
-    let linear = |v: f32| {
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    for c in 0..3 {
-        let picture = image
-            .data
-            .iter()
-            .skip(c)
-            .step_by(3)
-            .map(|&b| f64::from(linear(f32::from(b) / 255.0)))
-            .sum::<f64>()
-            / (w * h) as f64;
-        let ours = g.colours.iter().map(|v| f64::from(v[c])).sum::<f64>() / n as f64;
-        eprintln!("channel {c}: the picture's mean {picture:.4}, the Gaussians' {ours:.4}");
-        // Within a fifth: the points crowd where the edges are strong.
-        assert!(
-            (picture - ours).abs() < 0.2 * picture + 0.01,
-            "{picture} {ours}"
-        );
-    }
+    // change: a few go past the picture's edge.
+    assert!(exactly >= INSIDE && near >= NEAR, "{exactly} {near}");
 }

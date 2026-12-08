@@ -48,18 +48,17 @@ Work agreed on but not started, roughly in the order it was raised.
 
 - **Flash3D and its renderer on the Mac** (2026-12-07): `make test` on the
   M4 Max runs the backdrop's splat tests (the radix sort's `scatter` with
-  its barriers in a fixed loop). No test runs UniDepth or Flash3D on the
-  GPU since their check against the authors' arrays went (2026-12-08): make
-  a story's scenes there (dwconv, max pool, reflect padding, ELU, the
-  per-head attention) and look at the Story tab.
+  its barriers in a fixed loop), and `gpu/tests/flash3d.rs` UniDepth and
+  Flash3D whole on the generated scene (dwconv, max pool, reflect padding,
+  ELU, the per-head attention); then make a story's scenes there and look
+  at the Story tab.
 - **Gaussians of songs told made earlier in a run** come only at the next
   start or when queued again; look again once the checkpoints arrive.
 - **SHARP on the Mac.** `make test` on the M4 Max runs the vision tests
-  (the shared `fold256` reduction changed for every kernel set); SHARP
-  itself (a 1.2 GB binding, a 1.4 GB weight network in one binding, conv
-  row tiles up to 36,864 workgroups along y) runs in no test since its
-  check against the authors' arrays went (2026-12-08): make a story's
-  scenes there.
+  (the shared `fold256` reduction changed for every kernel set) and
+  `gpu/tests/sharp.rs`, SHARP whole on the generated scene (a 1.2 GB
+  binding, a 1.4 GB weight network in one binding, conv row tiles up to
+  36,864 workgroups along y); then make a story's scenes there.
 - **InfiniSplat on the Mac.** `make test` on the M4 Max runs
   `gpu/tests/infinisplat.rs` (the generated scene made into Gaussians and
   seen in 3D) and the vision tests: the new `gather` and `blend`

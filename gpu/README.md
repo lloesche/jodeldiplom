@@ -675,10 +675,14 @@ Against the authors' code on one picture (a check on their arrays dumped
 stage by stage, dropped since, as were SHARP's and InfiniSplat's), every
 stage correlated to 0.99999 or better; the depth was
 at most 0.024 % off, the Gaussians' centres 0.9 %. `make test` reads each
-network's checkpoint from the player's data folder: `tests/sharp.rs` and
-`tests/infinisplat.rs` work out SHARP's and InfiniSplat's footprints from
-their shapes, and InfiniSplat makes the generated scene
-(`vision::check::scene`) into Gaussians, held to be the picture seen in 3D.
+network's checkpoint from the player's data folder and runs it whole on the
+GPU on the generated scene (`vision::check::scene`), on both precisions:
+`tests/sharp.rs` and `tests/infinisplat.rs` make it into Gaussians held to
+be the picture seen in 3D (finite, in front of the camera, nearly all
+inside the picture, its colours, its depths in the scene's order:
+`vision::check::Seen`) and work out the networks' footprints from their
+shapes; `tests/flash3d.rs` holds UniDepth's depth of it to the scene's
+order and Flash3D's Gaussians of it as the player makes them.
 
 ## The language model
 

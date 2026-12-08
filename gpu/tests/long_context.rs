@@ -14,9 +14,14 @@ const PAST: usize = 33_000;
 /// data folder's; skipped with a note where it is not there
 /// (`jodel_testkit::needs`). The word
 /// comes first, then plain numbered lines past [`PAST`] tokens, then the
-/// question; the greedy answer names the word. The room held is what
-/// `Gemma::planned` said, but for the prompt's numbers (recorded as it
-/// runs).
+/// question; the greedy answer names the word. The room held at its most
+/// (the prompt's numbers recorded beside the context's buffers) is what
+/// `Gemma::planned` said, within a hundredth under it: the plan counts the
+/// prompt's numbers on the costlier of the two paths (made before the
+/// model is opened, it does not know which a GPU takes), the 8-bit path's
+/// about three quarters of them (0.3 % of the room at 35 000 positions).
+/// It had counted every chunk as the deepest, 1.5 % over in all: the
+/// prompt's numbers nearly twice what the 8-bit path records.
 #[test]
 fn a_word_from_33k_tokens_back_is_found() {
     let Some(model) =
@@ -42,13 +47,17 @@ fn a_word_from_33k_tokens_back_is_found() {
     let planned = Gemma::planned(&model, context).expect("its plan");
     let held = gemma.held();
     assert_eq!(held.resident, planned.resident);
-    assert!(
-        held.working <= planned.working && held.working * 101 / 100 >= planned.working,
-        "held {} bytes of working room, planned {}",
-        held.working,
-        planned.working
-    );
+    assert!(held.working < planned.working, "{held:?} {planned:?}");
     let answer = gemma.generate_text(&ids, most, |_| {}).expect("an answer");
+    let at_most = gemma.most_held();
+    eprintln!(
+        "planned {} bytes of working room, held {} before the prompt, {} at its most",
+        planned.working, held.working, at_most.working
+    );
+    assert!(
+        at_most.working <= planned.working && at_most.working * 101 / 100 >= planned.working,
+        "{at_most:?} {planned:?}"
+    );
     eprintln!(
         "{} prompt tokens in {:.1} s: {:?}",
         ids.len(),

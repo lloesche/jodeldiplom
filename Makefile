@@ -118,7 +118,8 @@ test:
 	{ $(CARGO) test --workspace --release --locked --no-fail-fast -- --test-threads=1 \
 		|| failed=1; } && \
 	{ JODEL_VISION_PRECISION=full $(CARGO) test --release --locked -p jodel-gpu \
-		--lib --test infinisplat --test vision -- --test-threads=1 || failed=1; } && \
+		--lib --test vision --test sharp --test infinisplat --test flash3d \
+		-- --test-threads=1 || failed=1; } && \
 	echo && \
 	if [ -s "$(SKIPS)" ]; then \
 		echo "Skipped, for what is not in the data folder (the player's setup"; \

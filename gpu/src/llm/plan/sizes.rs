@@ -239,10 +239,12 @@ impl ContextPlan {
             ));
         }
         let sizes = Sizes::new(context + PAST);
-        // Each piece as the more dispatches of the two paths; the chunks
-        // before the last each as many as the deepest of them (a chunk's
-        // attention is cut finer the deeper it is, `flash_spans`, and the
-        // f32 path's matrix multiplies more than the 8-bit path's).
+        // Each piece as the more dispatches of the two paths (the f32
+        // path's matrix multiplies more than the 8-bit path's; which a GPU
+        // takes is not known before the model is opened), each chunk of a
+        // prompt of the whole context as many as it has at its depth (its
+        // attention is cut finer the deeper it is, `flash_spans`): no
+        // shorter prompt has more.
         let plans = [true, false].map(|q8| Plan {
             layout,
             sizes,
@@ -255,17 +257,13 @@ impl ContextPlan {
         let most =
             |ops: &dyn Fn(&Plan) -> Vec<Op>| plans.iter().map(|p| ops(p).len()).fold(0, usize::max);
         let step = most(&|p| p.step());
-        let chunks = context.div_ceil(CHUNK);
-        let prompt = match chunks {
-            0 => 0,
-            _ => {
-                let last = (chunks - 1) * CHUNK;
-                let deep = last.saturating_sub(CHUNK);
-                let deepest = most(&|p| p.chunk(deep, CHUNK, false));
-                let tail = most(&|p| p.chunk(last, context - last, true));
-                (chunks - 1) * deepest + tail
-            }
-        };
+        let prompt = (0..context)
+            .step_by(CHUNK)
+            .map(|first| {
+                let rows = CHUNK.min(context - first);
+                most(&|p| p.chunk(first, rows, first + rows == context))
+            })
+            .sum();
         Ok(ContextPlan {
             context,
             sizes,
@@ -355,17 +353,18 @@ mod tests {
                 sums: Sums::Shared,
             },
         });
-        // Each piece planned as the more of the two paths', the chunks
-        // before the last each as the deepest of them.
+        // Each piece planned as the more of the two paths', each chunk at
+        // its own depth.
         let most = |ops: &dyn Fn(&Plan) -> usize| ops(&fast).max(ops(&full));
         assert_eq!(room.step, most(&|p| p.step().len()));
-        for p in [&fast, &full] {
-            let shallow = p.chunk(0, CHUNK, false).len();
-            assert!(shallow <= p.chunk(CHUNK, CHUNK, false).len());
-        }
-        let deepest = most(&|p| p.chunk(CHUNK, CHUNK, false).len());
-        let last = most(&|p| p.chunk(2 * CHUNK, 100, true).len());
-        let prompt = (2 * deepest + last) as u64;
+        let chunks = [
+            (0, CHUNK, false),
+            (CHUNK, CHUNK, false),
+            (2 * CHUNK, 100, true),
+        ];
+        let prompt: u64 = (chunks.iter())
+            .map(|&(first, rows, last)| most(&|p| p.chunk(first, rows, last).len()) as u64)
+            .sum();
         assert_eq!(room.prompt as u64, prompt);
         let more = ContextPlan::new(&layout, context + 1).unwrap();
         let kv: usize = (0..OWN_KV)
@@ -383,6 +382,39 @@ mod tests {
         assert!(most.sizes.buffers().iter().all(|b| b.1 * 4 <= binding));
     }
 
+    /// No prompt within the context records more dispatches than planned,
+    /// on either path: a chunk deeper or longer has as many or more.
+    #[test]
+    fn no_prompt_records_more_than_planned() {
+        let layout = gemma();
+        let context = 6 * CHUNK + 100;
+        let room = ContextPlan::new(&layout, context).unwrap();
+        let recorded = |q8: bool, n: usize| -> usize {
+            let p = Plan {
+                layout: &layout,
+                sizes: room.sizes,
+                shape: Shape {
+                    q8,
+                    per: SPREAD_CHUNKS_A_SPLIT,
+                    sums: Sums::Shared,
+                },
+            };
+            (0..n)
+                .step_by(CHUNK)
+                .map(|first| {
+                    let rows = CHUNK.min(n - first);
+                    p.chunk(first, rows, first + rows == n).len()
+                })
+                .sum()
+        };
+        let lengths =
+            (1..=context).filter(|n| n % CHUNK < 2 || n % CHUNK > CHUNK - 2 || n % 97 == 0);
+        for n in lengths {
+            for q8 in [true, false] {
+                assert!(recorded(q8, n) <= room.prompt, "{n} on q8 {q8}");
+            }
+        }
+    }
     /// A sliding layer's ring takes each position to its own place for as
     /// long as its window and a chunk's rows read it; a global layer's
     /// every position; the rotary tables hold each position's turned

@@ -401,6 +401,18 @@ impl Gemma {
         }
     }
 
+    /// The most it held on the GPU since its context's room was made: its
+    /// weights, and that room with the numbers of the longest prompt run in
+    /// it recorded beside it (what [`Gemma::planned`]'s working bytes
+    /// bound).
+    pub fn most_held(&self) -> Footprint {
+        let inner = self.peek();
+        Footprint {
+            resident: inner.weights_bytes,
+            working: inner.context.as_ref().map_or(0, |c| c.most),
+        }
+    }
+
     /// The GPU's name.
     pub fn gpu_name(&self) -> &str {
         &self.name
@@ -439,6 +451,9 @@ struct Context {
     steps: Recorded<Kernel, Bind>,
     staging: [wgpu::Buffer; 2],
     bytes: u64,
+    /// The most it took: [`Context::bytes`] and, while a prompt ran, its
+    /// numbers recorded beside them (the longest prompt's).
+    most: u64,
 }
 
 struct Inner {
@@ -589,6 +604,7 @@ impl Inner {
             steps,
             staging,
             bytes,
+            most: bytes,
         });
         Ok(())
     }
@@ -658,6 +674,7 @@ impl Inner {
             ops.extend(plan.chunk(first, rows, first + rows == n));
         }
         let recorded = self.record(&context.buffers, &ops)?;
+        let most = context.bytes + recorded.params_bytes();
         let (from, first, count) = match wanted {
             Wanted::Logits => (&context.buffers[&Buf::Logits], 0, VOCAB),
             Wanted::Token => (ints, at + n, 1),
@@ -669,7 +686,11 @@ impl Inner {
             staging: &context.staging[0],
         };
         let pieces = self.paces.of(Phase::Prompt);
-        self.program.run_left(pieces, &recorded, Some(read))
+        let in_flight = self.program.run_left(pieces, &recorded, Some(read));
+        if let Some(c) = self.context.as_mut() {
+            c.most = c.most.max(most);
+        }
+        in_flight
     }
 
     /// [`STEPS_A_READ`] steps from the decoder's position `pos` (the
