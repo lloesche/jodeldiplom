@@ -43,11 +43,11 @@ impl Waits {
     /// What the loading screen says it waits for.
     pub fn line(self) -> &'static str {
         match self {
-            Waits::Story => "making the song's story",
-            Waits::Made => "making the scene",
-            Waits::Read => "reading the scene",
-            Waits::Gpu => "setting up the GPU",
-            Waits::Nothing => "ready",
+            Waits::Story => "Making the song's story…",
+            Waits::Made => "Making the scene…",
+            Waits::Read => "Reading the scene…",
+            Waits::Gpu => "Setting up the GPU…",
+            Waits::Nothing => "Ready",
         }
     }
 }

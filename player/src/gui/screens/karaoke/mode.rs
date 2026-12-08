@@ -130,8 +130,11 @@ fn card<'a>(state: &State, shown: Shown, height: f32) -> Element<'a, Message> {
         lines.push(line(artist, size::BODY, look::dim_ink()));
     }
     if shown.waits != Waits::Nothing {
-        let waits = format!("{}…", capitalised(shown.waits.line()));
-        lines.push(line(waits, size::CAPTION, look::faint_ink()));
+        lines.push(line(
+            shown.waits.line().into(),
+            size::CAPTION,
+            look::faint_ink(),
+        ));
     }
     let lines = iced::widget::Column::with_children(lines).spacing(space::XS);
     let body = widgets::plated(lines, move |b: Rectangle, _: Cursor| {
@@ -146,14 +149,6 @@ fn card<'a>(state: &State, shown: Shown, height: f32) -> Element<'a, Message> {
         .width(Fill)
         .align_x(Alignment::Center)
         .boxed()
-}
-
-/// `s` with its first letter a capital.
-fn capitalised(s: &str) -> String {
-    let mut chars = s.chars();
-    chars
-        .next()
-        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
 /// The caption in the top left corner, `shown` of the way in (0 to 1: it
@@ -354,12 +349,5 @@ mod tests {
         assert_eq!(said_of(sharp, Some(1.0)), "SHARP");
         assert_eq!(said_of(sharp, Some(1.25)), "SHARP (zoomed in ×1.25)");
         assert_eq!(said_of(Backdrop(Maker::InfiniSplat), None), "InfiniSplat");
-    }
-
-    /// Every wait the card says starts with a capital.
-    #[test]
-    fn the_card_s_line_starts_with_a_capital() {
-        assert_eq!(capitalised(Waits::Read.line()), "Reading the scene");
-        assert_eq!(capitalised(""), "");
     }
 }
