@@ -30,6 +30,7 @@ mod models;
 mod playing;
 pub mod splats;
 mod store;
+pub mod tighter;
 
 use image::RgbImage;
 

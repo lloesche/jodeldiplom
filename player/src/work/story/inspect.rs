@@ -67,8 +67,8 @@ impl std::fmt::Debug for Inspected {
 }
 
 impl Inspected {
-    /// The Gaussians `maker` made, in `form` (Flash3D's alone are another
-    /// thing as kept: the others' are as drawn).
+    /// The Gaussians `maker` made, in `form` (only Flash3D's are read as
+    /// kept too: the others' always as drawn).
     pub fn clouds(&self, maker: Maker, form: Form) -> Option<&Clouds> {
         (self.clouds.iter())
             .find(|(k, _)| *k == (maker, form.of(maker)))

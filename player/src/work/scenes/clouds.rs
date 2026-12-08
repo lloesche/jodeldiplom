@@ -68,8 +68,8 @@ pub enum Form {
 
 impl Form {
     /// The form `maker`'s Gaussians are read in for this one: as it is for
-    /// Flash3D's, as drawn for the others (theirs are drawn as kept,
-    /// [`as_drawn`]).
+    /// Flash3D's, as drawn for the others (the Story tab looks at only
+    /// Flash3D's as kept, [`as_drawn`]).
     pub fn of(self, maker: Maker) -> Form {
         if maker == Maker::Flash3d {
             self
@@ -240,25 +240,27 @@ fn work(shared: &Shared, (maker, form): (Maker, Form), sources: &[(PathBuf, Stri
 
 /// `s`, `maker`'s Gaussians of `picture`, as the backdrop draws them:
 /// Flash3D's surface made finer from the picture ([`super::finer`]; as
-/// kept where the picture cannot be read now), SHARP's as kept.
+/// kept where the picture cannot be read now), InfiniSplat's tighter
+/// ([`super::tighter`]), SHARP's as kept.
 fn as_drawn(maker: Maker, s: Splats, picture: &Path) -> Splats {
-    if maker != Maker::Flash3d {
-        return s;
-    }
-    match image::open(crate::store::mover::locate(picture)) {
-        Ok(p) => drawn_of(maker, &s, &p.to_rgb8()).into_owned(),
-        Err(_) => s,
+    match maker {
+        Maker::Flash3d => match image::open(crate::store::mover::locate(picture)) {
+            Ok(p) => super::finer::finer(&s, &p.to_rgb8()),
+            Err(_) => s,
+        },
+        Maker::InfiniSplat => super::tighter::tighter(s),
+        Maker::Sharp => s,
     }
 }
 
 /// `s`, `maker`'s Gaussians of `picture` (in memory), as the backdrop
-/// draws them ([`as_drawn`]): Flash3D's surface made finer from it, the
-/// others' as they are.
+/// draws them ([`as_drawn`]): Flash3D's surface made finer from it,
+/// InfiniSplat's tighter, SHARP's as they are.
 pub fn drawn_of<'a>(maker: Maker, s: &'a Splats, picture: &RgbImage) -> Cow<'a, Splats> {
-    if maker == Maker::Flash3d {
-        Cow::Owned(super::finer::finer(s, picture))
-    } else {
-        Cow::Borrowed(s)
+    match maker {
+        Maker::Flash3d => Cow::Owned(super::finer::finer(s, picture)),
+        Maker::InfiniSplat => Cow::Owned(super::tighter::tighter(s.clone())),
+        Maker::Sharp => Cow::Borrowed(s),
     }
 }
 
