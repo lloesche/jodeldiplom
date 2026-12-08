@@ -1548,7 +1548,8 @@ really found, as its workers tell it: never a progress they did not tell.
     (`work::scenes`)
   - `the_story_held_follows_the_track_heard` (`app`)
   - `queued_songs_get_their_stories_made_in_the_background` (on the real
-    models, `--ignored`)
+    models and songs of the player's data folder, under `make test`)
+
 ## Mixer
 
 - **M1.** The file as it is is the default: every start has each strip
@@ -2205,7 +2206,8 @@ really found, as its workers tell it: never a progress they did not tell.
   - `the_songs_story_is_read_once_again_once_made_and_only_its_own_shown`
   - `page_keys_go_through_the_songs_whose_story_is_made`
   - `each_scene_covers_its_lines_and_says_its_prompts` (`work::story::inspect`)
-  - `a_real_story_is_read_whole` (with `JODEL_STORY_SONG`)
+  - `a_real_story_is_read_whole` (a story in the player's data folder, or
+    `JODEL_STORY_SONG`'s)
 - **ST2.** A maker's view is the karaoke backdrop's scene drawing (the
   same passes, the Gaussians read as the backdrop reads them, the picture
   until they are on the GPU), its camera the tab's instead of the Ken

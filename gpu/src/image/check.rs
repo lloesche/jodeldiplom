@@ -193,7 +193,7 @@ mod tests {
     #[test]
     fn the_attention_check_passes_here() {
         if let Err(e) = &crate::chosen().adapter {
-            eprintln!("no GPU for the picture kernels: {e}");
+            jodel_testkit::needs::no_gpu(e);
             return;
         }
         let gpu = Gpu::shared().expect("the picture kernels set up on the GPU");

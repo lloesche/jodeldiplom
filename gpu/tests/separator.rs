@@ -27,7 +27,7 @@ fn clip(seconds: f64) -> (Vec<f32>, Vec<f32>) {
 #[test]
 fn the_gpu_gives_the_cpu_masks() {
     let Some(gpu) = GpuSeparator::shared() else {
-        eprintln!("no usable GPU: skipped");
+        jodel_testkit::needs::no_gpu("no separator set up");
         return;
     };
     let (left, right) = clip(3.0);
@@ -59,7 +59,7 @@ fn the_gpu_gives_the_cpu_masks() {
 #[test]
 fn each_thread_gets_its_kind_of_separator() {
     let Some(shared) = GpuSeparator::shared() else {
-        eprintln!("no usable GPU: skipped");
+        jodel_testkit::needs::no_gpu("no separator set up");
         return;
     };
     let address = |s: Option<&'static GpuSeparator>| s.map(|s| s as *const GpuSeparator as usize);
@@ -86,7 +86,7 @@ fn each_thread_gets_its_kind_of_separator() {
 #[test]
 fn a_full_chunk_is_quick() {
     let Some(gpu) = GpuSeparator::shared() else {
-        eprintln!("no usable GPU: skipped");
+        jodel_testkit::needs::no_gpu("no separator set up");
         return;
     };
     let (left, right) = clip(6.0);

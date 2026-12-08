@@ -26,20 +26,16 @@ use jodeldiplom::theme::CLASSIC;
 // The fonts build.rs found: `EMBEDDED_FONTS`.
 include!(concat!(env!("OUT_DIR"), "/fonts.rs"));
 
-/// Whether a GPU is asked for (the test fails without one).
-fn required() -> bool {
-    std::env::var_os("JODEL_REQUIRE_GPU").is_some_and(|v| v == "1")
-}
-
 /// A device on the player's GPU (none: skipped, or failed where one is
 /// required), with `features` where it has them.
 fn device(features: wgpu::Features) -> Option<(wgpu::Device, wgpu::Queue, wgpu::Features)> {
     let _turn = jodel_gpu::setting_up();
-    let adapter = jodel_gpu::chosen().adapter.clone().ok();
-    let Some(adapter) = adapter else {
-        assert!(!required(), "no GPU, and JODEL_REQUIRE_GPU=1 asks for one");
-        eprintln!("no GPU: skipped");
-        return None;
+    let adapter = match jodel_gpu::chosen().adapter.clone() {
+        Ok(adapter) => adapter,
+        Err(e) => {
+            jodel_testkit::needs::no_gpu(e);
+            return None;
+        }
     };
     let features = adapter.features() & features;
     let limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
@@ -60,11 +56,7 @@ fn offscreen() -> Option<Offscreen> {
     match Offscreen::new(false) {
         Ok(gpu) => Some(gpu),
         Err(e) => {
-            assert!(
-                !required(),
-                "no GPU ({e}), and JODEL_REQUIRE_GPU=1 asks for one"
-            );
-            eprintln!("no GPU ({e}): skipped");
+            jodel_testkit::needs::no_gpu(e);
             None
         }
     }

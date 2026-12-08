@@ -94,7 +94,7 @@ fn rig_with(wanted: bool) -> Option<Rig> {
     ) {
         Ok((rig, _)) => Some(rig),
         Err(e) => {
-            eprintln!("no usable GPU ({e}): skipped");
+            jodel_testkit::needs::no_gpu(e);
             None
         }
     }

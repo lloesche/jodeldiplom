@@ -129,7 +129,7 @@ fn on_kicks_over_between(left: &[f64]) -> f64 {
 #[test]
 fn the_drums_keep_the_kicks_and_the_other_stem_the_chord() {
     if gpu().is_none() {
-        eprintln!("skipped: no GPU");
+        jodel_testkit::needs::no_gpu("no separator set up");
         return;
     }
     let track = kicks_and_chord();

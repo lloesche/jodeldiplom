@@ -46,22 +46,25 @@ Work agreed on but not started, roughly in the order it was raised.
 
 ## Story scenes in 3D
 
-- **Flash3D and its renderer on the Mac** (2026-12-07): run
-  `gpu/tests/splats.rs` on the M4 Max with the fixture and both
-  checkpoints set (dwconv, max pool, reflect padding, ELU, the per-head
-  attention), and the backdrop's splat tests (the radix sort's `scatter`
-  with its barriers in a fixed loop).
+- **Flash3D and its renderer on the Mac** (2026-12-07): `make test` on the
+  M4 Max runs the backdrop's splat tests (the radix sort's `scatter` with
+  its barriers in a fixed loop). No test runs UniDepth or Flash3D on the
+  GPU since their check against the authors' arrays went (2026-12-08): make
+  a story's scenes there (dwconv, max pool, reflect padding, ELU, the
+  per-head attention) and look at the Story tab.
 - **Gaussians of songs told made earlier in a run** come only at the next
   start or when queued again; look again once the checkpoints arrive.
-- **SHARP on the Mac.** Run `gpu/tests/sharp.rs` and the
-  vision tests on the M4 Max (the shared `fold256` reduction changed for
-  every kernel set; a 1.2 GB binding, a 1.4 GB weight network in one
-  binding, conv row tiles up to 36,864 workgroups along y).
-- **InfiniSplat on the Mac.** Run `gpu/tests/infinisplat.rs` with the
-  fixture and the checkpoint set (`JODEL_INFINISPLAT_FIXTURE`,
-  `JODEL_INFINISPLAT_MODEL`) and the vision tests on the M4 Max: the new
-  `gather` and `blend` kernels, the sigmoid flag of the convolution, the
-  rope table with prefix tokens, Depth Pro's head made in bands; then
+- **SHARP on the Mac.** `make test` on the M4 Max runs the vision tests
+  (the shared `fold256` reduction changed for every kernel set); SHARP
+  itself (a 1.2 GB binding, a 1.4 GB weight network in one binding, conv
+  row tiles up to 36,864 workgroups along y) runs in no test since its
+  check against the authors' arrays went (2026-12-08): make a story's
+  scenes there.
+- **InfiniSplat on the Mac.** `make test` on the M4 Max runs
+  `gpu/tests/infinisplat.rs` (the generated scene made into Gaussians and
+  seen in 3D) and the vision tests: the new `gather` and `blend`
+  kernels, the sigmoid flag of the convolution, the rope table with prefix
+  tokens, Depth Pro's head made in bands; then
   `examples/scene_gaussians.rs` on a copied song for its time a scene.
 - **Vision on Apple's 8 × 8 tiles** (2026-12-08): the vision networks now
   run their multiplies and attention on the shared tensor-core kernels.
@@ -69,10 +72,9 @@ Work agreed on but not started, roughly in the order it was raised.
   convolution and attention on both precisions (`attention8` with 64-wide
   heads has never run on real 8 × 8 tiles), and new since then the
   weights in f16 (`unpack2x16float`), the sums stored transposed
-  (`coopStoreT`) and `gemm_coop_rows`' overridable constant. With the
-  checkpoints and fixtures named (make lists the variables) it also runs
-  the networks against their authors' outputs. Then klein's picture end
-  check (its attention kernels now take their layout as numbers).
+  (`coopStoreT`) and `gemm_coop_rows`' overridable constant; and
+  klein's picture whole and in bands (`tests/klein_bands.rs`: its
+  attention kernels now take their layout as numbers).
 - **InfiniSplat's look.** On a real scene (2026-12-08) its sway shows a
   faint copy of a near figure on the background just behind it, and the
   figure moves more against the background than in SHARP's (the same
@@ -283,9 +285,6 @@ Refactors, roughly in the order they unblock each other.
   and about 11 `Simulator::with_size` calls in `player/tests/screens.rs`
   take any window, one made without its turn at the GPU too; let them
   take a `&Window` (and a sized variant for `screens.rs`).
-- **`JODEL_REQUIRE_GPU` covers the window tests only:** `fx_looks.rs`,
-  `streak.rs` and jodel-gpu's `rig()` still skip quietly on the macOS
-  runner; honour it there too, or narrow its name and doc.
 
 ## Queue
 

@@ -594,9 +594,12 @@ mod tests {
     /// before; skipped (with a note) where there is no usable GPU.
     #[test]
     fn a_separator_whose_device_is_lost_sets_up_again() {
-        let Ok(gpu) = GpuSeparator::new() else {
-            eprintln!("no usable GPU: skipped");
-            return;
+        let gpu = match GpuSeparator::new() {
+            Ok(gpu) => gpu,
+            Err(e) => {
+                jodel_testkit::needs::no_gpu(e);
+                return;
+            }
         };
         let frames = 40;
         let stft: Vec<f32> = (0..frames * FRAME)

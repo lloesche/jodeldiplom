@@ -4,7 +4,6 @@
 //! other seeds other answers, each still an answer to the question.
 
 use std::ops::ControlFlow;
-use std::path::PathBuf;
 
 use jodel_gpu::llm::{Sampling, LEAST_TEMPERATURE};
 use jodel_gpu::{Gemma, Precision};
@@ -12,15 +11,17 @@ use jodel_gpu::{Gemma, Precision};
 /// The tokens each answer may take.
 const MOST: usize = 64;
 
-/// `JODEL_GEMMA` names the model's file (Unsloth's
-/// `gemma-4-E4B-it-Q4_K_M.gguf`); skipped where it is not there.
+/// The model's file (Unsloth's `gemma-4-E4B-it-Q4_K_M.gguf`, setup's
+/// `story/gemma-4-E4B-it-Q4_K_M.gguf`): `JODEL_GEMMA`, else the player's
+/// data folder's; skipped with a note where it is not there
+/// (`jodel_testkit::needs`).
 /// Unverified on Apple's GPUs (the f32 path): run it on the Mac before
 /// calling it working there.
 #[test]
-#[ignore = "runs the language model: JODEL_GEMMA"]
 fn a_seed_draws_its_own_answer_and_the_coldest_is_greedy() {
-    let Some(model) = std::env::var_os("JODEL_GEMMA").map(PathBuf::from) else {
-        eprintln!("skipped: JODEL_GEMMA names the model's file");
+    let Some(model) =
+        jodel_testkit::needs::model("JODEL_GEMMA", "story/gemma-4-E4B-it-Q4_K_M.gguf")
+    else {
         return;
     };
     let gemma = Gemma::open(&model, Precision::Fast).expect("the model");

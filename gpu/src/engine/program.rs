@@ -734,9 +734,12 @@ mod tests {
                 "",
             ))
         });
-        let Ok((program, _)) = program else {
-            eprintln!("no usable GPU: skipped");
-            return;
+        let (program, _) = match program {
+            Ok(made) => made,
+            Err(e) => {
+                jodel_testkit::needs::no_gpu(e);
+                return;
+            }
         };
         let program = crate::Turned::new(program);
         let buffer = program.storage("jodel-gpu upload", 64).unwrap();
@@ -784,9 +787,12 @@ mod tests {
                 "",
             ))
         });
-        let Ok((program, _)) = program else {
-            eprintln!("no usable GPU: skipped");
-            return;
+        let (program, _) = match program {
+            Ok(made) => made,
+            Err(e) => {
+                jodel_testkit::needs::no_gpu(e);
+                return;
+            }
         };
         let program = crate::Turned::new(program);
         let buffer = program.storage("jodel-gpu staging", 1024).unwrap();
@@ -836,9 +842,12 @@ mod tests {
                 "",
             ))
         });
-        let Ok((program, _)) = program else {
-            eprintln!("no usable GPU: skipped");
-            return;
+        let (program, _) = match program {
+            Ok(made) => made,
+            Err(e) => {
+                jodel_testkit::needs::no_gpu(e);
+                return;
+            }
         };
         let program = crate::Turned::new(program);
         let written = [7u8; 40];

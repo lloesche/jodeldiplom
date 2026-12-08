@@ -20,11 +20,6 @@ use jodeldiplom::theme::CLASSIC;
 // The fonts build.rs found: `EMBEDDED_FONTS`.
 include!(concat!(env!("OUT_DIR"), "/fonts.rs"));
 
-/// Whether a GPU is asked for (the test fails without one).
-fn required() -> bool {
-    std::env::var_os("JODEL_REQUIRE_GPU").is_some_and(|v| v == "1")
-}
-
 /// The window's offscreen frames (none: skipped, or failed where a GPU is
 /// required).
 fn offscreen() -> Option<Offscreen> {
@@ -32,11 +27,7 @@ fn offscreen() -> Option<Offscreen> {
     match Offscreen::new(false) {
         Ok(gpu) => Some(gpu),
         Err(e) => {
-            assert!(
-                !required(),
-                "no GPU ({e}), and JODEL_REQUIRE_GPU=1 asks for one"
-            );
-            eprintln!("no GPU: skipped");
+            jodel_testkit::needs::no_gpu(e);
             None
         }
     }

@@ -259,7 +259,7 @@ fn the_gpu_draws_the_bubbles_over_the_picture() {
     let mut gpu = match Offscreen::new(false) {
         Ok(gpu) => gpu,
         Err(e) => {
-            eprintln!("no GPU ({e}): skipped");
+            jodel_testkit::needs::no_gpu(e);
             return;
         }
     };
@@ -426,7 +426,7 @@ fn the_stage_bursts_a_word_counted() {
     let mut gpu = match Offscreen::new(false) {
         Ok(gpu) => gpu,
         Err(e) => {
-            eprintln!("no GPU ({e}): skipped");
+            jodel_testkit::needs::no_gpu(e);
             return;
         }
     };
@@ -684,7 +684,7 @@ fn the_tail_stands_out_over_a_word_of_its_old_colour() {
     let mut gpu = match Offscreen::new(false) {
         Ok(gpu) => gpu,
         Err(e) => {
-            eprintln!("no GPU ({e}): skipped");
+            jodel_testkit::needs::no_gpu(e);
             return;
         }
     };
@@ -767,7 +767,7 @@ fn the_tail_s_light_widens_fades_and_is_streaked() {
     let mut gpu = match Offscreen::new(false) {
         Ok(gpu) => gpu,
         Err(e) => {
-            eprintln!("no GPU ({e}): skipped");
+            jodel_testkit::needs::no_gpu(e);
             return;
         }
     };

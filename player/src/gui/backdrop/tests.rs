@@ -593,8 +593,7 @@ fn the_look_takes_the_palette_of_the_scene_showing() {
 /// held once the backdrop is gone.
 #[test]
 fn the_backdrop_draws_its_scene_on_the_gpu_and_the_plain_ground_without() {
-    let Ok(mut gpu) = crate::gui::present::Offscreen::new(false) else {
-        eprintln!("no GPU: skipped");
+    let Some(mut gpu) = super::tests_viewer::offscreen() else {
         return;
     };
     let (w, h) = (256u32, 144u32);

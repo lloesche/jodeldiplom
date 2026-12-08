@@ -9,30 +9,50 @@ use std::time::Instant;
 
 use jodel_gpu::image::{noise, Drawer, Part, TextEncoder};
 use jodel_gpu::Precision;
+use jodel_testkit::needs;
 
 const SIZE: (usize, usize) = (1344, 768);
 const GIB: f64 = (1u64 << 30) as f64;
 
-/// `JODEL_KLEIN` names the folder of the three repositories
-/// (`Qwen__Qwen3-4B-FP8`, `black-forest-labs__FLUX.2-klein-4b-fp8`,
+/// The three repositories' folders: in the player's data folder's models
+/// (setup's `story/qwen3-4b-fp8`, `story/flux2-klein-4b-fp8` and
+/// `story/flux2-klein-4b`), or in the folder `JODEL_KLEIN` names under the
+/// repositories' own names (`Qwen__Qwen3-4B-FP8`,
+/// `black-forest-labs__FLUX.2-klein-4b-fp8`,
 /// `black-forest-labs__FLUX.2-klein-4B`, as `examples/klein.rs` takes
-/// them); skipped where it is not set. Unverified on Apple's GPUs: a
-/// Mac's room holds the whole plan, so it never bands there.
+/// them). `None` where they are not (with a note, or a failure:
+/// `jodel_testkit::needs`).
+fn models() -> Option<[PathBuf; 3]> {
+    if let Some(dir) = std::env::var_os("JODEL_KLEIN").map(PathBuf::from) {
+        return Some(
+            [
+                "Qwen__Qwen3-4B-FP8",
+                "black-forest-labs__FLUX.2-klein-4b-fp8",
+                "black-forest-labs__FLUX.2-klein-4B",
+            ]
+            .map(|name| dir.join(name)),
+        );
+    }
+    let dir = needs::models("JODEL_KLEIN")?;
+    Some([
+        needs::model_in(&dir, "story/qwen3-4b-fp8")?,
+        needs::model_in(&dir, "story/flux2-klein-4b-fp8")?,
+        needs::model_in(&dir, "story/flux2-klein-4b")?,
+    ])
+}
+
+/// Unverified on Apple's GPUs: a Mac's room holds the whole plan, so it
+/// never bands there.
 #[test]
-#[ignore = "runs the picture model: JODEL_KLEIN"]
 fn a_picture_in_bands_is_the_picture_whole_bit_for_bit() {
-    let Some(models) = std::env::var_os("JODEL_KLEIN").map(PathBuf::from) else {
-        eprintln!("skipped: JODEL_KLEIN names the picture model's folder");
+    let Some([encoder, transformer, vae]) = models() else {
         return;
     };
     let embeds = {
-        let mut encoder =
-            TextEncoder::load(&models.join("Qwen__Qwen3-4B-FP8"), Precision::Fast).unwrap();
+        let mut encoder = TextEncoder::load(&encoder, Precision::Fast).unwrap();
         let prompt = "A lighthouse on a rocky coast at dusk, felt and clay";
         encoder.encode(prompt).unwrap().0
     };
-    let transformer = models.join("black-forest-labs__FLUX.2-klein-4b-fp8");
-    let vae = models.join("black-forest-labs__FLUX.2-klein-4B");
     let mut drawer = Drawer::load(&transformer, &vae, None, Precision::Fast).unwrap();
     let start = noise(7, 128 * (SIZE.0 / 16) * (SIZE.1 / 16));
     let picture = |drawer: &mut Drawer| {

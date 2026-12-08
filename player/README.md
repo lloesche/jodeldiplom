@@ -9,7 +9,7 @@ a window: `jodeldiplom` (iced on wgpu; it needs a GPU:
 see [The window](#the-window); on macOS the app
 `Jodeldiplom.app`). A Windows release build opens no console window;
 started from a terminal, it attaches to that one, so `--help`, `--diag`,
-`--list-devices`, `--clean-cache`, `--clean-diag` and errors print there
+`--list-devices`, `--clean-cache`, `--clean-diag`, `--data-folder` and errors print there
 (a console prompt does not wait for a window program: pipe its output,
 `jodeldiplom --diag | more`, or run it through `make`, to have it wait).
 
@@ -51,6 +51,7 @@ without one).
 | `--list-devices` | list the devices and what each takes (its rate and format, as the system mixes it) |
 | `--clean-cache` | forget, in every song's folder, the beat analysis, the stems kept, the lyrics, the loudness, the original singer's phrases, the story planned and the story scenes' parts, in the data folder and in the one a move is still taking it from (each made again when wanted); and the index of the songs; the models, the lyrics edited and the beat grids fixed by hand, the scenes drawn and the best scores stay (`make clean-cache`) |
 | `--clean-diag` | forget the record of the last analyses `--diag` shows (`make clean-diag`) |
+| `--data-folder` | print the data folder (the models setup fetched, every song's analyses, lyrics, stories and scenes) as the settings choose it: the path alone, for a script (`make test` hands it to the tests) |
 | `--diag` | print what the player finds on this system, for a bug report: the build, the OS and processor, the settings in force, the cache folders, every output device with what it takes, and the GPU side (every adapter with the limits the separator needs, whether the separator sets up on the one it picks or the error, a 6 s chunk's time and how it splits between the kernels, the upload and the readback, and whether the beat analysis will listen to stems), then the last three beat analyses the player made (`recent-analyses.txt` in `songs` in the data folder: when, the file's name without its folders, what the cues heard, the tempo found, and how long decoding, the stems, listening and deciding took; analyses taken from the cache are not counted). Plays nothing. The Windows window binary has no console: run it with `jodeldiplom` |
 
 Options override the settings file for one run; settings changed in the

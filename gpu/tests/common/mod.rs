@@ -2,45 +2,25 @@
 //! it is here, and pieces of a voice.
 
 use std::f64::consts::TAU;
-use std::path::PathBuf;
 
 use jodel_lyrics::asr::packed::PackedModel;
 
 /// The packed recogniser: `JODEL_ASR_MODEL`, else the player's data
-/// folder's; `None` (with a note) where it is not.
+/// folder's; `None` where it is not (with a note, or a failure:
+/// `jodel_testkit::needs::missing`).
 pub fn model() -> Option<PackedModel> {
-    let file = std::env::var_os("JODEL_ASR_MODEL")
-        .map(PathBuf::from)
-        .or_else(|| {
-            let data = if cfg!(windows) {
-                std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
-            } else if cfg!(target_os = "macos") {
-                std::env::var_os("HOME")
-                    .map(|h| PathBuf::from(h).join("Library/Application Support"))
-            } else {
-                std::env::var_os("XDG_DATA_HOME")
-                    .map(PathBuf::from)
-                    .or_else(|| {
-                        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share"))
-                    })
-            }?;
-            Some(data.join("Jodeldiplom Data/models/qwen3-asr-0.6b-q4.jdlasr"))
-        });
-    let model = file.and_then(|f| PackedModel::open(&f).ok());
-    if model.is_none() {
-        eprintln!("no speech recogniser here (JODEL_ASR_MODEL): skipped");
-    }
-    model
+    let file = jodel_testkit::needs::model("JODEL_ASR_MODEL", "qwen3-asr-0.6b-q4.jdlasr")?;
+    Some(PackedModel::open(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display())))
 }
 
-/// The recogniser on the GPU; `None` (with a note) where the model or a
-/// usable GPU is not.
+/// The recogniser on the GPU; `None` where the model or a usable GPU is
+/// not (with a note, or a failure).
 pub fn recogniser() -> Option<super::GpuAsr> {
     let model = model()?;
     match super::GpuAsr::new(&model) {
         Ok(asr) => Some(asr),
         Err(e) => {
-            eprintln!("no usable GPU ({e}): skipped");
+            jodel_testkit::needs::no_gpu(e);
             None
         }
     }

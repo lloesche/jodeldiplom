@@ -1,30 +1,24 @@
 //! Each network's footprint, worked out from its shapes before it is set
 //! up, against what the card's budget says it took once set up: the
 //! background separator and the beat network (their weights built in),
-//! and the speech model, the speech recogniser and the cover's depth where
-//! their files are in the folder `JODEL_MODELS` names. One test, so
-//! nothing else in the process holds or frees memory meanwhile; skipped
-//! where there is no usable GPU, or no budget is told. The bounds are a
+//! and the speech model, the speech recogniser and the cover's depth from
+//! the player's data folder's models (`JODEL_MODELS` names another folder
+//! of them). One test, so nothing else in the process holds or frees memory
+//! meanwhile; skipped with a note where there is no usable GPU or a model
+//! is not there (`jodel_testkit::needs`: no GPU fails `make test`), or where
+//! no budget is told (a backend that does not tell it). The bounds are a
 //! sanity check: at least most of the buffers worked out, at most them all
 //! with the weights' upload (about two and a half times the weights, at
 //! most), a device's own few dozen megabytes either way.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use jodel_gpu::memory::budget;
 use jodel_gpu::{Footprint, GpuAsr, GpuDepth, GpuNetwork, GpuSeparator, GpuSpeech};
 use jodel_tensors::SafeTensors;
+use jodel_testkit::needs;
 
 const MB: u64 = 1 << 20;
-
-/// The models' folder: `JODEL_MODELS`, where it is set.
-fn models() -> Option<PathBuf> {
-    let models = std::env::var_os("JODEL_MODELS").map(PathBuf::from);
-    if models.is_none() {
-        eprintln!("no models' folder (JODEL_MODELS): their networks skipped");
-    }
-    models
-}
 
 /// What the card holds now.
 fn used() -> u64 {
@@ -32,12 +26,16 @@ fn used() -> u64 {
 }
 
 /// `footprint` against what setting up by `set_up` took (what it set up
-/// let go of after, in a turn); skipped where it does not set up.
+/// let go of after, in a turn); skipped where it does not set up (with a
+/// note, or a failure: `needs::no_gpu`).
 fn holds<T>(what: &str, footprint: Footprint, set_up: impl FnOnce() -> Result<T, String>) {
     let before = used();
-    let Ok(made) = set_up() else {
-        eprintln!("{what}: does not set up here: skipped");
-        return;
+    let made = match set_up() {
+        Ok(made) => made,
+        Err(e) => {
+            needs::no_gpu(format!("{what} does not set up: {e}"));
+            return;
+        }
     };
     let took = used().saturating_sub(before);
     eprintln!(
@@ -69,8 +67,12 @@ fn bytes(path: &Path) -> u64 {
 
 #[test]
 fn each_network_takes_about_what_its_shapes_say() {
-    if budget().is_none() || jodel_gpu::gpu_name().is_err() {
-        eprintln!("no usable GPU, or no budget told: skipped");
+    if let Err(e) = jodel_gpu::gpu_name() {
+        needs::no_gpu(e);
+        return;
+    }
+    if budget().is_none() {
+        eprintln!("no budget told here: skipped");
         return;
     }
     // The background separator (the track playing's takes the allocator's
@@ -88,18 +90,21 @@ fn each_network_takes_about_what_its_shapes_say() {
         GpuNetwork::shared_resident().footprint(),
         GpuNetwork::new,
     );
-    let Some(models) = models() else {
+    let Some(models) = needs::models("JODEL_MODELS") else {
         return;
     };
-    let speech = models.join("wav2vec2-base-960h.safetensors");
-    holds("speech model", GpuSpeech::footprint(bytes(&speech)), || {
-        GpuSpeech::new(&jodel_lyrics::speech::Wav2Vec2::open(&speech)?)
-    });
-    let asr = models.join("qwen3-asr-0.6b-q4.jdlasr");
-    holds("speech recogniser", GpuAsr::footprint(bytes(&asr)), || {
-        GpuAsr::new(&jodel_lyrics::asr::packed::PackedModel::open(&asr)?)
-    });
-    if let Ok(d) = SafeTensors::open(&models.join("da3-small.safetensors")) {
+    if let Some(speech) = needs::model_in(&models, "wav2vec2-base-960h.safetensors") {
+        holds("speech model", GpuSpeech::footprint(bytes(&speech)), || {
+            GpuSpeech::new(&jodel_lyrics::speech::Wav2Vec2::open(&speech)?)
+        });
+    }
+    if let Some(asr) = needs::model_in(&models, "qwen3-asr-0.6b-q4.jdlasr") {
+        holds("speech recogniser", GpuAsr::footprint(bytes(&asr)), || {
+            GpuAsr::new(&jodel_lyrics::asr::packed::PackedModel::open(&asr)?)
+        });
+    }
+    if let Some(depth) = needs::model_in(&models, "da3-small.safetensors") {
+        let d = SafeTensors::open(&depth).unwrap();
         holds(
             "the cover's depth",
             GpuDepth::footprint(&d).unwrap(),

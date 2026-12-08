@@ -1,10 +1,11 @@
 //! Every preset held to the looks' guards over real songs' curves: the
-//! analyses this machine's player keeps (in its data folder's `songs`,
-//! or `JODELDIPLOM_DATA`'s), read as the player reads them, the first two
-//! with their waveforms (skipped, with a note, where there are none). Each
-//! preset is drawn through each whole song frame by frame, small, the
-//! frame before fed back: at most three flashes in any second, never
-//! washed out or blacked out, the lyrics readable, no number that is none.
+//! analyses the player keeps in its data folder's `songs`
+//! (`jodel_testkit::needs::data_folder`), the first two with their
+//! waveforms, read as the player reads them (skipped, with a note, where
+//! there are none, `jodel_testkit::needs`). Each preset is drawn through
+//! each whole song frame by frame, small, the frame before fed back: at
+//! most three flashes in any second, never washed out or blacked out, the
+//! lyrics readable, no number that is none.
 
 use std::path::{Path, PathBuf};
 
@@ -13,64 +14,64 @@ use jodel_looks::render::Image;
 use jodel_looks::{guard, presets, Curves};
 use jodel_rhythm::waveform::Waveform;
 
-/// The data folder's songs' folders, where this machine has them.
-fn analyses() -> Option<PathBuf> {
-    let data = std::env::var_os("JODELDIPLOM_DATA")
-        .map(PathBuf::from)
-        .or_else(|| {
-            let base = std::env::var_os("LOCALAPPDATA")
-                .map(PathBuf::from)
-                .or_else(|| {
-                    std::env::var_os("HOME")
-                        .map(|h| PathBuf::from(h).join("Library/Application Support"))
-                })?;
-            Some(base.join("Jodeldiplom Data"))
-        })?;
-    let dir = data.join(jodeldiplom::store::song::SONGS);
-    dir.is_dir().then_some(dir)
+/// A song's analysis and waveform files in its folder `song`, as the player
+/// keeps them (`beats.<sum>.txt` and `beats.<sum>.wave`, the pieces'
+/// outputs; `beats.txt` and `beats.wave` from before): the first analysis
+/// that names its key, and a waveform.
+fn kept(song: &Path) -> Option<(String, String, Waveform)> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(song)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("beats."))
+        })
+        .collect();
+    files.sort();
+    let of = |ext: &'static str| {
+        files
+            .iter()
+            .filter(move |p| p.extension().is_some_and(|e| e == ext))
+    };
+    let (key, body) = of("txt").find_map(|text| {
+        let body = std::fs::read_to_string(text).ok()?;
+        let key = body
+            .lines()
+            .find_map(|l| l.strip_prefix("key "))?
+            .to_owned();
+        Some((key, body))
+    })?;
+    let wave = of("wave").find_map(|w| Waveform::from_bytes(&std::fs::read(w).ok()?))?;
+    Some((key, body, wave))
 }
 
-/// The first `n` songs kept in `dir` with their waveforms, as curves.
+/// The first `n` songs kept in the songs' folder `dir` with their
+/// waveforms, as curves.
 fn songs(dir: &Path, n: usize) -> Vec<(String, Curves)> {
-    use jodeldiplom::store::song::{folders, BEATS};
-    let mut texts: Vec<PathBuf> = folders(dir).iter().map(|f| f.join(BEATS)).collect();
-    texts.retain(|p| p.is_file() && p.with_extension("wave").exists());
-    texts.sort();
+    let mut folders = jodeldiplom::store::song::folders(dir);
+    folders.sort();
     let mut out = Vec::new();
-    for text in texts {
+    for folder in folders {
         if out.len() == n {
             break;
         }
-        let Ok(body) = std::fs::read_to_string(&text) else {
-            continue;
-        };
-        let Some(key) = body
-            .lines()
-            .find_map(|l| l.strip_prefix("key "))
-            .map(str::to_owned)
-        else {
+        let Some((key, body, wave)) = kept(&folder) else {
             continue;
         };
         let Some(analysis) = jodeldiplom::work::rhythm::from_text(&key, &body) else {
-            continue;
-        };
-        let Some(wave) = std::fs::read(text.with_extension("wave"))
-            .ok()
-            .and_then(|b| Waveform::from_bytes(&b))
-        else {
             continue;
         };
         let bars: Vec<f64> = (analysis.downbeats.iter())
             .filter_map(|&i| analysis.beats.get(i).copied())
             .collect();
         let sections = jodeldiplom::gui::backdrop::music::sections(&wave.mix, &bars);
-        let folder = text.parent().unwrap().file_name().unwrap();
-        let name = folder.to_string_lossy().into_owned();
+        let name = folder.file_name().unwrap().to_string_lossy().into_owned();
         out.push((name, Curves::new(&analysis, Some(&wave), &sections, &[])));
     }
     out
 }
-
 /// A picture to draw over: a sky to a dark ground, a bright disc.
 fn picture() -> Image {
     let (w, h) = (16, 10);
@@ -94,15 +95,17 @@ fn picture() -> Image {
 
 #[test]
 fn every_preset_keeps_the_guards_over_real_songs() {
-    let Some(dir) = analyses() else {
-        eprintln!("no analyses kept on this machine: skipped");
+    let Some(data) = jodel_testkit::needs::data_folder() else {
+        let what = "the player's data folder (JODEL_DATA)";
+        jodel_testkit::needs::missing(what, jodel_testkit::needs::DATA);
         return;
     };
+    let dir = data.join(jodeldiplom::store::song::SONGS);
     let songs = songs(&dir, 2);
     if songs.is_empty() {
-        eprintln!(
-            "no analysis with its waveform in {}: skipped",
-            dir.display()
+        jodel_testkit::needs::missing(
+            format!("a song's analysis with its waveform in {}", dir.display()),
+            "the player makes them of each song it plays",
         );
         return;
     }

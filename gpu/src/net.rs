@@ -577,9 +577,12 @@ mod tests {
     /// logits; skipped (with a note) where there is no usable GPU.
     #[test]
     fn a_network_whose_device_is_lost_sets_up_again() {
-        let Ok(network) = GpuNetwork::new() else {
-            eprintln!("no usable GPU: skipped");
-            return;
+        let network = match GpuNetwork::new() {
+            Ok(network) => network,
+            Err(e) => {
+                jodel_testkit::needs::no_gpu(e);
+                return;
+            }
         };
         let spect: Vec<f32> = (0..300 * BANDS)
             .map(|i| -5.0 + (i % 13) as f32 * 0.4)

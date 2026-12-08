@@ -331,7 +331,7 @@ fn lanes_gpu(srgb: bool) -> Option<LaneOffscreen> {
     match LaneOffscreen::new(srgb) {
         Ok(gpu) => Some(gpu),
         Err(e) => {
-            eprintln!("no GPU ({e}): skipped");
+            jodel_testkit::needs::no_gpu(e);
             None
         }
     }
@@ -896,7 +896,7 @@ fn the_stage_draws_the_lane_over_its_ground() {
     let mut gpu = match Offscreen::new(false) {
         Ok(gpu) => gpu,
         Err(e) => {
-            eprintln!("no GPU ({e}): skipped");
+            jodel_testkit::needs::no_gpu(e);
             return;
         }
     };

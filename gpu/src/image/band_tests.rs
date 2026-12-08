@@ -166,7 +166,7 @@ fn decode(
 #[test]
 fn a_decode_in_bands_is_the_decode_whole_bit_for_bit() {
     if let Err(e) = &crate::chosen().adapter {
-        eprintln!("no GPU for the picture kernels: {e}");
+        jodel_testkit::needs::no_gpu(e);
         return;
     }
     let gpu = Gpu::shared().expect("the picture kernels set up on the GPU");

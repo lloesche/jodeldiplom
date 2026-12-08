@@ -20,12 +20,42 @@ use crate::work::scenes::{Ready, Story};
 /// The GPU drawing offscreen (none: skipped, or failed where
 /// `JODEL_REQUIRE_GPU=1` asks for one).
 pub(super) fn offscreen() -> Option<Offscreen> {
-    let got = Offscreen::new(false).ok();
-    assert!(
-        got.is_some() || std::env::var_os("JODEL_REQUIRE_GPU").is_none_or(|v| v != "1"),
-        "no GPU, and JODEL_REQUIRE_GPU=1 asks for one"
+    Offscreen::new(false)
+        .inspect_err(|e| jodel_testkit::needs::no_gpu(e))
+        .ok()
+}
+
+/// A real song's story with every maker's Gaussians kept for one of its
+/// scenes: the song's folder `JODEL_STORY_SONG` names, else the first such
+/// in the player's data folder (none: skipped, or failed where
+/// `JODEL_REQUIRE_MODELS=1` asks for one: `jodel_testkit::needs::song`).
+pub(super) fn story_song() -> Option<std::path::PathBuf> {
+    let what = "a story with every maker's Gaussians kept for a scene";
+    jodel_testkit::needs::song("JODEL_STORY_SONG", what, |folder| {
+        let dir = folder.join(crate::store::song::SCENES);
+        let Some(scenes) = crate::work::scenes::Scenes::read(&dir) else {
+            return false;
+        };
+        Maker::ALL.iter().all(|maker| {
+            scenes.scenes.iter().any(|scene| {
+                let Ok(bytes) = std::fs::read(&scene.picture) else {
+                    return false;
+                };
+                let hash = crate::work::scenes::picture_hash(&bytes);
+                maker.kept(&scene.picture, &hash).is_some()
+            })
+        })
+    })
+}
+
+/// A maker with no Gaussians kept for the story `folder`'s scenes (one
+/// `JODEL_STORY_SONG` names): skipped, or failed where
+/// `JODEL_REQUIRE_MODELS=1` asks for every one.
+pub(super) fn no_gaussians(maker: Maker, folder: &std::path::Path) {
+    jodel_testkit::needs::missing(
+        format!("{maker:?}'s Gaussians for a scene of {}", folder.display()),
+        "the player makes them of each scene of a story it prepares",
     );
-    got
 }
 
 /// A frame's brightness a pixel, and its size.
@@ -400,9 +430,8 @@ fn a_dolly_enlarges_the_picture_and_the_gaussians_alike() {
         }
     }
 }
-/// A real song's story (`JODEL_STORY_SONG`: its folder; not named:
-/// skipped): for each maker, the first scene it made Gaussians for (a
-/// maker with none: skipped, said), drawn by the viewer at rest in a
+/// A real song's story (`story_song`): for each maker, the first scene it
+/// made Gaussians for, drawn by the viewer at rest in a
 /// window of the picture's shape: every square of a 6 × 4 grid of the
 /// Gaussians drawn is found in the picture drawn alone within 2 pixels of
 /// a 768 wide window (their camera is the picture's own: no zoom, no
@@ -410,8 +439,7 @@ fn a_dolly_enlarges_the_picture_and_the_gaussians_alike() {
 /// are printed; moved in by 0.3 too, kept where frames are kept.
 #[test]
 fn the_viewer_at_rest_draws_each_makers_gaussians_on_their_picture() {
-    let Some(folder) = std::env::var_os("JODEL_STORY_SONG").map(std::path::PathBuf::from) else {
-        eprintln!("JODEL_STORY_SONG not set: skipped");
+    let Some(folder) = story_song() else {
         return;
     };
     let Some(mut gpu) = offscreen() else {
@@ -422,7 +450,7 @@ fn the_viewer_at_rest_draws_each_makers_gaussians_on_their_picture() {
     for maker in Maker::ALL {
         let form = crate::work::scenes::clouds::Form::Drawn;
         let Some(clouds) = inspected.clouds(maker, form) else {
-            eprintln!("{maker:?}: none read for the story: skipped");
+            no_gaussians(maker, &folder);
             continue;
         };
         let found = (0..story.scenes.len()).find_map(|index| {
@@ -438,7 +466,7 @@ fn the_viewer_at_rest_draws_each_makers_gaussians_on_their_picture() {
         });
         clouds.want(None);
         let Some((index, cloud)) = found else {
-            eprintln!("{maker:?}: no scene with Gaussians: skipped");
+            no_gaussians(maker, &folder);
             continue;
         };
         let size = story.scenes[index].size;

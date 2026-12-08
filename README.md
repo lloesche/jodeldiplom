@@ -3,7 +3,7 @@
 A music player with a plain file browser instead of a library database, in
 a window: `jodeldiplom` (iced on wgpu: it needs a GPU);
 on macOS the app `Jodeldiplom.app`. Its command-line jobs (`--help`, `--diag`,
-`--list-devices`, `--clean-cache`, `--clean-diag`) print to the terminal
+`--list-devices`, `--clean-cache`, `--clean-diag`, `--data-folder`) print to the terminal
 it is started from.
 
 What it does:
@@ -106,11 +106,18 @@ bash scripts/check-rules.sh
 ```
 
 `make test` runs every crate's tests in release, one at a time (the GPU's
-tests may not share it), a missing GPU a failure (`JODEL_REQUIRE_GPU=0`
-lets those skip), then the vision networks' again in full precision. Their
-checks against the authors' outputs need the checkpoints and fixtures
-named by the variables `make test` lists as not set; without them those
-checks skip.
+tests may not share it), then the vision networks' again in full precision.
+The tests on the models and on songs the player has prepared read them from
+the player's data folder (`make test` asks the player for it,
+`jodeldiplom --data-folder`; `JODEL_DATA` names another), and only read
+there. A missing GPU is a failure (`JODEL_REQUIRE_GPU=0` lets those skip).
+A test whose model or song is not there skips, and `make test` lists the
+skips at the end, each test with the file it wanted: the player's setup
+fetches the models, and the player prepares a song's analyses, lyrics,
+story and scenes as it is queued. `make test JODEL_REQUIRE_MODELS=1` makes
+those skips failures, for a run that must cover everything. Plain
+`cargo test` (CI) skips those tests too, each with a note. Each test's variable (`JODEL_GEMMA`,
+`JODEL_STORY_SONG` and the like, in its doc) names another file instead.
 
 `scripts/check-rules.sh` checks the project's rules over the tracked
 files: a word that stays out of the project, and LF line endings. It also
@@ -135,7 +142,7 @@ with FFmpeg.
 | `jodel-rhythm` | [rhythm](rhythm) | beat, downbeat, tempo, key and pitch analysis, and the stem separator on the CPU, in plain Rust |
 | `jodel-tensors` | [tensors](tensors) | the networks' numeric base: a `.safetensors` checkpoint's tensors as f32 or as stored (for the speech, depth and picture models), a PyTorch checkpoint's and an ONNX model's, a GGUF file's metadata and tensors (for the story's language model), half floats, a small JSON reader, and what the CPU kernels share (threads, the AVX2 builds) |
 | `jodel-dsp` | [dsp](dsp) | the signal tools the audio crates share: the FFTs, the windows, the mel scale, xorshift, FNV-1a, WAV files and the 24-bit full scale |
-| `jodel-testkit` | [testkit](testkit) | what the tests share (a dev-dependency only): one real-time test at a time, the PCM fixtures, a temporary folder that goes, an allocator that counts |
+| `jodel-testkit` | [testkit](testkit) | what the tests share (a dev-dependency only): one real-time test at a time, the PCM fixtures, a temporary folder that goes, an allocator that counts, what a test needs of the machine (a GPU, the player's models and songs) |
 | `jodel-gpu` | [gpu](gpu) | the stem separator, the beat network, the speech recogniser, the story scenes' depth model, the story's language model (Gemma 4 E4B) and its picture model (FLUX.2 klein) on the GPU, through `wgpu` |
 | `jodel-lyrics` | [lyrics](lyrics) | lyrics for karaoke: LRC in and out, tokens for a speech model, forced alignment of words, the speech recogniser and its 4-bit packing |
 | `jodel-synth` | [synth](synth) | a small real-time synthesizer for the karaoke game's sound effects: engines of our own, a voice host, a bus of chorus, delay, hall and dynamics |

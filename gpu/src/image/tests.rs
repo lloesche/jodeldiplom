@@ -99,7 +99,7 @@ fn shapes_alone_measure_what_is_loaded() {
     let full = packed(Source::Checkpoint(&t), Some(&w8));
     assert_eq!(full.bytes(), measured);
     if let Err(e) = &crate::chosen().adapter {
-        eprintln!("no GPU for the picture kernels: {e}");
+        jodel_testkit::needs::no_gpu(e);
         return;
     }
     assert_eq!(full.upload("test").unwrap().bytes(), measured);
@@ -185,7 +185,7 @@ fn run(
     read: (u8, usize, usize),
 ) -> Option<Vec<f32>> {
     if let Err(e) = &crate::chosen().adapter {
-        eprintln!("no GPU for the picture kernels: {e}");
+        jodel_testkit::needs::no_gpu(e);
         return None;
     }
     Gpu::shared().expect("the picture kernels set up on the GPU");
@@ -263,7 +263,7 @@ fn run_on(
 /// instead). `None` elsewhere.
 fn emulated_eight() -> Option<Loaded> {
     if let Err(e) = &crate::chosen().adapter {
-        eprintln!("no GPU for the picture kernels: {e}");
+        jodel_testkit::needs::no_gpu(e);
         return None;
     }
     if coop() != Some(Tiles::Sixteen) {

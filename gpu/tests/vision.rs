@@ -4,7 +4,7 @@
 //! (`fixtures/scene.depth.f32`); made by the official code in full
 //! precision on the same pixels. The weights: `JODEL_DEPTH_MODEL`, else the
 //! player's data folder's; skipped with a note where they or a usable GPU
-//! are not.
+//! are not (`jodel_testkit::needs`: no GPU fails `make test`).
 
 use std::path::PathBuf;
 
@@ -12,6 +12,7 @@ use jodel_gpu::vision::check::{pooled, scene, stats};
 use jodel_gpu::vision::prep;
 use jodel_gpu::{GpuDepth, Precision};
 use jodel_tensors::SafeTensors;
+use jodel_testkit::needs;
 
 fn fixture(name: &str) -> Vec<f32> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -26,41 +27,17 @@ fn fixture(name: &str) -> Vec<f32> {
         .collect()
 }
 
-/// The checkpoint named by `var`, else the data folder's `file` (mapped,
-/// as the player opens it).
-fn checkpoint(var: &str, file: &str) -> Option<SafeTensors> {
-    let tensors = SafeTensors::open(&model(var, file)?).ok();
-    if tensors.is_none() {
-        eprintln!("no {file} here ({var}): skipped");
-    }
-    tensors
-}
-
-/// The path named by `var`, else the data folder's `file`.
-fn model(var: &str, file: &str) -> Option<PathBuf> {
-    std::env::var_os(var).map(PathBuf::from).or_else(|| {
-        let data = if cfg!(windows) {
-            std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
-        } else if cfg!(target_os = "macos") {
-            std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
-        } else {
-            std::env::var_os("XDG_DATA_HOME")
-                .map(PathBuf::from)
-                .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-        }?;
-        Some(data.join("Jodeldiplom Data/models").join(file))
-    })
-}
-
 #[test]
 fn the_depth_is_the_official_models() {
-    let Some(tensors) = checkpoint("JODEL_DEPTH_MODEL", "da3-small.safetensors") else {
+    let Some(file) = needs::model("JODEL_DEPTH_MODEL", "da3-small.safetensors") else {
         return;
     };
+    // Mapped, as the player opens it.
+    let tensors = SafeTensors::open(&file).unwrap();
     let depth = match GpuDepth::new(&tensors, jodel_gpu::vision::check::precision()) {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("no usable GPU ({e}): skipped");
+            needs::no_gpu(e);
             return;
         }
     };

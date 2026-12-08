@@ -5,7 +5,7 @@ edition = "2021"
 rust-version.workspace = true
 license = "MIT"
 publish = false
-description = "What the workspace's tests share: one real-time test at a time, the PCM fixtures, a temporary folder that goes, an allocator that counts, and (gpu) the shader checks' compute runner"
+description = "What the workspace's tests share: one real-time test at a time, the PCM fixtures, a temporary folder that goes, an allocator that counts, what a test needs of the machine (a GPU, the models, the songs), and (gpu) the shader checks' compute runner"
 
 [features]
 # The shader checks' small compute runner, on the window's GPU.

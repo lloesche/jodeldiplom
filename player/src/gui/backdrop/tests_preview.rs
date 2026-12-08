@@ -3,14 +3,17 @@
 //! pulled back so the picture's middle depth is all in the frame; and on
 //! the GPU the preview is the Story tab's viewer's frame at that camera,
 //! pixel for pixel, on a wall of Gaussians and on a real song's scenes of
-//! every maker (`JODEL_STORY_SONG`; each kept where `JODEL_SAVE_FRAMES`
-//! names a folder).
+//! every maker (the player's data folder's first story with them all, or
+//! the song's folder `JODEL_STORY_SONG` names; each kept where
+//! `JODEL_SAVE_FRAMES` names a folder).
 
 use std::sync::Arc;
 
 use super::preview::{draw, size_of};
 use super::splats::SplatCamera;
-use super::tests_viewer::{offscreen, pattern, shown, story_of, wall, wall_splats, Shown};
+use super::tests_viewer::{
+    no_gaussians, offscreen, pattern, shown, story_of, story_song, wall, wall_splats, Shown,
+};
 use super::viewer::drawn;
 use crate::core::story_tab::{StoryTab, PREVIEW_CAMERA};
 use crate::work::scenes::cloud::Cloud;
@@ -161,9 +164,8 @@ fn the_preview_is_the_viewer_s_frame_at_its_camera() {
     assert!(middle > 20.0, "the scene in the middle: {middle}");
 }
 
-/// A real song's story (`JODEL_STORY_SONG`: its folder; not named:
-/// skipped): for each maker, the first scene it made Gaussians for (a
-/// maker with none: skipped, said), its preview drawn from its picture and
+/// A real song's story (`super::tests_viewer::story_song`): for each
+/// maker, the first scene it made Gaussians for, its preview drawn from its picture and
 /// its Gaussians as the worker holds them (the file read here as the worker
 /// made it) is the viewer's frame at [`PREVIEW_CAMERA`] of the same scene
 /// read as the Story tab reads it (within half a level on average), and
@@ -171,8 +173,7 @@ fn the_preview_is_the_viewer_s_frame_at_its_camera() {
 /// kept: `preview-<maker>-scene<N>`.
 #[test]
 fn a_real_scene_s_preview_is_the_viewer_s_frame_for_each_maker() {
-    let Some(folder) = std::env::var_os("JODEL_STORY_SONG").map(std::path::PathBuf::from) else {
-        eprintln!("JODEL_STORY_SONG not set: skipped");
+    let Some(folder) = story_song() else {
         return;
     };
     let Some(mut gpu) = offscreen() else {
@@ -191,7 +192,7 @@ fn a_real_scene_s_preview_is_the_viewer_s_frame_for_each_maker() {
             Some((index, picture, splats))
         });
         let Some((index, picture, splats)) = found else {
-            eprintln!("{maker:?}: no scene with Gaussians: skipped");
+            no_gaussians(maker, &folder);
             continue;
         };
         let made = Splatted {

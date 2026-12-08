@@ -100,7 +100,7 @@ fn light_of(gpu: &mut Offscreen, frame: &StageFrame, k: f32) -> (u64, Vec<u32>) 
 
 fn gpu() -> Option<Offscreen> {
     Offscreen::new(false)
-        .map_err(|e| eprintln!("no GPU ({e}): skipped"))
+        .inspect_err(|e| jodel_testkit::needs::no_gpu(e))
         .ok()
 }
 

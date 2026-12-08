@@ -4,24 +4,24 @@
 //! gone round 33 times by then), so it holds the global layers' keys and
 //! values, each in a buffer of its own, over the whole context.
 
-use std::path::PathBuf;
-
 use jodel_gpu::{Gemma, Precision};
 
 /// The prompt's tokens at the least.
 const PAST: usize = 33_000;
 
-/// `JODEL_GEMMA` names the model's file (Unsloth's
-/// `gemma-4-E4B-it-Q4_K_M.gguf`); skipped where it is not there. The word
+/// The model's file (Unsloth's `gemma-4-E4B-it-Q4_K_M.gguf`, setup's
+/// `story/gemma-4-E4B-it-Q4_K_M.gguf`): `JODEL_GEMMA`, else the player's
+/// data folder's; skipped with a note where it is not there
+/// (`jodel_testkit::needs`). The word
 /// comes first, then plain numbered lines past [`PAST`] tokens, then the
 /// question; the greedy answer names the word. The room held is what
 /// `Gemma::planned` said, but for the prompt's numbers (recorded as it
 /// runs).
 #[test]
-#[ignore = "runs the language model: JODEL_GEMMA"]
 fn a_word_from_33k_tokens_back_is_found() {
-    let Some(model) = std::env::var_os("JODEL_GEMMA").map(PathBuf::from) else {
-        eprintln!("skipped: JODEL_GEMMA names the model's file");
+    let Some(model) =
+        jodel_testkit::needs::model("JODEL_GEMMA", "story/gemma-4-E4B-it-Q4_K_M.gguf")
+    else {
         return;
     };
     let gemma = Gemma::open(&model, Precision::Fast).expect("the model");
@@ -42,7 +42,12 @@ fn a_word_from_33k_tokens_back_is_found() {
     let planned = Gemma::planned(&model, context).expect("its plan");
     let held = gemma.held();
     assert_eq!(held.resident, planned.resident);
-    assert!(held.working <= planned.working && held.working * 101 / 100 >= planned.working);
+    assert!(
+        held.working <= planned.working && held.working * 101 / 100 >= planned.working,
+        "held {} bytes of working room, planned {}",
+        held.working,
+        planned.working
+    );
     let answer = gemma.generate_text(&ids, most, |_| {}).expect("an answer");
     eprintln!(
         "{} prompt tokens in {:.1} s: {:?}",

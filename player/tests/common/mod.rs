@@ -248,11 +248,7 @@ pub fn gpu() -> Option<Turn> {
     if found {
         return Some(turn);
     }
-    assert!(
-        std::env::var_os("JODEL_REQUIRE_GPU").is_none_or(|v| v != "1"),
-        "no GPU for iced's renderer, and JODEL_REQUIRE_GPU=1 asks for one"
-    );
-    eprintln!("no GPU for iced's renderer: skipped");
+    jodel_testkit::needs::no_gpu("none for iced's renderer");
     None
 }
 

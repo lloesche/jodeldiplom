@@ -39,3 +39,7 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 naga = { version = "30.0.2", features = ["wgsl-in", "msl-out"] }
 jodel-output = { path = "../output" }
 jodel-playback = { path = "../playback" }
+# What a test needs of the machine (a GPU, the player's models) and whether
+# its lack fails or skips (testkit's gpu feature depends on this crate in
+# turn: a cycle through a dev-dependency, which cargo allows).
+jodel-testkit = { path = "../testkit" }

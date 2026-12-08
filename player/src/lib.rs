@@ -79,7 +79,7 @@ pub const BIN: &str = "jodeldiplom";
 
 /// The binary's `main`: parses the command line and runs the job it
 /// names (`--help`, `--diag`, `--clean-cache`, `--clean-diag`,
-/// `--list-devices`), else the window.
+/// `--data-folder`, `--list-devices`), else the window.
 pub fn main() -> ExitCode {
     let args = match cli::parse(std::env::args().skip(1)) {
         Ok(args) => args,
@@ -115,7 +115,7 @@ pub fn main() -> ExitCode {
             }
         };
     }
-    if args.clean_cache || args.clean_diag {
+    if args.clean_cache || args.clean_diag || args.data_folder {
         let folders = match cli::settings(&args).and_then(|s| cli::folders(&s)) {
             Ok(folders) => folders,
             Err(error) => {
@@ -132,6 +132,10 @@ pub fn main() -> ExitCode {
             for line in store::dirs::forget_diag(&folders) {
                 println!("{line}");
             }
+        }
+        // The path alone, for a script (`make test` hands it to the tests).
+        if args.data_folder {
+            println!("{}", folders.data.0.display());
         }
         return ExitCode::SUCCESS;
     }

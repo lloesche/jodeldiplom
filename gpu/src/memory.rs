@@ -224,9 +224,12 @@ mod tests {
                 mapped_at_creation: false,
             }))
         });
-        let Ok((buffer, _)) = held else {
-            eprintln!("no device: skipped");
-            return;
+        let (buffer, _) = match held {
+            Ok(made) => made,
+            Err(e) => {
+                jodel_testkit::needs::no_gpu(e);
+                return;
+            }
         };
         let during = budget().unwrap();
         let _turn = crate::setting_up();

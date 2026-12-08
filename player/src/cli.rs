@@ -42,6 +42,8 @@ gapless, decoded to 24 bits.
                        the models stay
   --clean-diag         forget the record of the last analyses --diag shows,
                        then exit
+  --data-folder        print the data folder (the models setup fetched, every
+                       song's analyses, lyrics, stories and scenes), then exit
   --help               this text
 
 Options override the settings file for this run. Settings changed in the
@@ -66,6 +68,8 @@ pub struct Args {
     pub clean_cache: bool,
     /// `--clean-diag`.
     pub clean_diag: bool,
+    /// `--data-folder`.
+    pub data_folder: bool,
     /// `--help`.
     pub help: bool,
     /// `--null` (not in the usage): play into a null output, no device.
@@ -97,6 +101,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--diag" => out.diag = true,
             "--clean-cache" => out.clean_cache = true,
             "--clean-diag" => out.clean_diag = true,
+            "--data-folder" => out.data_folder = true,
             "--save-frame" => out.save_frame = Some(value("--save-frame")?.into()),
             "--null" => out.null = true,
             "--exit-after" => {

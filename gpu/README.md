@@ -671,11 +671,15 @@ matrices are kept in f16 (`Packer::halving`), the values their tiles took
 from f32 anyway: the outputs are the same to the bit, in half the memory.
 SHARP takes 889 ms a picture of 1500 × 1002 (1226 before; 1.31 GB of
 weights, 2.62 in f32), InfiniSplat 2.21 s (2.79 s; 1.92 GB, 3.82 in f32).
-Against the authors' code on
-one picture (`tests/splats.rs`, its arrays in the folder
-`JODEL_FLASH3D_FIXTURE` names, the checkpoints at `JODEL_UNIDEPTH_MODEL` and
-`JODEL_FLASH3D_MODEL`), every stage correlates to 0.99999 or better; the
-depth is at most 0.024 % off, the Gaussians' centres 0.9 %.
+Against the authors' code on one picture (a check on their arrays dumped
+stage by stage, dropped since, as were SHARP's and InfiniSplat's), every
+stage correlated to 0.99999 or better; the depth was
+at most 0.024 % off, the Gaussians' centres 0.9 %. `make test` reads each
+network's checkpoint from the player's data folder: `tests/sharp.rs` and
+`tests/infinisplat.rs` work out SHARP's and InfiniSplat's footprints from
+their shapes, and InfiniSplat makes the generated scene
+(`vision::check::scene`) into Gaussians, held to be the picture seen in 3D.
+
 ## The language model
 
 `Gemma` runs the text decoder of Gemma 4 E4B-it (Apache-2.0,
@@ -693,7 +697,8 @@ it is always finite (at most 16.6; with u rounded to 1 it was infinite:
 a stray token in some 60). The head's kernel test
 (`a_sampled_head_draws_as_the_softmax_says_and_stays_finite`) holds a
 small head's draws to the softmax and the hash's extremes finite;
-`tests/sampling.rs` (`--ignored`, `JODEL_GEMMA`) holds the coldest
+`tests/sampling.rs` (the model's file from the player's data folder, or
+`JODEL_GEMMA`) holds the coldest
 temperature to the greedy answer, a seed to its own answer, and the
 answers of six seeds at 0.3 free of stray tokens.
 
@@ -914,7 +919,7 @@ matrix) to a reference on the processor on small shapes (the blocks read as
 llama.cpp's `dequantize_row_*` reads them), the GGUF reader to a small file
 of its own (`jodel_tensors::gguf`), and the tokeniser to its rules; the
 attention in a ring (wrapped many times) and with its splits growing too.
-`tests/long_context.rs` (`--ignored`, the model's file in `JODEL_GEMMA`)
+`tests/long_context.rs` (the model's file as `tests/sampling.rs` finds it)
 finds a word given 33K tokens before the question, past every sliding
 layer's ring.
 
@@ -1037,8 +1042,9 @@ the RTX 5080 a picture took 4.90 s where it takes 3.62 s whole (and did
 before). The player gives the drawer the stages' room on the card, decided
 once with the story's models (`work::story::worker`). `cargo test -p jodel-gpu image::band_tests`
 holds a small decode in bands of several heights to the decode whole, bit
-for bit, on made-up weights; `tests/klein_bands.rs` (`--ignored`, the
-models' folder in `JODEL_KLEIN`) a whole picture at 1344 × 768.
+for bit, on made-up weights; `tests/klein_bands.rs` (the models from the
+player's data folder, or the folder `JODEL_KLEIN` names) a whole picture at
+1344 × 768.
 
 The FP8 matrices stay FP8 on the GPU, four values a word, turned to
 numbers as the matrix multiply reads them, times the checkpoint's scales

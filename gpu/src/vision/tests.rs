@@ -71,7 +71,7 @@ fn run_packed(
     build: impl FnOnce(&mut Plan, usize) -> usize,
 ) -> Option<Vec<f32>> {
     if let Err(e) = &crate::chosen().adapter {
-        eprintln!("no usable GPU ({e}): skipped");
+        jodel_testkit::needs::no_gpu(e);
         return None;
     }
     let mut net = Net::new("vision test", weights, 0, precision).unwrap();

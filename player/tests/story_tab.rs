@@ -4,9 +4,9 @@
 //! viewer's camera; the pointer's drags turn it and move it across, the
 //! wheel moves it in, never held to the sway's range; the song's story is
 //! asked to be read once (again once it is made), and a read for another
-//! song is not shown. Where `JODEL_STORY_SONG` names a real song's folder
-//! in a data folder, its story is read whole as the tab reads it, and its
-//! first scene's Gaussians as the backdrop and as kept.
+//! song is not shown. A real song's story in the player's data folder (or
+//! the song's folder `JODEL_STORY_SONG` names) is read whole as the tab
+//! reads it, and its first scene's Gaussians as the backdrop and as kept.
 
 mod common;
 
@@ -18,6 +18,7 @@ use jodeldiplom::core::story_tab::{self, Orbit, StoryAction, View, PITCH_ACROSS,
 use jodeldiplom::core::{update, Action, Effect, Side, State, StoryFact};
 use jodeldiplom::work::scenes::clouds::Form;
 use jodeldiplom::work::scenes::splats::Maker;
+use jodeldiplom::work::scenes::Scenes;
 
 /// The Story tab shown, songs queued, the third playing.
 fn story_tab() -> State {
@@ -192,13 +193,30 @@ fn page_keys_go_through_the_songs_whose_story_is_made() {
     assert_eq!(story_tab::song(&state), Some(b.as_path()));
 }
 
-/// A real song's story (`JODEL_STORY_SONG`: its folder), read as the tab
-/// reads it: every scene with its words and pictures, its first scene's
-/// Gaussians read as the backdrop draws them and as kept, the counts the
-/// viewer shows.
+/// A real song's story whose first scene has Flash3D's Gaussians kept: the
+/// song's folder `JODEL_STORY_SONG` names, else the first such in the
+/// player's data folder (none: skipped, or failed where
+/// `JODEL_REQUIRE_MODELS=1` asks for one: `jodel_testkit::needs::song`).
+fn story_song() -> Option<PathBuf> {
+    let what = "a story whose first scene has Flash3D's Gaussians kept";
+    jodel_testkit::needs::song("JODEL_STORY_SONG", what, |folder| {
+        let dir = folder.join(jodeldiplom::store::song::SCENES);
+        let Some(first) = Scenes::read(&dir).and_then(|s| s.scenes.into_iter().next()) else {
+            return false;
+        };
+        std::fs::read(&first.picture).is_ok_and(|bytes| {
+            let hash = jodeldiplom::work::scenes::picture_hash(&bytes);
+            Maker::Flash3d.kept(&first.picture, &hash).is_some()
+        })
+    })
+}
+
+/// A real song's story (`story_song`), read as the tab reads it: every
+/// scene with its words and pictures, its first scene's Gaussians read as
+/// the backdrop draws them and as kept, the counts the viewer shows.
 #[test]
 fn a_real_story_is_read_whole() {
-    let Some(folder) = std::env::var_os("JODEL_STORY_SONG").map(PathBuf::from) else {
+    let Some(folder) = story_song() else {
         return;
     };
     let story = jodeldiplom::work::story::inspect::inspect(&folder).expect("read");
@@ -247,7 +265,7 @@ fn a_song_without_a_story_folder_says_why() {
     assert_eq!(why, "no scenes drawn for it");
 }
 
-/// The tab laid out on a real song's story (`JODEL_STORY_SONG`, as above)
+/// The tab laid out on a real song's story (`story_song`)
 /// in a window of 1280 × 800 and of 1920 × 1080 points: the scene's words
 /// fill their panel's width (their scrollbar at its right edge, however
 /// wide the window), the strip of thumbnails its own; each maker's viewer
@@ -255,7 +273,7 @@ fn a_song_without_a_story_folder_says_why() {
 #[test]
 fn the_tab_lays_out_its_words_whole_and_its_viewer_at_the_picture_s_shape() {
     use iced::widget::Id;
-    let Some(folder) = std::env::var_os("JODEL_STORY_SONG").map(PathBuf::from) else {
+    let Some(folder) = story_song() else {
         return;
     };
     let story =

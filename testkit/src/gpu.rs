@@ -16,7 +16,7 @@ impl Input for [f32; 4] {
 }
 
 /// A device on the window's GPU (the one the player chooses, set up in
-/// its turn), none without one.
+/// its turn), none without one (or a failure: [`crate::needs::no_gpu`]).
 pub fn gpu() -> Option<(wgpu::Device, wgpu::Queue)> {
     let _turn = jodel_gpu::setting_up();
     let opened = jodel_gpu::chosen().adapter.clone().and_then(|adapter| {
@@ -31,7 +31,7 @@ pub fn gpu() -> Option<(wgpu::Device, wgpu::Queue)> {
     match opened {
         Ok(opened) => Some(opened),
         Err(e) => {
-            eprintln!("no GPU ({e}): skipped");
+            crate::needs::no_gpu(e);
             None
         }
     }

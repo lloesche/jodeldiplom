@@ -25,14 +25,12 @@
 #                                      models and the settings stay
 #   make test                          every test of every crate, release,
 #                                      one at a time (the GPU's tests may
-#                                      not share it), a missing GPU a
-#                                      failure; then the vision networks'
-#                                      again in full precision. The checks
-#                                      against the models' authors' outputs
-#                                      skip where their checkpoints and
-#                                      fixtures are not named (the
-#                                      variables in VISION_FILES): make
-#                                      says which are not
+#                                      not share it), on the models and the
+#                                      songs in the player's data folder (a
+#                                      missing GPU a failure, a missing
+#                                      model or song a skip, listed at the
+#                                      end); then the vision networks'
+#                                      again in full precision
 #
 # Everything lands in target/release (or $CARGO_TARGET_DIR/release). The
 # player's fonts come from player/fonts. rust-toolchain.toml picks Rust;
@@ -62,10 +60,26 @@ PLAYER := $(CARGO) run --release --locked -q -p jodeldiplom --
 JODEL_REQUIRE_GPU ?= 1
 export JODEL_REQUIRE_GPU
 
-# What the vision networks' checks against their authors' outputs read.
-VISION_FILES := JODEL_SHARP_MODEL JODEL_SHARP_FIXTURE \
-	JODEL_INFINISPLAT_MODEL JODEL_INFINISPLAT_FIXTURE \
-	JODEL_UNIDEPTH_MODEL JODEL_FLASH3D_MODEL JODEL_FLASH3D_FIXTURE
+# The models the player's setup fetched, and the songs it has prepared,
+# are tested on: they are read from the player's data folder, which make
+# test asks the player for (--data-folder: the folder its settings choose,
+# else the system's place); JODEL_DATA names another. The tests only read
+# there. A test whose model or song is not there skips; each skip is
+# written to $(SKIPS) (JODEL_SKIPS) and listed after the run, the test and
+# the file it wanted. JODEL_REQUIRE_MODELS=1 (make test
+# JODEL_REQUIRE_MODELS=1) makes those skips failures, for a run that must
+# cover everything.
+SKIPS := $(CURDIR)/target/test-skips.txt
+
+# The tests left out of make test (#[ignore]) are timings, not checks: on
+# a busy machine they would fail for the load, and each wants a release
+# build on an idle machine, alone (cargo test --release ... -- --ignored
+# --nocapture): the vision networks' and klein's matrix multiplies' rates
+# (jodel-gpu's vision::tests::matmul_rates, image::tests::matmul_rates),
+# and the stems' reading along a map and key shift (jodel-playback's
+# warping::tests::eight_channels_along_a_map,
+# shift::tests::six_channels_shifted_and_two_read_along; PERFORMANCE.md
+# has their numbers).
 
 all: jodeldiplom
 
@@ -91,9 +105,24 @@ clean-diag:
 clean: clean-cache clean-diag
 	$(CARGO) clean
 
+# Both runs go on after a failure; the skips are listed either way (each
+# once: the second run's are the first's again), and make test fails where
+# a test failed.
 test:
-	@$(foreach v,$(VISION_FILES),$(if $($(v)),,echo "$(v) is not set: its checks skip";))
-	$(CARGO) test --workspace --release --locked --no-fail-fast -- --test-threads=1
-	JODEL_VISION_PRECISION=full $(CARGO) test --release --locked -p jodel-gpu \
-		--lib --test infinisplat --test sharp --test splats --test vision \
-		-- --test-threads=1
+	data="$${JODEL_DATA:-$$($(PLAYER) --data-folder)}" && \
+	if [ -z "$$data" ]; then echo "no data folder from the player"; exit 1; fi && \
+	echo "The player's data folder: $$data" && \
+	mkdir -p "$(CURDIR)/target" && rm -f "$(SKIPS)" && \
+	export JODEL_DATA="$$data" JODEL_SKIPS="$(SKIPS)" && \
+	failed=0 && \
+	{ $(CARGO) test --workspace --release --locked --no-fail-fast -- --test-threads=1 \
+		|| failed=1; } && \
+	{ JODEL_VISION_PRECISION=full $(CARGO) test --release --locked -p jodel-gpu \
+		--lib --test infinisplat --test vision -- --test-threads=1 || failed=1; } && \
+	echo && \
+	if [ -s "$(SKIPS)" ]; then \
+		echo "Skipped, for what is not in the data folder (the player's setup"; \
+		echo "fetches the models, the player prepares the songs it queues):"; \
+		awk '!seen[$$0]++ { print "  " $$0 }' "$(SKIPS)"; \
+	else echo "No test skipped."; fi && \
+	exit $$failed

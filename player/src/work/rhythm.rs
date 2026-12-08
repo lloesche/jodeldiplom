@@ -996,7 +996,7 @@ mod tests {
     #[test]
     fn a_cut_analysis_keeps_no_stems_and_tells_none() {
         if GpuSeparator::for_this_thread().is_none() {
-            eprintln!("no usable GPU: skipped");
+            jodel_testkit::needs::no_gpu("no separator set up");
             return;
         }
         let dir = jodel_testkit::TempDir::new("rhythm-cut");

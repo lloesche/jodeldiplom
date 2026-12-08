@@ -244,9 +244,12 @@ fn keep(name: &str, frame: &[[f32; 3]]) {
 #[test]
 fn the_picture_shows_as_it_is_and_each_theme_grades_it_with_its_contrast_kept() {
     for srgb in [false, true] {
-        let Ok(mut gpu) = crate::gui::present::Offscreen::new(srgb) else {
-            eprintln!("no GPU: skipped");
-            return;
+        let mut gpu = match crate::gui::present::Offscreen::new(srgb) {
+            Ok(gpu) => gpu,
+            Err(e) => {
+                jodel_testkit::needs::no_gpu(e);
+                return;
+            }
         };
         let (shown, source) = drawn(&mut gpu, &CLASSIC, false);
         let off = |c: usize| {
@@ -333,8 +336,7 @@ fn the_picture_shows_as_it_is_and_each_theme_grades_it_with_its_contrast_kept() 
 /// in one wider.
 #[test]
 fn the_picture_s_edge_never_shows() {
-    let Ok(mut gpu) = crate::gui::present::Offscreen::new(false) else {
-        eprintln!("no GPU: skipped");
+    let Some(mut gpu) = super::tests_viewer::offscreen() else {
         return;
     };
     let window = (512u32, 288u32);

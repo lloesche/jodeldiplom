@@ -19,6 +19,7 @@ use jodeldiplom::core::karaoke::{NotSingable, NO_STORY};
 use jodeldiplom::core::keymap::Op;
 use jodeldiplom::core::{job_done, karaoke, Action, Job, Placing, Side, StoryFact};
 use jodeldiplom::store::dirs::Data;
+use jodeldiplom::store::song::{Songs, SCENES};
 use jodeldiplom::work::scenes::{taken_apart, SceneStore, Scenes};
 
 /// How long the songs may take to be made ready, their stories with the
@@ -32,34 +33,70 @@ const SAY: Duration = Duration::from_secs(30);
 /// past the story's retry (a minute), so a song planned again shows.
 const HOLD: Duration = Duration::from_secs(75);
 
-/// `JODEL_STORY_DATA` names a data folder with the story's and the
-/// scenes' models (setup's `models/`) and `JODEL_STORY_SONGS` the songs to
-/// queue, their paths joined by `|`; skipped where either is not there.
-/// The songs are queued on the queue's side, nothing playing, and got
-/// ready as the player does (their lyrics looked up on LRCLIB too, and
-/// timed), each story made in the background (kept in the data folder: a
-/// song made before is taken as it is): each song is told made, its
-/// scenes drawn and taken apart, and singable in the game, or told it has
-/// none (for good: not singable in the game, and not tried again). Then
-/// another song plays, and the first with a story after it: every song
-/// stays ready, nothing made again, for longer than a retry would wait;
-/// its scenes are made ready only once Karaoke mode is entered (the
-/// game's backdrop shows them). How long
-/// each song took is printed; the trace (`JODELDIPLOM_TRACE`) has each
-/// model's turn (the plan's thought and answer, their tokens and times)
-/// and each picture's time.
+/// The songs the test queues: `JODEL_STORY_SONGS` (their paths joined by
+/// `|`), else the first two the data folder `data` knows (its songs'
+/// index, in the order of their paths) that have a story made there and
+/// whose files are there. `None` where there are not two (with a note, or
+/// a failure: `jodel_testkit::needs::missing`).
+fn songs(data: &Data) -> Option<Vec<PathBuf>> {
+    if let Ok(songs) = std::env::var("JODEL_STORY_SONGS") {
+        return Some(songs.split('|').map(PathBuf::from).collect());
+    }
+    let kept = Songs::open(data.songs());
+    let songs: Vec<PathBuf> = (kept.known().into_iter())
+        .filter(|(_, key)| Scenes::read(&kept.folder_of(*key).join(SCENES)).is_some())
+        .map(|(path, _)| path)
+        .filter(|path| path.is_file())
+        .take(2)
+        .collect();
+    if songs.len() < 2 {
+        jodel_testkit::needs::missing(
+            format!(
+                "two songs with their stories made in {} (JODEL_STORY_SONGS)",
+                data.songs().display()
+            ),
+            "the player makes a song's story as it prepares it (queue it with the story's models set up)",
+        );
+        return None;
+    }
+    Some(songs)
+}
+
+/// The story's and the scenes' models are read from the data folder
+/// `JODEL_STORY_DATA` names, else the player's (setup's `models/`), and the
+/// songs queued are [`songs`]; skipped where either is not there (with a
+/// note, or a failure: `jodel_testkit::needs`). What the player makes of
+/// the songs goes into a data folder of the test's own, a temporary one:
+/// the player's is only read. The songs are queued on the queue's side,
+/// nothing playing, and got ready as the player does (their lyrics looked
+/// up on LRCLIB too, and timed), each story made in the background: each
+/// song is told made, its scenes drawn and taken apart, and singable in the
+/// game, or told it has none (for good: not singable in the game, and not
+/// tried again). Then another song plays, and the first with a story after
+/// it: every song stays ready, nothing made again, for longer than a retry
+/// would wait; its scenes are made ready only once Karaoke mode is entered
+/// (the game's backdrop shows them). How long each song took is printed;
+/// the trace (`JODELDIPLOM_TRACE`) has each model's turn (the plan's
+/// thought and answer, their tokens and times) and each picture's time.
 #[test]
-#[ignore = "runs the story's models: JODEL_STORY_DATA, JODEL_STORY_SONGS"]
 fn queued_songs_get_their_stories_made_in_the_background() {
-    let (Some(data), Some(songs)) = (
-        std::env::var_os("JODEL_STORY_DATA").map(|d| Data(PathBuf::from(d))),
-        std::env::var("JODEL_STORY_SONGS").ok(),
-    ) else {
-        eprintln!("skipped: JODEL_STORY_DATA and JODEL_STORY_SONGS name a data folder and songs");
+    let read = match std::env::var_os("JODEL_STORY_DATA") {
+        Some(dir) => Data(PathBuf::from(dir)),
+        None => {
+            let Some(dir) = jodel_testkit::needs::data_folder() else {
+                let what = "the player's data folder (JODEL_DATA, JODEL_STORY_DATA)";
+                jodel_testkit::needs::missing(what, jodel_testkit::needs::DATA);
+                return;
+            };
+            Data(dir)
+        }
+    };
+    let models = read.models();
+    let Some(songs) = songs(&read) else {
         return;
     };
-    let songs: Vec<PathBuf> = songs.split('|').map(PathBuf::from).collect();
-    let models = data.models();
+    let own = jodel_testkit::TempDir::new("story-data");
+    let data = Data(own.to_path_buf());
     let paths: jodeldiplom::setup::Paths = (jodeldiplom::setup::manifest_for(true).iter())
         .map(|need| (need.file.clone(), need.at(&models)))
         .collect();
@@ -70,7 +107,7 @@ fn queued_songs_get_their_stories_made_in_the_background() {
     options.mic = Arc::new(|_| Err("no microphone".into()));
     options.mics = Arc::new(|| Ok(Vec::new()));
     let mut lyrics = jodeldiplom::work::lyrics::Options::new(true);
-    let kept = jodeldiplom::store::song::Songs::open(data.songs());
+    let kept = Songs::open(data.songs());
     lyrics.songs = Some(kept.clone());
     options.lyrics = Some(lyrics);
     options.songs = Some(kept.clone());

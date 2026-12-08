@@ -48,7 +48,7 @@ fn gpu() -> Option<&'static GpuNetwork> {
         if let (Ok(name), Err(e)) = (jodel_gpu::gpu_name(), GpuNetwork::new()) {
             panic!("{name} is there, but the network did not set up on it: {e}");
         }
-        eprintln!("no usable GPU: skipped");
+        jodel_testkit::needs::no_gpu("no network set up");
     }
     found
 }

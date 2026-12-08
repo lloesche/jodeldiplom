@@ -1,11 +1,14 @@
 //! What the workspace's tests share, a dev-dependency only: one real-time
 //! test of a binary at a time ([`real_time`], [`heavy`]), the repository's
 //! PCM fixtures ([`fixture`]), a temporary folder removed when it goes
-//! ([`TempDir`]), an allocator that counts its calls ([`Counting`]), and
-//! with the `gpu` feature the shader checks' compute runner (`gpu`).
+//! ([`TempDir`]), an allocator that counts its calls ([`Counting`]), what a
+//! test needs of this machine (a GPU, the player's models and songs) and
+//! whether its lack fails or skips ([`needs`]), and with the `gpu` feature
+//! the shader checks' compute runner (`gpu`).
 
 #[cfg(feature = "gpu")]
 pub mod gpu;
+pub mod needs;
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::path::{Path, PathBuf};

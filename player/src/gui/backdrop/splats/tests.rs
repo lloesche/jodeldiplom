@@ -1,9 +1,10 @@
 //! The Gaussians' camera and their drawing: the camera framing the middle
 //! depth as the 2.5D camera frames the picture, its sway and its cover;
 //! on the GPU, a few Gaussians drawn as the reference's maths draws them,
-//! the depth sort sorting, and (where `JODEL_SPLAT_FIXTURE` names a
-//! folder of a picture's Gaussians, `.npy` files as the research left
-//! them) a real scene drawn back into its picture.
+//! and the depth sort sorting. (A real scene's Gaussians, as Flash3D's
+//! authors' code made them, were held to draw back into their picture at
+//! over 30 dB PSNR, their renderer's 31.1: a check on their arrays, gone
+//! with them.)
 
 use std::sync::Arc;
 
@@ -17,12 +18,7 @@ use crate::work::scenes::clouds::Clouds;
 /// A device on the GPU (none: skipped, or failed where `JODEL_REQUIRE_GPU=1`
 /// asks for one).
 fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    let got = jodel_testkit::gpu::gpu();
-    assert!(
-        got.is_some() || std::env::var_os("JODEL_REQUIRE_GPU").is_none_or(|v| v != "1"),
-        "no GPU, and JODEL_REQUIRE_GPU=1 asks for one"
-    );
-    got
+    jodel_testkit::gpu::gpu()
 }
 
 /// A cloud like a real scene's: its middle 5 m ahead, its nearest 2.5 m,
@@ -574,190 +570,6 @@ fn camera_at(k: u32, extent: [f32; 2]) -> crate::gui::backdrop::scenes::Camera {
     )
 }
 
-/// A `.npy` file of floats: its numbers.
-fn npy(path: &std::path::Path) -> Vec<f32> {
-    let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    assert_eq!(&bytes[..6], b"\x93NUMPY", "{}", path.display());
-    let (len, at) = if bytes[6] == 1 {
-        (usize::from(u16::from_le_bytes([bytes[8], bytes[9]])), 10)
-    } else {
-        let l = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
-        (l as usize, 12)
-    };
-    let header = String::from_utf8_lossy(&bytes[at..at + len]);
-    assert!(header.contains("'<f4'"), "{}: {header}", path.display());
-    bytemuck::pod_collect_to_vec(&bytes[at + len..])
-}
-
-/// The colour of a Gaussian at `m` of spherical harmonics `sh` (the
-/// constant term, then degree 1, each red, green, blue) as the camera at
-/// the origin sees it, in bytes.
-fn baked(m: [f32; 3], sh: &[f32]) -> [u8; 3] {
-    const C0: f32 = 0.282_094_8;
-    const C1: f32 = 0.488_602_5;
-    let n = (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]).sqrt().max(1e-12);
-    let (x, y, z) = (m[0] / n, m[1] / n, m[2] / n);
-    [0, 1, 2].map(|k| {
-        let v = C0 * sh[k] - C1 * y * sh[3 + k] + C1 * z * sh[6 + k] - C1 * x * sh[9 + k] + 0.5;
-        (v.clamp(0.0, 1.0) * 255.0).round() as u8
-    })
-}
-
-/// The research's Gaussians of a picture in `dir`, their colours baked
-/// for the picture's camera, and the picture (its ring left out) as
-/// floats 0 to 1, red, green, blue a pixel.
-fn fixture(dir: &std::path::Path) -> (crate::work::scenes::splats::Splats, Vec<[f32; 3]>) {
-    let read = |name: &str| npy(&dir.join(format!("{name}.npy")));
-    let (w, h, pad) = (896u32, 576u32, 64u32);
-    let k = read("01_K_src");
-    let three = |v: Vec<f32>| v.chunks(3).map(|c| [c[0], c[1], c[2]]).collect::<Vec<_>>();
-    let sh = read("11_sh_coeffs_rgb");
-    let means = three(read("11_means"));
-    let colours = (means.iter().zip(sh.chunks(12)))
-        .map(|(m, c)| baked(*m, c))
-        .collect();
-    let splats = crate::work::scenes::splats::Splats {
-        picture: "fixture".into(),
-        focal_x: k[0] / (w - 2 * pad) as f32,
-        focal_y: k[5] / (h - 2 * pad) as f32,
-        surface: (w * h) as usize,
-        grid: (w - 2 * pad, h - 2 * pad),
-        means,
-        opacity: read("11_opacity"),
-        scales: three(read("11_scales")),
-        rotations: (read("11_rotation_wxyz").chunks(4))
-            .map(|c| [c[0], c[1], c[2], c[3]])
-            .collect(),
-        colours,
-    };
-    let rgb = read("00_input_rgb_padded");
-    let plane = (w * h) as usize;
-    let picture = (0..(w - 2 * pad) * (h - 2 * pad))
-        .map(|i| {
-            let (x, y) = (i % (w - 2 * pad) + pad, i / (w - 2 * pad) + pad);
-            let at = (y * w + x) as usize;
-            [rgb[at], rgb[plane + at], rgb[2 * plane + at]]
-        })
-        .collect();
-    (splats, picture)
-}
-/// The peak signal-to-noise ratio of `got` against `picture`, in dB.
-fn psnr(got: &[[f32; 4]], picture: &[[f32; 3]]) -> f32 {
-    assert_eq!(got.len(), picture.len());
-    let mse = (got.iter().zip(picture))
-        .map(|(g, p)| {
-            (0..3)
-                .map(|c| (g[c].clamp(0.0, 1.0) - p[c]).powi(2))
-                .sum::<f32>()
-        })
-        .sum::<f32>()
-        / (3 * picture.len()) as f32;
-    -10.0 * mse.log10()
-}
-
-/// A real scene's Gaussians drawn by the picture's own camera come back as
-/// the picture: at the size they were made at, over 30 dB against what
-/// they were made from (the research's renderer: 31.1); at the full
-/// picture's size, widened as the backdrop widens them there, measured
-/// against the full picture. Then a 1080p and a 1440p window's frames,
-/// each moving the camera, so each projected, sorted and drawn, timed
-/// (printed). Only where `JODEL_SPLAT_FIXTURE` names the folder.
-#[test]
-fn a_real_scene_draws_back_into_its_picture() {
-    let Some(dir) = std::env::var_os("JODEL_SPLAT_FIXTURE") else {
-        eprintln!("JODEL_SPLAT_FIXTURE not set: skipped");
-        return;
-    };
-    let Some(gpu) = device() else {
-        return;
-    };
-    let dir = std::path::Path::new(&dir);
-    let (splats, picture) = fixture(dir);
-    let cloud = Arc::new(crate::work::scenes::cloud::cloud(&splats).expect("a cloud"));
-    eprintln!("{cloud:?}");
-    let mut stage = SplatStage::new(&gpu.0, &gpu.1);
-    let focal = |size: (u32, u32)| {
-        [
-            size.0 as f32 * cloud.focal[0],
-            size.1 as f32 * cloud.focal[1],
-        ]
-    };
-    let size = (cloud.made_at[0], cloud.made_at[1]);
-    let got = draw_into(
-        &gpu,
-        &mut stage,
-        &cloud,
-        &straight(size, focal(size), LOW_PASS),
-    );
-    let holes = got.iter().filter(|p| p[3] < 0.5).count();
-    let made_at = psnr(&got, &picture);
-    eprintln!("at {size:?}: PSNR {made_at:.2} dB, {holes} holes");
-    assert!(made_at > 30.0, "PSNR {made_at:.2} dB");
-    // The full picture, as the research found it next to the folder.
-    let meta = std::fs::read_to_string(dir.join("meta.json")).expect("meta.json");
-    let file = meta
-        .split("\"scene_file\"")
-        .nth(1)
-        .and_then(|s| s.split('"').nth(1))
-        .expect("the scene's file");
-    let full = image::open(dir.parent().expect("a parent").join(file))
-        .expect("the full picture")
-        .to_rgb8();
-    let big = full.dimensions();
-    let scale = big.0 as f32 / size.0 as f32;
-    let full: Vec<[f32; 3]> = full
-        .pixels()
-        .map(|p| p.0.map(|c| f32::from(c) / 255.0))
-        .collect();
-    let widen = LOW_PASS * scale * scale;
-    let got = draw_into(&gpu, &mut stage, &cloud, &straight(big, focal(big), widen));
-    let holes = got.iter().filter(|p| p[3] < 0.5).count();
-    let sharp = psnr(&got, &full);
-    eprintln!("at {big:?}: PSNR {sharp:.2} dB against the full picture, {holes} holes");
-    assert!(holes == 0, "{holes} holes at the full size");
-    assert!(sharp > 25.0, "PSNR {sharp:.2} dB");
-    // A window's frames, swaying and pushing in, timed.
-    let (device, queue) = (&gpu.0, &gpu.1);
-    let mut scene = stage.hold(device, None, &cloud).expect("held");
-    while !scene.ready() {
-        scene.send(queue);
-    }
-    for window in [(1920u32, 1080u32), (2560, 1440)] {
-        let fill = crate::gui::backdrop::scenes::look::fill(
-            (window.0 as f32, window.1 as f32),
-            (1344.0, 768.0),
-        );
-        let extent = [fill[0], fill[1]];
-        let plan = plan(&cloud, (0, 1.0), ([0.5; 2], extent)).expect("planned");
-        let frames = 60;
-        let mut each = 0.0;
-        // The first frame (the pipelines' first use) left out.
-        for k in 0..=frames {
-            let cam = camera(
-                (0, k as f32 / frames as f32, 1.0),
-                (0.0, 0.0, 1.0),
-                ([0.5; 2], extent),
-            );
-            let shot = shot(&plan, &cam, (extent, window), f64::from(k) * 0.5);
-            let start = std::time::Instant::now();
-            let mut encoder = device.create_command_encoder(&Default::default());
-            stage.render((device, queue), &mut encoder, &scene, &shot.camera);
-            queue.submit([encoder.finish()]);
-            device
-                .poll(wgpu::PollType::wait_indefinitely())
-                .expect("the GPU done");
-            if k > 0 {
-                each += start.elapsed().as_secs_f64() * 1000.0 / f64::from(frames);
-            }
-        }
-        eprintln!(
-            "{window:?}: {} Gaussians into {:?}: {each:.2} ms a frame (submitted and waited on)",
-            cloud.splats.len(),
-            texture_size(extent, window, cloud.made_at).0
-        );
-    }
-}
-
 /// The next scene's Gaussians are asked for, from a little before its cut;
 /// the scene showing's only where none were read by its first frame, for
 /// [`LATE`](crate::gui::backdrop::scenes::LATE) seconds of the song.
@@ -919,11 +731,7 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
     use crate::gui::backdrop::scenes::Showing;
     use crate::gui::backdrop::{music, pulse, BackdropFrame, Cue, Visualiser};
     use crate::work::scenes::{splats::Splats, Ready, Story};
-    let Ok(mut gpu) = crate::gui::present::Offscreen::new(false) else {
-        assert!(
-            std::env::var_os("JODEL_REQUIRE_GPU").is_none_or(|v| v != "1"),
-            "no GPU, and JODEL_REQUIRE_GPU=1 asks for one"
-        );
+    let Some(mut gpu) = super::super::tests_viewer::offscreen() else {
         return;
     };
     let (fx, fy) = (0.96, 1.68);

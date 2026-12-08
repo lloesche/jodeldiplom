@@ -34,10 +34,11 @@ const MOVED: [Use; 1] = [Use {
 /// The window's size the frames are drawn at.
 const SIZE: (u32, u32) = (800, 450);
 
-/// The GPU to draw on (none: skipped).
+/// The GPU to draw on (none: skipped, or failed where `JODEL_REQUIRE_GPU=1`
+/// asks for one).
 fn gpu() -> Option<Offscreen> {
     Offscreen::new(false)
-        .inspect_err(|e| eprintln!("no GPU ({e}): skipped"))
+        .inspect_err(|e| jodel_testkit::needs::no_gpu(e))
         .ok()
 }
 

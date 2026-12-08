@@ -1567,6 +1567,7 @@ dependencies = [
  "jodel-playback",
  "jodel-rhythm",
  "jodel-tensors",
+ "jodel-testkit",
  "naga",
  "objc2-metal",
  "pollster",
