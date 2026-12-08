@@ -191,12 +191,10 @@ fn the_preview_is_the_viewer_s_frame_at_its_camera() {
 /// Not every Gaussian: the camera looks down from the right at the middle
 /// depth, so what lies far behind it (a sky, a far wall) leaves the frame
 /// at its top and right though it is in the picture. On the first song
-/// tried with all three makers' (2026-12-08) SHARP put 40 % of its
-/// Gaussians past 1.6 of the middle depth (out to 27 times it), 31 % in
-/// all out of the frame, Flash3D 3 %, InfiniSplat (its depth held nearer)
-/// none; every one nearer was in the frame. The bar it had, all but a
-/// hundredth of them all, holds for none but Flash3D's on a near scene:
-/// it took Flash3D's ring past the picture to be all that leaves.
+/// tried (2026-12-08) SHARP put 40 % of its Gaussians past 1.6 of the
+/// middle depth (out to 27 times it), 31 % in all out of the frame,
+/// InfiniSplat (its depth held nearer) none; every one nearer was in the
+/// frame.
 #[test]
 fn a_real_scene_s_preview_is_the_viewer_s_frame_for_each_maker() {
     let Some(folder) = story_song() else {
@@ -231,8 +229,7 @@ fn a_real_scene_s_preview_is_the_viewer_s_frame_for_each_maker() {
         let started = std::time::Instant::now();
         let preview = shown_of(&draw(&mut gpu, &made).expect("drawn"));
         let took = started.elapsed();
-        let clouds = (inspected.clouds(maker, crate::work::scenes::clouds::Form::Drawn))
-            .expect("its Gaussians read");
+        let clouds = (inspected.clouds(maker)).expect("its Gaussians read");
         clouds.want(Some(index));
         let since = std::time::Instant::now();
         let cloud = loop {

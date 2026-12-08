@@ -1,6 +1,6 @@
-//! A camera model's Gaussians as kept (SHARP's here): its camera brought to the picture's middle,
-//! its colours as sRGB bytes, those that cannot show left out; made once a
-//! picture beside Flash3D's, read back on their own grid.
+//! A camera model's Gaussians as kept (SHARP's here): its camera brought to
+//! the picture's middle, its colours as sRGB bytes, those that cannot show
+//! left out; made once a picture beside it, read back on their own grid.
 
 #![expect(
     clippy::disallowed_methods,
@@ -72,7 +72,7 @@ impl CameraNets for Stand {
     fn gaussians(&self, _: &Rgb, hash: &str) -> Result<Splats, String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let mut g = made();
-        // As many as a picture's: past the sizes Flash3D's files hold.
+        // As many as a picture's.
         let n = 20_000;
         g.means = (0..n)
             .map(|i| {
@@ -91,9 +91,8 @@ impl CameraNets for Stand {
     }
 }
 
-/// Made once a picture, beside it and beside Flash3D's file's place (never
-/// it), read back on SHARP's grid; owed while one is not kept; a picture
-/// drawn again made again alone.
+/// Made once a picture, beside it, read back on SHARP's grid; owed while
+/// one is not kept; a picture drawn again made again alone.
 #[test]
 fn sharp_s_gaussians_are_made_once_beside_each_picture() {
     let dir = jodel_testkit::TempDir::new("scenes-sharp");
@@ -115,7 +114,6 @@ fn sharp_s_gaussians_are_made_once_beside_each_picture() {
     for path in &paths {
         let hash = picture_hash(&std::fs::read(path).unwrap());
         assert_eq!(Maker::Sharp.file(path), path.with_extension("sharp"));
-        assert!(!path.with_extension("splats").exists(), "not Flash3D's");
         let back = Maker::Sharp.kept(path, &hash).expect("read back");
         assert_eq!((back.count(), back.grid), (20_000, (1536, 1024)));
         assert_eq!(back.colours[0], [255, 188, 0]);
@@ -139,15 +137,14 @@ fn sharp_s_gaussians_are_made_once_beside_each_picture() {
     assert_eq!(nets.calls.load(Ordering::SeqCst), 3);
 }
 
-/// Every maker but Flash3D has its camera model, each its own file, ending,
-/// stage and checkpoint, InfiniSplat's after SHARP's.
+/// Every maker has its camera model, each its own file, ending, stage and
+/// checkpoint, InfiniSplat's after SHARP's.
 #[test]
 fn each_camera_model_is_its_maker_s_own() {
-    assert!(camera(Maker::Flash3d).is_none());
     let makers: Vec<Maker> = CAMERAS.iter().map(|c| c.maker).collect();
-    assert_eq!(makers, [Maker::Sharp, Maker::InfiniSplat]);
+    assert_eq!(makers, Maker::ALL);
     for (i, a) in CAMERAS.iter().enumerate() {
-        assert_eq!(camera(a.maker).map(|c| c.file), Some(a.file));
+        assert_eq!(camera(a.maker).file, a.file);
         assert_eq!(a.maker.extension(), a.extension);
         assert_eq!(a.maker.version(), a.version);
         assert_eq!(a.sha256.len(), 64);

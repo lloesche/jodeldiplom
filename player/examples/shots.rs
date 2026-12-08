@@ -1421,14 +1421,13 @@ fn main() {
 /// The Story tab on the real song whose folder in a data folder
 /// `JODEL_STORY_SONG` names (only read; none named: no shots), as the queue's
 /// song: the picture of its third scene (`gui-story`), its depth
-/// (`gui-story-depth`); Flash3D's Gaussians at the sway's fullest right
-/// (`gui-story-flash3d-sway`), turned, tipped and moved in by hand
-/// (`gui-story-flash3d-orbit`), there with the holes shown
-/// (`gui-story-flash3d-holes`), as kept (`gui-story-flash3d-kept`); each
-/// maker's at the picture's camera, the whole picture (`gui-story-flash3d`,
-/// `gui-story-sharp`, ...) and moved in by 0.3 (`gui-story-flash3d-in`,
-/// ...); and in a window of 1920 × 1080, the picture (`gui-story-wide`) and
-/// Flash3D's (`gui-story-wide-flash3d`).
+/// (`gui-story-depth`); SHARP's Gaussians at the sway's fullest right
+/// (`gui-story-sharp-sway`), turned, tipped and moved in by hand
+/// (`gui-story-sharp-orbit`), there with the holes shown
+/// (`gui-story-sharp-holes`); each maker's at the picture's camera, the
+/// whole picture (`gui-story-sharp`, `gui-story-infinisplat`) and moved in
+/// by 0.3 (`gui-story-sharp-in`, ...); and in a window of 1920 × 1080, the
+/// picture (`gui-story-wide`) and SHARP's (`gui-story-wide-sharp`).
 fn story_shots(shots: &mut Shots, state: &State, wanted: &dyn Fn(&str) -> bool) {
     use jodeldiplom::core::story_tab::{Orbit, View};
     use jodeldiplom::work::scenes::splats::Maker;
@@ -1444,12 +1443,11 @@ fn story_shots(shots: &mut Shots, state: &State, wanted: &dyn Fn(&str) -> bool) 
     s.story_tab.asked = Some((song.clone(), false));
     s.story_tab.read = Some((song, Ok(Arc::new(story))));
     s.story_tab.scene = 2;
-    let at = |view: View, camera: Orbit, holes: bool, raw: bool| {
+    let at = |view: View, camera: Orbit, holes: bool| {
         let mut s = s.clone();
         s.story_tab.view = view;
         s.story_tab.camera = camera;
         s.story_tab.holes = holes;
-        s.story_tab.raw = raw;
         s
     };
     let (size, scale) = (SIZES[0].1, SIZES[0].2);
@@ -1462,19 +1460,18 @@ fn story_shots(shots: &mut Shots, state: &State, wanted: &dyn Fn(&str) -> bool) 
         dolly: 0.25,
     };
     for (name, shown) in [
-        ("story", at(View::Picture, rest, false, false)),
-        ("story-depth", at(View::Depth, rest, false, false)),
+        ("story", at(View::Picture, rest, false)),
+        ("story-depth", at(View::Depth, rest, false)),
     ] {
         if wanted(name) {
             shots.shot_story(name, &shown, size, scale);
         }
     }
-    let flash = View::Gaussians(Maker::Flash3d);
+    let sharp = View::Gaussians(Maker::Sharp);
     for (name, shown) in [
-        ("story-flash3d-sway", at(flash, sway, false, false)),
-        ("story-flash3d-orbit", at(flash, orbit, false, false)),
-        ("story-flash3d-holes", at(flash, orbit, true, false)),
-        ("story-flash3d-kept", at(flash, rest, false, true)),
+        ("story-sharp-sway", at(sharp, sway, false)),
+        ("story-sharp-orbit", at(sharp, orbit, false)),
+        ("story-sharp-holes", at(sharp, orbit, true)),
     ] {
         if wanted(name) {
             shots.shot_story(name, &shown, size, scale);
@@ -1491,7 +1488,7 @@ fn story_shots(shots: &mut Shots, state: &State, wanted: &dyn Fn(&str) -> bool) 
             if wanted(&name) {
                 shots.shot_story(
                     &name,
-                    &at(View::Gaussians(maker), camera, false, false),
+                    &at(View::Gaussians(maker), camera, false),
                     size,
                     scale,
                 );
@@ -1500,9 +1497,9 @@ fn story_shots(shots: &mut Shots, state: &State, wanted: &dyn Fn(&str) -> bool) 
     }
     // A wide window: the words across their panel, the views whole.
     let wide = Size::new(1920.0, 1080.0);
-    for (name, view) in [("story-wide", View::Picture), ("story-wide-flash3d", flash)] {
+    for (name, view) in [("story-wide", View::Picture), ("story-wide-sharp", sharp)] {
         if wanted(name) {
-            shots.shot_story(name, &at(view, rest, false, false), wide, 1.0);
+            shots.shot_story(name, &at(view, rest, false), wide, 1.0);
         }
     }
 }

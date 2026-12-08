@@ -6,7 +6,7 @@
 //! asked to be read once (again once it is made), and a read for another
 //! song is not shown. A real song's story in the player's data folder (or
 //! the song's folder `JODEL_STORY_SONG` names) is read whole as the tab
-//! reads it, and its first scene's Gaussians as the backdrop and as kept.
+//! reads it, and its first scene's Gaussians as the backdrop draws them.
 
 mod common;
 
@@ -16,7 +16,6 @@ use std::time::{Duration, Instant};
 use jodeldiplom::core::keymap::{self, Key, Meaning, Op};
 use jodeldiplom::core::story_tab::{self, Orbit, StoryAction, View, PITCH_ACROSS, YAW_ACROSS};
 use jodeldiplom::core::{update, Action, Effect, Side, State, StoryFact};
-use jodeldiplom::work::scenes::clouds::Form;
 use jodeldiplom::work::scenes::splats::Maker;
 use jodeldiplom::work::scenes::Scenes;
 
@@ -58,7 +57,7 @@ fn the_story_tab_is_last_in_the_cycle_and_its_views_follow_the_makers() {
     let makers: Vec<Maker> = views[2..].iter().filter_map(|v| v.maker()).collect();
     assert_eq!(makers, Maker::ALL);
     assert_eq!(View::Picture.label(), "FLUX.2 klein");
-    assert_eq!(View::Gaussians(Maker::Flash3d).label(), "Flash3D");
+    assert_eq!(View::Gaussians(Maker::Sharp).label(), "SHARP");
 }
 
 #[test]
@@ -193,12 +192,12 @@ fn page_keys_go_through_the_songs_whose_story_is_made() {
     assert_eq!(story_tab::song(&state), Some(b.as_path()));
 }
 
-/// A real song's story whose first scene has Flash3D's Gaussians kept: the
+/// A real song's story whose first scene has SHARP's Gaussians kept: the
 /// song's folder `JODEL_STORY_SONG` names, else the first such in the
 /// player's data folder (none: skipped, or failed where
 /// `JODEL_REQUIRE_MODELS=1` asks for one: `jodel_testkit::needs::song`).
 fn story_song() -> Option<PathBuf> {
-    let what = "a story whose first scene has Flash3D's Gaussians kept";
+    let what = "a story whose first scene has SHARP's Gaussians kept";
     jodel_testkit::needs::song("JODEL_STORY_SONG", what, |folder| {
         let dir = folder.join(jodeldiplom::store::song::SCENES);
         let Some(first) = Scenes::read(&dir).and_then(|s| s.scenes.into_iter().next()) else {
@@ -206,14 +205,14 @@ fn story_song() -> Option<PathBuf> {
         };
         std::fs::read(&first.picture).is_ok_and(|bytes| {
             let hash = jodeldiplom::work::scenes::picture_hash(&bytes);
-            Maker::Flash3d.kept(&first.picture, &hash).is_some()
+            Maker::Sharp.kept(&first.picture, &hash).is_some()
         })
     })
 }
 
 /// A real song's story (`story_song`), read as the tab reads it: every
 /// scene with its words and pictures, its first scene's Gaussians read as
-/// the backdrop draws them and as kept, the counts the viewer shows.
+/// the backdrop draws them, the counts the viewer shows.
 #[test]
 fn a_real_story_is_read_whole() {
     let Some(folder) = story_song() else {
@@ -234,28 +233,22 @@ fn a_real_story_is_read_whole() {
     for s in &story.scenes {
         assert!(s.span.1 > s.span.0, "{:?}", s.span);
     }
-    for form in [Form::Drawn, Form::Kept] {
-        let clouds = story.clouds(Maker::Flash3d, form).expect("Flash3D's");
-        clouds.want(Some(0));
-        let since = Instant::now();
-        let read = loop {
-            if let Some(read) = clouds.read_as(0) {
-                break read;
-            }
-            assert!(
-                since.elapsed() < Duration::from_secs(60),
-                "not read in a minute"
-            );
-            std::thread::sleep(Duration::from_millis(20));
-        };
-        let cloud = read.expect("Flash3D's Gaussians kept for the first scene");
-        println!(
-            "{form:?}: {} Gaussians in {:?}",
-            cloud.splats.len(),
-            since.elapsed()
+    let clouds = story.clouds(Maker::Sharp).expect("SHARP's");
+    clouds.want(Some(0));
+    let since = Instant::now();
+    let read = loop {
+        if let Some(read) = clouds.read_as(0) {
+            break read;
+        }
+        assert!(
+            since.elapsed() < Duration::from_secs(60),
+            "not read in a minute"
         );
-        assert!(!cloud.splats.is_empty());
-    }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let cloud = read.expect("SHARP's Gaussians kept for the first scene");
+    println!("{} Gaussians in {:?}", cloud.splats.len(), since.elapsed());
+    assert!(!cloud.splats.is_empty());
 }
 
 #[test]

@@ -1,18 +1,18 @@
 //! Gaussians made by a model that makes a whole scene of them in the
 //! picture's camera ([`CameraModel`]: Apple's SHARP, InfiniSplat): each
-//! story scene's picture made into 3D Gaussians by each of them as well as
-//! by Flash3D, kept beside it (`<picture>.sharp`, `<picture>.infinisplat`:
-//! [`Maker`]) in the same layout, so that karaoke's backdrop can show any
-//! of them to compare them.
+//! story scene's picture made into 3D Gaussians by each of them, kept beside
+//! it (`<picture>.sharp`, `<picture>.infinisplat`: [`Maker`]) in the same
+//! layout, so that karaoke's backdrop can show either.
 //!
 //! Their checkpoints are under licences of their own ([`CameraModel::licence`]:
 //! research use only, SHARP's; registration with its authors, InfiniSplat's),
 //! got by setup from their authors as published and run always.
 //!
-//! Each one's Gaussians are made after Flash3D's, as a model group of its
-//! own ([`CameraModel::stage`]: some 7 GB each), SHARP's first: every
-//! picture of a round with the one model loaded. They are quiet and
-//! optional: a picture without them shows Flash3D's or itself.
+//! Each one's Gaussians are made once the story's scenes are taken apart,
+//! as a model group of its own ([`CameraModel::stage`]: some 7 GB each),
+//! SHARP's first: every picture of a round with the one model loaded. They
+//! are quiet and optional: a picture without them shows the other's or
+//! itself.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -95,9 +95,12 @@ pub const INFINISPLAT: CameraModel = CameraModel {
 /// Every camera model, in the order their Gaussians are made.
 pub const CAMERAS: [&CameraModel; 2] = [&SHARP, &INFINISPLAT];
 
-/// The camera model of `maker`; none for Flash3D's.
-pub fn camera(maker: Maker) -> Option<&'static CameraModel> {
-    CAMERAS.into_iter().find(|c| c.maker == maker)
+/// The camera model of `maker`.
+pub fn camera(maker: Maker) -> &'static CameraModel {
+    match maker {
+        Maker::Sharp => &SHARP,
+        Maker::InfiniSplat => &INFINISPLAT,
+    }
 }
 
 /// The least opacity kept: below it, a Gaussian adds nothing drawn.
@@ -123,7 +126,7 @@ fn srgb_byte(v: f32) -> u8 {
 /// most). Every one is the surface's: these models have no layers.
 ///
 /// Colours: the models' are linear light, and they blend them so; here
-/// they are kept as sRGB bytes, as Flash3D's are, and the backdrop blends
+/// they are kept as sRGB bytes, as the picture is, and the backdrop blends
 /// them as they are. Blending in sRGB is not the models' own: where
 /// Gaussians overlap half seen, edges come out a little darker than their
 /// renderers draw them.

@@ -159,26 +159,16 @@ pub trait Models: Send + Sync {
         tell: &mut dyn FnMut(Story),
     ) -> Result<Drawn, String>;
     /// `scenes` (kept in `store`) taken apart while `still` wanted
-    /// ([`scenes::take_apart`]), their Gaussians made where
-    /// [`Models::makes_splats`], each scene's handed to `made`.
+    /// ([`scenes::take_apart`]).
     fn take_apart(
         &self,
         scenes: &Scenes,
         store: &SceneStore,
         still: &dyn Fn() -> bool,
-        made: &mut OnSplatted<'_>,
     ) -> Result<TakenApart, String>;
-    /// Whether the scenes' Gaussians are made now (their models there, not
-    /// failed this run): a story made without them is taken apart again
-    /// for them alone.
-    fn makes_splats(&self) -> bool;
     /// Whether the camera model of `maker` makes its Gaussians now (its
-    /// model there, not failed this run): none where not, nor for Flash3D
-    /// ([`Models::makes_splats`]).
-    fn makes(&self, maker: Maker) -> bool {
-        let _ = maker;
-        false
-    }
+    /// model there, not failed this run).
+    fn makes(&self, maker: Maker) -> bool;
     /// The Gaussians of `scenes` made by the camera model of `maker` while
     /// `still` wanted ([`scenes::camera::make_gaussians`]), each scene's
     /// handed to `made`; nothing where it is not made.
@@ -188,10 +178,7 @@ pub trait Models: Send + Sync {
         scenes: &Scenes,
         still: &dyn Fn() -> bool,
         made: &mut OnSplatted<'_>,
-    ) -> Result<TakenApart<Duration>, String> {
-        let _ = (maker, scenes, still, made);
-        Ok(TakenApart::All(Vec::new()))
-    }
+    ) -> Result<TakenApart<Duration>, String>;
 }
 
 /// The language model's file and its context on this card, decided once
@@ -327,9 +314,9 @@ impl GpuModels {
         );
         stages.register(Stage::StoryDraw, Arc::clone(&drawer) as Arc<dyn Resident>);
         let cameras = (scenes.cameras.iter())
-            .filter_map(|(maker, file)| {
-                let model = camera::camera(*maker)?;
-                Some((*maker, GpuCameraNet::new(model, file.clone(), &unreadable)))
+            .map(|(maker, file)| {
+                let model = camera::camera(*maker);
+                (*maker, GpuCameraNet::new(model, file.clone(), &unreadable))
             })
             .collect();
         GpuModels {
@@ -397,14 +384,8 @@ impl Models for GpuModels {
         scenes: &Scenes,
         store: &SceneStore,
         still: &dyn Fn() -> bool,
-        made: &mut OnSplatted<'_>,
     ) -> Result<TakenApart, String> {
-        let splats = self.nets.splats().map(|s| s as &dyn scenes::SplatNets);
-        scenes::take_apart(scenes, store, &self.nets, splats, still, made)
-    }
-
-    fn makes_splats(&self) -> bool {
-        self.nets.splats().is_some()
+        scenes::take_apart(scenes, store, &self.nets, still)
     }
 
     fn makes(&self, maker: Maker) -> bool {
@@ -523,8 +504,6 @@ enum Stands {
     Draw(Drawing, Option<Encoded>),
     /// Drawn, its scenes to be taken apart.
     Cut(Scenes),
-    /// Made (told so), its scenes' Gaussians alone to be made.
-    Splats(Scenes),
     /// Made (told so), its scenes' Gaussians of this camera model (and
     /// those after it) alone to be made.
     Gaussians(Maker, Scenes),
@@ -557,7 +536,7 @@ pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
     let mut stands = Songs::new();
     for song in looked {
         match stands_of(song, ask) {
-            Ok(stand @ (Stands::Splats(_) | Stands::Gaussians(..))) => {
+            Ok(stand @ Stands::Gaussians(..)) => {
                 // Its story is there to play while they are made.
                 finish(ask, tried, song, StoryFact::Made);
                 stands.push((song, stand));

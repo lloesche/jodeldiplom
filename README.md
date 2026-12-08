@@ -178,13 +178,8 @@ revision) for the speech recogniser, which setup packs at 4 bits into
 `qwen3-asr-0.6b-q4.jdlasr` in the data folder. Nor is the model that
 finds the depth of a karaoke story's scenes for the game's background,
 downloaded the same way at a fixed revision: `depth-anything/DA3-SMALL`
-(Depth Anything 3 Small, Apache 2.0) as `da3-small.safetensors`; and the
-two that rebuild each scene in 3D for it: Flash3D (MIT,
-`einsafutdinov/flash3d`'s `model_re10k_v2.pth`) as `flash3d-re10k-v2.pth`, and
-UniDepth v1 ViT-L/14 (`lpiccinelli/unidepth-v1-vitl14`) as
-`unidepth-v1-vitl14.bin`, whose licence, CC BY-NC 4.0, allows non-commercial
-use only: setup downloads it from its authors' repository for the user, and it
-is never bundled. Nor are karaoke story mode's models,
+(Depth Anything 3 Small, Apache 2.0) as `da3-small.safetensors`. Nor are
+karaoke story mode's models,
 downloaded the same way at fixed revisions, as published, into `story/` in the data
 folder's `models`: its language model Gemma 4 E4B-it (Google DeepMind,
 Apache 2.0) as Unsloth's 4-bit `gemma-4-E4B-it-Q4_K_M.gguf`
@@ -198,9 +193,10 @@ The story's models and its scenes' are got only where there is a usable
 GPU; the story's folders and files are listed in
 [player/src/work/story_models.rs](player/src/work/story_models.rs).
 
-### More 3D scene makers
+### The 3D scene makers
 
-Where there is a GPU, setup also downloads Apple's SHARP (`apple/Sharp`'s
+Where there is a GPU, setup also downloads the two models that rebuild each
+scene in 3D for the game's background: Apple's SHARP (`apple/Sharp`'s
 `sharp_2572gikvuh.pt`, at a fixed revision, as `sharp.pt`), whose licence,
 the Apple ML Research Model licence, allows research use only: it is got
 from Apple's repository for the user, never bundled; and InfiniSplat v1
@@ -208,6 +204,6 @@ from Apple's repository for the user, never bundled; and InfiniSplat v1
 `infinisplat-rgb.ckpt`) by ZJU3DV (Zhejiang University), its weights under the Apache License
 2.0: it too is got from its authors' repository for the user, never
 bundled. Their Gaussians are
-made for every story, beside Flash3D's, and the game's background shows
-any of them, chosen in turn
+made for every story, and the game's background shows either, chosen in
+turn
 ([player/README.md](player/README.md#the-3d-scene-makers)).

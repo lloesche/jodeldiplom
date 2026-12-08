@@ -690,10 +690,6 @@ fn the_models_register_themselves_where_they_are_made() {
     };
     let scenes = crate::work::scenes::SceneModels {
         depth: "depth".into(),
-        splats: Some(crate::work::scenes::SplatModels {
-            unidepth: "unidepth".into(),
-            flash3d: "flash3d".into(),
-        }),
         // Each camera model's own stage too.
         cameras: (crate::work::scenes::camera::CAMERAS.iter())
             .map(|c| (c.maker, c.file.into()))

@@ -126,20 +126,7 @@ fn conv_cpu(
 ) -> Vec<f64> {
     let oh = (h + 2 * pad - size) / stride + 1;
     let ow = (w + 2 * pad - size) / stride + 1;
-    let at = |i: isize, n: usize| -> Option<usize> {
-        let i = if flags & ops::REFLECT != 0 {
-            if i < 0 {
-                -i
-            } else if i >= n as isize {
-                2 * n as isize - 2 - i
-            } else {
-                i
-            }
-        } else {
-            i
-        };
-        (0..n as isize).contains(&i).then_some(i as usize)
-    };
+    let at = |i: isize, n: usize| (0..n as isize).contains(&i).then_some(i as usize);
     let mut out = Vec::with_capacity(views * oh * ow * cout);
     for v in 0..views {
         for oy in 0..oh {
@@ -181,21 +168,21 @@ fn conv_cpu(
 }
 
 /// Convolutions with their patches read where they lie (three channels a
-/// pixel, the edge reflected, stride 2; eight channels, zeros past the
-/// edge, two views, columns past one tile, added to what is there), a
+/// pixel, stride 2; eight channels, two views, columns past one tile,
+/// added to what is there; zeros past the edge), a
 /// linear layer (a 1 × 1 one) with GELU, and a transposed convolution of
 /// stride 2, each against the processor.
 #[test]
 fn convolutions_match_the_processor() {
     for precision in [Precision::Full, Precision::Fast] {
-        // Three channels, stride 2, reflected, ReLU on the way in.
+        // Three channels, stride 2, ReLU on the way in.
         let (h, w, cin, cout) = (13, 11, 3, 10);
         let x = values(h * w * cin, 1);
         let wts = values(9 * cin * cout, 2);
         let bias = values(cout, 3);
         let mut weights = wts.clone();
         weights.extend(&bias);
-        let flags = ops::REFLECT | ops::RELU_IN;
+        let flags = ops::RELU_IN;
         let want = conv_cpu(&x, (1, h, w, cin), &wts, &bias, (cout, 3, 2, 1), flags, &[]);
         let Some(got) = run(&weights, precision, &x, want.len(), |p, xb| {
             let cw = ConvW {
@@ -219,7 +206,7 @@ fn convolutions_match_the_processor() {
         }) else {
             return;
         };
-        close("3 channels, stride 2, reflected", &got, &want, precision);
+        close("3 channels, stride 2", &got, &want, precision);
 
         // Eight channels, two views, 130 columns, added to what is there.
         let (views, h, w, cin, cout) = (2, 9, 10, 8, 130);
@@ -414,22 +401,16 @@ fn half_weights_give_the_same_values() {
 }
 
 /// Attention on the processor: `n` tokens of q, k, v (`heads` of `d` each,
-/// side by side in rows of 3·heads·d), token `t`'s head `h` against keys
-/// `keys(t)` (their heads `head(h)`).
-fn attention_cpu(qkv: &[f32], (n, heads, d): (usize, usize, usize), across: bool) -> Vec<f64> {
+/// side by side in rows of 3·heads·d), each token's head `h` against every
+/// token's same head.
+fn attention_cpu(qkv: &[f32], (n, heads, d): (usize, usize, usize)) -> Vec<f64> {
     let ld = 3 * heads * d;
     let scale = (d as f64).powf(-0.5);
     let mut out = vec![0f64; n * heads * d];
     for t in 0..n {
         for h in 0..heads {
             let q = &qkv[t * ld + h * d..][..d];
-            // The keys a query sees: every token's same head, or (across)
-            // its own token's every head.
-            let keys: Vec<usize> = if across {
-                (0..heads).map(|j| t * ld + j * d).collect()
-            } else {
-                (0..n).map(|j| j * ld + h * d).collect()
-            };
+            let keys: Vec<usize> = (0..n).map(|j| j * ld + h * d).collect();
             let scores: Vec<f64> = (keys.iter())
                 .map(|&k| {
                     let k = &qkv[heads * d + k..][..d];
@@ -455,8 +436,8 @@ fn attention_cpu(qkv: &[f32], (n, heads, d): (usize, usize, usize), across: bool
 }
 
 /// Attention over the tokens (300 of them, past two tiles of queries: two
-/// heads of 64, on the flash attention, and one of 160, on two multiplies)
-/// and across each token's heads, against the processor.
+/// heads of 64, on the flash attention, and one of 160, on two
+/// multiplies), against the processor.
 #[test]
 fn attention_matches_the_processor() {
     let n = 300;
@@ -465,42 +446,30 @@ fn attention_matches_the_processor() {
         let c = heads * d;
         // Scores of a few units: a softmax that is neither flat nor one-hot.
         let qkv: Vec<f32> = values(n * 3 * c, 13).iter().map(|v| v * 2.0).collect();
+        let want = attention_cpu(&qkv, (n, heads, d));
         for precision in [Precision::Full, Precision::Fast] {
-            for across in [false, true] {
-                let want = attention_cpu(&qkv, (n, heads, d), across);
-                let Some(got) = run(&[0.0], precision, &qkv, want.len(), |p, xb| {
-                    let out = p.buffer(want.len());
-                    let rows = Img {
-                        ld: 3 * c,
-                        ..Img::rows(xb, n, c)
-                    };
-                    let a = Attend {
-                        q: rows,
-                        k: Img { off: c, ..rows },
-                        v: Img { off: 2 * c, ..rows },
-                        out: Img::rows(out, n, c),
-                        nq: n,
-                        nk: n,
-                        heads,
-                        d,
-                        scale: (d as f32).powf(-0.5),
-                    };
-                    if across {
-                        p.attend_heads(&a);
-                    } else {
-                        p.attend(&a);
-                    }
-                    out
-                }) else {
-                    return;
+            let Some(got) = run(&[0.0], precision, &qkv, want.len(), |p, xb| {
+                let out = p.buffer(want.len());
+                let rows = Img {
+                    ld: 3 * c,
+                    ..Img::rows(xb, n, c)
                 };
-                close(
-                    &format!("attention, across {across}"),
-                    &got,
-                    &want,
-                    precision,
-                );
-            }
+                p.attend(&Attend {
+                    q: rows,
+                    k: Img { off: c, ..rows },
+                    v: Img { off: 2 * c, ..rows },
+                    out: Img::rows(out, n, c),
+                    nq: n,
+                    nk: n,
+                    heads,
+                    d,
+                    scale: (d as f32).powf(-0.5),
+                });
+                out
+            }) else {
+                return;
+            };
+            close("attention", &got, &want, precision);
         }
     }
 }

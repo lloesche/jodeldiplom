@@ -46,11 +46,9 @@ Work agreed on but not started, roughly in the order it was raised.
 
 ## Story scenes in 3D
 
-- **Flash3D and its renderer on the Mac** (2026-12-07): `make test` on the
+- **The backdrop's Gaussians on the Mac** (2026-12-07): `make test` on the
   M4 Max runs the backdrop's splat tests (the radix sort's `scatter` with
-  its barriers in a fixed loop), and `gpu/tests/flash3d.rs` UniDepth and
-  Flash3D whole on the generated scene (dwconv, max pool, reflect padding,
-  ELU, the per-head attention); then make a story's scenes there and look
+  its barriers in a fixed loop); then make a story's scenes there and look
   at the Story tab.
 - **Gaussians of songs told made earlier in a run** come only at the next
   start or when queued again; look again once the checkpoints arrive.
@@ -83,32 +81,24 @@ Work agreed on but not started, roughly in the order it was raised.
 - **SHARP in 8 GB.** It takes 1.31 GB of weights (f16 on tensor cores;
   2.62 GB in f32) and 4.47 GB working (5.78 GB), tight on an 8 GB card. Pack its weights to
   8 bits on the user's machine (as Qwen3-ASR's are packed to 4), keep the
-  full-precision run to measure what 8 bits cost; Flash3D and UniDepth
-  stay as they are.
+  full-precision run to measure what 8 bits cost.
 - **SHARP's and InfiniSplat's colours** are kept as sRGB bytes and
-  blended so, as Flash3D's are; both blend in linear light. Compare on real
+  blended so; their own renderers blend in linear light. Compare on real
   scenes whether their edges look darker than their own renderers', and keep
   linear colours if they do.
-- **SHARP's cover.** It has no ring past the picture, so a
-  scene is zoomed in up to `Maker::cover_most` (1.5) to keep the sway
-  inside it; the corner label says the zoom. On 198 real scenes at
-  1920 × 1080 (2026-12-07) 167 fit within 1.5 (Flash3D's: all 198 within
-  1.25), 22 would need more than 3: try a ring (the picture's edge
-  repeated, as Flash3D's input has) or a wider SHARP input.
+- **The Gaussians' cover.** They stop at the picture's edge, so a scene is
+  zoomed in up to `COVER_MOST` (1.5) to keep the sway inside them; the
+  corner label says the zoom. On 198 real scenes at 1920 × 1080
+  (2026-12-07) 167 of SHARP's fit within 1.5, 22 would need more than 3:
+  try a ring (the picture's edge repeated) or a wider SHARP input.
 - **SHARP's principal point** (its camera's) is moved to the picture's
   middle by sliding each Gaussian's centre; its spread is not
   sheared with it (a fraction of a pixel near the edges). Shear the
   covariance too if it shows.
-- **The scenes' depth model is never counted by the stages:** the Gaussians'
-  pair is registered for `Stage::Scenes` after it and takes its slot, so
-  the depth model's memory is neither planned nor let go by the plan.
 - **`the_stage_draws_the_same_frames` (`player/tests/fx_digest.rs`)** holds
   only in debug builds: a release build rounds the frames' floats
   otherwise and its digest differs (on main as well). Pin a digest that
   both builds share, or compare with a tolerance.
-- **UniDepth's licence at download time:** it is CC BY-NC 4.0 and fetched
-  in the background on every GPU machine; decide whether setup should ask
-  first and show the licence.
 - **Larger camera moves:** with Gaussians the camera now swings to the
   beat (±3.5°, a shallow U, `gui/backdrop/swing.rs`) over the ±2° sway;
   check on real songs how the fill behind people holds at the swing's

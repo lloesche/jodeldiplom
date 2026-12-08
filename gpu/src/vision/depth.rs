@@ -126,7 +126,7 @@ impl std::ops::DerefMut for Weights {
 /// PyTorch's bicubic interpolation (A = −0.75, the corners not aligned) of
 /// a `GRID × GRID` table of `c` channels (after a class token's) to `rows × cols`, its scale given as
 /// (n + 0.1) / 37 per side, as DINOv2 resizes its positions.
-pub(super) fn bicubic_positions(table: &[f32], c: usize, rows: usize, cols: usize) -> Vec<f32> {
+fn bicubic_positions(table: &[f32], c: usize, rows: usize, cols: usize) -> Vec<f32> {
     const A: f32 = -0.75;
     let cc1 = |x: f32| ((A + 2.0) * x - (A + 3.0)) * x * x + 1.0;
     let cc2 = |x: f32| ((A * x - 5.0 * A) * x + 8.0 * A) * x - 4.0 * A;

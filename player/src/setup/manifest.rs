@@ -208,12 +208,6 @@ impl Found {
         let scenes = (|| {
             Some(crate::work::scenes::SceneModels {
                 depth: named(crate::work::scenes::DEPTH_FILE)?,
-                splats: (|| {
-                    Some(crate::work::scenes::SplatModels {
-                        unidepth: named(crate::work::scenes::UNIDEPTH_FILE)?,
-                        flash3d: named(crate::work::scenes::FLASH3D_FILE)?,
-                    })
-                })(),
                 cameras: (crate::work::scenes::camera::CAMERAS.iter())
                     .filter_map(|c| Some((c.maker, named(c.file)?)))
                     .collect(),
@@ -279,15 +273,15 @@ pub fn manifest_for(gpu: bool) -> Vec<Need> {
 }
 
 /// A camera model (SHARP: research use only; InfiniSplat: its authors'
-/// registration licence): every story scene's Gaussians made by it too, for
-/// the backdrop to show in turn with Flash3D's.
+/// registration licence): every story scene's Gaussians made by it, for the
+/// backdrop to show them in turn.
 fn camera_need(model: &crate::work::scenes::camera::CameraModel) -> Need {
     Need {
         file: model.file.to_owned(),
         title: model.title.to_owned(),
         credit: format!("{} ({})", model.by, model.licence),
-        why: "It turns each story scene into 3D Gaussians beside Flash3D's, \
-              to compare them in the game's background."
+        why: "It turns each story scene into 3D Gaussians, so the game's background can be \
+              seen from a moving camera."
             .to_owned(),
         source: download(model.url, model.bytes, model.sha256),
     }
@@ -343,30 +337,6 @@ fn player_needs(gpu: bool) -> Vec<Need> {
                 crate::work::scenes::DEPTH_URL,
                 crate::work::scenes::DEPTH_BYTES,
                 crate::work::scenes::DEPTH_SHA256,
-            ),
-        ),
-        need(
-            crate::work::scenes::UNIDEPTH_FILE,
-            "the camera depth model",
-            "UniDepth v1 ViT-L/14 by Luigi Piccinelli et al. (CC BY-NC 4.0: non-commercial use only)",
-            "It measures how far each part of a story's scene is, in metres, so the scene can \
-             be rebuilt in 3D.",
-            download(
-                crate::work::scenes::UNIDEPTH_URL,
-                crate::work::scenes::UNIDEPTH_BYTES,
-                crate::work::scenes::UNIDEPTH_SHA256,
-            ),
-        ),
-        need(
-            crate::work::scenes::FLASH3D_FILE,
-            "the 3D scene model",
-            "Flash3D by Stanislaw Szymanowicz et al.",
-            "It turns each story scene into 3D Gaussians, so the game's background can be seen \
-             from a moving camera.",
-            download(
-                crate::work::scenes::FLASH3D_URL,
-                crate::work::scenes::FLASH3D_BYTES,
-                crate::work::scenes::FLASH3D_SHA256,
             ),
         ),
         need(

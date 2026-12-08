@@ -3,17 +3,12 @@
 //! ([`super::splats`]), each Gaussian's spread worked out once as the 3D
 //! covariance the GPU projects, its colour as the GPU reads it
 //! ([`colour`]), packed ([`GpuSplat`]); with what the camera needs to know
-//! of the scene: where its middle depth is, how near it comes, how far
-//! past the picture's edges the Gaussians reach and the size they were
-//! made to be drawn at.
+//! of the scene: where its middle depth is, how near it comes and the size
+//! they were made to be drawn at.
 
 use jodel_tensors::half::f32_to_f16;
 
 use super::splats::Splats;
-
-/// The share of the surface's Gaussians left out at each side when
-/// measuring how far past the picture they reach: a stray few do not count.
-const STRAY: f32 = 0.002;
 
 /// One Gaussian as the GPU reads it (`splats.wgsl`'s `Gauss`): its middle,
 /// its covariance (xx, xy, xz, yy, yz, zz), how opaque, its colour as two
@@ -47,9 +42,6 @@ impl GpuSplat {
 /// A scene's Gaussians as the backdrop draws them.
 #[derive(Clone, Default, PartialEq)]
 pub struct Cloud {
-    /// How far past the picture's edges the surface reaches, a share of
-    /// the picture across and down (the less of the two sides).
-    pub ring: [f32; 2],
     /// The focal lengths over the picture's width and height.
     pub focal: [f32; 2],
     /// The size they were made at (the picture's part of their grid, its
@@ -67,7 +59,6 @@ pub struct Cloud {
 impl std::fmt::Debug for Cloud {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Cloud")
-            .field("ring", &self.ring)
             .field("made_at", &self.made_at)
             .field("middle", &self.middle)
             .field("near", &self.near)
@@ -147,17 +138,7 @@ pub fn cloud(s: &Splats) -> Option<Cloud> {
     let middle = quantile(&mut depths, 0.5, 1.0);
     let near = quantile(&mut depths, 0.01, middle).min(middle);
     let focal = [s.focal_x, s.focal_y];
-    // How far past each edge the surface reaches, in the picture's shares.
-    let ring = [0, 1].map(|i| {
-        let mut shares: Vec<f32> = (surface.iter())
-            .map(|m| focal[i] * m[i] / m[2] + 0.5)
-            .collect();
-        let low = quantile(&mut shares, STRAY, 0.5);
-        let high = quantile(&mut shares, 1.0 - STRAY, 0.5);
-        (-low).min(high - 1.0).max(0.0)
-    });
     Some(Cloud {
-        ring,
         focal,
         made_at: [s.grid.0, s.grid.1],
         middle,
@@ -182,9 +163,9 @@ mod tests {
     }
 
     /// A surface on a grid a little wider than the picture at 4 m to 6 m:
-    /// its middle depth, its nearest, how far past the picture it reaches.
+    /// its middle depth and its nearest.
     #[test]
-    fn a_cloud_knows_its_middle_its_nearest_and_its_reach() {
+    fn a_cloud_knows_its_middle_and_its_nearest() {
         let (fx, fy) = (0.96, 1.68);
         let mut means = Vec::new();
         for j in 0..50 {
@@ -209,10 +190,6 @@ mod tests {
         };
         let c = cloud(&s).expect("a cloud");
         assert!((c.middle - 5.0).abs() < 0.05 && c.near < 4.1, "{c:?}");
-        assert!(
-            (c.ring[0] - 0.1).abs() < 0.01 && (c.ring[1] - 0.2).abs() < 0.01,
-            "{c:?}"
-        );
         assert_eq!(colour(&s, 0), [1.0, 0.0, 0.2]);
         assert_eq!(c.splats.len(), n);
         assert_eq!(c.made_at, [80, 50]);

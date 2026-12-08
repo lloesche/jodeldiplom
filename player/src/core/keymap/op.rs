@@ -340,8 +340,6 @@ pub enum Op {
     StorySway(i8),
     /// Story: the Gaussians' holes shown in magenta, or not.
     StoryHoles,
-    /// Story: Flash3D's Gaussians as kept, or as the backdrop draws them.
-    StoryRaw,
 }
 
 impl Op {
@@ -523,7 +521,6 @@ impl Op {
             Op::StoryReset => "Story: the camera back at the picture's own",
             Op::StorySway(_) => "Story: the camera at the sway's fullest",
             Op::StoryHoles => "Story: show the Gaussians' holes",
-            Op::StoryRaw => "Story: Flash3D's Gaussians as kept, or as drawn",
         }
     }
 
@@ -676,7 +673,7 @@ impl Op {
                 (Shader, Command)
             }
             Op::StoryView(_) => (Story, Move),
-            Op::StoryReset | Op::StorySway(_) | Op::StoryHoles | Op::StoryRaw => (Story, Key),
+            Op::StoryReset | Op::StorySway(_) | Op::StoryHoles => (Story, Key),
         }
     }
 

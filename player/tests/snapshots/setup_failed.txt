@@ -5,10 +5,10 @@
 [to do] Packing the speech recogniser at 4 bits, then checking it
 [to do] Removing the download (1.88 GB)
 [to do] Downloading the depth model (Depth Anything 3 Small by ByteDance Seed, 137 MB)
-[to do] Downloading the camera depth model (UniDepth v1 ViT-L/14 by Luigi Piccinelli et al. (CC BY-NC 4.0: non-commercial use only), 1.39 GB)
-[folded to do] 8 more to come
-[label] All of it: 1 %
-[bar good] 1 %
+[to do] Downloading the story's language model (Gemma 4 E4B by Google DeepMind, at 4 bits by Unsloth, 4.98 GB)
+[folded to do] 6 more to come
+[label] All of it: 2 %
+[bar good] 2 %
 [fail] Downloading the speech recogniser failed: the connection timed out
 [text] Check that this computer is online, then try again. Once the files are here, the player never needs the network for them again.
 [button] Quit (Q)

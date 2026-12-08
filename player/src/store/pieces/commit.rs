@@ -754,9 +754,8 @@ mod tests {
         assert!(bare.join("story.txt").is_file());
     }
 
-    /// Every maker's Gaussians (`.splats`, `.sharp`, `.infinisplat`) side by
-    /// side: each set swept by its own manifest, none's files taken for
-    /// another's.
+    /// Every maker's Gaussians (`.sharp`, `.infinisplat`) side by side:
+    /// each set swept by its own manifest, none's files taken for another's.
     #[test]
     fn each_maker_s_set_is_swept_by_its_own_manifest() {
         use super::super::registry::piece;

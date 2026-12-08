@@ -36,18 +36,6 @@ pub struct CameraGaussians {
     pub colours: Vec<[f32; 3]>,
 }
 
-impl CameraGaussians {
-    /// Their camera, as the rest of the vision code takes one.
-    pub fn camera(&self) -> super::camera::Camera {
-        super::camera::Camera {
-            fx: self.fx,
-            fy: self.fy,
-            cx: self.cx,
-            cy: self.cy,
-        }
-    }
-}
-
 /// The logistic function.
 pub(crate) fn sigmoid(x: f32) -> f32 {
     1.0 / (1.0 + (-x).exp())

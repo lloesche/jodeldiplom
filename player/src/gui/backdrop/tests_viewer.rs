@@ -88,7 +88,7 @@ pub(super) fn shown(
             splats,
             next_cloud: None,
             source: Source {
-                asked: Backdrop::Gaussians(Maker::Flash3d),
+                asked: Backdrop::Gaussians(Maker::ALL[0]),
                 fallback: None,
                 cover: None,
             },
@@ -448,8 +448,7 @@ fn the_viewer_at_rest_draws_each_makers_gaussians_on_their_picture() {
     let inspected = crate::work::story::inspect::inspect(&folder).expect("the story read");
     let story = &inspected.story;
     for maker in Maker::ALL {
-        let form = crate::work::scenes::clouds::Form::Drawn;
-        let Some(clouds) = inspected.clouds(maker, form) else {
+        let Some(clouds) = inspected.clouds(maker) else {
             no_gaussians(maker, &folder);
             continue;
         };
@@ -473,11 +472,10 @@ fn the_viewer_at_rest_draws_each_makers_gaussians_on_their_picture() {
         let window = (768, (768.0 * size.1 as f32 / size.0 as f32).round() as u32);
         println!(
             "{maker:?} scene {index}: picture {size:?}, focal {:?} (a {:.1}° shot), made at {:?}, \
-             reaching {:?} past the picture, middle {:.3}, nearest {:.3}, {} Gaussians",
+             middle {:.3}, nearest {:.3}, {} Gaussians",
             cloud.focal,
             2.0 * (0.5 / cloud.focal[0]).atan().to_degrees(),
             cloud.made_at,
-            cloud.ring,
             cloud.middle,
             cloud.near,
             cloud.splats.len()

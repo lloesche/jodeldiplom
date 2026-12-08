@@ -92,9 +92,6 @@ pub(crate) const ADD: u32 = 2;
 pub(crate) const RELU_IN: u32 = 4;
 pub(crate) const GELU: u32 = 8;
 pub(crate) const RELU: u32 = 16;
-/// The padding reflects the edge (a padding of one only).
-pub(crate) const REFLECT: u32 = 32;
-pub(crate) const ELU: u32 = 64;
 /// The logistic function on the output.
 pub(crate) const SIGMOID: u32 = 128;
 /// A matrix multiply's own: A a convolution's patches, read where they
@@ -315,10 +312,6 @@ impl Plan {
     pub(crate) fn conv(&mut self, x: Img, w: &ConvW, out: Img, flags: u32) {
         let (in_h, in_w) = (x.h, x.w);
         assert_eq!(x.c, w.cin, "the input's channels");
-        assert!(
-            flags & REFLECT == 0 || w.pad <= 1,
-            "a reflected padding of one at most"
-        );
         let (out_h, out_w) = if w.up > 1 {
             assert_eq!((out.h, out.w), (in_h * w.up, in_w * w.up));
             (in_h, in_w)
@@ -557,52 +550,13 @@ impl Plan {
 
     /// `out` (+)= `x`, image to image (the same shape).
     pub(crate) fn copy_img(&mut self, x: Img, out: Img, add: bool) {
-        let land = if add { Land::Add } else { Land::Set };
-        self.land_img(x, out, land);
-    }
-
-    /// `x` onto `out` (the same shape) as `land` says.
-    pub(crate) fn land_img(&mut self, x: Img, out: Img, land: Land) {
         assert_eq!((x.pixels(), x.c), (out.pixels(), out.c));
+        let land = if add { Land::Add } else { Land::Set };
         self.copy_as(
             [1, 1, x.pixels(), x.c],
             (x.buf, x.off, [0, 0, x.ld]),
             (out.buf, out.off, [0, 0, out.ld]),
             land,
-        );
-    }
-
-    /// `out` = `x` (its channels side by side) through a depthwise `k × k`
-    /// convolution (weights `[(ky·k + kx)][c]` at `w`, its bias at `b`),
-    /// zero padded to keep its size.
-    pub(crate) fn dwconv(&mut self, x: Img, (w, b, k): (usize, usize, usize), out: Img) {
-        assert_eq!((x.ld, out.ld), (x.c, out.c), "channels side by side");
-        assert_eq!((x.views, x.h, x.w, x.c), (out.views, out.h, out.w, out.c));
-        let p = params(&[x.views, x.c, x.h, x.w, k, x.off, w, b, out.off]);
-        self.push(
-            Kernel::DwConv,
-            x.buf,
-            SPARE,
-            out.buf,
-            p,
-            spread(x.pixels() * x.c),
-        );
-    }
-
-    /// `out` = the largest of each 3 × 3 of `x`, stride 2, padding 1.
-    pub(crate) fn maxpool(&mut self, x: Img, out: Img) {
-        assert_eq!((x.views, x.c), (out.views, out.c));
-        assert_eq!((out.h, out.w), ((x.h - 1) / 2 + 1, (x.w - 1) / 2 + 1));
-        let p = params(&[
-            x.views, x.c, x.h, x.w, out.h, out.w, x.off, out.off, x.ld, out.ld,
-        ]);
-        self.push(
-            Kernel::MaxPool,
-            x.buf,
-            SPARE,
-            out.buf,
-            p,
-            spread(out.pixels() * out.c),
         );
     }
 
@@ -971,19 +925,5 @@ impl Plan {
             self.attention((qs, a.nk, a.d), a.heads, [q, k, v], out, a.scale);
             q0 += qs;
         }
-    }
-
-    /// Attention within each token, across its heads (each of `d`): a
-    /// token's `heads` queries against its own `heads` keys, an
-    /// `heads × heads` softmax, then its values; `tokens` of them, one
-    /// batch each, the scores scaled by 1/√d.
-    pub(crate) fn attend_heads(&mut self, a: &Attend) {
-        assert_eq!(a.nq, a.nk, "a token's own heads");
-        let (tokens, h, d) = (a.nq, a.heads, a.d);
-        let q = Operand::new(a.q.buf, a.q.off, d).every(a.q.ld);
-        let k = Operand::new(a.k.buf, a.k.off, d).every(a.k.ld);
-        let v = Operand::new(a.v.buf, a.v.off, d).every(a.v.ld);
-        let out = Operand::new(a.out.buf, a.out.off, d).every(a.out.ld);
-        self.attention((h, h, d), tokens, [q, k, v], out, a.scale);
     }
 }

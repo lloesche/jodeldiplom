@@ -25,7 +25,7 @@
 //! many there are, and how long each frame took to draw and read back.
 //!
 //! ```text
-//! cargo run --release -p jodeldiplom --example scene_stills -- SONG_FOLDER SCENE_INDEX OUT_DIR [--size WxH] [--maker flash3d|sharp|...]
+//! cargo run --release -p jodeldiplom --example scene_stills -- SONG_FOLDER SCENE_INDEX OUT_DIR [--size WxH] [--maker sharp|infinisplat]
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -244,8 +244,8 @@ fn main() {
         let (w, h) = s.split_once('x').expect("WxH");
         (w.parse().expect("W"), h.parse().expect("H"))
     });
-    // A maker by its label, case ignored (`flash3d`, `sharp`, ...).
-    let maker = after("--maker").map_or(Maker::Flash3d, |asked| {
+    // A maker by its label, case ignored (`sharp`, `infinisplat`).
+    let maker = after("--maker").map_or(Maker::ALL[0], |asked| {
         (Maker::ALL.into_iter())
             .find(|m| m.label().eq_ignore_ascii_case(asked))
             .unwrap_or_else(|| panic!("--maker: one of the makers' labels, not {asked}"))
@@ -330,18 +330,17 @@ fn main() {
             (w as f32, h as f32),
             (scene.size.0 as f32, scene.size.1 as f32),
         );
-        let plan = splats::plan_within(
+        let plan = splats::plan(
             cloud,
             (index, showing.speed),
             (scene.focus, [fill[0], fill[1]]),
-            maker.cover_most(),
         );
         match plan {
             Some(p) => println!("planned: zoomed in {:.4}x for their cover", p.cover),
             None => {
                 why = Some(format!(
                     "its Gaussians do not cover the frame within {}x zoom",
-                    maker.cover_most()
+                    splats::COVER_MOST
                 ));
             }
         }
@@ -449,7 +448,7 @@ fn main() {
     times.sort_by(f64::total_cmp);
     let median = times.get(times.len() / 2).copied().unwrap_or(0.0);
     println!("{drawn_from}");
-    // As drawn: as read for the backdrop (Flash3D's surface made finer).
+    // As drawn: as read for the backdrop.
     let count = cloud.as_ref().map_or(0, |c| c.splats.len());
     println!("{count} Gaussians by {}", maker.label());
     println!(

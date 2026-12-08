@@ -62,7 +62,6 @@ struct Fakes {
     gate: Mutex<Option<(usize, Receiver<()>)>>,
     none: bool,
     no_encoder: bool,
-    splats: bool,
     /// The camera models whose Gaussians are made too.
     cameras: &'static [Maker],
 }
@@ -78,7 +77,6 @@ impl Fakes {
             gate: Mutex::new(None),
             none: false,
             no_encoder: false,
-            splats: false,
             cameras: &[],
         }
     }
@@ -190,16 +188,6 @@ impl scenes::SceneNets for Faceless {
     }
 }
 
-/// One Gaussian a picture, each logged ("splats").
-struct OneSplat<'a>(&'a Fakes);
-
-impl scenes::SplatNets for OneSplat<'_> {
-    fn splats(&self, _: &Rgb, hash: &str) -> Result<scenes::splats::Splats, String> {
-        self.0.did("splats".into());
-        Ok(one_gaussian(hash))
-    }
-}
-
 /// One Gaussian of the picture of `hash`.
 fn one_gaussian(hash: &str) -> scenes::splats::Splats {
     scenes::splats::Splats {
@@ -219,7 +207,7 @@ fn one_gaussian(hash: &str) -> scenes::splats::Splats {
 /// The fakes as a camera model's network.
 struct OneCamera<'a>(&'a Fakes, Maker);
 
-/// One Gaussian a picture as the camera model's too, each logged ("SHARP
+/// One Gaussian a picture as the camera model's, each logged ("SHARP
 /// splats").
 impl scenes::camera::CameraNets for OneCamera<'_> {
     fn gaussians(&self, _: &Rgb, hash: &str) -> Result<scenes::splats::Splats, String> {
@@ -276,18 +264,11 @@ impl Models for Fakes {
         scenes: &Scenes,
         store: &SceneStore,
         still: &dyn Fn() -> bool,
-        made: &mut scenes::OnSplatted<'_>,
     ) -> Result<TakenApart, String> {
         self.up()?;
         self.did("cut".into());
-        let splats = OneSplat(self);
-        let splats = self.splats.then_some(&splats as &dyn scenes::SplatNets);
         let nets = Faceless(ByRed::default());
-        scenes::take_apart(scenes, store, &nets, splats, still, made)
-    }
-
-    fn makes_splats(&self) -> bool {
-        self.splats
+        scenes::take_apart(scenes, store, &nets, still)
     }
 
     fn makes(&self, maker: Maker) -> bool {
@@ -944,7 +925,6 @@ fn the_camera_models_turns_come_with_the_story() {
 fn each_scene_s_gaussians_are_told_as_they_are_made() {
     let (_dir, places, paths, _) = setting("told-each", 1);
     let fakes = Fakes {
-        splats: true,
         cameras: &[Maker::Sharp, Maker::InfiniSplat],
         ..Fakes::new()
     };
@@ -973,7 +953,7 @@ fn each_scene_s_gaussians_are_told_as_they_are_made() {
         })
         .collect();
     let scenes = pictures_of(&good());
-    let order = [Maker::Flash3d, Maker::Sharp, Maker::InfiniSplat];
+    let order = [Maker::Sharp, Maker::InfiniSplat];
     assert_eq!(
         told.len(),
         order.len() * scenes,
@@ -1428,8 +1408,8 @@ fn files_under(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
 /// A song made before the Gaussians (its plan, pictures, seeds and parts
 /// kept) gets them, from its pictures as they are, once their models are
 /// there: no plan, no prompt encoded, no picture painted; every file it
-/// had byte for byte as it was, a `.splats` file beside each picture and
-/// the Gaussians' piece's manifest added; then nothing more. Without the
+/// had byte for byte as it was, a `.sharp` file beside each picture and
+/// SHARP's piece's manifest added; then nothing more. Without the
 /// models it is made as it is, and not looked at again.
 #[test]
 fn a_song_without_gaussians_gets_them_from_its_pictures_alone() {
@@ -1451,18 +1431,16 @@ fn a_song_without_gaussians_gets_them_from_its_pictures_alone() {
     let pictures: Vec<PathBuf> = (Scenes::read(&folder).unwrap().scenes.iter())
         .map(|s| s.picture.clone())
         .collect();
-    assert!(pictures
-        .iter()
-        .all(|p| !scenes::splats::splats_file(p).exists()));
-    // Their models come.
+    assert!(pictures.iter().all(|p| !Maker::Sharp.file(p).exists()));
+    // Their model comes.
     let fakes = Fakes {
-        splats: true,
+        cameras: &[Maker::Sharp],
         ..Fakes::new()
     };
     assert_eq!(round_of(&song, &fakes, &places, &out), paths);
-    let mut want = vec!["cut".to_owned()];
-    want.extend(vec!["splats".to_owned(); pictures.len()]);
-    assert_eq!(fakes.took(), want, "only taken apart, for the Gaussians");
+    let mut want = vec!["SHARP".to_owned()];
+    want.extend(vec!["SHARP splats".to_owned(); pictures.len()]);
+    assert_eq!(fakes.took(), want, "only the Gaussians made");
     // Its story told made at once, never cut again: they come quietly.
     assert_eq!(of(&told(&rx), &paths[0]), ["story"]);
     let after = files_under(&song_folder);
@@ -1473,20 +1451,17 @@ fn a_song_without_gaussians_gets_them_from_its_pictures_alone() {
         .filter(|p| !before.contains_key(*p))
         .cloned()
         .collect();
-    let mut want: Vec<PathBuf> = pictures
-        .iter()
-        .map(|p| scenes::splats::splats_file(p))
-        .collect();
+    let mut want: Vec<PathBuf> = pictures.iter().map(|p| Maker::Sharp.file(p)).collect();
     want.push(crate::store::pieces::commit::manifest_path(
         &song_folder,
-        crate::store::pieces::registry::SCENE_SPLATS,
+        Maker::Sharp.piece(),
     ));
     added.sort();
     want.sort();
     assert_eq!(added, want);
     for picture in &pictures {
         let hash = scenes::picture_hash(&std::fs::read(picture).unwrap());
-        assert!(scenes::splats::splats_kept(picture, &hash).is_some());
+        assert!(Maker::Sharp.kept(picture, &hash).is_some());
     }
     // Then nothing more.
     assert!(round_of(&song, &fakes, &places, &out).is_empty());

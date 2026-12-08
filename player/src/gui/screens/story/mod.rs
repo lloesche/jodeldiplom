@@ -27,7 +27,6 @@ use crate::gui::pointer::{Grab, WheelOn};
 use crate::gui::stage_view::StageView;
 use crate::gui::widgets;
 use crate::gui::window::Message;
-use crate::work::scenes::splats::Maker;
 use crate::work::story::inspect::Inspected;
 
 /// The strip of thumbnails, in points.
@@ -238,13 +237,9 @@ fn main<'a>(state: &State, story: &Inspected, stage: &StageView) -> Element<'a, 
     let pane: Element<'a, Message> = match shown {
         View::Picture => picture(&story.pictures[k]),
         View::Depth => picture(&story.depths[k]),
-        View::Gaussians(maker) => {
+        View::Gaussians(_) => {
             let p = &story.pictures[k];
-            viewer(
-                state,
-                (maker, Size::new(p.width() as f32, p.height() as f32)),
-                stage,
-            )
+            viewer(state, Size::new(p.width() as f32, p.height() as f32), stage)
         }
     };
     column![
@@ -268,16 +263,12 @@ fn picture<'a>(image: &std::sync::Arc<image::RgbaImage>) -> Element<'a, Message>
     .boxed()
 }
 
-/// The viewer: the stage drawing the scene from `maker`'s Gaussians at the
+/// The viewer: the stage drawing the scene from a maker's Gaussians at the
 /// shape of its `picture` (its size), as large as it fits, as the picture
 /// itself is shown ([`picture`]: at rest the whole picture, nothing cut
 /// off), the pointer moving its camera; under it what it measured, the
 /// camera in sway units against the sway's range, and its keys.
-fn viewer<'a>(
-    state: &State,
-    (maker, picture): (Maker, Size),
-    stage: &StageView,
-) -> Element<'a, Message> {
+fn viewer<'a>(state: &State, picture: Size, stage: &StageView) -> Element<'a, Message> {
     let tab = &state.story_tab;
     let stage = stage.clone();
     let shown = responsive(move |room| {
@@ -322,7 +313,7 @@ fn viewer<'a>(
                 .on_press(act(a)),
         )
     };
-    let mut controls = row![
+    let controls = row![
         button("Sway left", Op::StorySway(-1), StoryAction::Sway(-1)),
         button("Picture's camera", Op::StoryReset, StoryAction::Reset),
         button("Sway right", Op::StorySway(1), StoryAction::Sway(1)),
@@ -331,9 +322,6 @@ fn viewer<'a>(
     ]
     .spacing(space::S)
     .align_y(Alignment::Center);
-    if maker == Maker::Flash3d {
-        controls = controls.push(toggle("As kept", tab.raw, Op::StoryRaw, StoryAction::Raw));
-    }
     let numbers = row![
         text(count).size(size::LABEL).color(look::ink()),
         text(read).size(size::LABEL).color(look::dim_ink()),

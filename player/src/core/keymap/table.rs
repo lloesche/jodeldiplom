@@ -440,7 +440,6 @@ pub const KEYMAP: &[Binding] = &[
     b(Story, &[ch('-')], Op::StorySway(-1), "the camera at the sway's fullest to the left"),
     b(Story, &[ch('=')], Op::StorySway(1), "the camera at the sway's fullest to the right"),
     b(Story, &[ch('h')], Op::StoryHoles, "show where the Gaussians leave a hole, in magenta"),
-    b(Story, &[ch('g')], Op::StoryRaw, "Flash3D's Gaussians as kept, or as the backdrop draws them"),
     // Now playing.
     b(NowPlaying, &[ESC], Op::Back, "back"),
     // The settings, a list to choose one from (the settings' devices and

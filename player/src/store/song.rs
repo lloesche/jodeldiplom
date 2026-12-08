@@ -990,7 +990,6 @@ mod tests {
             "scenes/scenes.txt",
             "scenes/scenes.0123456789abcdef.txt",
             "scenes/scene-01.parts",
-            "scenes/scene-01.splats",
             // SHARP's and InfiniSplat's: their files and manifests together.
             "scenes/scene-01.sharp",
             "pieces/scene-sharp.txt",

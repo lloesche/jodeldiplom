@@ -205,7 +205,7 @@ pub fn preparing(state: &State, step: &str) -> State {
         tell(&mut s, Heard::Story(Story::Drawing(6, of)));
         return s;
     }
-    // Its scenes given their depth, Flash3D's Gaussians of the third just
+    // Its scenes given their depth, SHARP's Gaussians of the third just
     // made: a frame of them as from above and aside (made up: three
     // slabs of the picture standing apart, black behind).
     tell(&mut s, Heard::Story(Story::Cutting));
@@ -226,12 +226,12 @@ pub fn preparing(state: &State, step: &str) -> State {
     });
     use jodeldiplom::work::scenes::splats::Maker;
     let latest = jodeldiplom::core::prep::SplatPreview {
-        maker: Maker::Flash3d,
+        maker: Maker::Sharp,
         index: 2,
         of,
         picture: Arc::new(frame),
     };
-    let made = Maker::ALL.map(|m| (m.label(), if m == Maker::Flash3d { 3 } else { 0 }));
+    let made = Maker::ALL.map(|m| (m.label(), if m == Maker::Sharp { 3 } else { 0 }));
     tell(
         &mut s,
         Heard::Gaussians(jodeldiplom::core::GaussiansTold {

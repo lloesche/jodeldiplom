@@ -366,14 +366,14 @@ fn the_card_shows_the_latest_scene_s_gaussians_while_they_are_made() {
     let found = state.prep.found;
     for index in 0..3 {
         let preview = SplatPreview {
-            maker: Maker::Flash3d,
+            maker: Maker::Sharp,
             index,
             of: 3,
             picture: Arc::new(image::RgbaImage::new(4, 2)),
         };
         let told = jodeldiplom::core::GaussiansTold {
             scenes: 3,
-            made: vec![("Flash3D", index + 1)],
+            made: vec![("SHARP", index + 1)],
             latest: Some(preview.clone()),
         };
         heard(&mut state, &path, Heard::Gaussians(told));
@@ -381,7 +381,7 @@ fn the_card_shows_the_latest_scene_s_gaussians_while_they_are_made() {
         assert_eq!(view.hero, Hero::Splats(preview), "the latest alone");
         assert_eq!(
             view.headline,
-            format!("Flash3D's 3D, scene {} of 3", index + 1)
+            format!("SHARP's 3D, scene {} of 3", index + 1)
         );
     }
     assert_eq!(state.prep.found, found, "no result found");

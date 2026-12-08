@@ -414,7 +414,6 @@ mod tests {
         let story = Story::new(&[], Vec::new());
         let mut held = Held::new(&device, &story, 0);
         let cloud = Arc::new(Cloud {
-            ring: [0.0; 2],
             focal: [1.0; 2],
             middle: 1.0,
             near: 1.0,

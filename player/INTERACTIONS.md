@@ -2218,9 +2218,8 @@ really found, as its workers tell it: never a progress they did not tell.
   sway's fullest (±2°). It is never held to the sway's range: under the
   viewer it says the turn in sway units (±1 the sway's fullest), green
   within what the game shows. `h` shows where the Gaussians leave a hole
-  in magenta; `g` shows Flash3D's as kept, before the surface is made
-  finer. It says how many Gaussians, how long they took to read and the
-  time between frames.
+  in magenta. It says how many Gaussians, how long they took to read and
+  the time between frames.
   - `drags_turn_and_move_the_camera_and_the_wheel_moves_it_in_unheld`
   - `the_free_camera_at_rest_is_the_pictures_own` (`gui::backdrop::splats`)
 ## Undo

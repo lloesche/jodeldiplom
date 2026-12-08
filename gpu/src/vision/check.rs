@@ -151,7 +151,7 @@ impl Seen {
     /// Whether they are in the scene's order: the figure and the floor at
     /// the bottom nearer than the floor near the horizon, the figure nearer
     /// than the sky. (Not the sky farther than the floor at the horizon: a
-    /// flat gradient, UniDepth and InfiniSplat see it nearer.)
+    /// flat gradient, InfiniSplat sees it nearer.)
     pub fn ordered(&self) -> bool {
         self.figure < self.far_floor && self.near_floor < self.far_floor && self.figure < self.sky
     }

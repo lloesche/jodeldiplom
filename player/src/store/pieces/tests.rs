@@ -230,7 +230,6 @@ fn each_input_rebuilds_what_reads_it() {
         "scene-layers",
         "scene-sharp",
         "scene-spans",
-        "scene-splats",
         "story-plan",
     ];
     let audio = [
@@ -258,10 +257,9 @@ fn each_input_rebuilds_what_reads_it() {
         "scene-layers",
         "scene-sharp",
         "scene-spans",
-        "scene-splats",
     ];
     let timed = ["edited-timing", "scene-spans", "shine", "word-timing"];
-    let cases: [(&str, &str, &[&str]); 20] = [
+    let cases: [(&str, &str, &[&str]); 18] = [
         // The edits by hand (their words, or only a word's times set by
         // hand): their timing and what reads it; never the story, the text
         // found's timing nor the pictures.
@@ -286,7 +284,6 @@ fn each_input_rebuilds_what_reads_it() {
                 "scene-layers",
                 "scene-sharp",
                 "scene-spans",
-                "scene-splats",
             ],
         ),
         ("model:separator", "weights/1", &separated),
@@ -303,7 +300,6 @@ fn each_input_rebuilds_what_reads_it() {
                 "scene-layers",
                 "scene-sharp",
                 "scene-spans",
-                "scene-splats",
             ],
         ),
         (
@@ -315,12 +311,9 @@ fn each_input_rebuilds_what_reads_it() {
                 "scene-layers",
                 "scene-sharp",
                 "scene-spans",
-                "scene-splats",
             ],
         ),
         ("model:depth", "weights/1", &["scene-layers"]),
-        ("model:unidepth", "weights/1", &["scene-splats"]),
-        ("model:flash3d", "weights/1", &["scene-splats"]),
         ("model:sharp", "weights/1", &["scene-sharp"]),
         ("model:infinisplat", "weights/1", &["scene-infinisplat"]),
         ("setting:karaoke-voice-db", "voice-db/1", &["loudness"]),
@@ -342,11 +335,9 @@ fn each_input_rebuilds_what_reads_it() {
                 "scene-layers",
                 "scene-sharp",
                 "scene-spans",
-                "scene-splats",
             ][..],
         ),
         (SCENE_LAYERS, &["scene-layers"][..]),
-        (SCENE_SPLATS, &["scene-splats"][..]),
         (SCENE_SHARP, &["scene-sharp"][..]),
         (SCENE_INFINISPLAT, &["scene-infinisplat"][..]),
         (LOUDNESS, &["loudness"][..]),
@@ -365,7 +356,6 @@ fn each_input_rebuilds_what_reads_it() {
         "scene-layers",
         "scene-sharp",
         "scene-spans",
-        "scene-splats",
         "shine",
         "story-plan",
         "word-timing",

@@ -395,8 +395,8 @@ impl Showing {
     /// scene), with the music `felt`, in a `window` of pixels, the theme's
     /// `grade`; the next sent over ahead within [`PRELOAD`] of its cut, its
     /// Gaussians asked for (read on the story's thread) within
-    /// [`super::splats::CLOUD_AHEAD`]. Drawn from Flash3D's Gaussians
-    /// ([`Showing::frame_from`]).
+    /// [`super::splats::CLOUD_AHEAD`]. Drawn from the default backdrop's
+    /// Gaussians ([`Showing::frame_from`]).
     pub fn frame(
         &self,
         at: f64,
@@ -541,10 +541,9 @@ impl Showing {
         };
         let scene = &self.story.scenes[index];
         let plan = (cloud.as_ref())
-            .zip(from.maker())
-            .and_then(|(cloud, maker)| {
-                let framing = (scene.focus, extent);
-                super::splats::plan_within(cloud, (index, self.speed), framing, maker.cover_most())
+            .filter(|_| from.maker().is_some())
+            .and_then(|cloud| {
+                super::splats::plan(cloud, (index, self.speed), (scene.focus, extent))
             });
         let p = planned.insert(Planned {
             index,

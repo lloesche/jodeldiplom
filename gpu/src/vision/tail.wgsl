@@ -8,15 +8,14 @@
 // A is f32 rows (from a_off, lda apart), or a convolution's patches read
 // where they lie (`VX_CONV`): row r a pixel of the output (view, y, x), k =
 // (ky·size + kx)·cin + ci, A the input at (y·stride + ky - pad, x·stride +
-// kx - pad), channel ci (0 outside, or the edge reflected, `VX_REFLECT`:
-// row -1 reads row 1), its pixels lda apart. W is the weights (`aux`) or
+// kx - pad), channel ci (0 outside), its pixels lda apart. W is the weights (`aux`) or
 // the second input (`src2`, `VX_W_INPUT`), as k rows of n (value (k, c) at
 // w_off + k·ldw + c) or n rows of k (`VX_W_ROWS`: at w_off + c·ldw + k);
 // zeros past k on both sides. The weights may be f16 (`VX_W_HALF`): blocks
 // of eight rows of a column, four words of two f16s each, block (b, c) at
 // w_off + 4·(b·ldw + c) (`Packer::matrix`). The products are scaled (`vx_scale`, f32
 // bits), the bias added (`MM_BIAS`), added to what is there (`MM_ADD`),
-// then GELU (with the error function), ReLU, ELU or the logistic function
+// then GELU (with the error function), ReLU or the logistic function
 // taken (`VX_*`). With `up` > 1 (a transposed convolution with its stride
 // as its size) the output's pixels are spread over up × up, column (dy·up
 // + dx)·n/up² + c of row r landing at pixel (y·up + dy, x·up + dx).
@@ -48,17 +47,9 @@ fn vx_patch(row: u32) -> Patch {
 // The input's pixel at the patch's tap (ky, kx), its first channel's
 // place; -1 outside the input.
 fn vx_pixel(at: Patch, ky: u32, kx: u32) -> i32 {
-    var y = at.y0 + i32(ky);
-    var x = at.x0 + i32(kx);
-    let h = i32(cv_h());
-    let w = i32(cv_w());
-    if ((vx_flags() & VX_REFLECT) != 0u) {
-        y = select(y, -y, y < 0);
-        y = select(y, 2 * h - 2 - y, y >= h);
-        x = select(x, -x, x < 0);
-        x = select(x, 2 * w - 2 - x, x >= w);
-    }
-    if (y < 0 || x < 0 || y >= h || x >= w) {
+    let y = at.y0 + i32(ky);
+    let x = at.x0 + i32(kx);
+    if (y < 0 || x < 0 || y >= i32(cv_h()) || x >= i32(cv_w())) {
         return -1;
     }
     return i32(mm_a() + (at.base + u32(y) * cv_w() + u32(x)) * mm_lda());
@@ -364,9 +355,6 @@ fn vx_end(at: u32, k: VxCol, value: f32, old: f32) {
     }
     if ((flags & VX_RELU) != 0u) {
         v = max(v, 0.0);
-    }
-    if ((flags & VX_ELU) != 0u) {
-        v = select(v, exp_held(min(v, 0.0)) - 1.0, v < 0.0);
     }
     if ((flags & VX_SIGMOID) != 0u) {
         v = 1.0 / (1.0 + exp_held(-v));

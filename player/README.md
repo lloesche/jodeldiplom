@@ -69,11 +69,10 @@ window also takes `--save-frame FILE.png`.
 
 ### The 3D scene makers
 
-Every story scene's Gaussians are made by more than one model, so the
-backdrop can show each to compare them: Apple's SHARP (the reference
-the others are held to), Flash3D (with UniDepth v1's depth) and
-InfiniSplat. SHARP and InfiniSplat each make a whole scene of Gaussians
-in the picture's camera (`work/scenes/camera.rs`):
+Every story scene's Gaussians are made by two models, so the backdrop can
+show each to compare them: Apple's SHARP (the reference InfiniSplat is
+held to) and InfiniSplat. Each makes a whole scene of Gaussians in the
+picture's camera (`work/scenes/camera.rs`):
 
 - setup gets SHARP (`sharp.pt`, about 2.8 GB) and InfiniSplat v1's RGB
   checkpoint (`infinisplat-rgb.ckpt`, about 3.1 GB) into the models
@@ -82,13 +81,13 @@ in the picture's camera (`work/scenes/camera.rs`):
   InfiniSplat's weights are under the Apache License 2.0 (ZJU3DV,
   Zhejiang University). Each is got from its authors' repository
   at a fixed revision and checked against its SHA-256, never bundled.
-- each scene picture of a story also gets SHARP's Gaussians and
-  InfiniSplat's beside it (`<picture>.sharp`, `<picture>.infinisplat`,
-  the same layout as Flash3D's `.splats`, its grid and camera in it),
-  made after Flash3D's, each model in a turn of its own (some 7 GB on the
-  card each) right after them in the same round, SHARP's first, in the
-  queue's order like every other model, quietly: a story is never held
-  back for them, and a scene without them shows its picture.
+- each scene picture of a story gets SHARP's Gaussians and InfiniSplat's
+  beside it (`<picture>.sharp`, `<picture>.infinisplat`, one layout, its
+  grid and camera in it), made once the scenes are taken apart, each
+  model in a turn of its own (some 7 GB on the card each) in the same
+  round, SHARP's first, in the queue's order like every other model,
+  quietly: a story is never held back for them, and a scene without them
+  shows its picture.
 - InfiniSplat runs Depth Pro on the picture (resized to 1536 × 1152, its
   aspect not kept), picks 1.5 million points on the surface its depth
   makes, and makes a Gaussian at each from DINOv3's features and a small
@@ -472,7 +471,7 @@ the icon lights once it is), `§`, an open book, its karaoke story (the
 plan of its scenes the language model writes) and `▣`, a framed
 landscape, its pictures (each scene drawn and taken apart in the
 background, by the GPU's models in turn; the game's backdrop) and `◈`, a
-cube, its scenes in 3D (every scene's Gaussians by each maker, Flash3D's
+cube, its scenes in 3D (every scene's Gaussians by each maker, SHARP's
 first, made after the pictures). Under the
 pointer each icon shows what is known: the key (`Key: D major (10B)`) and
 the tempo (`124.4 BPM`) in a line; the rough outlines of the four stems,
@@ -483,7 +482,7 @@ read); where the lyrics came from, how their words were timed and how
 well they fit the song; the story's scenes in its plan's words, each cut
 short; its pictures small, four a row (read once, when the story is
 made, and sent to the GPU once); how many of its scenes each model has
-made in 3D (`3D by Flash3D: 12 of 14 scenes`), lit once every scene has
+made in 3D (`3D by SHARP: 12 of 14 scenes`), lit once every scene has
 every model's. A step's last icon (the tempo, the lyrics, the pictures)
 lights only once that step is done, so with every
 icon lit nothing is left
@@ -1590,19 +1589,8 @@ and the far corners are shaded faintly. Over it the theme's shader
 `scenes/` in the song's folder in the data folder, its
 pictures and their `scenes.txt` (what made it, `made HASH`, then a line
 `scene START END PICTURE` a scene, seconds and a file in the folder).
-A scene with Flash3D's Gaussians kept beside its picture
-(`<picture>.splats`) is drawn from them. Flash3D makes them on a grid of
-768 × 448 coloured by its network, soft when blown up to the window, so
-their surface (the layer seen) is made finer each time a scene is read
-(`work::scenes::finer`, some 90 ms): each of its Gaussians split into four
-smaller round ones on its plane, each the picture's own colour where it
-lies. Flash3D's depth is blurred where a thing stands in front of
-another, so the Gaussians there floated in between and the camera's
-moves combed them into strands; the edges are made a step
-(`work::scenes::edges`): one in between goes with the near side, one
-nearer the far side, the edge's colour, is left out. The fill behind,
-which the camera's moves bring into view, stays as Flash3D made it, and
-the file is never changed.
+A scene with a maker's Gaussians kept beside its picture (`<picture>.sharp`,
+`<picture>.infinisplat`) is drawn from them, the file never changed.
 
 Where the GPU has the story's models, every song of the queue gets its
 story made in the background as a step of its preparation, like its
@@ -2182,15 +2170,14 @@ thumbnails, the first at the top: a click (or `↑` `↓`) selects one. On
 the right, above, the scene's span, the lyric lines it covers, the story
 model's prompt for it and the picture's prompt as FLUX.2 klein was given
 it. Below, its views as tabs: the FLUX.2 klein picture, its depth (as the
-backdrop's parallax reads it), then each maker's Gaussians (Flash3D,
-SHARP, InfiniSplat: a maker added is a tab more). A maker's view is the karaoke
+backdrop's parallax reads it), then each maker's Gaussians (SHARP,
+InfiniSplat: a maker added is a tab more). A maker's view is the karaoke
 backdrop's own scene drawing with its camera in your hands: drag to turn
 it about the scene's middle depth, right-drag to move it across, the
 wheel to move it in and out, `0` for the picture's own camera, `-` `=`
 for the sway's fullest (±2°, the most the game turns). It is never held
 to the sway's range; under the viewer the turn shows in sway units, green
-within it. `h` shows the Gaussians' holes in magenta, `g` Flash3D's
-Gaussians as kept (before the surface is made finer); the viewer says how
+within it. `h` shows the Gaussians' holes in magenta; the viewer says how
 many Gaussians there are, how long they took to read and the time
 between frames.
 
@@ -2202,7 +2189,6 @@ between frames.
 | `0` | the viewer's camera back at the picture's own |
 | `-` `=` | the camera at the sway's fullest, left or right |
 | `h` | the Gaussians' holes shown in magenta |
-| `g` | Flash3D's Gaussians as kept, or as the backdrop draws them |
 
 ## Code
 

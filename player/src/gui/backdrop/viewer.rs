@@ -20,7 +20,6 @@ use crate::core::karaoke::Backdrop;
 use crate::core::story_tab::{self, Readout, StoryTab};
 use crate::core::State;
 use crate::work::scenes::cloud::Cloud;
-use crate::work::scenes::clouds::Form;
 use crate::work::scenes::splats::Maker;
 use crate::work::scenes::{Ready, Story};
 
@@ -31,8 +30,8 @@ const TELL_EVERY: Duration = Duration::from_millis(250);
 /// long that took to read, the frames' pace, and the readout last told.
 #[derive(Debug, Default)]
 pub struct Viewer {
-    /// The scene, the maker and the form last asked for, and when.
-    asked: Option<((usize, Maker, Form), Instant)>,
+    /// The scene and the maker last asked for, and when.
+    asked: Option<((usize, Maker), Instant)>,
     /// How long they took to read.
     read_ms: Option<f32>,
     /// The time between frames, smoothed, milliseconds.
@@ -51,8 +50,7 @@ impl Viewer {
         let inspected = story_tab::inspected(state)?;
         let maker = tab.view.maker()?;
         let index = tab.scene.min(inspected.story.scenes.len().checked_sub(1)?);
-        let form = (if tab.raw { Form::Kept } else { Form::Drawn }).of(maker);
-        let clouds = inspected.clouds(maker, form);
+        let clouds = inspected.clouds(maker);
         for other in inspected.all_clouds() {
             if clouds.is_none_or(|c| !std::ptr::eq(c, other)) {
                 other.want(None);
@@ -62,7 +60,7 @@ impl Viewer {
             c.want(Some(index));
         }
         let now = Instant::now();
-        let key = (index, maker, form);
+        let key = (index, maker);
         if self.asked.is_none_or(|(k, _)| k != key) {
             self.asked = Some((key, now));
             self.read_ms = None;

@@ -1,8 +1,7 @@
 //! The pictures' vision network on the GPU (a karaoke story's scenes taken
 //! apart): Depth Anything 3 Small (its depth, [`GpuDepth`], `depth.rs`);
-//! UniDepth and Flash3D ([`GpuUniDepth`], [`GpuFlash3d`]), SHARP
-//! ([`GpuSharp`]) and InfiniSplat ([`GpuInfiniSplat`]), each a picture as 3D
-//! Gaussians (the last two share Depth Pro, `depth_pro`).
+//! SHARP ([`GpuSharp`]) and InfiniSplat ([`GpuInfiniSplat`]), each a
+//! picture as 3D Gaussians (both on Depth Pro, `depth_pro`).
 //!
 //! It runs on one small set of kernels (`prelude.wgsl` and
 //! `../common.wgsl`, then `tail.wgsl`, `ops.wgsl`, `attention.wgsl`,
@@ -10,9 +9,8 @@
 //! and `../attention/`): a convolution as a matrix multiply that reads its
 //! patches where they lie (a linear layer is a 1 × 1 one, a transposed one
 //! with its stride as its size writes its pixels spread out), LayerNorm,
-//! flash attention over heads of up to 128 (wider ones, and attention
-//! across a token's heads, as two batched matrix multiplies around a
-//! softmax), resizing as PyTorch's bilinear
+//! flash attention over heads of up to 128 (wider ones as two batched
+//! matrix multiplies around a softmax), resizing as PyTorch's bilinear
 //! interpolate with the corners aligned does, strided copies, 2-D rotary
 //! positions, tables, sampling at points, blends, GELU (with the error
 //! function, as PyTorch's), ReLU and the sigmoid, and statistics over
@@ -34,21 +32,17 @@
 //! [`net::Gpu`]) and run in short submissions that give way to the window
 //! ([`crate::pace`]).
 
-pub mod camera;
 pub mod check;
 mod depth;
 mod depth_pro;
-pub mod flash3d;
 pub mod gaussians;
 pub mod infinisplat;
 mod net;
 mod ops;
 pub mod prep;
 pub mod sharp;
-pub mod splat;
 #[cfg(test)]
 mod tests;
-pub mod unidepth;
 mod vit;
 
 use jodel_tensors::Tensors;
@@ -58,11 +52,9 @@ use crate::engine::{self, Access, Kernels};
 use crate::gemm::Tiles;
 
 pub use depth::{Depth, GpuDepth};
-pub use flash3d::GpuFlash3d;
 pub use gaussians::CameraGaussians;
 pub use infinisplat::GpuInfiniSplat;
 pub use sharp::GpuSharp;
-pub use unidepth::GpuUniDepth;
 
 pub(crate) use ops::Plan;
 
@@ -86,8 +78,6 @@ pub(crate) enum Kernel {
     Rope,
     Table,
     Softmax,
-    DwConv,
-    MaxPool,
     Stats,
     Finish,
     GroupNorm,
@@ -110,8 +100,6 @@ impl Kernels for Kernel {
         Kernel::Rope,
         Kernel::Table,
         Kernel::Softmax,
-        Kernel::DwConv,
-        Kernel::MaxPool,
         Kernel::Stats,
         Kernel::Finish,
         Kernel::GroupNorm,
@@ -137,8 +125,6 @@ impl Kernels for Kernel {
             Kernel::Rope => "rope",
             Kernel::Table => "table",
             Kernel::Softmax => "softmax",
-            Kernel::DwConv => "dwconv",
-            Kernel::MaxPool => "maxpool",
             Kernel::Stats => "stats",
             Kernel::Finish => "finish",
             Kernel::GroupNorm => "groupnorm",
@@ -201,8 +187,6 @@ fn constants() -> String {
         ("VX_RELU_IN", ops::RELU_IN as usize),
         ("VX_GELU", ops::GELU as usize),
         ("VX_RELU", ops::RELU as usize),
-        ("VX_REFLECT", ops::REFLECT as usize),
-        ("VX_ELU", ops::ELU as usize),
         ("VX_SIGMOID", ops::SIGMOID as usize),
         ("VX_W_ROWS", ops::W_ROWS as usize),
         ("VX_W_INPUT", ops::W_INPUT as usize),

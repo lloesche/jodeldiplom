@@ -1,18 +1,17 @@
-//! The picture makers' networks on one picture, stage by stage: SHARP,
-//! InfiniSplat, and UniDepth with Flash3D, each from its checkpoint at
-//! `JODEL_SHARP_MODEL`, `JODEL_INFINISPLAT_MODEL`, `JODEL_UNIDEPTH_MODEL`
-//! and `JODEL_FLASH3D_MODEL` (a maker whose checkpoint is not named is left
+//! The picture makers' networks on one picture, stage by stage: SHARP and
+//! InfiniSplat, each from its checkpoint at `JODEL_SHARP_MODEL` and
+//! `JODEL_INFINISPLAT_MODEL` (a maker whose checkpoint is not named is left
 //! out).
 //!
 //! ```text
 //! cargo run --release -p jodel-gpu --example vision_profile -- PICTURE.png [MAKER...]
 //! ```
 //!
-//! `MAKER`s pick some of `sharp`, `infinisplat`, `flash3d` (all by
-//! default). Each maker runs once to set up, then [`TIMED`] times with each
-//! stage's wall time (the quickest run's kept: the GPU may be shared), then
-//! once profiled ([`jodel_gpu::profile`]): each network's GPU time by
-//! kernel. The GPU's memory is printed after each maker.
+//! `MAKER`s pick some of `sharp` and `infinisplat` (both by default). Each
+//! maker runs once to set up, then [`TIMED`] times with each stage's wall
+//! time (the quickest run's kept: the GPU may be shared), then once profiled
+//! ([`jodel_gpu::profile`]): each network's GPU time by kernel. The GPU's
+//! memory is printed after each maker.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -21,7 +20,7 @@ use jodel_gpu::profile::{self, Detail};
 use jodel_gpu::vision::infinisplat::stages as is;
 use jodel_gpu::vision::infinisplat::{DepthReading, FeatureReading, HEIGHT, POINTS, WIDTH};
 use jodel_gpu::vision::prep::Rgb;
-use jodel_gpu::vision::{flash3d, splat, GpuFlash3d, GpuInfiniSplat, GpuSharp, GpuUniDepth};
+use jodel_gpu::vision::{GpuInfiniSplat, GpuSharp};
 use jodel_tensors::TorchFile;
 
 /// Timed runs a maker makes after its first.
@@ -194,59 +193,10 @@ fn infinisplat(image: &Rgb) {
     );
 }
 
-fn flash3d(image: &Rgb) {
-    let (Some(u), Some(f)) = (
-        checkpoint("JODEL_UNIDEPTH_MODEL"),
-        checkpoint("JODEL_FLASH3D_MODEL"),
-    ) else {
-        return;
-    };
-    let unidepth = GpuUniDepth::new(&u, jodel_gpu::vision::check::precision()).unwrap();
-    let flash = GpuFlash3d::new(&f, jodel_gpu::vision::check::precision()).unwrap();
-    drop((u, f));
-    let shot = splat::shot(image, FOV);
-    let started = Instant::now();
-    splat::gaussians(&unidepth, &flash, &shot).unwrap();
-    println!(
-        "UniDepth and Flash3D's first run: {:.0} ms",
-        ms(started.elapsed())
-    );
-    let size = (shot.height, shot.width);
-    let grid = (shot.width, shot.height);
-    let mut stages = Stages::default();
-    for _ in 0..TIMED {
-        let depth = stages.time("UniDepth (planned, run, let go)", || {
-            let d = unidepth.depth(&shot.pixels, size, &shot.camera).unwrap();
-            unidepth.release();
-            d
-        });
-        stages.time("Flash3D (planned, run, let go)", || {
-            let input = flash3d::input(&shot.pixels, &depth);
-            let raw = flash.raw(&input, grid, flash3d::Reading::Decoded).unwrap();
-            flash.release();
-            flash3d::gaussians(&raw, &depth, grid, &shot.camera)
-        });
-    }
-    stages.print("UniDepth and Flash3D");
-    let depth = profiled("UniDepth", || {
-        unidepth.depth(&shot.pixels, size, &shot.camera).unwrap()
-    });
-    let input = flash3d::input(&shot.pixels, &depth);
-    profiled("Flash3D", || {
-        flash.raw(&input, grid, flash3d::Reading::Decoded).unwrap()
-    });
-    let sizes = [unidepth.gpu_sizes(), flash.gpu_sizes()];
-    println!(
-        "UniDepth and Flash3D on the GPU: {:.2} GB weights + {:.2} GB working",
-        gb(sizes[0].0 + sizes[1].0),
-        gb(sizes[0].1.max(sizes[1].1))
-    );
-}
-
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(path) = args.first() else {
-        eprintln!("usage: vision_profile PICTURE.png [sharp|infinisplat|flash3d...]");
+        eprintln!("usage: vision_profile PICTURE.png [sharp|infinisplat...]");
         std::process::exit(2);
     };
     let chosen: Vec<&str> = args[1..].iter().map(String::as_str).collect();
@@ -266,8 +216,5 @@ fn main() {
     }
     if wanted("infinisplat") {
         infinisplat(&image);
-    }
-    if wanted("flash3d") {
-        flash3d(&image);
     }
 }

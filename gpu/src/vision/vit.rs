@@ -1,6 +1,7 @@
-//! A DINOv2 transformer block, as Depth Anything 3's and UniDepth's
-//! encoders have it: LayerNorm, attention, a layer scale; LayerNorm, an
-//! MLP, a layer scale (the scales folded into the layers before them).
+//! A DINOv2 transformer block, as Depth Anything 3's, Depth Pro's and
+//! InfiniSplat's encoders have it: LayerNorm, attention, a layer scale;
+//! LayerNorm, an MLP, a layer scale (the scales folded into the layers
+//! before them).
 
 use jodel_tensors::Tensors;
 

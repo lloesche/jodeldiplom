@@ -5,18 +5,16 @@
 //! story's own; the one before let go (the scene showing keeps what it
 //! was given).
 //!
-//! The story worker keeps a picture's Gaussians (`<picture>.splats`) as it
-//! prepares a song, and tells [`super::PlayingStory::on_drawn`] once all of
-//! the song's are kept. That reads the story again, and the same story (the
+//! The story worker keeps a picture's Gaussians (`<picture>.sharp`,
+//! `<picture>.infinisplat`) as it prepares a song, and tells
+//! [`super::PlayingStory::on_drawn`] once all of the song's are kept. That reads the story again, and the same story (the
 //! same id) is kept as it is, with what it has read and sent over. Each
 //! scene's file is looked for only when its cut comes near, so Gaussians
 //! kept while a song plays show in the scenes still to come.
 
 use std::borrow::Cow;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-
-use image::RgbImage;
 
 use super::cloud::{cloud, Cloud};
 use super::splats::{Maker, Splats};
@@ -55,37 +53,11 @@ impl Shared {
     }
 }
 
-/// How a scene's Gaussians are read: as the backdrop draws them
-/// ([`as_drawn`]), or as kept (the Story tab's look at Flash3D's before
-/// their surface is made finer).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Form {
-    /// As drawn.
-    Drawn,
-    /// As kept.
-    Kept,
-}
-
-impl Form {
-    /// The form `maker`'s Gaussians are read in for this one: as it is for
-    /// Flash3D's, as drawn for the others (the Story tab looks at only
-    /// Flash3D's as kept, [`as_drawn`]).
-    pub fn of(self, maker: Maker) -> Form {
-        if maker == Maker::Flash3d {
-            self
-        } else {
-            Form::Drawn
-        }
-    }
-}
-
 /// A story's scenes' Gaussians: where each scene's would be kept (its
 /// picture and the picture's hash), and what is read.
 pub struct Clouds {
-    /// Whose Gaussians: Flash3D's, or SHARP's.
+    /// Whose Gaussians.
     maker: Maker,
-    /// As drawn or as kept.
-    form: Form,
     sources: Vec<(PathBuf, String)>,
     shared: Arc<Shared>,
 }
@@ -98,16 +70,9 @@ impl std::fmt::Debug for Clouds {
     }
 }
 
-impl Default for Clouds {
-    /// None: a story made without Gaussians.
-    fn default() -> Clouds {
-        Clouds::of(Vec::new())
-    }
-}
-
 impl PartialEq for Clouds {
     fn eq(&self, other: &Clouds) -> bool {
-        self.maker == other.maker && self.form == other.form && self.sources == other.sources
+        self.maker == other.maker && self.sources == other.sources
     }
 }
 
@@ -119,28 +84,11 @@ impl Drop for Clouds {
 }
 
 impl Clouds {
-    /// The Gaussians of scenes whose pictures are `sources` (each its file
-    /// and its hash).
-    pub fn of(sources: Vec<(PathBuf, String)>) -> Clouds {
-        Clouds::of_maker(Maker::Flash3d, sources)
-    }
-
-    /// The Gaussians `maker` made of scenes whose pictures are `sources`.
-    pub fn of_maker(maker: Maker, sources: Vec<(PathBuf, String)>) -> Clouds {
+    /// The Gaussians `maker` made of scenes whose pictures are `sources`
+    /// (each its file and its hash).
+    pub fn of(maker: Maker, sources: Vec<(PathBuf, String)>) -> Clouds {
         Clouds {
             maker,
-            form: Form::Drawn,
-            sources,
-            shared: Arc::default(),
-        }
-    }
-
-    /// [`Clouds::of_maker`], read as kept: Flash3D's surface not made finer
-    /// (the Story tab's look at them before that step).
-    pub fn as_kept(maker: Maker, sources: Vec<(PathBuf, String)>) -> Clouds {
-        Clouds {
-            maker,
-            form: Form::Kept,
             sources,
             shared: Arc::default(),
         }
@@ -158,7 +106,7 @@ impl Clouds {
             state.read = None;
         }
         if !state.running && wanted.is_some_and(|i| i < self.sources.len()) {
-            let (maker, sources) = ((self.maker, self.form), self.sources.clone());
+            let (maker, sources) = (self.maker, self.sources.clone());
             let shared = Arc::clone(&self.shared);
             let started = std::thread::Builder::new()
                 .name("story gaussians".into())
@@ -205,8 +153,8 @@ impl Clouds {
 }
 
 /// The story's thread: the scene asked for read where it is not (as the
-/// backdrop draws it, or as kept), until the story is gone.
-fn work(shared: &Shared, (maker, form): (Maker, Form), sources: &[(PathBuf, String)]) {
+/// backdrop draws it), until the story is gone.
+fn work(shared: &Shared, maker: Maker, sources: &[(PathBuf, String)]) {
     loop {
         let index = {
             let state = shared.state();
@@ -225,10 +173,7 @@ fn work(shared: &Shared, (maker, form): (Maker, Form), sources: &[(PathBuf, Stri
             continue;
         };
         let read = (maker.kept(picture, hash))
-            .map(|s| match form {
-                Form::Drawn => as_drawn(maker, s, picture),
-                Form::Kept => s,
-            })
+            .map(|s| as_drawn(maker, s))
             .and_then(|s| cloud(&s))
             .map(Arc::new);
         let mut state = shared.state();
@@ -238,27 +183,19 @@ fn work(shared: &Shared, (maker, form): (Maker, Form), sources: &[(PathBuf, Stri
     }
 }
 
-/// `s`, `maker`'s Gaussians of `picture`, as the backdrop draws them:
-/// Flash3D's surface made finer from the picture ([`super::finer`]; as
-/// kept where the picture cannot be read now), InfiniSplat's tighter
-/// ([`super::tighter`]), SHARP's as kept.
-fn as_drawn(maker: Maker, s: Splats, picture: &Path) -> Splats {
+/// `s`, `maker`'s Gaussians, as the backdrop draws them: InfiniSplat's
+/// tighter ([`super::tighter`]), SHARP's as kept.
+fn as_drawn(maker: Maker, s: Splats) -> Splats {
     match maker {
-        Maker::Flash3d => match image::open(crate::store::mover::locate(picture)) {
-            Ok(p) => super::finer::finer(&s, &p.to_rgb8()),
-            Err(_) => s,
-        },
         Maker::InfiniSplat => super::tighter::tighter(s),
         Maker::Sharp => s,
     }
 }
 
-/// `s`, `maker`'s Gaussians of `picture` (in memory), as the backdrop
-/// draws them ([`as_drawn`]): Flash3D's surface made finer from it,
-/// InfiniSplat's tighter, SHARP's as they are.
-pub fn drawn_of<'a>(maker: Maker, s: &'a Splats, picture: &RgbImage) -> Cow<'a, Splats> {
+/// `s`, `maker`'s Gaussians (in memory), as the backdrop draws them
+/// ([`as_drawn`]): InfiniSplat's tighter, SHARP's as they are.
+pub fn drawn_of(maker: Maker, s: &Splats) -> Cow<'_, Splats> {
     match maker {
-        Maker::Flash3d => Cow::Owned(super::finer::finer(s, picture)),
         Maker::InfiniSplat => Cow::Owned(super::tighter::tighter(s.clone())),
         Maker::Sharp => Cow::Borrowed(s),
     }
@@ -266,7 +203,6 @@ pub fn drawn_of<'a>(maker: Maker, s: &'a Splats, picture: &RgbImage) -> Cow<'a, 
 
 #[cfg(test)]
 mod tests {
-    use super::super::splats::{keep, Splats};
     use super::*;
     use std::time::{Duration, Instant};
 
@@ -300,9 +236,11 @@ mod tests {
             rotations: vec![[1.0, 0.0, 0.0, 0.0]],
             colours: vec![[1, 2, 3]],
         };
-        keep(&pictures[0], &splats).unwrap();
-        keep(&pictures[1], &splats).unwrap();
+        let maker = Maker::Sharp;
+        maker.keep(&pictures[0], &splats).unwrap();
+        maker.keep(&pictures[1], &splats).unwrap();
         let clouds = Clouds::of(
+            maker,
             (pictures.iter())
                 .map(|p| (p.clone(), "h".to_string()))
                 .collect(),

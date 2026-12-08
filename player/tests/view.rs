@@ -1087,7 +1087,7 @@ fn a_queue_rows_icons_are_all_lit_only_when_nothing_is_left_for_it() {
             }
             if job == Job::Story {
                 // Its scenes in 3D, every one, told before it is ready.
-                let made = vec![("Flash3D", 3)];
+                let made = vec![("InfiniSplat", 3)];
                 let part = Heard::Gaussians(jodeldiplom::core::GaussiansTold {
                     scenes: 3,
                     made,
@@ -1492,15 +1492,15 @@ fn the_3d_icon_counts_each_models_scenes_and_lights_when_all_are_made() {
         three_d(&state)
     };
     assert_eq!(
-        told(vec![("Flash3D", 3), ("SHARP", 1)]),
+        told(vec![("InfiniSplat", 3), ("SHARP", 1)]),
         (
             false,
             Some(Tip::Words(
-                "3D by Flash3D: 3 of 3 scenes\n3D by SHARP: 1 of 3 scenes".into()
+                "3D by InfiniSplat: 3 of 3 scenes\n3D by SHARP: 1 of 3 scenes".into()
             ))
         )
     );
-    let (lit, _) = told(vec![("Flash3D", 3), ("SHARP", 3)]);
+    let (lit, _) = told(vec![("InfiniSplat", 3), ("SHARP", 3)]);
     assert!(lit, "every scene made by every model");
 }
 
@@ -1537,14 +1537,14 @@ fn the_3d_icon_counts_and_previews_each_scene_as_it_is_made() {
     };
     let mut told = GaussiansTold {
         scenes: 3,
-        made: vec![("SHARP", 0), ("Flash3D", 3)],
+        made: vec![("SHARP", 0), ("InfiniSplat", 3)],
         latest: None,
     };
     tell(&mut state, told.clone());
     assert_eq!(
         tip(&state),
         Some(Tip::Words(
-            "3D by SHARP: 0 of 3 scenes\n3D by Flash3D: 3 of 3 scenes".into()
+            "3D by SHARP: 0 of 3 scenes\n3D by InfiniSplat: 3 of 3 scenes".into()
         ))
     );
     let mut last = None;
@@ -1570,7 +1570,7 @@ fn the_3d_icon_counts_and_previews_each_scene_as_it_is_made() {
         assert_eq!(
             said,
             format!(
-                "SHARP's 3D, scene {n} of 3\n3D by SHARP: {n} of 3 scenes\n3D by Flash3D: 3 of 3 scenes"
+                "SHARP's 3D, scene {n} of 3\n3D by SHARP: {n} of 3 scenes\n3D by InfiniSplat: 3 of 3 scenes"
             )
         );
         last = Some(picture);

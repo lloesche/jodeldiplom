@@ -38,7 +38,7 @@ fn main() {
     let maker = (Maker::ALL.into_iter())
         .find(|m| m.label().to_lowercase() == label)
         .expect("a maker: sharp or infinisplat");
-    let model = camera::camera(maker).expect("a camera model's maker");
+    let model = camera::camera(maker);
     let scenes = Scenes::read(&song.join(SCENES)).expect("the song's scenes.txt");
     println!(
         "{} scenes of {}, {}'s Gaussians",

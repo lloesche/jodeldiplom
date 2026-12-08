@@ -1,7 +1,6 @@
-//! The scenes' turns of a round: their parts taken apart ([`cut`]),
-//! Flash3D's Gaussians made where only they are owed, and each camera
-//! model's after them, each in a model turn of its own ([`gaussians`]);
-//! all of those quietly ([`quiet_turn`]). Each scene's Gaussians made are
+//! The scenes' turns of a round: their parts taken apart ([`cut`]), then
+//! each camera model's Gaussians, each in a model turn of its own
+//! ([`gaussians`], quietly: [`quiet_turn`]). Each scene's Gaussians made are
 //! told to the queue as they come ([`Telling`]: the count gone up, a
 //! frame of them).
 
@@ -13,44 +12,23 @@ use crate::core::prep::{SplatPreview, Story};
 use crate::core::{Action, GaussiansTold, Heard, StoryFact, StorySong};
 use crate::work::scenes::camera::{CameraModel, CAMERAS};
 use crate::work::scenes::splats::Maker;
-use crate::work::scenes::{self, Scenes, Splatted, TakenApart, Took};
+use crate::work::scenes::{self, Scenes, Splatted, TakenApart};
 use crate::work::song_name;
 use crate::work::stages::Stage;
 
 /// The scenes' models' turn for `song` where its scenes are to be taken
 /// apart: finished (told ready, and the song playing's story told of it),
 /// each picture taken apart noted in the trace with its time; none where
-/// it was given up (what is taken apart kept) or not done now. Where only
-/// its Gaussians are owed, they are made quietly. Either way on to the
+/// it was given up (what is taken apart kept) or not done now. On to the
 /// first camera model's turn whose Gaussians are owed.
 pub(super) fn cut(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands) -> Option<Stands> {
-    let scenes = match stand {
-        Stands::Cut(scenes) => scenes,
-        Stands::Splats(scenes) => {
-            let still = || (ask.still)(song);
-            let mut telling = Telling::new(ask, song, &scenes);
-            let made = || {
-                let made = &mut |s: Splatted<'_>| telling.made(&s);
-                ask.models
-                    .take_apart(&scenes, &ask.places.scenes, &still, made)
-            };
-            quiet_turn(
-                ask,
-                song,
-                (Stage::Scenes, "Gaussians"),
-                made,
-                Took::to_string,
-            );
-            return cameras_owed(ask, scenes, None);
-        }
-        stand => return Some(stand),
+    let Stands::Cut(scenes) = stand else {
+        return Some(stand);
     };
     let still = || (ask.still)(song);
     let store = &ask.places.scenes;
-    let mut telling = Telling::new(ask, song, &scenes);
     let cut = turn(ask, song, Stage::Scenes, Some(Story::Cutting), |_| {
-        let made = &mut |s: Splatted<'_>| telling.made(&s);
-        ask.models.take_apart(&scenes, store, &still, made)
+        ask.models.take_apart(&scenes, store, &still)
     });
     match cut {
         Ok(TakenApart::All(took)) => {

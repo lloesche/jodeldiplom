@@ -118,7 +118,7 @@ test:
 	{ $(CARGO) test --workspace --release --locked --no-fail-fast -- --test-threads=1 \
 		|| failed=1; } && \
 	{ JODEL_VISION_PRECISION=full $(CARGO) test --release --locked -p jodel-gpu \
-		--lib --test vision --test sharp --test infinisplat --test flash3d \
+		--lib --test vision --test sharp --test infinisplat \
 		-- --test-threads=1 || failed=1; } && \
 	echo && \
 	if [ -s "$(SKIPS)" ]; then \

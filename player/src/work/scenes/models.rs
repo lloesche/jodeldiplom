@@ -1,27 +1,24 @@
 //! The models a story's scenes are taken apart with on the GPU
 //! ([`GpuNets`], `jodel_gpu::vision`): Depth Anything 3 Small (Apache-2.0)
-//! for each picture's depth, UniDepth v1 (CC BY-NC 4.0) and Flash3D (MIT)
-//! for its 3D Gaussians; their weights where setup put them
-//! ([`SceneModels`]). They are one job of the GPU's stages
-//! ([`Stage::Scenes`]): the depth model, and the two Gaussians' models
-//! together, each set up on the first picture of a turn that needs it and
-//! let go as the stages plan (none swapped between a picture's steps).
-//! Setup gets the Gaussians' models before the player starts; one gone
-//! or unreadable since leaves the scenes made as before, with no Gaussians.
+//! for each picture's depth, its weights where setup put them
+//! ([`SceneModels`]). It is one job of the GPU's stages
+//! ([`Stage::Scenes`]): set up on the first picture of a turn that needs
+//! it and let go as the stages plan. The camera models that make each
+//! picture's 3D Gaussians are set up apart, each in a stage of its own
+//! ([`super::camera`]).
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use jodel_gpu::vision::prep::Rgb;
-use jodel_gpu::vision::{splat, Depth, GpuFlash3d, GpuUniDepth};
-use jodel_gpu::{Footprint, GpuDepth, Kept, OnDevice, Precision, Resident};
-use jodel_tensors::{SafeTensors, TorchFile};
+use jodel_gpu::vision::Depth;
+use jodel_gpu::{Footprint, GpuDepth, Kept, Precision, Resident};
+use jodel_tensors::SafeTensors;
 
 use image::RgbImage;
 
-use super::splats::{from_gaussians, Maker, Splats, FOV_DEGREES};
-use super::{Face, FaceNet, SceneNets, SplatNets};
+use super::splats::Maker;
+use super::{Face, FaceNet, SceneNets};
 use crate::setup::Unreadable;
 use crate::work::stages::{self, Stage};
 
@@ -35,85 +32,20 @@ pub const DEPTH_BYTES: u64 = 137_248_940;
 /// Its SHA-256.
 pub const DEPTH_SHA256: &str = "364492e38a3a06d221ac75da7f6621ada3f2361cd24fde11ba79091e9f40efcf";
 
-/// The metric depth model's weights: UniDepth v1 ViT-L/14 by Luigi
-/// Piccinelli et al. (CC BY-NC 4.0: downloaded by the user from its
-/// authors, never shipped), its checkpoint as published.
-pub const UNIDEPTH_FILE: &str = "unidepth-v1-vitl14.bin";
-/// Where it is downloaded from, at a fixed revision.
-pub const UNIDEPTH_URL: &str = "https://huggingface.co/lpiccinelli/unidepth-v1-vitl14/resolve/1937d33086564a8cbb71adb7aaa546400083f8ea/pytorch_model.bin";
-/// Its length in bytes.
-pub const UNIDEPTH_BYTES: u64 = 1_388_239_045;
-/// Its SHA-256.
-pub const UNIDEPTH_SHA256: &str =
-    "da8f7910dbcf1d14d2d9f9699d791a740fad8c41ba2ab0ae5729dcff20efbb60";
-
-/// The Gaussians' model's weights: Flash3D by Stanislaw Szymanowicz et
-/// al. (MIT), its RealEstate10K checkpoint as published.
-pub const FLASH3D_FILE: &str = "flash3d-re10k-v2.pth";
-/// Where it is downloaded from, at a fixed revision.
-pub const FLASH3D_URL: &str = "https://huggingface.co/einsafutdinov/flash3d/resolve/1431139679ff5abce63363f334b2c9e8999d62ed/model_re10k_v2.pth";
-/// Its length in bytes.
-pub const FLASH3D_BYTES: u64 = 690_161_102;
-/// Its SHA-256.
-pub const FLASH3D_SHA256: &str = "4d717b5543941069fc120733ab4001e6d11fe73ea094d6c6054c5e8b48922420";
-
 /// The scenes' models' weights where setup found them
 /// ([`crate::setup::Found`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SceneModels {
     /// Depth Anything 3 Small's ([`DEPTH_FILE`]).
     pub depth: PathBuf,
-    /// The Gaussians' models', as setup got them; none: never
-    /// made.
-    pub splats: Option<SplatModels>,
     /// The camera models' ([`super::camera::CAMERAS`]), each where it is or
     /// goes once got; one not here: never made.
     pub cameras: Vec<(Maker, PathBuf)>,
 }
 
-/// The Gaussians' models' weights.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SplatModels {
-    /// UniDepth v1's ([`UNIDEPTH_FILE`]).
-    pub unidepth: PathBuf,
-    /// Flash3D's ([`FLASH3D_FILE`]).
-    pub flash3d: PathBuf,
-}
-
-impl SplatModels {
-    /// Whether both files are there now (each written whole, by a rename).
-    pub fn there(&self) -> bool {
-        self.unidepth.is_file() && self.flash3d.is_file()
-    }
-}
-
-/// The Gaussians' models on the GPU.
-struct SplatPair {
-    unidepth: GpuUniDepth,
-    flash3d: GpuFlash3d,
-}
-
-impl OnDevice for SplatPair {
-    fn lost(&self) -> bool {
-        self.unidepth.lost() || self.flash3d.lost()
-    }
-}
-
-/// The scenes' models on the GPU, registered for the scenes' stage.
+/// The scenes' depth model on the GPU, registered for the scenes' stage.
 pub struct GpuNets {
     depth: Arc<Kept<GpuDepth>>,
-    splats: Option<GpuSplats>,
-}
-
-/// The Gaussians' models on the GPU, set up apart from the depth model's:
-/// a missing or damaged checkpoint of theirs never touches the parts.
-pub struct GpuSplats {
-    nets: Arc<Kept<SplatPair>>,
-    files: SplatModels,
-    /// Making them failed (a checkpoint that cannot be read, or a passing
-    /// fault: the GPU lost, too little memory on one picture): none asked
-    /// again until the next start.
-    failed: Arc<AtomicBool>,
 }
 
 /// What the depth model takes on the GPU, from its checkpoint's shapes;
@@ -122,80 +54,40 @@ fn depth_footprint(file: &Path) -> Option<Footprint> {
     GpuDepth::footprint(&SafeTensors::open(file).ok()?).ok()
 }
 
-/// What the Gaussians' two models take on the GPU together; none while
-/// one is not there.
-fn splats_footprint(files: &SplatModels) -> Option<Footprint> {
-    if !files.there() {
-        return None;
-    }
-    let unidepth =
-        GpuUniDepth::footprint(&TorchFile::open(&files.unidepth).ok()?, Precision::Fast).ok()?;
-    let grid = (
-        splat::SIZE.0 + 2 * splat::PAD,
-        splat::SIZE.1 + 2 * splat::PAD,
-    );
-    let flash3d = GpuFlash3d::footprint(
-        &TorchFile::open(&files.flash3d).ok()?,
-        grid,
-        Precision::Fast,
-    )
-    .ok()?;
-    Some(Footprint {
-        resident: unidepth.resident + flash3d.resident,
-        working: unidepth.working.max(flash3d.working),
-    })
-}
-
 impl GpuNets {
-    /// The models of the weights in `files`, set up on their first picture;
-    /// one that cannot be read or set up told to `unreadable` (checked, and
-    /// said where it is gone or damaged). The Gaussians' models gone are
-    /// told to it now.
+    /// The depth model of the weights in `files`, set up on its first
+    /// picture; one that cannot be read or set up told to `unreadable`
+    /// (checked, and said where it is gone or damaged).
     pub fn new(files: SceneModels, unreadable: Unreadable) -> GpuNets {
-        let (plan, load) = (files.depth.clone(), files.depth.clone());
-        let told = unreadable.clone();
+        let (plan, load) = (files.depth.clone(), files.depth);
         let depth = Arc::new(Kept::new(
             move || depth_footprint(&plan),
             Box::new(move || {
                 // The checkpoint mapped only while its model is made.
                 let depth =
                     SafeTensors::open(&load).and_then(|t| GpuDepth::new(&t, Precision::Fast));
-                let depth = told.report(DEPTH_FILE, depth)?;
+                let depth = unreadable.report(DEPTH_FILE, depth)?;
                 let name = depth.name();
                 Ok((depth, name))
             }),
         ));
         stages::register(Stage::Scenes, Arc::clone(&depth) as Arc<dyn Resident>);
-        let splats = files.splats.map(|files| GpuSplats::new(files, &unreadable));
-        GpuNets { depth, splats }
+        GpuNets { depth }
     }
 
-    /// The Gaussians' models, where they are there now and have not failed
-    /// since their files were last got: the one place that says Gaussians
-    /// are owed.
-    pub fn splats(&self) -> Option<&GpuSplats> {
-        (self.splats.as_ref()).filter(|s| !s.failed.load(Ordering::Relaxed) && s.files.there())
-    }
-
-    /// The bytes the models keep on the GPU between pictures (their
-    /// weights), and at most while one is taken apart (their weights and
-    /// the largest working buffers); none for those not set up.
+    /// The bytes the model keeps on the GPU between pictures (its
+    /// weights), and at most while one is taken apart (its weights and its
+    /// working buffers); none while it is not set up.
     pub fn gpu_bytes(&self) -> (u64, u64) {
-        let mut all: Vec<(u64, u64)> = Vec::new();
-        all.extend(self.depth.with_set_up(|d| d.gpu_sizes()));
-        let splats = self.splats.as_ref().and_then(|s| {
-            (s.nets).with_set_up(|v| [v.unidepth.gpu_sizes(), v.flash3d.gpu_sizes()])
-        });
-        all.extend(splats.into_iter().flatten());
-        let weights: u64 = all.iter().map(|s| s.0).sum();
-        let working = all.iter().map(|s| s.1).max().unwrap_or(0);
-        (weights, weights + working)
+        self.depth
+            .with_set_up(|d| d.gpu_sizes())
+            .map_or((0, 0), |(weights, working)| (weights, weights + working))
     }
 }
 
-/// The models' working buffers let go once they have run (their weights
-/// stay); set up first where they are not (and again where their GPU was
-/// lost). Only inside the scenes' turn.
+/// The model's working buffers let go once it has run (its weights stay);
+/// set up first where it is not (and again where its GPU was lost). Only
+/// inside the scenes' turn.
 impl SceneNets for GpuNets {
     fn depth(&self, picture: &Rgb) -> Result<Depth, String> {
         self.depth.run(|d| {
@@ -208,61 +100,5 @@ impl SceneNets for GpuNets {
     /// The built-in detector's, on the processor.
     fn faces(&self, picture: &RgbImage) -> Vec<Face> {
         FaceNet::built_in().find(picture)
-    }
-}
-
-impl GpuSplats {
-    /// The Gaussians' models of `files`, set up on their first picture,
-    /// registered for the scenes' stage; those gone since told to
-    /// `unreadable` now (checked by the repair), one that cannot be
-    /// read or set up told to it too.
-    fn new(files: SplatModels, unreadable: &Unreadable) -> GpuSplats {
-        let (plan, load) = (files.clone(), files.clone());
-        let told = unreadable.clone();
-        let nets = Arc::new(Kept::new(
-            move || splats_footprint(&plan),
-            Box::new(move || {
-                // Each checkpoint mapped only while its model is made.
-                let unidepth = TorchFile::open(&load.unidepth)
-                    .and_then(|t| GpuUniDepth::new(&t, Precision::Fast));
-                let unidepth = told.report(UNIDEPTH_FILE, unidepth)?;
-                let flash3d = TorchFile::open(&load.flash3d)
-                    .and_then(|t| GpuFlash3d::new(&t, Precision::Fast));
-                let flash3d = told.report(FLASH3D_FILE, flash3d)?;
-                let name = unidepth.name();
-                Ok((SplatPair { unidepth, flash3d }, name))
-            }),
-        ));
-        let failed = Arc::new(AtomicBool::new(false));
-        for (file, path) in [
-            (UNIDEPTH_FILE, &files.unidepth),
-            (FLASH3D_FILE, &files.flash3d),
-        ] {
-            unreadable.present(file, path);
-        }
-        stages::register(Stage::Scenes, Arc::clone(&nets) as Arc<dyn Resident>);
-        GpuSplats {
-            nets,
-            files,
-            failed,
-        }
-    }
-}
-
-/// Their working buffers let go once they have run; set up first where
-/// they are not. Only inside the scenes' turn. A failure (a checkpoint
-/// that cannot be read, too little memory) holds them off until the
-/// next start.
-impl SplatNets for GpuSplats {
-    fn splats(&self, picture: &Rgb, hash: &str) -> Result<Splats, String> {
-        let shot = splat::shot(picture, FOV_DEGREES);
-        let made = self.nets.run(|v| {
-            let gaussians = splat::gaussians(&v.unidepth, &v.flash3d, &shot)?;
-            Ok(from_gaussians(hash.to_owned(), &gaussians, &shot))
-        });
-        if made.is_err() {
-            self.failed.store(true, Ordering::Relaxed);
-        }
-        made
     }
 }

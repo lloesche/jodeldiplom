@@ -14,7 +14,7 @@ use jodel_gpu::vision::prep::Rgb;
 use jodel_gpu::vision::Depth;
 
 use super::derive::{derive, Derived};
-use super::splats::{self, Maker, Splats};
+use super::splats::{Maker, Splats};
 use super::{picture_hash, Face, Ready, Scene, SceneStore, Scenes, Story};
 
 /// What derives a scene's parts: the depth model on the GPU (or a
@@ -26,13 +26,6 @@ pub trait SceneNets {
     fn faces(&self, picture: &RgbImage) -> Vec<Face>;
 }
 
-/// What makes a scene's 3D Gaussians (UniDepth and Flash3D on the GPU, or
-/// a stand-in). Who holds one owes Gaussians for every picture: a caller
-/// without their models passes none ([`take_apart`]).
-pub trait SplatNets {
-    /// The Gaussians of `picture` (its file's `hash`).
-    fn splats(&self, picture: &Rgb, hash: &str) -> Result<Splats, String>;
-}
 /// How long deriving a scene's parts took, step by step.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Took {
@@ -40,14 +33,12 @@ pub struct Took {
     pub depth: Duration,
     /// Its faces, heads and the nearness smoothed.
     pub faces: Duration,
-    /// Its 3D Gaussians, on the GPU.
-    pub splats: Duration,
 }
 
 impl Took {
     /// All of it.
     pub fn total(&self) -> Duration {
-        self.depth + self.faces + self.splats
+        self.depth + self.faces
     }
 }
 
@@ -56,11 +47,10 @@ impl fmt::Display for Took {
         let ms = |d: Duration| d.as_secs_f64() * 1000.0;
         write!(
             f,
-            "{:.0} ms (depth {:.0}, faces {:.0}, Gaussians {:.0})",
+            "{:.0} ms (depth {:.0}, faces {:.0})",
             ms(self.total()),
             ms(self.depth),
-            ms(self.faces),
-            ms(self.splats)
+            ms(self.faces)
         )
     }
 }
@@ -130,8 +120,8 @@ pub fn gaussians_told(scenes: &Scenes) -> crate::core::GaussiansTold {
 }
 
 /// A scene's Gaussians just made and kept by a maker, as they are handed
-/// on scene by scene while a story's are made ([`take_apart`],
-/// [`super::camera::make_gaussians`]): for the queue's preview of them
+/// on scene by scene while a story's are made
+/// ([`super::camera::make_gaussians`]): for the queue's preview of them
 /// (`crate::gui::backdrop::preview`), drawn from what is in memory, no
 /// file read again.
 pub struct Splatted<'a> {
@@ -152,7 +142,7 @@ pub struct Splatted<'a> {
 pub type OnSplatted<'a> = dyn FnMut(Splatted<'_>) + 'a;
 
 /// How taking a story's scenes apart ended ([`take_apart`]), or making
-/// their SHARP Gaussians (each scene's time a [`std::time::Duration`]).
+/// their Gaussians (each scene's time a [`std::time::Duration`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum TakenApart<T = Took> {
     /// Every scene: how long deriving each took (none: kept already).
@@ -162,69 +152,29 @@ pub enum TakenApart<T = Took> {
 }
 
 /// `scenes` taken apart: each one's parts not kept in `store` derived by
-/// `nets` and kept, and its Gaussians not kept made by `splats` where
-/// there are (none: their models not there), while `still` says they are
-/// wanted (asked before each picture: what is kept stays, so a story given
-/// up goes on from there the next time); each scene's Gaussians handed to
-/// `made` once kept. Gaussians that cannot be made
-/// or kept (a damaged checkpoint, too little memory, a full disk) are said
-/// in the trace and not asked for again in this call: the scenes are made
-/// without them.
+/// `nets` and kept, while `still` says they are wanted (asked before each
+/// picture: what is kept stays, so a story given up goes on from there the
+/// next time). Their Gaussians are made apart, model by model
+/// ([`super::camera::make_gaussians`]).
 pub fn take_apart(
     scenes: &Scenes,
     store: &SceneStore,
     nets: &dyn SceneNets,
-    mut splats: Option<&dyn SplatNets>,
     still: &dyn Fn() -> bool,
-    made: &mut OnSplatted<'_>,
 ) -> Result<TakenApart, String> {
     let mut took = Vec::new();
-    let of = scenes.scenes.len();
-    for (index, scene) in scenes.scenes.iter().enumerate() {
+    for scene in &scenes.scenes {
         let (hash, picture) = picture_of(scene)?;
-        let parts = store.load(&scene.picture, &hash).is_some();
-        let owed = splats.is_some() && Maker::Flash3d.owed(&scene.picture, &hash);
-        if parts && !owed {
+        if store.load(&scene.picture, &hash).is_some() {
             took.push(None);
             continue;
         }
         if !still() {
             return Ok(TakenApart::GivenUp);
         }
-        let mut t = Took::default();
-        if !parts {
-            let (parts, took) = derive(&picture, hash.clone(), nets)?;
-            store.keep(&scene.picture, &parts)?;
-            commit_parts(scenes)?;
-            t = took;
-        }
-        if let Some(nets) = splats.filter(|_| owed) {
-            let started = std::time::Instant::now();
-            let (w, h) = picture.dimensions();
-            let rgb = Rgb::new(w as usize, h as usize, picture.into_raw());
-            let kept = nets.splats(&rgb, &hash).and_then(|s| {
-                splats::keep(&scene.picture, &s)?;
-                Ok(s)
-            });
-            match kept {
-                Ok(s) => {
-                    commit_gaussians(Maker::Flash3d, scenes);
-                    let picture = RgbImage::from_raw(w, h, rgb.data).expect("its own pixels");
-                    made(Splatted {
-                        maker: Maker::Flash3d,
-                        index,
-                        of,
-                        picture: &picture,
-                        splats: &s,
-                    });
-                }
-                Err(why) => {
-                    crate::trace::note(format_args!("scenes: no Gaussians kept: {why}"));
-                    splats = None;
-                }
-            }
-            t.splats = started.elapsed();
-        }
+        let (parts, t) = derive(&picture, hash, nets)?;
+        store.keep(&scene.picture, &parts)?;
+        commit_parts(scenes)?;
         took.push(Some(t));
     }
     Ok(TakenApart::All(took))
@@ -293,7 +243,7 @@ pub fn prepare(scenes: &Scenes, store: &SceneStore) -> Result<Arc<Story>, String
     let story = Maker::ALL
         .iter()
         .fold(Story::new(&hashes, ready), |story, &maker| {
-            story.with_clouds(super::clouds::Clouds::of_maker(maker, sources.clone()))
+            story.with_clouds(super::clouds::Clouds::of(maker, sources.clone()))
         });
     Ok(Arc::new(story))
 }
@@ -432,7 +382,7 @@ pub(crate) mod tests {
         }
         let nets = ByRed::default();
         assert_eq!(taken_apart(&scenes, &store), Ok(true));
-        let took = take_apart(&scenes, &store, &nets, None, &|| true, &mut |_| ()).unwrap();
+        let took = take_apart(&scenes, &store, &nets, &|| true).unwrap();
         assert_eq!(took, TakenApart::All(vec![None, None]));
         assert_eq!(nets.calls.load(Ordering::SeqCst), 0, "the model not asked");
         let story = prepare(&scenes, &store).unwrap();
@@ -460,17 +410,10 @@ pub(crate) mod tests {
         assert!(prepare(&scenes, &store).is_err());
         // No longer wanted: given up before the first picture, nothing
         // derived.
-        let given_up = take_apart(&scenes, &store, &nets, None, &|| false, &mut |_| ());
+        let given_up = take_apart(&scenes, &store, &nets, &|| false);
         assert_eq!(given_up, Ok(TakenApart::GivenUp));
         assert_eq!(nets.calls.load(Ordering::SeqCst), 0);
-        let took = all(take_apart(
-            &scenes,
-            &store,
-            &nets,
-            None,
-            &|| true,
-            &mut |_| (),
-        ));
+        let took = all(take_apart(&scenes, &store, &nets, &|| true));
         assert_eq!(nets.calls.load(Ordering::SeqCst), 2);
         assert!(took.iter().all(Option::is_some));
         assert_eq!(taken_apart(&scenes, &store), Ok(true));
@@ -493,14 +436,7 @@ pub(crate) mod tests {
         // Kept beside each picture: taken apart again, the models are not
         // asked again.
         assert!(paths.iter().all(|p| p.with_extension("parts").is_file()));
-        let again = all(take_apart(
-            &scenes,
-            &store,
-            &nets,
-            None,
-            &|| true,
-            &mut |_| (),
-        ));
+        let again = all(take_apart(&scenes, &store, &nets, &|| true));
         assert!(again.iter().all(Option::is_none));
         assert_eq!(nets.calls.load(Ordering::SeqCst), 2);
         let ready = prepare(&scenes, &store).unwrap();
@@ -511,161 +447,9 @@ pub(crate) mod tests {
         // A picture drawn again: that scene alone is taken apart again.
         picture(Some(100.0)).save(&paths[1]).unwrap();
         assert_eq!(taken_apart(&scenes, &store), Ok(false));
-        let took = all(take_apart(
-            &scenes,
-            &store,
-            &nets,
-            None,
-            &|| true,
-            &mut |_| (),
-        ));
+        let took = all(take_apart(&scenes, &store, &nets, &|| true));
         assert_eq!(nets.calls.load(Ordering::SeqCst), 3);
         assert!(took[0].is_none() && took[1].is_some());
         assert_ne!(prepare(&scenes, &store).unwrap().id, story.id);
-    }
-
-    /// A Gaussian a picture; the calls counted.
-    #[derive(Default)]
-    struct OneSplat {
-        calls: AtomicUsize,
-    }
-
-    impl SplatNets for OneSplat {
-        fn splats(&self, _picture: &Rgb, hash: &str) -> Result<Splats, String> {
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            Ok(Splats {
-                picture: hash.into(),
-                focal_x: 1.0,
-                focal_y: 1.5,
-                surface: 1,
-                grid: (4, 4),
-                means: vec![[0.0, 0.0, 2.0]],
-                opacity: vec![1.0],
-                scales: vec![[0.01; 3]],
-                rotations: vec![[1.0, 0.0, 0.0, 0.0]],
-                colours: vec![[200, 10, 20]],
-            })
-        }
-    }
-
-    /// Gaussians that cannot be made; the calls counted.
-    #[derive(Default)]
-    struct NoSplats {
-        calls: AtomicUsize,
-    }
-
-    impl SplatNets for NoSplats {
-        fn splats(&self, _: &Rgb, _: &str) -> Result<Splats, String> {
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            Err("out of memory".into())
-        }
-    }
-    /// Gaussians where there are nets for them: parts kept before are not
-    /// derived again, the Gaussians are made once a picture and kept beside
-    /// it; a picture drawn again gets both anew. Owed only while they are
-    /// not kept; the story made (its parts) whatever they are.
-    #[test]
-    fn gaussians_are_made_once_beside_each_picture_where_there_are_nets() {
-        let dir = jodel_testkit::TempDir::new("scenes-splats");
-        let song = dir.join("a song.wav");
-        durable::write_atomic(&song, b"a song").unwrap();
-        let store = SceneStore::new(crate::store::song::Songs::open(dir.join("songs")));
-        let paths = drawn(&store, &song);
-        let scenes = store.scenes_of(&song).unwrap();
-        let (nets, splat) = (ByRed::default(), OneSplat::default());
-        // Taken apart without them: made, Gaussians owed.
-        all(take_apart(
-            &scenes,
-            &store,
-            &nets,
-            None,
-            &|| true,
-            &mut |_| (),
-        ));
-        assert_eq!(taken_apart(&scenes, &store), Ok(true));
-        assert_eq!(owed(Maker::Flash3d, &scenes), Ok(true));
-        // Each scene's handed on as it is kept: whose, which of how many,
-        // of its picture.
-        let mut handed = Vec::new();
-        let mut made = |s: Splatted<'_>| {
-            handed.push((
-                s.maker,
-                s.index,
-                s.of,
-                s.picture.dimensions(),
-                s.splats.count(),
-            ));
-        };
-        let took = all(take_apart(
-            &scenes,
-            &store,
-            &nets,
-            Some(&splat),
-            &|| true,
-            &mut made,
-        ));
-        assert_eq!(
-            handed,
-            [0, 1].map(|k| (Maker::Flash3d, k, 2, (160, 90), 1)),
-            "each scene's Gaussians handed on once"
-        );
-        assert!(took.iter().all(Option::is_some));
-        assert_eq!(nets.calls.load(Ordering::SeqCst), 2, "the parts kept");
-        assert_eq!(splat.calls.load(Ordering::SeqCst), 2);
-        assert_eq!(owed(Maker::Flash3d, &scenes), Ok(false));
-        for path in &paths {
-            let hash = picture_hash(&std::fs::read(path).unwrap());
-            let kept = splats::splats_kept(path, &hash).expect("kept beside it");
-            assert_eq!((kept.count(), kept.colours[0]), (1, [200, 10, 20]));
-        }
-        // Again: nothing made.
-        let again = all(take_apart(
-            &scenes,
-            &store,
-            &nets,
-            Some(&splat),
-            &|| true,
-            &mut |_| (),
-        ));
-        assert!(again.iter().all(Option::is_none));
-        assert_eq!(splat.calls.load(Ordering::SeqCst), 2);
-        // A picture drawn again: its parts and its Gaussians anew.
-        picture(Some(100.0)).save(&paths[1]).unwrap();
-        let took = all(take_apart(
-            &scenes,
-            &store,
-            &nets,
-            Some(&splat),
-            &|| true,
-            &mut |_| (),
-        ));
-        assert!(took[0].is_none() && took[1].is_some());
-        assert_eq!(nets.calls.load(Ordering::SeqCst), 3);
-        assert_eq!(splat.calls.load(Ordering::SeqCst), 3);
-    }
-
-    /// Gaussians that cannot be made: the parts still kept and the story
-    /// made, the failure asked once in the call, no error.
-    #[test]
-    fn gaussians_that_cannot_be_made_hold_nothing_back() {
-        let dir = jodel_testkit::TempDir::new("scenes-no-splats");
-        let song = dir.join("a song.wav");
-        durable::write_atomic(&song, b"a song").unwrap();
-        let store = SceneStore::new(crate::store::song::Songs::open(dir.join("songs")));
-        drawn(&store, &song);
-        let scenes = store.scenes_of(&song).unwrap();
-        let (nets, splat) = (ByRed::default(), NoSplats::default());
-        let took = all(take_apart(
-            &scenes,
-            &store,
-            &nets,
-            Some(&splat),
-            &|| true,
-            &mut |_| (),
-        ));
-        assert!(took.iter().all(Option::is_some));
-        assert_eq!(splat.calls.load(Ordering::SeqCst), 1, "asked once");
-        assert_eq!(taken_apart(&scenes, &store), Ok(true));
-        assert_eq!(owed(Maker::Flash3d, &scenes), Ok(true));
     }
 }

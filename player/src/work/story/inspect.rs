@@ -4,9 +4,9 @@
 //! prompt as the image model was given it: [`crate::core::story::picture`]),
 //! its picture, its depth as the scenes' depth model left it in its parts
 //! (the nearness the backdrop's parallax goes by), and its Gaussians,
-//! each maker's as the backdrop reads them ([`Clouds`]) and Flash3D's as
-//! kept too (before its surface is made finer). Only read: a picture that
-//! cannot be decoded is said, never removed (as the drawing step would).
+//! each maker's as the backdrop reads them ([`Clouds`]). Only read: a
+//! picture that cannot be decoded is said, never removed (as the drawing
+//! step would).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,7 +14,7 @@ use std::sync::Arc;
 use image::RgbaImage;
 
 use crate::core::story::Plan;
-use crate::work::scenes::clouds::{Clouds, Form};
+use crate::work::scenes::clouds::Clouds;
 use crate::work::scenes::splats::Maker;
 use crate::work::scenes::{parts_kept, picture_hash, Ready, Scenes, Story};
 use crate::work::story::Kept;
@@ -53,8 +53,8 @@ pub struct Inspected {
     pub thumbs: Vec<Arc<RgbaImage>>,
     /// Each scene's nearness, grey (white near), at its shape's size.
     pub depths: Vec<Arc<RgbaImage>>,
-    /// The Gaussians: each maker's as drawn, Flash3D's as kept too.
-    clouds: Vec<((Maker, Form), Clouds)>,
+    /// The Gaussians, each maker's.
+    clouds: Vec<(Maker, Clouds)>,
 }
 
 impl std::fmt::Debug for Inspected {
@@ -67,11 +67,10 @@ impl std::fmt::Debug for Inspected {
 }
 
 impl Inspected {
-    /// The Gaussians `maker` made, in `form` (only Flash3D's are read as
-    /// kept too: the others' always as drawn).
-    pub fn clouds(&self, maker: Maker, form: Form) -> Option<&Clouds> {
+    /// The Gaussians `maker` made.
+    pub fn clouds(&self, maker: Maker) -> Option<&Clouds> {
         (self.clouds.iter())
-            .find(|(k, _)| *k == (maker, form.of(maker)))
+            .find(|(k, _)| *k == maker)
             .map(|(_, c)| c)
     }
 
@@ -118,13 +117,9 @@ pub fn inspect(folder: &Path) -> Result<Inspected, String> {
         sources.push((path.clone(), hash.clone()));
         hashes.push(hash);
     }
-    let mut clouds: Vec<_> = (Maker::ALL.iter())
-        .map(|&m| ((m, Form::Drawn), Clouds::of_maker(m, sources.clone())))
+    let clouds = (Maker::ALL.iter())
+        .map(|&m| (m, Clouds::of(m, sources.clone())))
         .collect();
-    clouds.push((
-        (Maker::Flash3d, Form::Kept),
-        Clouds::as_kept(Maker::Flash3d, sources),
-    ));
     Ok(Inspected {
         folder: folder.to_owned(),
         scenes: texts(&scenes, plan.as_ref(), &lines),

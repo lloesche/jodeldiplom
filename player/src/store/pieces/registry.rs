@@ -36,8 +36,6 @@ pub const PICTURES: PieceId = PieceId("pictures");
 pub const SCENE_SPANS: PieceId = PieceId("scene-spans");
 /// The pictures taken apart for the backdrop.
 pub const SCENE_LAYERS: PieceId = PieceId("scene-layers");
-/// The pictures as 3D Gaussians for the backdrop.
-pub const SCENE_SPLATS: PieceId = PieceId("scene-splats");
 /// The pictures as SHARP's 3D Gaussians.
 pub const SCENE_SHARP: PieceId = PieceId("scene-sharp");
 /// The pictures as InfiniSplat's 3D Gaussians.
@@ -105,11 +103,6 @@ fn layer_params() -> Vec<u8> {
     crate::work::scenes::VERSION.as_bytes().to_vec()
 }
 
-/// The models and the way pictures become Gaussians.
-fn splat_params() -> Vec<u8> {
-    crate::work::scenes::splats::VERSION.as_bytes().to_vec()
-}
-
 /// SHARP and the way pictures become its Gaussians.
 fn sharp_params() -> Vec<u8> {
     crate::work::scenes::camera::SHARP
@@ -133,7 +126,7 @@ fn speech_params() -> Vec<u8> {
 }
 
 /// Every piece, upstream first.
-pub static PIECES: [Piece; 16] = [
+pub static PIECES: [Piece; 15] = [
     Piece {
         id: STEMS,
         format: Format {
@@ -378,29 +371,6 @@ pub static PIECES: [Piece; 16] = [
         before: &[],
         committed: true,
         about: "each picture's depth and heads",
-    },
-    Piece {
-        id: SCENE_SPLATS,
-        format: Format::of(cache::SCENE_SPLATS),
-        maker: Maker {
-            name: "splats",
-            version: 1,
-            params: splat_params,
-        },
-        inputs: &[
-            input(Source::Piece(PICTURES), PICTURE_HASHES),
-            model("unidepth"),
-            model("flash3d"),
-        ],
-        outputs: Outputs::Set {
-            dir: "scenes",
-            ext: "splats",
-        },
-        kind: Kind::Derived(Cost::Gpu),
-        sides: &[],
-        before: &[],
-        committed: true,
-        about: "each picture as 3D Gaussians",
     },
     Piece {
         id: SCENE_SHARP,

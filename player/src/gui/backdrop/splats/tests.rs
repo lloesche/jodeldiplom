@@ -1,10 +1,7 @@
 //! The Gaussians' camera and their drawing: the camera framing the middle
 //! depth as the 2.5D camera frames the picture, its sway and its cover;
 //! on the GPU, a few Gaussians drawn as the reference's maths draws them,
-//! and the depth sort sorting. (A real scene's Gaussians, as Flash3D's
-//! authors' code made them, were held to draw back into their picture at
-//! over 30 dB PSNR, their renderer's 31.1: a check on their arrays, gone
-//! with them.)
+//! and the depth sort sorting.
 
 use std::sync::Arc;
 
@@ -14,6 +11,7 @@ use super::*;
 use crate::gui::backdrop::scenes::camera;
 use crate::work::scenes::cloud::{covariance, GpuSplat};
 use crate::work::scenes::clouds::Clouds;
+use crate::work::scenes::splats::Maker;
 
 /// A device on the GPU (none: skipped, or failed where `JODEL_REQUIRE_GPU=1`
 /// asks for one).
@@ -22,11 +20,10 @@ fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
 }
 
 /// A cloud like a real scene's: its middle 5 m ahead, its nearest 2.5 m,
-/// a 768 × 448 picture with a ring of 64 pixels, seen 55 degrees across.
+/// a 768 × 448 picture, seen 55 degrees across.
 fn scene_like(splats: Vec<GpuSplat>) -> Cloud {
     let fx = 0.5 / (27.5f32.to_radians()).tan();
     Cloud {
-        ring: [64.0 / 768.0, 64.0 / 448.0],
         focal: [fx, fx * 768.0 / 448.0],
         middle: 5.0,
         near: 2.5,
@@ -59,8 +56,8 @@ fn the_camera_frames_the_middle_depth_as_the_picture_s_camera_frames_the_picture
     let extent = [1.0, 0.964];
     let plan = planned(scene_like(Vec::new()), extent).expect("planned");
     assert!(
-        (1.0..1.08).contains(&plan.cover),
-        "the ring covers it, swung, zoomed in a little: {}",
+        plan.cover > 1.0 && plan.cover <= COVER_MOST,
+        "covered, swung, by zooming in: {}",
         plan.cover
     );
     let cloud = &plan.cloud;
@@ -147,9 +144,8 @@ fn the_swing_turns_and_tips_the_camera_about_the_middle_depth() {
 
 /// Every frame of a planned scene, its camera as drawn (moved in, swayed
 /// either way), sees only what the Gaussians cover; the zoom in for it is
-/// the same all through the scene; a scene whose Gaussians reach too
-/// little past the picture to cover it within [`COVER_MOST`] is drawn as
-/// its picture.
+/// the same all through the scene; a scene whose Gaussians cannot cover it
+/// within [`COVER_MOST`] is drawn as its picture.
 #[test]
 fn the_frame_never_sees_past_the_gaussians() {
     let extent = [1.0, 0.964];
@@ -188,17 +184,16 @@ fn the_frame_never_sees_past_the_gaussians() {
             && zoomed.iter().any(|&z| z != zoomed[0]),
         "{zoomed:?}"
     );
-    // No ring past the picture: the zoom in alone covers it while the
-    // sway turns little in front of it, not where a foreground is near.
-    let bare = |near| Cloud {
-        ring: [0.0; 2],
+    // The zoom in covers it while the sway turns little in front of it,
+    // not where a foreground is near.
+    let at = |near| Cloud {
         near,
         ..scene_like(Vec::new())
     };
-    let far = planned(bare(5.0), extent).expect("covered by zooming in");
+    let far = planned(at(5.0), extent).expect("covered by zooming in");
     assert!(far.cover > 1.0 && far.cover <= COVER_MOST, "{}", far.cover);
     assert!(
-        planned(bare(0.3), extent).is_none(),
+        planned(at(0.3), extent).is_none(),
         "no room past the picture"
     );
 }
@@ -535,10 +530,9 @@ fn the_depth_sort_sorts_stably() {
 }
 
 /// A cloud as large as SHARP's (some 1.2 M Gaussians) on a grid of its
-/// own (1536 × 800, not Flash3D's), no ring past the picture: drawn by the
-/// picture's camera at its grid, every pixel covered in its colour; then a
-/// 1440p window's frames through a scene planned with SHARP's limit
-/// ([`Maker::cover_most`]), moving and swaying, every pixel of
+/// own (1536 × 800): drawn by the picture's camera at its grid, every
+/// pixel covered in its colour; then a 1440p window's frames through a
+/// scene planned within [`COVER_MOST`], moving and swaying, every pixel of
 /// the texture covered too. The texture follows the cloud's own grid.
 #[test]
 fn a_sharp_sized_cloud_on_its_own_grid_draws_whole() {
@@ -562,7 +556,6 @@ fn a_sharp_sized_cloud_on_its_own_grid_draws_whole() {
         .collect();
     assert!(splats.len() > 1_200_000);
     let cloud = Arc::new(Cloud {
-        ring: [0.0; 2],
         focal: [fx, fy],
         middle: z,
         near: z,
@@ -586,14 +579,8 @@ fn a_sharp_sized_cloud_on_its_own_grid_draws_whole() {
         (w as f32, h as f32),
     );
     let extent = [fill[0], fill[1]];
-    let planned = plan_within(
-        &cloud,
-        (0, 1.0),
-        ([0.5; 2], extent),
-        Maker::Sharp.cover_most(),
-    )
-    .expect("covered within SHARP's limit");
-    assert!((1.0..=Maker::Sharp.cover_most()).contains(&planned.cover));
+    let planned = plan(&cloud, (0, 1.0), ([0.5; 2], extent)).expect("covered");
+    assert!((1.0..=COVER_MOST).contains(&planned.cover));
     for k in [0u32, 7, 13, 20] {
         let cam = camera_at(k, extent);
         let swing = [[1.0, 1.0], [-1.0, 1.0], [0.0, 0.0], [0.6, 0.36]][k as usize % 4];
@@ -640,7 +627,7 @@ fn the_next_scene_s_gaussians_are_asked_for_or_a_late_one_s() {
     };
     let hashes: Vec<String> = ["a", "b", "c"].map(String::from).into();
     let story = Story::new(&hashes, (0..3).map(scene).collect());
-    let story = Arc::new(story.with_clouds(Clouds::of_maker(Maker::ALL[0], Vec::new())));
+    let story = Arc::new(story.with_clouds(Clouds::of(Maker::ALL[0], Vec::new())));
     let showing = Showing::new(Arc::clone(&story), None);
     let felt = crate::gui::backdrop::music::Felt::default();
     for (at, wanted) in [
@@ -662,6 +649,7 @@ fn the_next_scene_s_gaussians_are_asked_for_or_a_late_one_s() {
         );
     }
 }
+
 /// The backdrop changed over in the middle of a scene: the
 /// scene planned again at once from the Gaussians asked for (read within
 /// [`LATE`](crate::gui::backdrop::scenes::LATE) as after a seek; the others
@@ -684,11 +672,11 @@ fn the_backdrop_changes_over_between_its_sources_at_once() {
     };
     let hashes: Vec<String> = ["a", "b"].map(String::from).into();
     let story = Story::new(&hashes, (0..2).map(scene).collect())
-        .with_clouds(Clouds::of(Vec::new()))
-        .with_clouds(Clouds::of_maker(Maker::Sharp, Vec::new()));
+        .with_clouds(Clouds::of(Maker::InfiniSplat, Vec::new()))
+        .with_clouds(Clouds::of(Maker::Sharp, Vec::new()));
     let story = Arc::new(story);
-    let (flash, sharp) = (
-        story.clouds(Maker::Flash3d).expect("Flash3D's"),
+    let (infini, sharp) = (
+        story.clouds(Maker::InfiniSplat).expect("InfiniSplat's"),
         story.clouds(Maker::Sharp).expect("SHARP's"),
     );
     let showing = Showing::new(Arc::clone(&story), None);
@@ -698,36 +686,38 @@ fn the_backdrop_changes_over_between_its_sources_at_once() {
             .expect("a scene");
         (f.splats.is_some(), f.source)
     };
-    let (flash3d, sharp_s) = (
-        Backdrop::Gaussians(Maker::Flash3d),
+    let (infinisplat, sharp_s) = (
+        Backdrop::Gaussians(Maker::InfiniSplat),
         Backdrop::Gaussians(Maker::Sharp),
     );
-    // Flash3D's, none read yet: its picture while they are looked for.
-    let (drawn, source) = at(flash3d, 0.0);
+    // InfiniSplat's, none read yet: its picture while they are looked for.
+    let (drawn, source) = at(infinisplat, 0.0);
     assert!(!drawn && source.fallback == Some(Fallback::Reading));
-    assert_eq!((flash.wanted(), sharp.wanted()), (Some(0), None));
-    flash.put(0, Some(Arc::new(scene_like(Vec::new()))));
-    let (drawn, source) = at(flash3d, 1.0);
+    assert_eq!((infini.wanted(), sharp.wanted()), (Some(0), None));
+    infini.put(0, Some(Arc::new(scene_like(Vec::new()))));
+    let (drawn, source) = at(infinisplat, 1.0);
     assert!(drawn && source.fallback.is_none());
-    assert_eq!(source.asked, flash3d);
+    assert_eq!(source.asked, infinisplat);
     assert!(
-        source.cover.is_some_and(|c| (1.0..1.08).contains(&c)),
+        source
+            .cover
+            .is_some_and(|c| (1.0..=COVER_MOST).contains(&c)),
         "{source:?}"
     );
-    // SHARP's asked for: planned again at once, Flash3D's let go.
+    // SHARP's asked for: planned again at once, InfiniSplat's let go.
     let (drawn, source) = at(sharp_s, 2.0);
     assert!(!drawn && source.fallback == Some(Fallback::Reading));
-    assert_eq!((flash.wanted(), sharp.wanted()), (None, Some(0)));
-    // SHARP's have no ring past the picture: zoomed in further to cover.
+    assert_eq!((infini.wanted(), sharp.wanted()), (None, Some(0)));
+    // SHARP's, on their own grid.
     sharp.put(0, Some(Arc::new(bare_cloud())));
     let (drawn, source) = at(sharp_s, 2.5);
     assert!(drawn && source.fallback.is_none());
     let cover = source.cover.expect("planned");
-    assert!(cover > 1.0 && cover <= Maker::Sharp.cover_most(), "{cover}");
+    assert!(cover > 1.0 && cover <= COVER_MOST, "{cover}");
     // The picture: nothing asked for.
     let (drawn, source) = at(Backdrop::Picture, 3.0);
     assert!(!drawn && source.fallback.is_none());
-    assert_eq!((flash.wanted(), sharp.wanted()), (None, None));
+    assert_eq!((infini.wanted(), sharp.wanted()), (None, None));
     // SHARP's again, read over again (let go meanwhile): looked for past
     // LATE, until the next scene's are read ahead of its cut, and drawn
     // once they come.
@@ -740,24 +730,24 @@ fn the_backdrop_changes_over_between_its_sources_at_once() {
     sharp.put(0, Some(Arc::new(bare_cloud())));
     let (drawn, source) = at(sharp_s, 9.0);
     assert!(drawn && source.fallback.is_none());
-    // Flash3D's again, read as none kept: said so at once, the look ended
+    // InfiniSplat's again, read as none kept: said so at once, the look ended
     // (the next scene's read ahead in time), and still said once let go.
-    let (_, source) = at(flash3d, 9.5);
+    let (_, source) = at(infinisplat, 9.5);
     assert_eq!(source.fallback, Some(Fallback::Reading));
-    flash.put(0, None);
-    let (drawn, source) = at(flash3d, 10.0);
+    infini.put(0, None);
+    let (drawn, source) = at(infinisplat, 10.0);
     assert!(!drawn && source.fallback == Some(Fallback::NoneMade));
-    assert_eq!(flash.wanted(), None, "nothing to look for");
-    let (_, source) = at(flash3d, 12.5);
+    assert_eq!(infini.wanted(), None, "nothing to look for");
+    let (_, source) = at(infinisplat, 12.5);
     assert_eq!(source.fallback, Some(Fallback::NoneMade));
-    assert_eq!(flash.wanted(), Some(1), "the next scene's read ahead");
+    assert_eq!(infini.wanted(), Some(1), "the next scene's read ahead");
     // The next scene cut to, none read within LATE: read too late, and
     // still said so once its read is let go.
-    let (_, source) = at(flash3d, 20.0);
+    let (_, source) = at(infinisplat, 20.0);
     assert_eq!(source.fallback, Some(Fallback::Reading));
-    let (drawn, source) = at(flash3d, 20.0 + late + 0.1);
+    let (drawn, source) = at(infinisplat, 20.0 + late + 0.1);
     assert!(!drawn && source.fallback == Some(Fallback::ReadLate));
-    let (_, source) = at(flash3d, 30.0);
+    let (_, source) = at(infinisplat, 30.0);
     assert_eq!(source.fallback, Some(Fallback::ReadLate));
     // A switch with none read until the read ahead: read too late.
     let (_, source) = at(sharp_s, 31.0);
@@ -765,10 +755,10 @@ fn the_backdrop_changes_over_between_its_sources_at_once() {
     let (_, source) = at(sharp_s, 32.5);
     assert_eq!(source.fallback, Some(Fallback::ReadLate));
 }
-/// SHARP's kind of cloud: no ring past the picture, on its own grid.
+
+/// SHARP's kind of cloud, on its own grid.
 fn bare_cloud() -> Cloud {
     Cloud {
-        ring: [0.0; 2],
         made_at: [1536, 1024],
         ..scene_like(Vec::new())
     }
@@ -824,7 +814,7 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
     };
     let hashes: Vec<String> = ["a", "b", "c", "d"].map(String::from).into();
     let story = Story::new(&hashes, (0..4).map(scene).collect());
-    let story = Arc::new(story.with_clouds(Clouds::of_maker(Maker::ALL[0], Vec::new())));
+    let story = Arc::new(story.with_clouds(Clouds::of(Maker::ALL[0], Vec::new())));
     let showing = Showing::new(Arc::clone(&story), None);
     let felt = music::Felt {
         tier: 1.0,

@@ -37,14 +37,17 @@
 
 use std::path::PathBuf;
 
-/// The files of the story's models that an earlier player got and this
-/// one no longer reads (Gemma 4 E4B's vision tower, which looked at the
-/// songs' covers): setup removes them from the store
+/// The model files that an earlier player got and this one no longer
+/// reads (Gemma 4 E4B's vision tower, which looked at the songs' covers;
+/// the scenes' models no longer used): setup removes them from the store
 /// ([`crate::setup`]'s `forget_retired`).
 pub const RETIRED: &[&str] = &[
     "story/mmproj-BF16.gguf",
     // The matte model of the scenes' cut-out, no longer made.
     "ben2-base.safetensors",
+    // An earlier maker of the scenes' Gaussians and its metric depth model.
+    "unidepth-v1-vitl14.bin",
+    "flash3d-re10k-v2.pth",
 ];
 
 /// The language model: Gemma 4 E4B-it by Google DeepMind (Apache-2.0),

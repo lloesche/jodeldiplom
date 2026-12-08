@@ -15,13 +15,12 @@
 //! push, the kick drum's thump and a cut's punch zoom the final picture as
 //! they always did.
 //!
-//! The window never sees past the Gaussians: those past the picture's
-//! edges (made from the ring of its edge pixels repeated) cover the frame
-//! at the sway's fullest. Whether they do is worked out once a scene
-//! ([`plan`]), over its whole Ken Burns: where they do not, the camera is
-//! zoomed in by the least that makes them, the same all through the
-//! scene; where that would be more than [`COVER_MOST`], the scene is drawn
-//! as its picture.
+//! The window never sees past the Gaussians, which stop at the picture's
+//! edges: they cover the frame at the sway's fullest. Whether they do is
+//! worked out once a scene ([`plan`]), over its whole Ken Burns: where
+//! they do not, the camera is zoomed in by the least that makes them, the
+//! same all through the scene; where that would be more than
+//! [`COVER_MOST`], the scene is drawn as its picture.
 //!
 //! [`shot`] works out a frame's camera ([`SplatCamera`]); [`gpu`] draws the
 //! Gaussians with it into a texture of their own, at up to twice the
@@ -37,7 +36,6 @@ use std::sync::Arc;
 
 use super::scenes::{camera, Camera, MARGIN, PARALLAX, SWAY_MOST_DEGREES};
 use crate::work::scenes::cloud::Cloud;
-use crate::work::scenes::splats::Maker;
 
 /// The sway at its fullest either way, radians.
 pub const SWAY: f32 = SWAY_MOST_DEGREES * std::f32::consts::PI / 180.0;
@@ -61,10 +59,10 @@ pub const NEAR_DOLLY: f32 = 0.1;
 /// How far inside the Gaussians' outer edge the frame stays at the least,
 /// a share of the picture: their last ones are half there.
 pub const COVER_ROOM: f32 = 0.02;
-/// The most a scene is zoomed in to keep the frame inside Flash3D's
-/// Gaussians; past it the scene is drawn as its picture (each maker's:
-/// [`Maker::cover_most`]).
-pub const COVER_MOST: f32 = Maker::Flash3d.cover_most();
+/// The most a scene is zoomed in to keep the frame inside its Gaussians;
+/// past it the scene is drawn as its picture. They stop at the picture's
+/// edge, so the sway needs some.
+pub const COVER_MOST: f32 = 1.5;
 /// The most the Gaussians' texture is enlarged over the resolution they
 /// were made at.
 pub const SHARPEST: f32 = 2.0;
@@ -190,7 +188,7 @@ pub fn covers(
     (zoom, dolly): (f32, f32),
     share: f32,
 ) -> bool {
-    let reach = [0, 1].map(|i| (0.5 + cloud.ring[i] - COVER_ROOM) / cloud.focal[i]);
+    let reach = [0, 1].map(|i| (0.5 - COVER_ROOM) / cloud.focal[i]);
     let tan =
         |i: usize, side: f32| (centre[i] + side * extent[i] / (2.0 * zoom) - 0.5) / cloud.focal[i];
     let most = SWAY + share * SWING;
@@ -269,24 +267,18 @@ pub fn plan(
     (index, speed): (usize, f32),
     (focus, extent): ([f32; 2], [f32; 2]),
 ) -> Option<Plan> {
-    plan_within(cloud, (index, speed), (focus, extent), COVER_MOST)
-}
-
-/// [`plan`], zoomed in by no more than `limit` (past it: drawn as the
-/// picture).
-pub fn plan_within(
-    cloud: &Arc<Cloud>,
-    (index, speed): (usize, f32),
-    (focus, extent): ([f32; 2], [f32; 2]),
-    limit: f32,
-) -> Option<Plan> {
     let planned = |share: f32| {
         let mut most = 1.0f32;
         for step in 0..=PLAN_STEPS {
             let e = step as f32 / PLAN_STEPS as f32;
             // Long after the cut, no beat: the Ken Burns alone.
             let cam = camera((index, e, 60.0), (0.0, 0.0, speed), (focus, extent));
-            most = most.max(cover(cloud, &framing(cloud, &cam), extent, (limit, share))?);
+            most = most.max(cover(
+                cloud,
+                &framing(cloud, &cam),
+                extent,
+                (COVER_MOST, share),
+            )?);
         }
         Some(Plan {
             cloud: Arc::clone(cloud),

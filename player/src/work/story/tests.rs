@@ -310,8 +310,7 @@ fn a_story_stays_for_its_song_and_goes_for_another() {
 }
 
 /// A story purged takes every maker's Gaussians with it (SHARP's and
-/// InfiniSplat's beside Flash3D's), their files and their manifests
-/// together.
+/// InfiniSplat's), their files and their manifests together.
 #[test]
 fn a_purge_takes_every_maker_s_gaussians() {
     use crate::store::pieces::commit::manifest_path;
@@ -332,6 +331,7 @@ fn a_purge_takes_every_maker_s_gaussians() {
         assert!(!gone.exists(), "{}", gone.display());
     }
 }
+
 /// Judging only reads: lyrics respelt are judged to be carried, another
 /// song's to be purged, and nothing is written or removed until it is
 /// applied; a plan kept before manifests left beside one goes once it is.

@@ -242,8 +242,6 @@ fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
             models::MODEL_FILE,
             models::ASR_FILE,
             crate::work::scenes::DEPTH_FILE,
-            crate::work::scenes::UNIDEPTH_FILE,
-            crate::work::scenes::FLASH3D_FILE,
             story::LANGUAGE_FILE,
             story::TRANSFORMER_DIR,
             story::STYLE_FILE,
@@ -295,10 +293,10 @@ fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
     assert_eq!(paths.len(), all.len());
     // The story's models under `story/`, each folder's files at the paths
     // its repository has them.
-    for need in &m[5..10] {
+    for need in &m[3..8] {
         assert!(need.file.starts_with("story/"), "{}", need.file);
     }
-    let Source::Folder(files) = &m[8].source else {
+    let Source::Folder(files) = &m[6].source else {
         panic!("the pipeline's folder")
     };
     assert!(files.iter().any(

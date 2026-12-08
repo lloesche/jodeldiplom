@@ -639,50 +639,41 @@ comparison on reference dumps.
 
 ## The scenes in 3D
 
-`GpuUniDepth` and `GpuFlash3d` turn a story scene's picture into two layers
-of 3D Gaussians (`vision::splat::gaussians`), for the player's backdrop
-(`jodeldiplom::work::scenes::splats`). Both read their authors' checkpoints
+`GpuSharp` (Apple's SHARP) and `GpuInfiniSplat` (InfiniSplat v1, its RGB
+checkpoint) each turn a story scene's picture into 3D Gaussians in its
+camera (`vision::CameraGaussians`), for the player's backdrop
+(`jodeldiplom::work::scenes::camera`). Both read their authors' checkpoints
 as published (PyTorch's zip files, through `jodel-tensors`' `TorchFile`),
 their multiplies and attention on the tensor cores with `Precision::Fast`
-as the depth's:
+as the depth's, and both carry Apple's Depth Pro (`src/vision/depth_pro/`:
+two ViT-L/16 over a sliding pyramid of the picture, then its decoder and
+head):
 
-- UniDepth v1 ViT-L/14 (`lpiccinelli/unidepth-v1-vitl14`, CC BY-NC 4.0:
-  non-commercial use only; the user downloads it from its origin, it is never
-  bundled), the depth path alone: DINOv2-L, the camera's rays as spherical
-  harmonics to degree 8 for the decoder's prompts, its three upsampling
-  stages (ConvNeXt blocks and attention across heads at 1/8 and 1/4), the
-  depth at its exponential's input clamped to ±10.
-- Flash3D (`model_re10k_v2.pth` of `einsafutdinov/flash3d`, MIT): a ResNet-50
-  with its batch norms folded into the convolutions, a depth decoder and two
-  Gaussian decoders (reflection padding, ELU), each Gaussian's centre along
-  its pixel's ray at the decoded depth, then offset.
+- SHARP: the picture at 1536 × 1536, Depth Pro's two disparities a pixel
+  fused with the picture into a second decoder, whose heads change an
+  initial Gaussian on each 2 × 2 of pixels: about 1.2 million of them in
+  two layers.
+- InfiniSplat: the picture at 1536 × 1152, Depth Pro's metric depth of it,
+  points picked on that surface, and at each a Gaussian's changes from
+  DINOv3 and a small encoder of the picture sampled there: about 1.5
+  million, the floaters dropped after.
 
-The picture goes in resized to 768 × 448 with its edge pixels repeated 64
-wide around it (896 × 576), seen as a shot 55° wide. Its kernels add to the
-depth's: depthwise convolution, max pooling, and the convolution's
-reflection padding and ELU (its exponential's input held).
-
-On an RTX 5080, planned, run and let go (`examples/vision_profile.rs`),
-UniDepth takes 104 ms (0.67 GB of weights, 0.40 GB while it runs) and
-Flash3D 95 ms (0.10 GB, 0.51 GB); 123 and 112 ms before their weights
-went to f16 and the multiply's reads and writes were reworked
-(2026-12-08). With `Precision::Fast` on tensor cores the vision networks'
-matrices are kept in f16 (`Packer::halving`), the values their tiles took
-from f32 anyway: the outputs are the same to the bit, in half the memory.
-SHARP takes 889 ms a picture of 1500 × 1002 (1226 before; 1.31 GB of
+With `Precision::Fast` on tensor cores the vision networks' matrices are
+kept in f16 (`Packer::halving`), the values their tiles took from f32
+anyway: the outputs are the same to the bit, in half the memory. On an RTX
+5080, planned, run and let go (`examples/vision_profile.rs`), SHARP takes
+889 ms a picture of 1500 × 1002 (1226 before its weights went to f16 and
+the multiply's reads and writes were reworked, 2026-12-08; 1.31 GB of
 weights, 2.62 in f32), InfiniSplat 2.21 s (2.79 s; 1.92 GB, 3.82 in f32).
 Against the authors' code on one picture (a check on their arrays dumped
-stage by stage, dropped since, as were SHARP's and InfiniSplat's), every
-stage correlated to 0.99999 or better; the depth was
-at most 0.024 % off, the Gaussians' centres 0.9 %. `make test` reads each
-network's checkpoint from the player's data folder and runs it whole on the
-GPU on the generated scene (`vision::check::scene`), on both precisions:
-`tests/sharp.rs` and `tests/infinisplat.rs` make it into Gaussians held to
-be the picture seen in 3D (finite, in front of the camera, nearly all
-inside the picture, its colours, its depths in the scene's order:
-`vision::check::Seen`) and work out the networks' footprints from their
-shapes; `tests/flash3d.rs` holds UniDepth's depth of it to the scene's
-order and Flash3D's Gaussians of it as the player makes them.
+stage by stage, dropped since), every stage correlated to 0.99999 or
+better. `make test` reads each network's checkpoint from the player's data
+folder and runs it whole on the GPU on the generated scene
+(`vision::check::scene`), on both precisions: `tests/sharp.rs` and
+`tests/infinisplat.rs` make it into Gaussians held to be the picture seen
+in 3D (finite, in front of the camera, nearly all inside the picture, its
+colours, its depths in the scene's order: `vision::check::Seen`) and work
+out the networks' footprints from their shapes.
 
 ## The language model
 

@@ -39,7 +39,7 @@ pub fn size_of((w, h): (u32, u32)) -> (u32, u32) {
 /// them. What it sent over is let go after.
 pub fn draw(gpu: &mut Offscreen, made: &Splatted<'_>) -> Result<image::RgbaImage, String> {
     let window = size_of(made.picture.dimensions());
-    let drawn = clouds::drawn_of(made.maker, made.splats, made.picture);
+    let drawn = clouds::drawn_of(made.maker, made.splats);
     let cloud = Arc::new(cloud::cloud(&drawn).ok_or("no Gaussians in front of the camera")?);
     let ready = Ready::flat((0.0, 0.0), made.picture);
     let story = Arc::new(Story::new(

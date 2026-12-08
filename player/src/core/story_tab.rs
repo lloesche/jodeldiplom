@@ -147,8 +147,6 @@ pub struct StoryTab {
     pub scene: usize,
     /// What shows of it.
     pub view: View,
-    /// Flash3D's Gaussians as kept (not as the backdrop draws them).
-    pub raw: bool,
     /// Where the Gaussians leave a hole, shown in magenta.
     pub holes: bool,
     /// The viewer's camera.
@@ -183,8 +181,6 @@ pub enum StoryAction {
     Sway(i8),
     /// The holes shown or not.
     Holes,
-    /// Flash3D's Gaussians as kept or as drawn.
-    Raw,
     /// The song `by` songs with a story on (back while negative).
     Song(i32),
     /// What the viewer measured.
@@ -320,7 +316,6 @@ pub fn act(state: &mut State, what: StoryAction) {
             };
         }
         StoryAction::Holes => tab.holes = !tab.holes,
-        StoryAction::Raw => tab.raw = !tab.raw,
         StoryAction::Song(by) => step_song(state, by),
         StoryAction::Readout(r) => tab.readout = r,
     }
@@ -339,7 +334,6 @@ pub(crate) fn apply(state: &mut State, op: Op) -> bool {
         Op::StoryReset => act(state, StoryAction::Reset),
         Op::StorySway(side) => act(state, StoryAction::Sway(side)),
         Op::StoryHoles => act(state, StoryAction::Holes),
-        Op::StoryRaw => act(state, StoryAction::Raw),
         _ => return false,
     }
     true
