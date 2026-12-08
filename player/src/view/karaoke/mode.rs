@@ -387,6 +387,30 @@ const EARLY: f64 = 2.0;
 /// line just sung, from a second after it ends.
 const PAUSE: f64 = 4.0;
 
+/// The title and the artist (empty: not known) of the song at `index` in
+/// the queue: from the file's details (read for the queue) first, so they
+/// are the same while the song waits as once it plays; the opened track's
+/// tags where they are missing; its file's name without a title.
+pub fn title_and_artist(state: &State, index: usize) -> (String, String) {
+    let path = &state.queue.paths[index];
+    let info = state
+        .playing
+        .track
+        .as_ref()
+        .filter(|tr| tr.index == index)
+        .map(|tr| tr.info.clone());
+    let details = state.details.get(path);
+    let title = details
+        .and_then(|d| d.title.clone())
+        .or_else(|| info.as_ref().map(|i| text::track_title(i)))
+        .unwrap_or_else(|| crate::core::shown_title(state, path));
+    let artist = details
+        .and_then(|d| d.artist.clone())
+        .or_else(|| info.as_ref().and_then(|i| i.tags.artist.clone()))
+        .unwrap_or_default();
+    (title, artist)
+}
+
 /// The lines the mode shows at `t` seconds into the song. With timed
 /// lyrics: the line before, the line sung (filling word by word), the two
 /// after; as the song starts, its title and artist alone, fading out
@@ -402,25 +426,7 @@ pub fn lines_now(state: &State, t: f64) -> Vec<LyricLine> {
     if let Some(r) = result_now(state) {
         return plain_lines(&r.shown.result, &r.next_words());
     }
-    let path = &state.queue.paths[index];
-    let info = state
-        .playing
-        .track
-        .as_ref()
-        .filter(|tr| tr.index == index)
-        .map(|tr| tr.info.clone());
-    // From the file's details (read for the queue) first, so they are the
-    // same while the song waits as once it plays; the opened track's tags
-    // where they are missing.
-    let details = state.details.get(path);
-    let title = details
-        .and_then(|d| d.title.clone())
-        .or_else(|| info.as_ref().map(|i| text::track_title(i)))
-        .unwrap_or_else(|| crate::core::shown_title(state, path));
-    let artist = details
-        .and_then(|d| d.artist.clone())
-        .or_else(|| info.as_ref().and_then(|i| i.tags.artist.clone()))
-        .unwrap_or_default();
+    let (title, artist) = title_and_artist(state, index);
     let heading = |note: &str| {
         let mut lines = vec![line(title.clone(), 0.0, LineKind::Current)];
         if !artist.is_empty() {

@@ -1,6 +1,6 @@
-//! A story scene drawn from its Gaussians ([`crate::work::scenes::cloud`])
-//! instead of as a flat picture: a real camera in the scene, the picture's
-//! own at the start, moved as the 2.5D picture's camera moves
+//! A story scene drawn from its Gaussians ([`crate::work::scenes::cloud`]):
+//! a real camera in the scene, the picture's own at the start, moved as
+//! the Ken Burns' camera on the picture moves
 //! ([`super::scenes::camera`]), swaying slowly sideways on the song's
 //! clock ([`super::scenes::sway`]) and swung to the music in a shallow U
 //! as a hand swings it ([`super::swing`]: [`SWING`] across, sinking
@@ -20,7 +20,8 @@
 //! worked out once a scene ([`plan`]), over its whole Ken Burns: where
 //! they do not, the camera is zoomed in by the least that makes them, the
 //! same all through the scene; where that would be more than
-//! [`COVER_MOST`], the scene is drawn as its picture.
+//! [`COVER_MOST`], the scene cannot be drawn (the loading screen shows
+//! through it, [`super::loading`]).
 //!
 //! [`shot`] works out a frame's camera ([`SplatCamera`]); [`gpu`] draws the
 //! Gaussians with it into a texture of their own, at up to twice the
@@ -34,7 +35,7 @@ pub mod sort;
 
 use std::sync::Arc;
 
-use super::scenes::{camera, Camera, MARGIN, PARALLAX, SWAY_MOST_DEGREES};
+use super::scenes::{camera, Camera, MARGIN, SWAY_MOST_DEGREES};
 use crate::work::scenes::cloud::Cloud;
 
 /// The sway at its fullest either way, radians.
@@ -60,9 +61,9 @@ pub const NEAR_DOLLY: f32 = 0.1;
 /// a share of the picture: their last ones are half there.
 pub const COVER_ROOM: f32 = 0.02;
 /// The most a scene is zoomed in to keep the frame inside its Gaussians;
-/// past it the scene is drawn as its picture. They stop at the picture's
-/// edge, so the sway needs some.
-pub const COVER_MOST: f32 = 1.5;
+/// past it the scene cannot be drawn. They stop at the picture's edge, so
+/// the sway needs some: never this much but for Gaussians made wrong.
+pub const COVER_MOST: f32 = 4.0;
 /// The most the Gaussians' texture is enlarged over the resolution they
 /// were made at.
 pub const SHARPEST: f32 = 2.0;
@@ -117,10 +118,10 @@ pub struct Shot {
     pub enlarge: f32,
 }
 
-/// The sway's turn at `at` seconds into the song, radians: the 2.5D
-/// picture's sway ([`super::scenes::sway`]) as the camera's yaw.
+/// The sway's turn at `at` seconds into the song, radians: its share
+/// ([`super::scenes::sway`]) of the fullest, [`SWAY`].
 pub fn sway_yaw(at: f64) -> f32 {
-    super::scenes::sway(at)[0] / PARALLAX * SWAY
+    super::scenes::sway(at) * SWAY
 }
 
 /// The scene to camera turn of a camera moved `dolly` in towards the
@@ -150,7 +151,8 @@ pub fn turn(at: f64, swing: [f32; 2], share: f32) -> (f32, f32) {
     )
 }
 
-/// How the Gaussians' camera frames what the 2.5D camera at `cam` does:
+/// How the Gaussians' camera frames what the Ken Burns' camera at `cam`
+/// does on the picture:
 /// its zoom, how far it moves in, and the middle of its frame (shares of
 /// the picture as the move enlarges it about its middle).
 #[derive(Clone, Copy, Debug)]
@@ -160,10 +162,10 @@ struct Framing {
     centre: [f32; 2],
 }
 
-/// The Gaussians' framing of `cloud` for the 2.5D camera `cam`: the move
-/// in makes the middle depth as much larger as the zoom leaves out, and the
-/// frame's middle moves out with it, so the middle depth is framed as the
-/// 2.5D camera frames the picture.
+/// The Gaussians' framing of `cloud` for the Ken Burns' camera `cam`: the
+/// move in makes the middle depth as much larger as the zoom leaves out,
+/// and the frame's middle moves out with it, so the middle depth is framed
+/// as that camera frames the picture.
 fn framing(cloud: &Cloud, cam: &Camera) -> Framing {
     let push = (cam.base - MARGIN).max(0.0);
     let wanted = cam.base / (MARGIN + (1.0 - DOLLY) * push);
@@ -260,7 +262,7 @@ fn cover(
 /// its subject at `focus`, the window seeing `extent` of the picture at
 /// zoom 1: the most zoom in its frames need for the Gaussians to cover
 /// them, all through its Ken Burns; none where any needs more than
-/// [`COVER_MOST`] (drawn as the picture). The beat is left out: it only
+/// [`COVER_MOST`] (it cannot be drawn). The beat is left out: it only
 /// zooms in further, which only covers more.
 pub fn plan(
     cloud: &Arc<Cloud>,
@@ -305,7 +307,7 @@ pub fn texture_size(extent: [f32; 2], window: (u32, u32), made_at: [u32; 2]) -> 
 }
 
 /// The frame of `plan` at `at` seconds into the song, the swing where it
-/// is in its U (`swing`: across, up), the 2.5D camera at `cam`, the window
+/// is in its U (`swing`: across, up), the Ken Burns' camera at `cam`, the window
 /// of `window` pixels seeing `extent` of the picture at zoom 1.
 pub fn shot(
     plan: &Plan,

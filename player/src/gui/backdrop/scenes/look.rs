@@ -1,9 +1,8 @@
 //! The story scenes' shader's maths, each here twice, for the processor and
 //! in WGSL ([`wgsl`]), held to each other in `crate::gui::shader_check`:
 //! where a point of the window reads the picture ([`view`]) and whether
-//! that is on it ([`within`]), how far its
-//! depth moves it against the sway's slide ([`shift`]) and the far
-//! corners' faint shade ([`vignette`]); then how the picture
+//! that is on it ([`within`]), and the far corners' faint shade
+//! ([`vignette`]); then how the picture
 //! is shown ([`finish`]): as it is, graded by the theme ([`grade`], in
 //! sRGB's encoding: [`encode`], [`decode`]), the light added over it
 //! rolling off softly towards white ([`shine`]), dithered. The scene fills
@@ -34,14 +33,6 @@ pub fn view(p: [f32; 2], extent: [f32; 2], centre: [f32; 2], zoom: f32) -> [f32;
 /// it; the game's never does, [`super::EDGE_ROOM`]).
 pub fn within(uv: [f32; 2]) -> f32 {
     f32::from(u8::from(uv.iter().all(|v| (0.0..=1.0).contains(v))))
-}
-
-/// Where the picture's point `uv` is read at nearness `near` (0 to 1):
-/// moved against the sway's slide `cam` (the picture's units) the nearer
-/// it is, the far the other way; never further than the slide.
-pub fn shift(uv: [f32; 2], near: f32, cam: [f32; 2]) -> [f32; 2] {
-    let k = (near.clamp(0.0, 1.0) - 0.5) * 2.0;
-    [0, 1].map(|i| uv[i] - cam[i] * k)
 }
 
 /// How much of the light shows at the window's point (`x`, `y`, shares):
@@ -144,10 +135,6 @@ fn finish(col: vec3<f32>, tint: vec4<f32>, curve: vec4<f32>, pos: vec2<f32>) -> 
 ";
 
 const WGSL: &str = r"
-fn shift(uv: vec2<f32>, near: f32, cam: vec2<f32>) -> vec2<f32> {
-    return uv - cam * ((clamp(near, 0.0, 1.0) - 0.5) * 2.0);
-}
-
 fn vignette(x: f32, y: f32) -> f32 {
     let d = length(vec2<f32>(x - 0.5, y - 0.5)) * 2.0;
     return 1.0 - VIGNETTE * smoothstep(VIGNETTE_FROM.x, VIGNETTE_FROM.y, d);
@@ -210,20 +197,6 @@ mod tests {
     use super::*;
 
     const NONE: ([f32; 4], [f32; 4]) = ([1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 0.0, 0.0]);
-
-    #[test]
-    fn near_layers_move_with_the_camera_and_far_ones_against_it() {
-        let cam = [0.01, 0.0];
-        let near = shift([0.3, 0.3], 1.0, cam);
-        let far = shift([0.3, 0.3], 0.0, cam);
-        assert!(near[0] < 0.3 && far[0] > 0.3);
-        assert_eq!(shift([0.3, 0.3], 0.5, cam), [0.3, 0.3]);
-        // Never further than the slide, whatever the nearness read.
-        for n in [-3.0, 0.0, 0.3, 1.0, 7.0] {
-            let s = shift([0.3, 0.3], n, cam);
-            assert!((s[0] - 0.3).abs() <= 0.01 + 1e-7, "{n}: {s:?}");
-        }
-    }
 
     #[test]
     fn a_picture_fills_wide_and_tall_windows() {

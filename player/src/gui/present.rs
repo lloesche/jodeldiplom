@@ -115,25 +115,36 @@ impl Painter {
         queue: wgpu::Queue,
         format: wgpu::TextureFormat,
     ) -> Painter {
+        let mut step = std::time::Instant::now();
+        let mut made = |what: &str| {
+            crate::trace::took(format_args!("painter: {what} made"), step, true);
+            step = std::time::Instant::now();
+        };
         let (ground, ground_layout) = ground_pipeline(&device, format);
         // The felt's and the clay's swatches, sent once for the stage and
         // its light.
         let swatches = crate::gui::widgets::plate::gpu::Swatches::new(&device, &queue);
+        made("the ground");
         let stage = crate::gui::stage::gpu::StagePass::new(
             &device,
             &swatches,
             format,
             crate::gui::stage::gpu::Blend::Over,
         );
+        made("the stage");
         let particles = super::particles::ParticlePass::new(
             &device,
             format,
             crate::gui::stage::gpu::Blend::Over,
         );
+        made("the bursts");
         let light = super::bloom::Light::new(&device, &swatches, format);
+        made("the light");
         // The backdrop made in linear light where the frame takes it so.
         let backdrop = super::backdrop::gpu::BackdropPass::new(&device, &queue, format.is_srgb());
+        made("the backdrop");
         let looks = super::backdrop::song_look::LookPass::new(&device, format.is_srgb());
+        made("the looks");
         let soft = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("jodeldiplom ground"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -272,6 +283,12 @@ impl Painter {
     /// The device's queue it draws with.
     pub(super) fn queue(&self) -> &wgpu::Queue {
         &self.queue
+    }
+
+    /// The story's scene the backdrop's last frame asked for, and whether
+    /// it was drawn from its Gaussians ([`super::backdrop::gpu::SceneDrawn`]).
+    pub(super) fn scene_drawn(&self) -> Option<super::backdrop::gpu::SceneDrawn> {
+        self.backdrop.scene_drawn()
     }
 
     /// What the ground reads, made where the backdrop's texture or the

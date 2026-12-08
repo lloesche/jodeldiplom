@@ -505,7 +505,8 @@ impl Paint {
         } else {
             place.size
         };
-        let backdrop = self.backdrop.frame((app, song), heard, size, backdrop_dt);
+        let drawn = stage.scene_drawn();
+        let backdrop = (self.backdrop).frame((app, song, drawn), heard, size, backdrop_dt);
         if tab {
             let small = self.backdrop.picture(app.art());
             if let Some(r) = self.readout.step((backdrop.as_ref(), &small), drawing) {

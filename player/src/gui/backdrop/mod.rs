@@ -8,7 +8,11 @@
 //! thumped by the kick drum, harder as the singer climbs the tiers, a cut
 //! landing with a punch, a phrase landing flaring it, a
 //! section begun and the singer's glow lifting its light ([`music`],
-//! [`pulse`]). The theme's own shader draws over either, in the mode and
+//! [`pulse`]). Each scene is drawn from its Gaussians only; until they are
+//! drawn (the song started or sought, the story or its Gaussians not made
+//! yet) the loading screen shows the song's cover, calm and still, and
+//! fades into the scene once it is ([`loading`]); the song never waits
+//! for it. The theme's own shader draws over either, in the mode and
 //! not on the Shader tab ([`theme_shader`]: Classic's spotlights,
 //! [`spotlights`]), and a look after it over the story, never over the
 //! blurred cover ([`song_look`], [`Shows::looked_over`]): the theme's,
@@ -26,10 +30,11 @@
 //! ([`Shows::of`]): always a picture for the look to act on.
 //!
 //! [`Visualiser`] is the processor's side, frame by frame: the ground (the
-//! blurred cover without the game; with it the plain dark gradient the
-//! scenes cover once the song's story is there; the Shader tab's sharp
-//! picture; the cover of the song waited for, framed), the fade out of
-//! that cover, the story as shown (cut on the song's analysis), the music
+//! blurred cover without the game; with it the cover calm, the loading
+//! screen's, laid over the scenes until they are drawn (the plain dark
+//! gradient without a cover); the Shader tab's sharp picture; the cover of
+//! the song waited for, framed), the fade out of that cover, the loading
+//! screen, the story as shown (cut on the song's analysis), the music
 //! felt, the scene's numbers for the shader and the look's
 //! ([`BackdropFrame`]). [`gpu`] draws it at its share of the window's
 //! size. The stage's widget ([`super::stage_view`]) draws it as Karaoke
@@ -38,6 +43,7 @@
 pub mod gpu;
 pub mod ground;
 pub mod leaves;
+pub mod loading;
 pub mod look;
 pub mod moon;
 pub mod music;
@@ -65,7 +71,8 @@ use crate::work::art::Art;
 use crate::work::picture::Swatch;
 
 /// What the backdrop shows: the song's cover blurred alone, filling the
-/// window (none: the gradient); the song's story's scenes (none yet: the
+/// window (none: the gradient); the song's story's scenes over its cover
+/// calm, the loading screen's (none yet: the cover alone; no cover: the
 /// plain dark gradient); on the Shader tab, the song's cover sharp and
 /// still (none: the built-in picture); or, while the mode waits to start
 /// a song, that song's cover whole and sharp, framed over itself blurred
@@ -74,8 +81,9 @@ use crate::work::picture::Swatch;
 pub enum Shows {
     /// The blurred cover.
     Blur(Option<Art>),
-    /// The story, as shown.
-    Story(Option<Arc<scenes::Showing>>),
+    /// The story, as shown, and the song's cover, the loading screen's
+    /// ([`loading`]; none: the gradient).
+    Story(Option<Arc<scenes::Showing>>, Option<Art>),
     /// The cover sharp and still.
     Still(Option<Art>),
     /// The cover of the song the mode waits to start, framed
@@ -101,7 +109,7 @@ impl Shows {
     /// dark ground. In the mode, while it waits to start a song (the game
     /// on or off: [`crate::core::karaoke::awaited`]), that song's cover
     /// framed, never the song before's story or cover; else the
-    /// story where it shows it (the plain ground till it comes), else the
+    /// story where it shows it (its cover calm till it comes), else the
     /// blurred cover. A song paused mid-song keeps its story.
     pub fn of(
         state: &crate::core::State,
@@ -110,11 +118,14 @@ impl Shows {
         (art, awaited): (Option<&Art>, Option<&Art>),
     ) -> Shows {
         if crate::core::shader_tab::shows(state) {
-            story.map_or_else(|| Shows::Still(art.cloned()), |s| Shows::Story(Some(s)))
+            story.map_or_else(
+                || Shows::Still(art.cloned()),
+                |s| Shows::Story(Some(s), art.cloned()),
+            )
         } else if crate::core::karaoke::awaited(state).is_some() {
             Shows::Waiting(awaited.cloned())
         } else if scenes {
-            Shows::Story(story)
+            Shows::Story(story, art.cloned())
         } else {
             Shows::Blur(art.cloned())
         }
@@ -132,7 +143,8 @@ impl Shows {
     fn source(&self) -> Source {
         match self {
             Shows::Blur(Some(art)) => Source::Blurred(art.id),
-            Shows::Blur(None) | Shows::Story(_) | Shows::Waiting(None) => Source::Gradient,
+            Shows::Blur(None) | Shows::Story(_, None) | Shows::Waiting(None) => Source::Gradient,
+            Shows::Story(_, Some(art)) => Source::Calm(art.id),
             Shows::Still(Some(art)) => Source::Cover(art.id),
             Shows::Waiting(Some(art)) => Source::Framed(art.id),
             Shows::Still(None) => Source::BuiltIn,
@@ -143,7 +155,8 @@ impl Shows {
     fn ground(&self, window: (u32, u32)) -> RgbImage {
         match self {
             Shows::Blur(art) => ground::small(art.as_ref(), window),
-            Shows::Story(_) | Shows::Waiting(None) => ground::small(None, window),
+            Shows::Story(_, None) | Shows::Waiting(None) => ground::small(None, window),
+            Shows::Story(_, Some(art)) => ground::calm(art, window),
             Shows::Still(art) => ground::still(art.as_ref(), window),
             Shows::Waiting(Some(art)) => ground::framed(art, window),
         }
@@ -175,6 +188,9 @@ pub(crate) enum Source {
     Blurred(u64),
     /// The cover of this id, sharp.
     Cover(u64),
+    /// The cover of this id, sharp and a little shaded: the loading
+    /// screen's ([`ground::calm`]).
+    Calm(u64),
     /// The cover of this id, framed whole over itself blurred, at the
     /// window's size ([`ground::framed`]).
     Framed(u64),
@@ -215,6 +231,10 @@ pub struct Cue {
     pub signals: jodel_looks::Signals,
     /// What the story's scenes are drawn from (chosen in Karaoke mode).
     pub backdrop: crate::core::karaoke::Backdrop,
+    /// The story's scene the GPU drew last, and whether from its Gaussians
+    /// (none: none, or not yet): whether the loading screen may go
+    /// ([`loading`]).
+    pub drawn: Option<gpu::SceneDrawn>,
 }
 
 /// How long the backdrop takes from the cover of the song waited for to
@@ -241,6 +261,11 @@ pub struct BackdropFrame {
     pub signals: jodel_looks::Signals,
     /// How bright it is drawn: 1 as it is, 0 black ([`FADE`]).
     pub bright: f32,
+    /// How much of the ground is laid over the scene: the loading screen
+    /// (1 the ground alone, 0 the scene alone; [`loading`]).
+    pub cover: f32,
+    /// The loading screen, while the story shows (none: it does not).
+    pub loading: Option<loading::Shown>,
 }
 
 impl BackdropFrame {
@@ -290,11 +315,19 @@ pub struct Visualiser {
     fade: Option<(Ground, f32)>,
     /// The Story tab's viewer.
     viewer: viewer::Viewer,
+    /// The loading screen while the story shows; the story it is of (none:
+    /// the story does not show; its id, none while it is not made: a new
+    /// one shows it again from its start); the scene the last frame asked
+    /// for (its story's id, its place in it).
+    loading: loading::Loading,
+    loading_of: Option<Option<u64>>,
+    asked: Option<(u64, usize)>,
 }
 
 impl Visualiser {
     /// Whether its frames change by themselves (music or not): what the
-    /// music lit still settling under a story's scenes, the look's
+    /// music lit still settling under a story's scenes, the loading screen
+    /// showing or fading out, the look's
     /// strength being found or eased to, the look moving with the made-up
     /// song (the Shader tab with nothing queued), or the fade from a cover
     /// under way. While paused, the frames go on until it is still.
@@ -303,6 +336,7 @@ impl Visualiser {
             || self.looks.made_up()
             || self.fade.is_some()
             || self.showing.is_some() && !self.feel.settled()
+            || self.loading_of.is_some() && self.loading.moving()
     }
 
     /// What is under the look made small, as its strength is found over it
@@ -313,12 +347,14 @@ impl Visualiser {
     }
 
     /// The frame for `app` at `heard` seconds into the `song` heard (none:
-    /// not analysed yet), `dt` seconds after the last, in a `window` of
-    /// pixels. None (and nothing held but the look as it was made:
-    /// [`song_look::Looks::left`]) outside Karaoke mode and the Shader tab.
+    /// not analysed yet), the GPU having `drawn` the story's scene so in
+    /// the last ([`Cue::drawn`]), `dt` seconds after the last, in a
+    /// `window` of pixels. None (and nothing held but the look as it was
+    /// made: [`song_look::Looks::left`]) outside Karaoke mode and the Shader
+    /// tab.
     pub fn frame(
         &mut self,
-        (app, song): (&App, Option<&Song>),
+        (app, song, drawn): (&App, Option<&Song>, Option<gpu::SceneDrawn>),
         heard: f64,
         window: (u32, u32),
         dt: f32,
@@ -405,6 +441,7 @@ impl Visualiser {
             at: heard,
             signals,
             backdrop: state.karaoke.backdrop,
+            drawn,
         };
         Some(self.step(&cue, window, dt))
     }
@@ -433,6 +470,8 @@ impl Visualiser {
             look: None,
             signals: jodel_looks::Signals::QUIET,
             bright: 1.0,
+            cover: 0.0,
+            loading: None,
         }
     }
 
@@ -444,15 +483,16 @@ impl Visualiser {
     /// `dt` seconds on with `cue`, in a `window` of pixels: the frame. The
     /// ground is the cover blurred where that shows, the cover sharp (or
     /// the built-in picture) where that does, the cover framed for the
-    /// song waited for, else the gradient, under the story's scene where
-    /// one shows. The first cue after the cover of a
+    /// song waited for, the cover calm (the loading screen) under the
+    /// story's scene where one shows (else the gradient), laid over it until
+    /// the scene is ready ([`loading`]). The first cue after the cover of a
     /// song waited for fades from it through black ([`FADE`]): the cover
     /// going dark over the first half, then what shows now coming up from
     /// black.
     pub fn step(&mut self, cue: &Cue, window: (u32, u32), dt: f32) -> BackdropFrame {
         let dt = dt.clamp(0.0, song_look::LONGEST_STEP);
         let story = match &cue.shows {
-            Shows::Story(story) => story.as_ref(),
+            Shows::Story(story, _) => story.as_ref(),
             Shows::Blur(_) | Shows::Still(_) | Shows::Waiting(_) => None,
         };
         let of = (cue.shows.source(), window);
@@ -473,6 +513,8 @@ impl Visualiser {
         let felt = self.feel.step(&cue.heard, dt);
         let scene =
             story.and_then(|s| s.frame_from(cue.backdrop, cue.at, &felt, (window, cue.grade)));
+        let loading = matches!(cue.shows, Shows::Story(..))
+            .then(|| self.loading(story.map(|s| s.story.id), (scene.as_ref(), cue.drawn), dt));
         let palette =
             (scene.as_ref()).map_or(jodel_looks::PALETTE, |s| song_look::palette_of(s.palette()));
         let look = (cue.look.as_ref()).map(|l| self.looks.frame(l, window, (dt, palette)));
@@ -488,8 +530,50 @@ impl Visualiser {
             look,
             signals: cue.signals,
             bright: 1.0,
+            cover: loading.map_or(0.0, |l| l.share),
+            loading,
         };
+        if loading.is_none() {
+            self.loading.restart();
+            self.loading_of = None;
+            self.asked = None;
+        }
         self.faded(frame, dt)
+    }
+
+    /// The loading screen `dt` seconds on, the story of id `of` showing
+    /// (none: not made yet) and its `scene` (none: none), the GPU having
+    /// `drawn` the scene so in the last frame: ready where it drew the
+    /// scene asked for now or in the frame before (its word comes a frame
+    /// late) from its Gaussians. A story new to it shows it from its start.
+    fn loading(
+        &mut self,
+        of: Option<u64>,
+        (scene, drawn): (Option<&scenes::SceneFrame>, Option<gpu::SceneDrawn>),
+        dt: f32,
+    ) -> loading::Shown {
+        if self.loading_of != Some(of) {
+            self.loading.restart();
+            self.loading_of = Some(of);
+            self.asked = None;
+        }
+        let asked = scene.map(|s| (s.story.id, s.drawn.0));
+        let drawn = drawn
+            .filter(|d| d.from_gaussians)
+            .map(|d| (d.story, d.index));
+        let ready = drawn.is_some() && (drawn == asked || drawn == self.asked);
+        self.asked = asked;
+        let share = self.loading.step(ready, dt);
+        let waits = match scene {
+            _ if ready => loading::Waits::Nothing,
+            None => loading::Waits::Story,
+            Some(s) => match s.waits {
+                Some(scenes::Wait::Reading) => loading::Waits::Read,
+                Some(scenes::Wait::NoneMade) => loading::Waits::Made,
+                None => loading::Waits::Gpu,
+            },
+        };
+        loading::Shown { share, waits }
     }
 
     /// `frame` as the fade from a cover has it `dt` seconds on: over the

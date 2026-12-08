@@ -1,5 +1,5 @@
 //! The Gaussians' camera and their drawing: the camera framing the middle
-//! depth as the 2.5D camera frames the picture, its sway and its cover;
+//! depth as the Ken Burns' camera frames the picture, its sway and its cover;
 //! on the GPU, a few Gaussians drawn as the reference's maths draws them,
 //! and the depth sort sorting.
 
@@ -64,7 +64,7 @@ fn the_camera_frames_the_middle_depth_as_the_picture_s_camera_frames_the_picture
     for (index, e) in [(0, 0.0), (1, 0.3), (2, 0.8), (3, 1.0)] {
         let cam = camera((index, e, 5.0), (0.0, 0.0, 1.0), ([0.6, 0.4], extent));
         // Unswayed (on the sway's zero), a point of the middle depth shows
-        // where the 2.5D camera shows the picture's point it is in front
+        // where the Ken Burns' camera shows the picture's point it is in front
         // of.
         let shot = shot(&plan, &cam, (extent, WINDOW), (0.0, [0.0; 2]));
         let size = [shot.camera.size[0] as f32, shot.camera.size[1] as f32];
@@ -145,7 +145,7 @@ fn the_swing_turns_and_tips_the_camera_about_the_middle_depth() {
 /// Every frame of a planned scene, its camera as drawn (moved in, swayed
 /// either way), sees only what the Gaussians cover; the zoom in for it is
 /// the same all through the scene; a scene whose Gaussians cannot cover it
-/// within [`COVER_MOST`] is drawn as its picture.
+/// within [`COVER_MOST`] is not drawn from them.
 #[test]
 fn the_frame_never_sees_past_the_gaussians() {
     let extent = [1.0, 0.964];
@@ -213,7 +213,7 @@ fn the_camera_moves_in_only_a_little_towards_a_near_foreground() {
         let f = framing(&cloud, &cam);
         let grows = cloud.near / (cloud.near - f.dolly);
         assert!((1.0..=1.112).contains(&grows), "{e}: {grows}");
-        // The middle depth framed as the 2.5D camera frames the picture.
+        // The middle depth framed as the Ken Burns' camera frames the picture.
         let middle = f.zoom * cloud.middle / (cloud.middle - f.dolly);
         assert!(
             (middle - cam.base).abs() < 1e-4,
@@ -598,7 +598,7 @@ fn a_sharp_sized_cloud_on_its_own_grid_draws_whole() {
     }
 }
 
-/// The 2.5D camera `k` twentieths through scene 0, its subject in the
+/// The Ken Burns' camera `k` twentieths through scene 0, its subject in the
 /// middle.
 fn camera_at(k: u32, extent: [f32; 2]) -> crate::gui::backdrop::scenes::Camera {
     camera(
@@ -608,11 +608,12 @@ fn camera_at(k: u32, extent: [f32; 2]) -> crate::gui::backdrop::scenes::Camera {
     )
 }
 
-/// The next scene's Gaussians are asked for, from a little before its cut;
-/// the scene showing's only where none were read by its first frame, for
-/// [`LATE`](crate::gui::backdrop::scenes::LATE) seconds of the song.
+/// The scene showing's Gaussians are asked for until they are read (a
+/// start, a cut to a scene not read ahead), however long that takes; once
+/// read (or read as none kept), the next scene's, from
+/// [`CLOUD_AHEAD`] before its cut.
 #[test]
-fn the_next_scene_s_gaussians_are_asked_for_or_a_late_one_s() {
+fn the_scene_showing_s_gaussians_are_asked_for_then_the_next_s() {
     use crate::gui::backdrop::scenes::Showing;
     use crate::work::scenes::{Ready, Story};
     let size = (16u32, 16u32);
@@ -630,35 +631,38 @@ fn the_next_scene_s_gaussians_are_asked_for_or_a_late_one_s() {
     let story = Arc::new(story.with_clouds(Clouds::of(Maker::ALL[0], Vec::new())));
     let showing = Showing::new(Arc::clone(&story), None);
     let felt = crate::gui::backdrop::music::Felt::default();
-    for (at, wanted) in [
-        (0.0, Some(0)),
-        (2.9, Some(0)),
-        (11.0, None),
-        (12.5, Some(1)),
-        (19.9, Some(1)),
-        (20.0, Some(1)),
-        (35.0, Some(2)),
-        (45.0, Some(2)),
-        (59.0, None),
-    ] {
+    let clouds = story.clouds(Maker::ALL[0]).unwrap();
+    // Each moment, the scene whose Gaussians are asked for then, and the
+    // scene whose Gaussians are read just after it (none: none kept).
+    let moments = [
+        (0.0, Some(0), None),
+        (2.9, Some(0), Some((0, true))),
+        (5.0, None, None),
+        (12.5, Some(1), Some((1, true))),
+        (19.9, Some(1), None),
+        (20.0, None, None),
+        (35.0, Some(2), None),
+        (40.0, Some(2), None),
+        (59.0, Some(2), Some((2, false))),
+        (59.5, None, None),
+    ];
+    for (at, wanted, read) in moments {
         showing.frame(at, &felt, (64, 36), crate::theme::Grade::NONE);
-        assert_eq!(
-            story.clouds(Maker::ALL[0]).unwrap().wanted(),
-            wanted,
-            "{at}"
-        );
+        assert_eq!(clouds.wanted(), wanted, "{at}");
+        if let Some((index, kept)) = read {
+            clouds.put(index, kept.then(|| Arc::new(scene_like(Vec::new()))));
+        }
     }
 }
 
-/// The backdrop changed over in the middle of a scene: the
-/// scene planned again at once from the Gaussians asked for (read within
-/// [`LATE`](crate::gui::backdrop::scenes::LATE) as after a seek; the others
-/// let go), or drawn as its picture; each frame says what it is drawn from
-/// and why it falls back.
+/// The backdrop changed over in the middle of a scene: the scene planned
+/// again at once from the Gaussians asked for (read as after a seek, the
+/// others let go); each frame says what it is drawn from and what it waits
+/// for while it is not.
 #[test]
 fn the_backdrop_changes_over_between_its_sources_at_once() {
     use crate::core::karaoke::Backdrop;
-    use crate::gui::backdrop::scenes::{Fallback, Showing};
+    use crate::gui::backdrop::scenes::{Showing, Wait};
     use crate::work::scenes::{Ready, Story};
     let size = (16u32, 16u32);
     let scene = |k: usize| Ready {
@@ -684,19 +688,17 @@ fn the_backdrop_changes_over_between_its_sources_at_once() {
     let at = |from, t| {
         let f = (showing.frame_from(from, t, &felt, ((64, 36), crate::theme::Grade::NONE)))
             .expect("a scene");
-        (f.splats.is_some(), f.source)
+        assert!(!f.as_picture);
+        (f.splats.is_some(), f.source, f.waits)
     };
-    let (infinisplat, sharp_s) = (
-        Backdrop::Gaussians(Maker::InfiniSplat),
-        Backdrop::Gaussians(Maker::Sharp),
-    );
-    // InfiniSplat's, none read yet: its picture while they are looked for.
-    let (drawn, source) = at(infinisplat, 0.0);
-    assert!(!drawn && source.fallback == Some(Fallback::Reading));
+    let (infinisplat, sharp_s) = (Backdrop(Maker::InfiniSplat), Backdrop(Maker::Sharp));
+    // InfiniSplat's, none read yet: not drawn while they are looked for.
+    let (drawn, _, waits) = at(infinisplat, 0.0);
+    assert!(!drawn && waits == Some(Wait::Reading));
     assert_eq!((infini.wanted(), sharp.wanted()), (Some(0), None));
     infini.put(0, Some(Arc::new(scene_like(Vec::new()))));
-    let (drawn, source) = at(infinisplat, 1.0);
-    assert!(drawn && source.fallback.is_none());
+    let (drawn, source, waits) = at(infinisplat, 1.0);
+    assert!(drawn && waits.is_none());
     assert_eq!(source.asked, infinisplat);
     assert!(
         source
@@ -705,55 +707,38 @@ fn the_backdrop_changes_over_between_its_sources_at_once() {
         "{source:?}"
     );
     // SHARP's asked for: planned again at once, InfiniSplat's let go.
-    let (drawn, source) = at(sharp_s, 2.0);
-    assert!(!drawn && source.fallback == Some(Fallback::Reading));
+    let (drawn, _, waits) = at(sharp_s, 2.0);
+    assert!(!drawn && waits == Some(Wait::Reading));
     assert_eq!((infini.wanted(), sharp.wanted()), (None, Some(0)));
     // SHARP's, on their own grid.
     sharp.put(0, Some(Arc::new(bare_cloud())));
-    let (drawn, source) = at(sharp_s, 2.5);
-    assert!(drawn && source.fallback.is_none());
+    let (drawn, source, waits) = at(sharp_s, 2.5);
+    assert!(drawn && waits.is_none());
     let cover = source.cover.expect("planned");
     assert!(cover > 1.0 && cover <= COVER_MOST, "{cover}");
-    // The picture: nothing asked for.
-    let (drawn, source) = at(Backdrop::Picture, 3.0);
-    assert!(!drawn && source.fallback.is_none());
-    assert_eq!((infini.wanted(), sharp.wanted()), (None, None));
-    // SHARP's again, read over again (let go meanwhile): looked for past
-    // LATE, until the next scene's are read ahead of its cut, and drawn
-    // once they come.
-    let late = crate::gui::backdrop::scenes::LATE;
-    let (drawn, _) = at(sharp_s, 4.0);
-    assert!(!drawn);
-    let (drawn, source) = at(sharp_s, 4.0 + late + 1.0);
-    assert!(!drawn && source.fallback == Some(Fallback::Reading));
-    assert_eq!(sharp.wanted(), Some(0));
-    sharp.put(0, Some(Arc::new(bare_cloud())));
-    let (drawn, source) = at(sharp_s, 9.0);
-    assert!(drawn && source.fallback.is_none());
-    // InfiniSplat's again, read as none kept: said so at once, the look ended
-    // (the next scene's read ahead in time), and still said once let go.
-    let (_, source) = at(infinisplat, 9.5);
-    assert_eq!(source.fallback, Some(Fallback::Reading));
+    // InfiniSplat's again, read over again (let go meanwhile), read as
+    // none kept: said so at once, nothing more looked for till the next
+    // scene's are read ahead of its cut.
+    let (drawn, _, waits) = at(infinisplat, 3.0);
+    assert!(!drawn && waits == Some(Wait::Reading));
+    assert_eq!((infini.wanted(), sharp.wanted()), (Some(0), None));
     infini.put(0, None);
-    let (drawn, source) = at(infinisplat, 10.0);
-    assert!(!drawn && source.fallback == Some(Fallback::NoneMade));
+    let (drawn, source, waits) = at(infinisplat, 3.5);
+    assert!(!drawn && waits == Some(Wait::NoneMade) && source.cover.is_none());
     assert_eq!(infini.wanted(), None, "nothing to look for");
-    let (_, source) = at(infinisplat, 12.5);
-    assert_eq!(source.fallback, Some(Fallback::NoneMade));
+    let (_, _, waits) = at(infinisplat, 12.5);
+    assert_eq!(waits, Some(Wait::NoneMade));
     assert_eq!(infini.wanted(), Some(1), "the next scene's read ahead");
-    // The next scene cut to, none read within LATE: read too late, and
-    // still said so once its read is let go.
-    let (_, source) = at(infinisplat, 20.0);
-    assert_eq!(source.fallback, Some(Fallback::Reading));
-    let (drawn, source) = at(infinisplat, 20.0 + late + 0.1);
-    assert!(!drawn && source.fallback == Some(Fallback::ReadLate));
-    let (_, source) = at(infinisplat, 30.0);
-    assert_eq!(source.fallback, Some(Fallback::ReadLate));
-    // A switch with none read until the read ahead: read too late.
-    let (_, source) = at(sharp_s, 31.0);
-    assert_eq!(source.fallback, Some(Fallback::Reading));
-    let (_, source) = at(sharp_s, 32.5);
-    assert_eq!(source.fallback, Some(Fallback::ReadLate));
+    // The next scene cut to, none read by then: looked for as long as it
+    // takes (the loading screen shows meanwhile), drawn once they come.
+    let (drawn, _, waits) = at(infinisplat, 20.0);
+    assert!(!drawn && waits == Some(Wait::Reading));
+    let (drawn, _, waits) = at(infinisplat, 30.0);
+    assert!(!drawn && waits == Some(Wait::Reading));
+    assert_eq!(infini.wanted(), Some(1));
+    infini.put(1, Some(Arc::new(scene_like(Vec::new()))));
+    let (drawn, _, waits) = at(infinisplat, 30.5);
+    assert!(drawn && waits.is_none());
 }
 
 /// SHARP's kind of cloud, on its own grid.
@@ -764,21 +749,10 @@ fn bare_cloud() -> Cloud {
     }
 }
 
-/// Through the whole backdrop, as the window draws it: Gaussians read ahead
-/// of a scene's cut show from the cut on (orange, over a grey picture), all
-/// over the window at every point of the scene, the sway at both ends and
-/// the beat at its most; a scene without shows its picture as before; the
-/// first scene's, read just after it started, show from then on; Gaussians
-/// read later than [`LATE`](crate::gui::backdrop::scenes::LATE) into their
-/// scene wait for its next cut (here none: it stays its picture).
-#[test]
-fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
-    use crate::gui::backdrop::scenes::Showing;
-    use crate::gui::backdrop::{music, pulse, BackdropFrame, Cue, Visualiser};
-    use crate::work::scenes::{splats::Splats, Ready, Story};
-    let Some(mut gpu) = super::super::tests_viewer::offscreen() else {
-        return;
-    };
+/// Gaussians all over the frame, orange, at one depth: they cover any
+/// frame the backdrop plans.
+fn orange_cloud() -> Arc<Cloud> {
+    use crate::work::scenes::splats::Splats;
     let (fx, fy) = (0.96, 1.68);
     let (cols, rows) = (120, 80);
     let means: Vec<[f32; 3]> = (0..cols * rows)
@@ -801,7 +775,13 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
         rotations: vec![[1.0, 0.0, 0.0, 0.0]; n],
         colours: vec![[255, 128, 0]; n],
     };
-    let cloud = Arc::new(crate::work::scenes::cloud::cloud(&splats).expect("a cloud"));
+    Arc::new(crate::work::scenes::cloud::cloud(&splats).expect("a cloud"))
+}
+
+/// A story of `n` grey scenes of 20 s each, the first maker's Gaussians
+/// none read yet.
+fn grey_story(n: usize) -> Arc<crate::work::scenes::Story> {
+    use crate::work::scenes::{Ready, Story};
     let size = (192u32, 112u32);
     let scene = |k: usize| Ready {
         span: (k as f64 * 20.0, k as f64 * 20.0 + 20.0),
@@ -812,9 +792,89 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
         focus: [0.5, 0.5],
         palette: Vec::new(),
     };
-    let hashes: Vec<String> = ["a", "b", "c", "d"].map(String::from).into();
-    let story = Story::new(&hashes, (0..4).map(scene).collect());
-    let story = Arc::new(story.with_clouds(Clouds::of(Maker::ALL[0], Vec::new())));
+    let hashes: Vec<String> = (0..n).map(|k| format!("s{k}")).collect();
+    let story = Story::new(&hashes, (0..n).map(scene).collect());
+    Arc::new(story.with_clouds(Clouds::of(Maker::ALL[0], Vec::new())))
+}
+
+/// Karaoke mode's loading screen on the GPU, as the window draws it: the
+/// song's cover (blue) for a second though the scene's Gaussians (orange)
+/// are there from the first frame, then the scene fading in over half a
+/// second (the two mixed), then the scene alone.
+#[test]
+fn the_loading_screen_fades_from_the_cover_into_the_scene_on_the_gpu() {
+    use crate::gui::backdrop::scenes::Showing;
+    use crate::gui::backdrop::{Cue, Shows, Visualiser};
+    let Some(mut gpu) = super::super::tests_viewer::offscreen() else {
+        return;
+    };
+    let story = grey_story(1);
+    (story.clouds(Maker::ALL[0]).unwrap()).put(0, Some(orange_cloud()));
+    let showing = Arc::new(Showing::new(Arc::clone(&story), None));
+    let blue = crate::work::art::Art {
+        id: 3,
+        image: Arc::new(image::RgbImage::from_pixel(
+            64,
+            64,
+            image::Rgb([40, 40, 220]),
+        )),
+    };
+    let window = (256u32, 144u32);
+    let middle = (window.1 / 2 * window.0 + window.0 / 2) as usize;
+    let mut v = Visualiser::default();
+    let mut seen = Vec::new();
+    for k in 0..120 {
+        let cue = Cue {
+            shows: Shows::Story(Some(Arc::clone(&showing)), Some(blue.clone())),
+            at: 5.0 + f64::from(k) / 60.0,
+            drawn: gpu.scene_drawn(),
+            ..Cue::default()
+        };
+        let frame = v.step(&cue, window, 1.0 / 60.0);
+        gpu.set_backdrop(Some(&frame), window.0, window.1);
+        let p = gpu.show_frame(window.0, window.1).expect("a frame")[middle];
+        seen.push(([(p >> 16) & 255, (p >> 8) & 255, p & 255], frame.cover));
+    }
+    assert!(
+        gpu.scene_drawn().is_some_and(|d| d.from_gaussians),
+        "drawn from its Gaussians"
+    );
+    // The cover, a second and no less.
+    let cover = |[r, _, b]: [u32; 3]| b > 2 * r && b > 80;
+    let orange = |[r, g, b]: [u32; 3]| r >= 235 && (90..=150).contains(&g) && b <= 12;
+    assert!(
+        seen[..59].iter().all(|(p, c)| cover(*p) && *c == 1.0),
+        "{seen:?}"
+    );
+    // Then the two mixed, the cover's share falling.
+    let fading: Vec<_> = seen.iter().filter(|(_, c)| *c > 0.0 && *c < 1.0).collect();
+    assert!((25..=31).contains(&fading.len()), "{seen:?}");
+    let mixed = fading[fading.len() / 2].0;
+    assert!(
+        !cover(mixed) && !orange(mixed) && mixed[0] > 60,
+        "{mixed:?}"
+    );
+    // Then the scene alone.
+    assert!(
+        seen[100..].iter().all(|(p, c)| orange(*p) && *c == 0.0),
+        "{seen:?}"
+    );
+}
+/// Through the whole backdrop, as the window draws it: Gaussians read ahead
+/// of a scene's cut show from the cut on (orange, over a grey picture), all
+/// over the window at every point of the scene, the sway at both ends and
+/// the beat at its most; a scene whose Gaussians are not read yet is not
+/// drawn at all (the ground shows, never its picture), and shows them
+/// from the frame they are read on, however late into it.
+#[test]
+fn a_scene_with_gaussians_shows_them_and_one_without_the_ground() {
+    use crate::gui::backdrop::scenes::Showing;
+    use crate::gui::backdrop::{music, pulse, BackdropFrame, Cue, Visualiser};
+    let Some(mut gpu) = super::super::tests_viewer::offscreen() else {
+        return;
+    };
+    let cloud = orange_cloud();
+    let story = grey_story(4);
     let showing = Showing::new(Arc::clone(&story), None);
     let felt = music::Felt {
         tier: 1.0,
@@ -828,11 +888,14 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
     };
     let window = (256u32, 144u32);
     let base = Visualiser::default().step(&Cue::default(), window, 1.0 / 60.0);
+    // The ground alone, as a frame without a scene shows it.
+    gpu.set_backdrop(Some(&base), window.0, window.1);
+    let ground = gpu.show_frame(window.0, window.1).expect("a frame");
     // Each moment, whether it shows the Gaussians, the scene whose
-    // Gaussians it asks for (the next, near its cut; the one showing, just
-    // after it started without them), and the scene whose Gaussians are
-    // read just after it: scene 0's just after the start, scene 1's ahead
-    // of its cut, scene 2's late while it shows, scene 3's ahead of its cut.
+    // Gaussians it asks for (the next, near its cut; the one showing, while
+    // it has none read), and the scene whose Gaussians are read just after
+    // it: scene 0's just after the start, scene 1's ahead of its cut,
+    // scene 2's late while it shows, scene 3's ahead of its cut.
     let moments = [
         (0.0, false, Some(0), Some(0)),
         (1.0, true, None, None),
@@ -843,10 +906,10 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
         (30.0, true, None, None),
         (39.9, true, Some(2), None),
         (40.0, false, Some(2), None),
-        (45.0, false, None, Some(2)),
-        (50.0, false, None, None),
-        (55.0, false, Some(3), Some(3)),
-        (58.0, false, Some(3), None),
+        (45.0, false, Some(2), Some(2)),
+        (50.0, true, None, None),
+        (55.0, true, Some(3), Some(3)),
+        (58.0, true, Some(3), None),
         (60.0, true, None, None),
         (70.0, true, None, None),
     ];
@@ -880,10 +943,12 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
                     "{at}: {x} {y}: {r} {g} {b}"
                 );
             } else {
-                let off = if corner { 8 } else { 3 };
+                // The ground (its dithering a step either way).
+                let q = ground[i];
+                let [gr, gg, gb] = [(q >> 16) & 255, (q >> 8) & 255, q & 255];
                 assert!(
-                    r.abs_diff(40) <= off && g.abs_diff(40) <= off && b.abs_diff(40) <= off,
-                    "{at}: {x} {y}: {r} {g} {b}"
+                    r.abs_diff(gr) <= 2 && g.abs_diff(gg) <= 2 && b.abs_diff(gb) <= 2,
+                    "{at}: {x} {y}: {r} {g} {b}, the ground {gr} {gg} {gb}"
                 );
             }
         }

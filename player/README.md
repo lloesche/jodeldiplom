@@ -86,25 +86,29 @@ picture's camera (`work/scenes/camera.rs`):
   grid and camera in it), made once the scenes are taken apart, each
   model in a turn of its own (some 7 GB on the card each) in the same
   round, SHARP's first, in the queue's order like every other model,
-  quietly: a story is never held back for them, and a scene without them
-  shows its picture.
+  quietly: a story is never held back for them; until a scene's are read
+  the game shows its loading screen (below).
 - InfiniSplat runs Depth Pro on the picture (resized to 1536 × 1152, its
   aspect not kept), picks 1.5 million points on the surface its depth
   makes, and makes a Gaussian at each from DINOv3's features and a small
   encoder's; those far from their 16 nearest neighbours (floaters) are
   dropped. Its weights take 3.8 GB on the card, its largest plan 3.3 GB
   more (Depth Pro's head is made a quarter at a time to keep it so).
-- in Karaoke mode, `b` turns the backdrop through every maker's Gaussians
-  in turn (SHARP's first: the reference the others are held to), then
-  the picture alone, and back, at once; a
-  caption in the top left corner says which shows, and why a scene is its
-  picture instead (still being read, none made for it, read too late, or
-  not covering the frame), for two seconds after each press, then fades
-  out (clear of the score top right). A scene changed over is looked for
-  until the next scene's are read ahead of its cut, or found to have
-  none. SHARP's and InfiniSplat's Gaussians stop at the picture's edge,
-  so a scene is zoomed in a little further to keep the sway and the swing
-  inside them (the caption says by how much).
+- in Karaoke mode, `b` switches the backdrop between SHARP's Gaussians
+  and InfiniSplat's, at once; a caption in the top left corner says
+  which shows (and how far the scene is zoomed in), for two seconds after
+  each press, then fades out (clear of the score top right). SHARP's and
+  InfiniSplat's Gaussians stop at the picture's edge, so a scene is
+  zoomed in as far as it takes (up to 4×) to keep the sway and the swing
+  inside them: the frame never sees past them.
+- while the scene showing has no Gaussians drawn yet (the story not
+  ready, none made for the scene, still being read, or the card not
+  ready), the game shows a loading screen: the song's cover filling the
+  window, calm and still, and on a felt card its title, its artist and
+  what it waits for. It stays a second at the least and fades into the
+  scene in half a second once the scene is drawn. The song never waits
+  for it: Shift+Start plays at once, Start's countdown runs over it, and
+  a seek into a scene not read yet brings it back.
 
 ## Folders and setup
 
@@ -1563,24 +1567,24 @@ fades from its cover through black to its story's first scene (or, the
 game off, its blurred cover; without a story yet, the plain ground): a
 quarter second down, a quarter second up, eased.
 
-The game's backdrop is the song's story (`work::scenes`): a picture a
-scene, each with its span in the song, cut in on the bars, each filling
-the window, the first from the song's start and each held until the
-next one's cut: a slow Ken Burns, a push in or a pull out and a pan
-across (each scene its own way, eased, at the song's tempo, never showing
-the picture's edge), over a little parallax by its depth (one slow
-sideways sway of 40 s on the song's clock, never more than 2° of the
-camera's yaw either way, the depth read blurred so it bends the picture,
-never tears it), the camera pushed in a little on the beat and thumped
-on the kick drum, a cut landing with a punch. Drawn from its Gaussians,
-the camera also swings to the music as a hand would: a shallow U about
+The game's backdrop is the song's story (`work::scenes`), drawn from
+each scene's Gaussians: a scene each with its span in the song, cut in
+on the bars, each filling the window, the first from the song's start
+and each held until the next one's cut: a slow Ken Burns, a push in or a
+pull out and a pan across (each scene its own way, eased, at the song's
+tempo, never showing the scene's edge), one slow sideways sway of 40 s
+on the song's clock (never more than 2° of the camera's yaw either way),
+the camera pushed in a little on the beat and thumped on the kick drum,
+a cut landing with a punch. Until a scene's Gaussians are drawn the
+loading screen shows instead (`gui/backdrop/loading.rs`, see "The 3D
+scene makers"). The camera also swings to the music as a hand would: a shallow U about
 the scene's middle depth, 3.5° either way and sinking 0.9° at the ends,
 one way in a bar of four beats (eight over 140 a minute), through the
 middle on the bars' first beats, keeping its own steady count of the
 beats pulled gently towards the grid's, easing into each turn and following on a spring so it
 never jerks; as much of it as the scene's Gaussians cover (all, half or
-none), as surely as the beat grid is sure. The picture shows
-as it is in its file: only the theme's colour grade changes it (Winter
+none), as surely as the beat grid is sure. The scene shows
+as it was made: only the theme's colour grade changes it (Winter
 icier and a little less colourful, Summer more orange, the contrast
 never lowered), the light a section adds rolls off softly towards white,
 and the far corners are shaded faintly. Over it the theme's shader
@@ -2170,7 +2174,7 @@ thumbnails, the first at the top: a click (or `↑` `↓`) selects one. On
 the right, above, the scene's span, the lyric lines it covers, the story
 model's prompt for it and the picture's prompt as FLUX.2 klein was given
 it. Below, its views as tabs: the FLUX.2 klein picture, its depth (as the
-backdrop's parallax reads it), then each maker's Gaussians (SHARP,
+scene's job made it), then each maker's Gaussians (SHARP,
 InfiniSplat: a maker added is a tab more). A maker's view is the karaoke
 backdrop's own scene drawing with its camera in your hands: drag to turn
 it about the scene's middle depth, right-drag to move it across, the

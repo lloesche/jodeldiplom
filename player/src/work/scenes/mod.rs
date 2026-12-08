@@ -70,8 +70,9 @@ pub fn picture_hash(bytes: &[u8]) -> String {
     format!("{:016x}", jodel_dsp::fnv1a(bytes))
 }
 
-/// A scene ready for the backdrop: its span in the song, its picture and
-/// shape as their textures take them, where its subject is, its palette.
+/// A scene ready for the backdrop: its span in the song, its picture as
+/// its texture takes it, its shape (the Story tab shows it as the scene's
+/// depth), where its subject is, its palette.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ready {
     /// Its span, in the song's seconds.
@@ -82,8 +83,8 @@ pub struct Ready {
     pub picture: Vec<u8>,
     /// The shape's size: half the picture's.
     pub shape_size: (u32, u32),
-    /// Four bytes a texel: the nearness its parallax goes by (its heads
-    /// held flat, smoothed), then 0, 0 and 255.
+    /// Four bytes a texel: its nearness (its heads held flat, smoothed),
+    /// then 0, 0 and 255.
     pub shape: Vec<u8>,
     /// Where its subject is (the picture's shares): the camera drifts
     /// towards it.

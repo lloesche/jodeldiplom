@@ -88,10 +88,11 @@ pub(super) fn shown(
             splats,
             next_cloud: None,
             source: Source {
-                asked: Backdrop::Gaussians(Maker::ALL[0]),
-                fallback: None,
+                asked: Backdrop(Maker::ALL[0]),
                 cover: None,
             },
+            waits: None,
+            as_picture: true,
         }),
         ..base
     };

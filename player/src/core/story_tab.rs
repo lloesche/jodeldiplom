@@ -35,7 +35,7 @@ pub enum View {
     /// The picture FLUX.2 klein drew.
     #[default]
     Picture,
-    /// Its depth, as the backdrop's parallax reads it.
+    /// Its depth, as the scene's job made it.
     Depth,
     /// A maker's Gaussians, in the viewer.
     Gaussians(Maker),

@@ -233,7 +233,7 @@ pub const KEYMAP: &[Binding] = &[
     b(KaraokeMode, &[RIGHT], Op::SliderUp, "the voice 1 dB up"),
     b(KaraokeMode, &[SHIFT_LEFT], Op::SliderFineDown, "the voice 1 % of its travel down"),
     b(KaraokeMode, &[SHIFT_RIGHT], Op::SliderFineUp, "the voice 1 % of its travel up"),
-    b(KaraokeMode, &[ch('b')], Op::BackdropSource, "the scenes drawn from each maker's Gaussians, then the picture, in turn"),
+    b(KaraokeMode, &[ch('b')], Op::BackdropSource, "the scenes drawn from SHARP's Gaussians or InfiniSplat's, in turn"),
     // The Mixer tab.
     b(Desk, &[LEFT], Op::DeskPrevStrip, "the strip to the left (player, preview, microphone, master)"),
     b(Desk, &[RIGHT], Op::DeskNextStrip, "the strip to the right"),

@@ -734,7 +734,6 @@ fn the_stage_shader_s_bit_reliefs_are_their_reference() {
 /// The story scenes' shader's maths, worked out by the shader as the
 /// backdrop composes it (`scenes.wgsl` with it, so the whole shader is
 /// made too): [`scenes::look::view`], [`scenes::look::within`],
-/// [`scenes::look::shift`],
 /// [`scenes::look::vignette`], sRGB's encoding
 /// both ways ([`scenes::look::encode`], [`scenes::look::decode`]), the
 /// theme's grade ([`scenes::look::grade`], at every theme's) and the light
@@ -742,7 +741,6 @@ fn the_stage_shader_s_bit_reliefs_are_their_reference() {
 ///
 /// [`scenes::look::view`]: super::backdrop::scenes::look::view
 /// [`scenes::look::within`]: super::backdrop::scenes::look::within
-/// [`scenes::look::shift`]: super::backdrop::scenes::look::shift
 /// [`scenes::look::vignette`]: super::backdrop::scenes::look::vignette
 /// [`scenes::look::encode`]: super::backdrop::scenes::look::encode
 /// [`scenes::look::decode`]: super::backdrop::scenes::look::decode
@@ -758,7 +756,7 @@ fn the_scene_shader_s_maths_is_its_reference() {
         .map(|t| t.grade.uniform())
         .chain([[[1.3, 0.8, 0.7, 1.25], [1.2, 0.9, 0.0, 0.0]]])
         .collect();
-    // A sample: a point and a nearness (or a colour), its zoom; the
+    // A sample: a point and a third value (or a colour), its zoom; the
     // grade's two vec4s.
     let samples: Vec<[[f32; 4]; 3]> = (0..600)
         .map(|k| {
@@ -778,8 +776,7 @@ fn the_scene_shader_s_maths_is_its_reference() {
     let tint = ins[i * 3u + 1u];
     let curve = ins[i * 3u + 2u];
     let v = scene_view(s.xy, vec2<f32>(0.8, 1.0), vec2<f32>(0.45, 0.55), s.w);
-    let sh = shift(s.xy, s.z * 1.4 - 0.2, vec2<f32>(0.01, -0.006));
-    outs[i * 4u] = vec4<f32>(v, sh);
+    outs[i * 4u] = vec4<f32>(v, 0.0, 0.0);
     outs[i * 4u + 1u] = vec4<f32>(vignette(s.x, s.y), vignette(s.z, s.w - 1.0), 0.0, 0.0);
     outs[i * 4u + 2u] = vec4<f32>(grade(s.xyz, tint, curve), shine(s.x, s.y * 0.5));
     outs[i * 4u + 3u] = vec4<f32>(encode(s.x), decode(s.y), encode(decode(s.z)), within(s.xy * 1.4 - vec2<f32>(0.2)));";
@@ -794,12 +791,7 @@ fn the_scene_shader_s_maths_is_its_reference() {
         let g = &outs[k * 4..k * 4 + 4];
         let what = format!("sample {k}: {s:?} {tint:?} {curve:?}");
         let v = look::view([s[0], s[1]], [0.8, 1.0], [0.45, 0.55], s[3]);
-        let sh = look::shift([s[0], s[1]], s[2] * 1.4 - 0.2, [0.01, -0.006]);
-        close(
-            &g[0],
-            &[v[0], v[1], sh[0], sh[1]],
-            &format!("{what}: view, shift"),
-        );
+        close(&g[0][..2], &v, &format!("{what}: view"));
         let shade = [look::vignette(s[0], s[1]), look::vignette(s[2], s[3] - 1.0)];
         close(&g[1][..2], &shade, &format!("{what}: vignette"));
         let gr = look::grade([s[0], s[1], s[2]], *tint, *curve);

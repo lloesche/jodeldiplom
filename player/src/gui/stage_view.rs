@@ -17,6 +17,7 @@ use iced::advanced::mouse;
 use iced::widget::shader::{self, Viewport};
 use iced::{wgpu, Element, Event, Fill, Point, Rectangle, Size, Widget as _};
 
+use super::backdrop::gpu::SceneDrawn;
 use super::backdrop::music::Song;
 use super::backdrop::BackdropFrame;
 use super::present::Painter;
@@ -50,6 +51,14 @@ struct Shared {
     /// Where the widget was last drawn, in the window's pixels (none: not
     /// yet).
     bounds: Option<(u32, u32, u32, u32)>,
+    /// Whether its passes are made ([Pipeline::new]: on a thread of
+    /// their own), and whether a frame waits for them (headless, for the
+    /// shots and the tests: [StageView::wait_for_passes]).
+    passes: bool,
+    wait_for_passes: bool,
+    /// The story's scene the backdrop last drew, and whether from its
+    /// Gaussians.
+    scene_drawn: Option<SceneDrawn>,
 }
 
 /// Karaoke mode's stage, shared with the frames iced draws.
@@ -76,6 +85,9 @@ impl Default for StageView {
             behind: false,
             handed: Duration::ZERO,
             bounds: None,
+            passes: false,
+            wait_for_passes: false,
+            scene_drawn: None,
         })))
     }
 }
@@ -136,6 +148,21 @@ impl StageView {
         Some(shared.backdrop.as_ref()?.scene.as_ref()?.source)
     }
 
+    /// The loading screen in the last frame (none: it does not show, or
+    /// the story does not): Karaoke mode's card says what it waits for.
+    /// Until the stage's passes are made, that (unless its frames wait for
+    /// them: [`StageView::wait_for_passes`]).
+    pub fn loading(&self) -> Option<super::backdrop::loading::Shown> {
+        let shared = self.lock();
+        if !shared.passes && !shared.wait_for_passes && shared.shown {
+            return Some(super::backdrop::loading::Shown {
+                share: 1.0,
+                waits: super::backdrop::loading::Waits::Gpu,
+            });
+        }
+        shared.backdrop.as_ref()?.loading.filter(|l| l.share > 0.0)
+    }
+
     /// The window's size in points, as the last frame of the mode had it.
     pub fn size(&self) -> Size {
         self.lock().size
@@ -175,6 +202,32 @@ impl StageView {
         targets
             .find(|(at, _)| inside(*at))
             .map(|&(_, op): &(_, Op)| Action::Op(op))
+    }
+
+    /// The story's scene the backdrop drew in the last frame on the GPU,
+    /// and whether from its Gaussians (none: none drawn, or not yet).
+    pub fn scene_drawn(&self) -> Option<SceneDrawn> {
+        self.lock().scene_drawn
+    }
+
+    /// Whether the stage's passes are made (they are made on a thread of
+    /// their own the first time a run asks for them: [StageView::warm]).
+    pub fn passes_made(&self) -> bool {
+        self.lock().passes
+    }
+
+    /// Its frames wait for the stage's passes to be made rather than
+    /// draw nothing until then: for the shots and the tests, whose first
+    /// frame is the one looked at.
+    pub fn wait_for_passes(&self) {
+        self.lock().wait_for_passes = true;
+    }
+
+    /// A widget of a point that draws nothing, only asking for the stage's
+    /// passes: in the window from its start, so they are made on their
+    /// thread well before Karaoke mode first shows.
+    pub fn warm() -> Element<'static, Message> {
+        iced::widget::shader(Warm).width(1.0).height(1.0).boxed()
     }
 
     /// The widget showing it, filling the window.
@@ -227,7 +280,7 @@ impl shader::Program<Message> for Input {
     }
 
     fn draw(&self, _state: &(), _cursor: mouse::Cursor, _bounds: Rectangle) -> Frame {
-        Frame(self.0.clone())
+        Frame(Some(self.0.clone()))
     }
 
     /// The hand over a button the stage drew (Next's button).
@@ -244,13 +297,36 @@ impl shader::Program<Message> for Input {
     }
 }
 
-/// A frame of the stage, for the GPU.
-#[derive(Debug)]
-pub struct Frame(StageView);
+/// The widget that only asks for the stage's passes ([`StageView::warm`]):
+/// it draws nothing.
+struct Warm;
 
-/// The painter on iced's device, and how far the GPU has got.
+impl shader::Program<Message> for Warm {
+    type State = ();
+    type Primitive = Frame;
+
+    fn draw(&self, _state: &(), _cursor: mouse::Cursor, _bounds: Rectangle) -> Frame {
+        Frame(None)
+    }
+}
+
+/// A frame of the stage, for the GPU (none: only the passes asked for,
+/// [`StageView::warm`]).
+#[derive(Debug)]
+pub struct Frame(Option<StageView>);
+
+/// The painter being made on a thread of its own, handed over once made.
+#[derive(Default)]
+struct Making {
+    made: Mutex<Option<Painter>>,
+    ready: std::sync::Condvar,
+}
+
+/// The painter on iced's device (none while it is still being made), and
+/// how far the GPU has got.
 pub struct Pipeline {
-    painter: Painter,
+    painter: Option<Painter>,
+    making: Arc<Making>,
     /// Frames handed over so far.
     handed: u64,
     /// The last frame whose work before it the GPU has done (set from
@@ -259,12 +335,57 @@ pub struct Pipeline {
 }
 
 impl shader::Pipeline for Pipeline {
+    /// The painter's passes made on a thread of their own (a second or
+    /// more of shaders made the first time a run draws the stage: never on
+    /// the window's thread), here only where no thread can be had.
     fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Pipeline {
+        let making = Arc::new(Making::default());
+        let here = (device.clone(), queue.clone());
+        let (device, queue) = (device.clone(), queue.clone());
+        let make = {
+            let making = Arc::clone(&making);
+            move || {
+                let started = Instant::now();
+                let painter = Painter::new(device, queue, format);
+                crate::trace::took("karaoke: its passes made", started, true);
+                *making.made.lock().unwrap_or_else(|e| e.into_inner()) = Some(painter);
+                making.ready.notify_all();
+            }
+        };
+        let started = std::thread::Builder::new()
+            .name("karaoke passes".into())
+            .spawn(make);
+        let painter = match started {
+            Ok(_) => None,
+            Err(e) => {
+                crate::trace::note(format_args!("karaoke: no thread for its passes: {e}"));
+                Some(Painter::new(here.0, here.1, format))
+            }
+        };
         Pipeline {
-            painter: Painter::new(device.clone(), queue.clone(), format),
+            painter,
+            making,
             handed: 0,
             done: Arc::new(AtomicU64::new(0)),
         }
+    }
+}
+
+impl Pipeline {
+    /// The painter, once made (`wait`: waited for until it is).
+    fn painter(&mut self, wait: bool) -> Option<&mut Painter> {
+        if self.painter.is_none() {
+            let made = self.making.made.lock().unwrap_or_else(|e| e.into_inner());
+            let mut made = if wait {
+                (self.making.ready)
+                    .wait_while(made, |m| m.is_none())
+                    .unwrap_or_else(|e| e.into_inner())
+            } else {
+                made
+            };
+            self.painter = made.take();
+        }
+        self.painter.as_mut()
     }
 }
 
@@ -279,6 +400,17 @@ impl shader::Primitive for Frame {
         bounds: &Rectangle,
         viewport: &Viewport,
     ) {
+        let Some(view) = &self.0 else {
+            // Only the passes asked for: made on their thread.
+            let _ = pipeline.painter(false);
+            return;
+        };
+        let wait = view.lock().wait_for_passes;
+        let (handed, done) = (pipeline.handed, Arc::clone(&pipeline.done));
+        let Some(painter) = pipeline.painter(wait) else {
+            view.lock().passes = false;
+            return;
+        };
         let started = Instant::now();
         // The callbacks of work done run here, without waiting.
         let _ = device.poll(wgpu::PollType::Poll);
@@ -293,37 +425,41 @@ impl shader::Primitive for Frame {
             px(bounds.height).max(1),
         );
         let size = iced::Size::new(at.2, at.3);
-        let mut shared = self.0.lock();
+        let mut shared = view.lock();
         let shared = &mut *shared;
+        shared.passes = true;
         shared.bounds = Some(at);
         // Late: what was submitted before the last frame had not got
         // through the GPU by now, kept from it by other work.
-        shared.behind = pipeline.done.load(Ordering::Acquire) < pipeline.handed;
+        shared.behind = done.load(Ordering::Acquire) < handed;
         // The stage stays as it is until the next frame stepped; what it
         // had to send is sent once.
-        pipeline.painter.prepare(
+        painter.prepare(
             ((size.width, size.height), viewport.scale_factor()),
             shared.frame.as_ref(),
             shared.backdrop.as_ref(),
         );
+        shared.scene_drawn = painter.scene_drawn();
         if let Some(frame) = &mut shared.frame {
             frame.uploads.clear();
         }
         // Called once what was submitted before now is done.
-        pipeline.handed += 1;
-        let (frame, done) = (pipeline.handed, Arc::clone(&pipeline.done));
-        pipeline
-            .painter
+        let frame = handed + 1;
+        painter
             .queue()
             .on_submitted_work_done(move || done.store(frame, Ordering::Release));
+        pipeline.handed = frame;
         shared.handed = started.elapsed();
     }
 
     fn draw(&self, pipeline: &Pipeline, pass: &mut wgpu::RenderPass<'_>) -> bool {
-        if let Some((x, y, w, h)) = self.0.lock().bounds {
+        let (Some(view), Some(painter)) = (&self.0, &pipeline.painter) else {
+            return true;
+        };
+        if let Some((x, y, w, h)) = view.lock().bounds {
             pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
         }
-        pipeline.painter.draw(pass);
+        painter.draw(pass);
         true
     }
 }

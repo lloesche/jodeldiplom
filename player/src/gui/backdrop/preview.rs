@@ -17,7 +17,6 @@
 
 use std::sync::Arc;
 
-use super::scenes::Fallback;
 use super::{BackdropFrame, Cue, Visualiser};
 use crate::core::prep::SPLAT_PREVIEW_WIDTH;
 use crate::core::story_tab::{StoryTab, PREVIEW_CAMERA};
@@ -50,7 +49,7 @@ pub fn draw(gpu: &mut Offscreen, made: &Splatted<'_>) -> Result<image::RgbaImage
         camera: PREVIEW_CAMERA,
         ..StoryTab::default()
     };
-    let shown = (made.maker, Some(&cloud), None::<Fallback>);
+    let shown = (made.maker, Some(&cloud), None);
     let scene = super::viewer::scene_frame(&tab, (&story, 0), shown, window);
     let frame = BackdropFrame {
         scene: Some(scene),

@@ -5,7 +5,9 @@
 //! window's size (drawn texel for texel where it is that size already);
 //! or the story's scene showing drawn into it instead
 //! ([`super::scenes::gpu`]: its pictures' textures sent over ahead of their
-//! cuts, their smaller levels made here); the theme's shader over it in the
+//! cuts, their smaller levels made here), the ground laid over it as much as
+//! the loading screen still shows ([`BackdropFrame::cover`],
+//! [`super::loading`]); the theme's shader over it in the
 //! same pass ([`super::theme_shader`]). Drawn in a submission of its own
 //! before the window's, and kept for the window's pass to read
 //! ([`BackdropPass::under`]) pixel for pixel. A frame like the last one is
@@ -117,23 +119,24 @@ impl Stretch {
         if let Some(i) = self.pipelines.iter().position(|(f, _)| *f == format) {
             return i;
         }
-        let pipeline = self.stretching(device, (format, "fs"));
+        let pipeline = self.stretching(device, (format, "fs"), None);
         self.pipelines.push((format, pipeline));
         self.pipelines.len() - 1
     }
 
     /// A pipeline stretching a texture over a target of `format` by the
-    /// fragment entry `fs`.
+    /// fragment entry `fs`, blending as `blend` says.
     fn stretching(
         &self,
         device: &wgpu::Device,
         target: (wgpu::TextureFormat, &str),
+        blend: Option<wgpu::BlendState>,
     ) -> wgpu::RenderPipeline {
         full_screen(
             device,
             (&self.pipeline_layout, &self.module),
             target,
-            None,
+            blend,
             "jodeldiplom backdrop stretch",
         )
     }
@@ -413,11 +416,32 @@ struct Target {
     size: (u32, u32),
 }
 
+/// The story's scene a frame asked for (its story's id, its place in it),
+/// and whether it was drawn from its Gaussians: what tells the loading
+/// screen the scene is ready ([`super::loading`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SceneDrawn {
+    /// Its story's id.
+    pub story: u64,
+    /// Its place in it.
+    pub index: usize,
+    /// Whether it was drawn from its Gaussians (all of them on the GPU).
+    pub from_gaussians: bool,
+}
+
+/// How much of the ground a blend constant lays over the scene.
+const VEIL: wgpu::BlendComponent = wgpu::BlendComponent {
+    src_factor: wgpu::BlendFactor::Constant,
+    dst_factor: wgpu::BlendFactor::OneMinusConstant,
+    operation: wgpu::BlendOperation::Add,
+};
+
 /// What was drawn last (with the target's size: [`BackdropPass::drawn`]).
 #[derive(Clone, Debug, PartialEq)]
 enum Drawn {
-    /// The story's scene.
-    Scene(super::scenes::gpu::Drawn),
+    /// The story's scene, the ground laid over it as much as the loading
+    /// screen still shows (0 to under 1), and which ground that is.
+    Scene(Box<super::scenes::gpu::Drawn>, f32, (Source, (u32, u32))),
     /// The ground (which it is).
     Ground((Source, (u32, u32))),
 }
@@ -426,8 +450,10 @@ enum Drawn {
 /// texture it is drawn into.
 pub struct BackdropPass {
     stretch: Stretch,
-    /// The ground stretched smoothly over the target.
+    /// The ground stretched smoothly over the target, and laid over the
+    /// scene as much as the blend constant says.
     smooth: wgpu::RenderPipeline,
+    veil: wgpu::RenderPipeline,
     ground: Option<GroundTexture>,
     /// The story's scenes.
     scenes: super::scenes::gpu::ScenePass,
@@ -444,6 +470,9 @@ pub struct BackdropPass {
     /// What was drawn last, the theme's shader over it, and the target's
     /// size then.
     drawn: Option<(Drawn, Option<super::theme_shader::ThemeFrame>, (u32, u32))>,
+    /// The story's scene the last frame asked for, and whether drawn from
+    /// its Gaussians.
+    scene_drawn: Option<SceneDrawn>,
 }
 
 impl BackdropPass {
@@ -458,7 +487,12 @@ impl BackdropPass {
             wgpu::TextureFormat::Rgba8Unorm
         };
         let mut stretch = Stretch::new(device);
-        let smooth = stretch.stretching(device, (format, "fs_smooth"));
+        let smooth = stretch.stretching(device, (format, "fs_smooth"), None);
+        let veil = wgpu::BlendState {
+            color: VEIL,
+            alpha: VEIL,
+        };
+        let veil = stretch.stretching(device, (format, "fs_smooth"), Some(veil));
         let mut encoder = device.create_command_encoder(&Default::default());
         let black = Upload {
             format,
@@ -472,6 +506,7 @@ impl BackdropPass {
         BackdropPass {
             stretch,
             smooth,
+            veil,
             ground: None,
             scenes: super::scenes::gpu::ScenePass::new((device, queue), format, linear),
             themes: super::theme_shader::ThemePass::new(device, format, linear),
@@ -481,6 +516,7 @@ impl BackdropPass {
             format,
             generation: 0,
             drawn: None,
+            scene_drawn: None,
         }
     }
 
@@ -501,15 +537,23 @@ impl BackdropPass {
     }
 
     /// Whether the frame drawn last was a story scene drawn from its
-    /// Gaussians (else as its picture, or no scene).
+    /// Gaussians (else as its picture alone, or no scene).
     pub fn scene_from_gaussians(&self) -> bool {
-        matches!(&self.drawn, Some((Drawn::Scene(s), _, _)) if s.is_from_gaussians())
+        matches!(&self.drawn, Some((Drawn::Scene(s, _, _), _, _)) if s.is_from_gaussians())
+    }
+
+    /// The story's scene the last frame asked for, and whether it was
+    /// drawn from its Gaussians (none: none asked for).
+    pub fn scene_drawn(&self) -> Option<SceneDrawn> {
+        self.scene_drawn
     }
 
     /// The next frame's backdrop (`frame`; none: none, everything dropped)
     /// for a window of `size`: the ground and its scene's textures new to
     /// it sent over, the scenes gone dropped, and drawn (unless it is the
-    /// frame drawn last).
+    /// frame drawn last): the scene where it is drawn and the loading
+    /// screen does not cover it whole, the ground laid over it as much as
+    /// that shows; else the ground.
     pub fn set(
         &mut self,
         (device, queue): (&wgpu::Device, &wgpu::Queue),
@@ -524,6 +568,7 @@ impl BackdropPass {
                 self.drawn = None;
                 self.generation += 1;
             }
+            self.scene_drawn = None;
             return;
         };
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -547,7 +592,16 @@ impl BackdropPass {
                 self.target(device, size)
             }
         };
-        let drawn = scene.map_or(Drawn::Ground(ground.of), Drawn::Scene);
+        self.scene_drawn = (frame.scene.as_ref()).map(|s| SceneDrawn {
+            story: s.story.id,
+            index: s.drawn.0,
+            from_gaussians: scene.as_ref().is_some_and(|d| d.is_from_gaussians()),
+        });
+        let cover = frame.cover.clamp(0.0, 1.0);
+        let drawn = match scene {
+            Some(scene) if cover < 1.0 => Drawn::Scene(Box::new(scene), cover, ground.of),
+            _ => Drawn::Ground(ground.of),
+        };
         let now = (drawn, frame.theme, size);
         if self.drawn.as_ref() != Some(&now) {
             // A ground made at the target's size (the framed cover) is
@@ -556,7 +610,21 @@ impl BackdropPass {
             let theme = (now.1.as_ref()).map(|t| self.themes.set((device, queue), t, size));
             let mut pass = begin(&mut encoder, &target.view);
             match &now.0 {
-                Drawn::Scene(scene) => self.scenes.draw(&mut pass, scene),
+                Drawn::Scene(scene, cover, _) => {
+                    self.scenes.draw(&mut pass, scene);
+                    if *cover > 0.0 {
+                        let c = f64::from(*cover);
+                        pass.set_pipeline(&self.veil);
+                        pass.set_blend_constant(wgpu::Color {
+                            r: c,
+                            g: c,
+                            b: c,
+                            a: c,
+                        });
+                        pass.set_bind_group(0, &ground.bind, &[]);
+                        pass.draw(0..3, 0..1);
+                    }
+                }
                 Drawn::Ground(_) => {
                     pass.set_pipeline(sharp.map_or(&self.smooth, |k| &self.stretch.pipelines[k].1));
                     pass.set_bind_group(0, &ground.bind, &[]);

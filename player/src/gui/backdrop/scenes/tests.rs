@@ -57,41 +57,31 @@ fn a_cut_lands_with_a_punch_the_beat_kicks_and_the_kick_drum_thumps() {
     assert_eq!(centre(0.0), centre(THUMP_MOST));
 }
 
-/// The sway, over ten minutes of a song in 10 ms steps: sideways only (a
-/// yaw), never past [`PARALLAX`], which turns the camera no more than
-/// [`SWAY_MOST_DEGREES`] at [`PICTURE_FOV_DEGREES`]; a point moved by its
-/// depth no further; and slow: no point ever moves faster than one whole
-/// sway of 20 s would move it, and it does reach both sides.
+/// The sway, over ten minutes of a song in 10 ms steps: never past its
+/// fullest either way (at most [`SWAY_MOST_DEGREES`], two degrees), and
+/// slow: it never moves faster than one whole sway of 20 s would, and it
+/// does reach both sides.
 #[test]
 fn the_sway_turns_at_most_two_degrees_and_slowly() {
-    const { assert!(PARALLAX * PICTURE_FOV_DEGREES <= SWAY_MOST_DEGREES) };
-    let fastest = std::f32::consts::TAU * PARALLAX / 20.0;
+    const { assert!(SWAY_MOST_DEGREES <= 2.0) };
+    let fastest = std::f32::consts::TAU / 20.0;
     let step = 0.01;
     let mut last = sway(0.0);
     let (mut left, mut right) = (0.0f32, 0.0f32);
     for k in 1..=60_000 {
         let s = sway(f64::from(k) * step);
-        assert_eq!(s[1], 0.0, "sideways only");
-        assert!(s[0].abs() <= PARALLAX, "{k}: {s:?}");
-        for near in [0.0, 0.3, 0.5, 1.0] {
-            let p = look::shift([0.4, 0.6], near, s);
-            assert!((p[0] - 0.4).abs() <= PARALLAX + 1e-6 && p[1] == 0.6);
-        }
-        let speed = (s[0] - last[0]).abs() / step as f32;
+        assert!(s.abs() <= 1.0, "{k}: {s}");
+        let speed = (s - last).abs() / step as f32;
         assert!(speed <= fastest * 1.001, "{k}: {speed} a second");
-        (left, right) = (left.min(s[0]), right.max(s[0]));
+        (left, right) = (left.min(s), right.max(s));
         last = s;
     }
-    assert!(left < -0.99 * PARALLAX && right > 0.99 * PARALLAX);
-    // The nearness is read blurred wider than twice the parallax: a step of
-    // depth bends the picture, never folds it over.
-    const { assert!(DEPTH_BLUR > 2.0 * PARALLAX) };
+    assert!(left < -0.99 && right > 0.99);
 }
 
 /// Over whole scenes, the Ken Burns at its fastest and the beat, the
-/// thump and the cut at their most together, every point of the window,
-/// moved by any nearness at the sway's either end, reads the picture at
-/// least [`EDGE_ROOM`] inside its edge: wide and tall windows, the subject
+/// thump and the cut at their most together, every point of the window
+/// reads the picture at least [`EDGE_ROOM`] inside its edge: wide and tall windows, the subject
 /// anywhere.
 #[test]
 fn the_view_never_shows_the_picture_s_edge() {
@@ -108,14 +98,8 @@ fn the_view_never_shows_the_picture_s_edge() {
                         let c = camera((index, e, since), (kick, thump, speed), (focus, extent));
                         assert!(c.zoom >= c.base && c.base >= MARGIN, "{c:?}");
                         for (x, y) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
-                            let uv = look::view([x, y], extent, c.centre, c.zoom);
-                            for (near, slide) in [0.0, 1.0]
-                                .iter()
-                                .flat_map(|&n| [[PARALLAX, 0.0], [-PARALLAX, 0.0]].map(|s| (n, s)))
-                            {
-                                for v in look::shift(uv, near, slide) {
-                                    nearest = nearest.min(v).min(1.0 - v);
-                                }
+                            for v in look::view([x, y], extent, c.centre, c.zoom) {
+                                nearest = nearest.min(v).min(1.0 - v);
                             }
                         }
                     }
@@ -130,7 +114,8 @@ fn the_view_never_shows_the_picture_s_edge() {
 /// the song (the first from its start, each on over a gap till the
 /// next, the last on after its span); the next is sent over ahead of
 /// its cut; the theme's grade
-/// and the lift reach the shader.
+/// and the lift reach the shader. Without Gaussians it is not drawn, and
+/// says so (the loading screen shows).
 #[test]
 fn a_story_shows_a_scene_all_through_the_song_and_the_next_ahead() {
     use crate::work::scenes::Ready;
@@ -174,7 +159,9 @@ fn a_story_shows_a_scene_all_through_the_song_and_the_next_ahead() {
     assert_eq!(at(38.0).unwrap().next, Some(2));
     assert_eq!(at(45.0).unwrap().next, None);
     assert_eq!(at(25.0).unwrap().drawn.0, 1);
-    assert_eq!(look.cam[1], 0.0, "a shape too small to blur");
+    assert!(first.splats.is_none() && !first.as_picture);
+    assert_eq!(first.waits, Some(Wait::NoneMade));
+    assert_eq!(first.source.cover, None);
     // No grade: as it is; the lift with it.
     let [tint, curve] = Grade::NONE.uniform();
     assert_eq!(

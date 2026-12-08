@@ -11,8 +11,8 @@
 //! Five moments of the scene: the sway at its fullest to the left (-2°),
 //! at rest (0°) and to the right (+2°), each at a song time where the sway
 //! is there, and the Ken Burns at the scene's cut and just before its end.
-//! Each moment is drawn from the Gaussians and again as the picture (the
-//! 2.5D picture the player falls back on), each into
+//! Each moment is drawn from the Gaussians and again as the picture alone
+//! (as the Story tab's viewer shows it while they are read), each into
 //! `OUT_DIR/<gaussians|picture>-<moment>.png`, all of them labelled on one
 //! sheet, `OUT_DIR/sheet.png`.
 //!
@@ -38,7 +38,7 @@ use jodeldiplom::core::karaoke::Backdrop;
 use jodeldiplom::core::Rhythmed;
 use jodeldiplom::gui::backdrop::music::{Felt, Song};
 use jodeldiplom::gui::backdrop::scenes::{
-    look, sway, SceneFrame, Showing, PARALLAX, SWAY_MOST_DEGREES, SWAY_PERIOD,
+    look, sway, SceneFrame, Showing, SWAY_MOST_DEGREES, SWAY_PERIOD,
 };
 use jodeldiplom::gui::backdrop::splats::{self, gpu::SHARE};
 use jodeldiplom::gui::backdrop::{BackdropFrame, Cue, Visualiser};
@@ -89,7 +89,7 @@ fn time_at(shown: (f64, f64), phase: f64, every: f64) -> Option<f64> {
 
 /// The sway at `at` in degrees of yaw.
 fn sway_degrees(at: f64) -> f32 {
-    sway(at)[0] / PARALLAX * SWAY_MOST_DEGREES
+    sway(at) * SWAY_MOST_DEGREES
 }
 
 /// The scene's moments, its cut and end `shown`: the sway's ends and
@@ -215,7 +215,7 @@ fn sheet(title: &str, rows: &[(&str, Vec<(String, RgbImage)>)]) -> RgbImage {
     out
 }
 
-/// Why the scene was drawn as its picture: the trace's notes of the
+/// Why the scene was not drawn from its Gaussians: the trace's notes of the
 /// scenes, where there are any.
 fn refused(trace: &Path) -> String {
     let notes: Vec<String> = (std::fs::read_to_string(trace).unwrap_or_default().lines())
@@ -319,7 +319,7 @@ fn main() {
     // Gaussians read by its first and kept while it shows.
     let frames: Vec<SceneFrame> = (moments.iter())
         .map(|m| {
-            let from = Backdrop::Gaussians(maker);
+            let from = Backdrop(maker);
             (showing.frame_from(from, m.at, &felt, (window, grade))).expect("the scene's frame")
         })
         .filter(|f| f.drawn.0 == index)
@@ -374,6 +374,8 @@ fn main() {
                 splats: None,
                 next_cloud: Some(Arc::clone(&s.cloud)),
                 source: first.source,
+                waits: None,
+                as_picture: true,
             };
             let whole = std::mem::size_of::<GpuSplat>();
             let bytes = s.cloud.splats.len() * whole;
@@ -398,6 +400,7 @@ fn main() {
                 "gaussians" => frame.clone(),
                 _ => SceneFrame {
                     splats: None,
+                    as_picture: true,
                     ..frame.clone()
                 },
             };

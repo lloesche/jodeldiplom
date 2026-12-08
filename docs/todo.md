@@ -87,10 +87,14 @@ Work agreed on but not started, roughly in the order it was raised.
   scenes whether their edges look darker than their own renderers', and keep
   linear colours if they do.
 - **The Gaussians' cover.** They stop at the picture's edge, so a scene is
-  zoomed in up to `COVER_MOST` (1.5) to keep the sway inside them; the
-  corner label says the zoom. On 198 real scenes at 1920 × 1080
-  (2026-12-07) 167 of SHARP's fit within 1.5, 22 would need more than 3:
-  try a ring (the picture's edge repeated) or a wider SHARP input.
+  zoomed in up to `COVER_MOST` (4) to keep the sway inside them; the corner label says the zoom. On 198
+  real scenes at 1920 × 1080 (2026-12-07) 167 of SHARP's fit within 1.5,
+  22 would need more than 3: a deep zoom loses detail, so try a ring (the
+  picture's edge repeated) or a wider SHARP input.
+- **The framed cover still builds on the window thread:**
+  `ground::framed` takes 65 ms at 1440p and 148 ms at 4K (RTX 5080,
+  2026-12-08) on plain Start's wait and a song's end. Make it on a
+  thread like the stage's painter, or on the GPU.
 - **SHARP's principal point** (its camera's) is moved to the picture's
   middle by sliding each Gaussian's centre; its spread is not
   sheared with it (a fraction of a pixel near the edges). Shear the
@@ -102,7 +106,7 @@ Work agreed on but not started, roughly in the order it was raised.
 - **Larger camera moves:** with Gaussians the camera now swings to the
   beat (±3.5°, a shallow U, `gui/backdrop/swing.rs`) over the ±2° sway;
   check on real songs how the fill behind people holds at the swing's
-  ends, and whether the picture-only backdrop should swing a little too.
+  ends.
 
 ## Data folder
 

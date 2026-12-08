@@ -1300,6 +1300,15 @@ fn main() {
                         });
                 k
             }),
+            ("karaoke-loading", {
+                // The song playing with the game on where stories are
+                // made, its story not ready: the loading screen.
+                let mut k = state.clone();
+                k.side = Side::Karaoke;
+                k.screen = Screen::Karaoke;
+                k.preparing.push(jodeldiplom::core::Job::Story);
+                k
+            }),
             ("karaoke-controls", {
                 // The song playing, the pointer come to the bottom: the
                 // controls' bar faded in over the stage.

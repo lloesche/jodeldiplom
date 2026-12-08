@@ -95,8 +95,9 @@ fn frame_at(
                 glow: singing.glow(true),
                 ..Hearing::default()
             },
-            shows: Shows::Story(Some(Arc::clone(story))),
+            shows: Shows::Story(Some(Arc::clone(story)), None),
             at: now,
+            drawn: gpu.scene_drawn(),
             ..Cue::default()
         };
         let backdrop = visualiser.step(&cue, (w, h), (1.0 / FPS) as f32);

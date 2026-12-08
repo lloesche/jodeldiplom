@@ -1201,7 +1201,8 @@ really found, as its workers tell it: never a progress they did not tell.
   - `the_songs_blocks_left_at_the_start_are_left_out` (`sync`)
 - **K24.** The game (`g`, `karaoke_game`) sets the mode's backdrop: with
   it on, where stories are made (K29), the song's story (its scenes all
-  through the song, the plain dark ground until the story is there);
+  through the song, each drawn from its Gaussians, the loading screen
+  until the scene showing is drawn);
   with it off (the notes on or not), or where no stories are made (no
   story's models, no scenes' models, no data folder: the game is played
   then all the same), the song's cover blurred heavily, dark and still,
@@ -1217,9 +1218,21 @@ really found, as its workers tell it: never a progress they did not tell.
   look over it (no cover yet: the plain ground), never the song before's
   story or cover; a song paused mid-song keeps its story for Resume. As
   that song starts, the backdrop fades from its framed cover through
-  black to what shows for it then (its first scene, the plain ground
-  without its story yet, the blurred cover with the game off): 500 ms,
-  half down, half up, eased.
+  black to what shows for it then (its first scene, the loading screen
+  while that is not drawn yet, the blurred cover with the game off):
+  500 ms, half down, half up, eased.
+  The loading screen is the song's cover filling the window (cropped,
+  shaded, sharp, still) and over it, on a felt card, the song's title,
+  its artist and a line saying what it waits for (the story, the
+  scene's Gaussians being made or read, the card getting ready). It
+  shows at least a second, until the scene showing is drawn from its
+  Gaussians, then fades into it in half a second. It never holds the
+  song back: Shift+Start plays at once under it and Start's countdown
+  runs over it. A seek into a scene not drawn yet brings it back; a cut
+  to a scene already read does not. A new story shows it again. `b`
+  switches the scenes between SHARP's Gaussians and InfiniSplat's at
+  once, a caption top left saying which (and the zoom that keeps the
+  frame inside them, up to 4×) for two seconds.
   The game and the notes (`p` on the tab, `karaoke_notes`) set its
   sounds. The
   game's live sounds (the pops, the clinks, the
@@ -1236,8 +1249,19 @@ really found, as its workers tell it: never a progress they did not tell.
     (`gui::backdrop`)
   - `the_song_starting_fades_from_its_cover_through_black`
     (`gui::backdrop`)
-  - `the_backdrop_draws_its_scene_on_the_gpu_and_the_plain_ground_without`
+  - `the_backdrop_draws_the_plain_ground_on_the_gpu_until_a_scene_is_drawn`
     (`gui::backdrop`)
+  - `the_loading_screen_shows_till_the_scene_is_drawn_and_fades_out`,
+    `the_loading_screen_shows_a_second_even_when_all_is_ready`,
+    `a_seek_brings_the_loading_screen_back_a_cut_does_not`,
+    `a_new_story_shows_the_loading_screen_again`,
+    `the_loading_screen_s_ground_is_the_cover_calm` (`gui::backdrop`)
+  - `the_cover_shows_a_second_at_the_least_then_fades_out`,
+    `a_seek_into_a_scene_not_ready_brings_the_cover_back`
+    (`gui::backdrop::loading`)
+  - `the_loading_screen_fades_from_the_cover_into_the_scene_on_the_gpu`
+    (`gui::backdrop::splats`)
+  - `the_backdrop_key_cycles_every_maker_s_gaussians` (`core::karaoke`)
   - `the_game_is_silent_with_its_notes_hidden` (sfx)
 - **K25.** The game's sounds follow the sung song's loudness as the
   karaoke plays it (measured once and kept): a louder song's higher, a
@@ -1392,7 +1416,7 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_scene_is_graded_by_the_theme_of_its_frame` (`gui::backdrop`)
   - `the_theme_s_shader_is_drawn_in_the_mode_not_on_the_shader_tab`
     (`gui::backdrop`)
-  - `the_backdrop_draws_its_scene_on_the_gpu_and_the_plain_ground_without`
+  - `the_backdrop_draws_the_plain_ground_on_the_gpu_until_a_scene_is_drawn`
     (`gui::backdrop`)
   - `every_theme_s_shader_is_its_reference` (`gui::shader_check`)
   - `a_flight_comes_every_while_at_the_top_and_at_once_after_a_seek`,

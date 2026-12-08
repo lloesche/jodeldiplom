@@ -15,7 +15,10 @@
 //!
 //! A small caption in the top left corner says what the story's scenes are
 //! drawn from ([`source`]), for a while after they are chosen, then fades
-//! out.
+//! out. While the backdrop's loading screen shows
+//! ([`crate::gui::backdrop::loading`]: the song's cover until its story's
+//! scene is ready), a card of felt says the song's name and artist and what
+//! it waits for ([`card`]), fading with it.
 
 use iced::mouse::Cursor;
 use iced::widget::{column, container, mouse_area, opaque, row, stack, text, Space};
@@ -26,7 +29,8 @@ use crate::core::karaoke::{self, controls};
 use crate::core::keymap::Op;
 use crate::core::sliders::Slider;
 use crate::core::{Action, State};
-use crate::gui::backdrop::scenes::{Fallback, Source};
+use crate::gui::backdrop::loading::{Shown, Waits};
+use crate::gui::backdrop::scenes::Source;
 use crate::gui::look::{self, size, space};
 use crate::gui::pointer::{Grab, WheelOn};
 use crate::gui::stage_view::StageView;
@@ -49,6 +53,12 @@ const TIME: f32 = 52.0;
 const SLIDER: f32 = 160.0;
 /// How opaque the bar's felt is, under its controls.
 const BAND: f32 = 0.86;
+/// The loading card's width, in points, and how opaque its felt is.
+const CARD: f32 = 420.0;
+const CARD_FELT: f32 = 0.9;
+/// How far down the window the loading card sits, a share of its height:
+/// clear of the lyrics and the lane.
+const CARD_DOWN: f32 = 0.08;
 
 /// The share of a window `height` points high the controls' bar takes,
 /// from its bottom.
@@ -80,7 +90,11 @@ pub fn view<'a>(state: &'a State, stage: &StageView) -> Element<'a, Message> {
         true => source(stage, named),
         false => Space::new().boxed(),
     };
-    let heard = mouse_area(stack![picture, corner, bar])
+    let card: Element<'a, Message> = match stage.loading() {
+        Some(shown) => card(state, shown, height),
+        None => Space::new().boxed(),
+    };
+    let heard = mouse_area(stack![picture, card, corner, bar])
         .on_move(move |at| {
             Message::Act(Action::PointerMoved {
                 from_bottom: ((height - at.y) / height).clamp(0.0, 1.0),
@@ -91,10 +105,60 @@ pub fn view<'a>(state: &'a State, stage: &StageView) -> Element<'a, Message> {
     widgets::hide_pointer(heard, karaoke::pointer::hidden(state))
 }
 
+/// The loading screen's card (`shown`: how much of it shows, what it
+/// waits for), in a window `height` points high: the song's name, its
+/// artist and what the backdrop waits for, on a card of felt near the top,
+/// as opaque as the loading screen shows.
+fn card<'a>(state: &State, shown: Shown, height: f32) -> Element<'a, Message> {
+    let a = shown.share.clamp(0.0, 1.0);
+    let tone = |c: Color| look::alpha(c, c.a * a);
+    let (title, artist) = karaoke::song_index(state)
+        .map(|i| crate::view::karaoke::title_and_artist(state, i))
+        .unwrap_or_default();
+    let line = |s: String, size: f32, color: Color| {
+        text(s)
+            .size(size)
+            .color(tone(color))
+            .wrapping(text::Wrapping::None)
+            .ellipsis(text::Ellipsis::End)
+            .width(Fill)
+            .align_x(Alignment::Center)
+            .boxed()
+    };
+    let mut lines: Vec<Element<'a, Message>> = vec![line(title, size::TITLE, look::ink())];
+    if !artist.is_empty() {
+        lines.push(line(artist, size::BODY, look::dim_ink()));
+    }
+    if shown.waits != Waits::Nothing {
+        let waits = format!("{}…", capitalised(shown.waits.line()));
+        lines.push(line(waits, size::CAPTION, look::faint_ink()));
+    }
+    let lines = iced::widget::Column::with_children(lines).spacing(space::XS);
+    let body = widgets::plated(lines, move |b: Rectangle, _: Cursor| {
+        let fill = look::alpha(look::panel(), CARD_FELT * a);
+        vec![widgets::plate::Felt::new(b, look::radius::PANEL, fill)
+            .height(0.6 * a)
+            .piece()]
+    })
+    .padding(Padding::from([space::L, space::XL]))
+    .width(CARD);
+    column![Space::new().height(height * CARD_DOWN), body]
+        .width(Fill)
+        .align_x(Alignment::Center)
+        .boxed()
+}
+
+/// `s` with its first letter a capital.
+fn capitalised(s: &str) -> String {
+    let mut chars = s.chars();
+    chars
+        .next()
+        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
 /// The caption in the top left corner, `shown` of the way in (0 to 1: it
-/// fades out a while after the backdrop is chosen): what the scenes are
-/// drawn from (a maker's Gaussians or the picture), and why as the picture
-/// where they fall back to it.
+/// fades out a while after the backdrop is chosen): whose Gaussians the
+/// scenes are drawn from, and how far zoomed in to cover the frame.
 fn source<'a>(stage: &StageView, shown: f32) -> Element<'a, Message> {
     let said = stage
         .scene_source()
@@ -114,13 +178,9 @@ fn source<'a>(stage: &StageView, shown: f32) -> Element<'a, Message> {
 /// How the corner says what the scenes are drawn from (`source`).
 fn said(source: &Source) -> String {
     let asked = source.asked.label();
-    match (source.fallback, source.cover) {
-        (Some(Fallback::Reading), _) => format!("{asked}: reading, picture for now"),
-        (Some(Fallback::NoneMade), _) => format!("{asked}: none for this scene, picture"),
-        (Some(Fallback::ReadLate), _) => format!("{asked}: read too late, picture"),
-        (Some(Fallback::NoCover), _) => format!("{asked}: does not cover the frame, picture"),
-        (None, Some(cover)) if cover > 1.0 => format!("{asked} (zoomed in ×{cover:.2})"),
-        (None, _) => asked.to_owned(),
+    match source.cover {
+        Some(cover) if cover > 1.0 => format!("{asked} (zoomed in ×{cover:.2})"),
+        _ => asked.to_owned(),
     }
 }
 /// The controls' bar, `shown` of the way in (0 to 1): a band of felt
@@ -284,30 +344,22 @@ mod tests {
     use crate::core::karaoke::Backdrop;
     use crate::work::scenes::splats::Maker;
 
-    /// The corner says what was asked for and why it is the picture.
+    /// The corner says whose Gaussians were asked for, and how far they
+    /// are zoomed in where they are.
     #[test]
-    fn the_corner_says_the_source_and_why_it_falls_back() {
-        let sharp = Backdrop::Gaussians(Maker::Sharp);
-        let said_of = |asked, fallback, cover| {
-            said(&Source {
-                asked,
-                fallback,
-                cover,
-            })
-        };
-        assert_eq!(said_of(Backdrop::Picture, None, None), "picture");
-        assert_eq!(
-            said_of(Backdrop::default(), Some(Fallback::Reading), None),
-            "SHARP: reading, picture for now"
-        );
-        assert_eq!(
-            said_of(sharp, Some(Fallback::ReadLate), None),
-            "SHARP: read too late, picture"
-        );
-        assert_eq!(
-            said_of(sharp, Some(Fallback::NoneMade), None),
-            "SHARP: none for this scene, picture"
-        );
-        assert_eq!(said_of(sharp, None, Some(1.25)), "SHARP (zoomed in ×1.25)");
+    fn the_corner_says_the_source_and_its_zoom() {
+        let said_of = |asked, cover| said(&Source { asked, cover });
+        let sharp = Backdrop(Maker::Sharp);
+        assert_eq!(said_of(sharp, None), "SHARP");
+        assert_eq!(said_of(sharp, Some(1.0)), "SHARP");
+        assert_eq!(said_of(sharp, Some(1.25)), "SHARP (zoomed in ×1.25)");
+        assert_eq!(said_of(Backdrop(Maker::InfiniSplat), None), "InfiniSplat");
+    }
+
+    /// Every wait the card says starts with a capital.
+    #[test]
+    fn the_card_s_line_starts_with_a_capital() {
+        assert_eq!(capitalised(Waits::Read.line()), "Reading the scene");
+        assert_eq!(capitalised(""), "");
     }
 }

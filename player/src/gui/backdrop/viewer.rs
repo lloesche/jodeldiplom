@@ -3,8 +3,8 @@
 //! scene ([`SceneFrame`], through the same passes), its camera the tab's
 //! ([`free_shot`]) instead of the Ken Burns and the sway; no grade, look
 //! or theme over it. While its Gaussians are read (on the story's thread,
-//! [`crate::work::scenes::clouds`]) the picture shows, as in the game, and
-//! under them where they leave a hole: moved in and across with the camera
+//! [`crate::work::scenes::clouds`]) its picture shows alone (the game shows
+//! its loading screen instead), and under them where they leave a hole: moved in and across with the camera
 //! ([`Free::flat`]), so it stays one with them at their middle depth. The
 //! tab lays the viewer out at the picture's shape, so at rest the window
 //! sees the whole picture (`fitted`'s fill cuts nothing off). It
@@ -14,7 +14,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::scenes::{fitted, Fallback, SceneFrame, SceneLook, Source, SplatFrame};
+use super::scenes::{fitted, SceneFrame, SceneLook, Source, SplatFrame, Wait};
 use super::splats::{free_shot, Free};
 use crate::core::karaoke::Backdrop;
 use crate::core::story_tab::{self, Readout, StoryTab};
@@ -76,25 +76,25 @@ impl Viewer {
             ms
         };
         let cloud = read.clone().flatten();
-        let fallback = match &read {
+        let waits = match &read {
             Some(Some(_)) => None,
-            Some(None) => Some(Fallback::NoneMade),
-            None => Some(Fallback::Reading),
+            Some(None) => Some(Wait::NoneMade),
+            None => Some(Wait::Reading),
         };
         self.tell(
             Readout {
                 count: cloud.as_ref().map(|c| c.splats.len()),
                 read_ms: self.read_ms,
                 frame_ms: self.frame_ms,
-                note: match fallback {
-                    Some(Fallback::NoneMade) => Some("none made for this scene"),
-                    Some(_) => Some("reading them..."),
+                note: match waits {
+                    Some(Wait::NoneMade) => Some("none made for this scene"),
+                    Some(Wait::Reading) => Some("reading them..."),
                     None => None,
                 },
             },
             now,
         );
-        let shown = (maker, cloud.as_ref(), fallback);
+        let shown = (maker, cloud.as_ref(), waits);
         Some(scene_frame(tab, (&inspected.story, index), shown, window))
     }
 
@@ -134,11 +134,11 @@ impl Viewer {
 
 /// Scene `index` of `story` in a `window` of pixels as the viewer draws
 /// it at `tab`'s camera ([`drawn`]): from `maker`'s Gaussians where
-/// `cloud` is read, else as its picture, `fallback` saying why.
+/// `cloud` is read, else as its picture alone, `waits` saying why.
 pub fn scene_frame(
     tab: &StoryTab,
     (story, index): (&Arc<Story>, usize),
-    (maker, cloud, fallback): (Maker, Option<&Arc<Cloud>>, Option<Fallback>),
+    (maker, cloud, waits): (Maker, Option<&Arc<Cloud>>, Option<Wait>),
     window: (u32, u32),
 ) -> SceneFrame {
     let (picture, splats) = drawn(tab, &story.scenes[index], cloud, window);
@@ -149,10 +149,11 @@ pub fn scene_frame(
         splats,
         next_cloud: None,
         source: Source {
-            asked: Backdrop::Gaussians(maker),
-            fallback,
+            asked: Backdrop(maker),
             cover: None,
         },
+        waits,
+        as_picture: true,
     }
 }
 
@@ -167,7 +168,7 @@ pub fn drawn(
     cloud: Option<&Arc<Cloud>>,
     window: (u32, u32),
 ) -> (SceneLook, Option<SplatFrame>) {
-    let (extent, blur) = fitted(scene, window);
+    let extent = fitted(scene, window);
     let orbit = tab.camera;
     let free = Free {
         yaw: orbit.yaw.to_radians(),
@@ -179,7 +180,7 @@ pub fn drawn(
     let [tint, curve] = crate::theme::Grade::default().uniform();
     let picture = SceneLook {
         view: [extent[0], extent[1], flat.centre[0], flat.centre[1]],
-        cam: [flat.zoom, blur, 0.0, 0.0],
+        cam: [flat.zoom, 0.0, 0.0, 0.0],
         tint,
         curve: [curve[0], curve[1], 0.0, 0.0],
         splat: [0.0; 4],

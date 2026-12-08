@@ -1,5 +1,7 @@
-//! The story's picture on the GPU as it reaches the screen, measured
-//! against the picture itself: without a grade its colours as they are in
+//! The story's picture on the GPU as it reaches the screen (drawn alone,
+//! as the Story tab's viewer draws it while a scene's Gaussians are read;
+//! the game draws the same picture under its Gaussians, through the same
+//! grade), measured against the picture itself: without a grade its colours as they are in
 //! the file, its contrast and its colour kept; each theme's grade changing
 //! its colour as the theme says, never lowering its contrast, its blacks
 //! black, its shader over it too; and over whole scenes, the Ken Burns,
@@ -60,18 +62,16 @@ fn picture() -> Vec<[u8; 3]> {
         .collect()
 }
 
-/// A story of one scene of `rgb` (`size`), its nearness `near` (half its
-/// size, a byte a texel), from 0 s to 30 s; its palette a dark grey.
-fn story_of(rgb: &[[u8; 3]], size: (u32, u32), near: &dyn Fn(u32, u32) -> u8) -> Arc<Showing> {
+/// A story of one scene of `rgb` (`size`), from 0 s to 30 s; its palette
+/// a dark grey.
+fn story_of(rgb: &[[u8; 3]], size: (u32, u32)) -> Arc<Showing> {
     let (sw, sh) = (size.0 / 2, size.1 / 2);
     let scene = Ready {
         span: (0.0, 30.0),
         size,
         picture: rgb.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
         shape_size: (sw, sh),
-        shape: (0..sw * sh)
-            .flat_map(|i| [near(i % sw, i / sw), 0, 0, 255])
-            .collect(),
+        shape: vec![128; (sw * sh * 4) as usize],
         focus: [0.5, 0.5],
         palette: vec![Swatch {
             rgb: [60, 60, 64],
@@ -165,8 +165,7 @@ fn as_seen(rgb: &[[u8; 3]], size: (u32, u32), seen: &scenes::SceneLook) -> Vec<[
                 [seen.view[2], seen.view[3]],
                 seen.cam[0],
             );
-            let at = look::shift(uv, 128.0 / 255.0, [seen.cam[2], seen.cam[3]]);
-            read(at[0], at[1])
+            read(uv[0], uv[1])
         })
         .collect()
 }
@@ -194,16 +193,20 @@ fn drawn(
     dressed: bool,
 ) -> (Vec<[f32; 3]>, Vec<[f32; 3]>) {
     let rgb = picture();
-    let showing = story_of(&rgb, SIZE, &|_, _| 128);
+    let showing = story_of(&rgb, SIZE);
     let cue = Cue {
-        shows: Shows::Story(Some(showing)),
+        shows: Shows::Story(Some(showing), None),
         at: AT,
         grade: theme.grade,
         shader: theme.shader.filter(|_| dressed),
         ..Cue::default()
     };
-    let frame = Visualiser::default().step(&cue, SIZE, 1.0 / 60.0);
-    let seen = frame.scene.as_ref().expect("a scene").drawn.1;
+    let mut frame = Visualiser::default().step(&cue, SIZE, 1.0 / 60.0);
+    // Its picture alone, the loading screen gone.
+    let scene = frame.scene.as_mut().expect("a scene");
+    scene.as_picture = true;
+    let seen = scene.drawn.1;
+    frame.cover = 0.0;
     gpu.set_backdrop(Some(&frame), SIZE.0, SIZE.1);
     let shown = bytes(&gpu.show_frame(SIZE.0, SIZE.1).expect("a frame"));
     (shown, as_seen(&rgb, SIZE, &seen))
@@ -330,8 +333,7 @@ fn the_picture_shows_as_it_is_and_each_theme_grades_it_with_its_contrast_kept() 
 
 /// Over a whole scene of each of five (each its own way in or out and
 /// across), the beat, the kick drum's thump and a phrase's flare at their
-/// most at the top tier, the parallax at its fullest over a depth of hard
-/// steps: no pixel of the window shows the picture's edge (a one-texel
+/// most at the top tier: no pixel of the window shows the picture's edge (a one-texel
 /// frame of pure green round it), in a window as wide as the picture and
 /// in one wider.
 #[test]
@@ -358,9 +360,7 @@ fn the_picture_s_edge_never_shows() {
                 size,
                 picture: rgb.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
                 shape_size: (w / 2, h / 2),
-                shape: (0..w / 2 * h / 2)
-                    .flat_map(|i| [if (i % (w / 2)) / 8 % 2 == 0 { 0 } else { 255 }, 0, 0, 255])
-                    .collect(),
+                shape: vec![128; (w / 2 * h / 2 * 4) as usize],
                 focus: [[0.0, 0.0], [1.0, 1.0], [0.5, 0.5], [1.0, 0.0], [0.0, 1.0]][k],
                 palette: Vec::new(),
             })
@@ -385,8 +385,12 @@ fn the_picture_s_edge_never_shows() {
             for step in 0..=20 {
                 let at =
                     k as f64 * 10.0 + 10.0 * f64::from(step) / 20.0 - 1e-3 * f64::from(step == 20);
-                let scene = showing.frame(at.max(0.0), &felt, window, crate::theme::Grade::NONE);
+                let mut scene =
+                    showing.frame(at.max(0.0), &felt, window, crate::theme::Grade::NONE);
                 assert_eq!(scene.as_ref().map(|s| s.drawn.0), Some(k));
+                if let Some(s) = &mut scene {
+                    s.as_picture = true;
+                }
                 let frame = BackdropFrame {
                     scene,
                     ..base.clone()

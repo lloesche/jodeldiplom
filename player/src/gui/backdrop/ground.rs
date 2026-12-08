@@ -2,8 +2,10 @@
 //! screen's shape, shrunk, blurred and shaded (a plain dark gradient
 //! without one), made small ([`small`]): the GPU scales it up to the
 //! window ([`super::Visualiser`]). Without the game it is the backdrop
-//! (the cover, [`super::Shows::Blur`]); with it, the plain gradient under
-//! the story's scenes ([`super::Shows::Story`]). The Shader tab's ground,
+//! (the cover, [`super::Shows::Blur`]); with it, the cover sharp, still
+//! and a little shaded while the story's scene is not ready (the loading
+//! screen, [`calm`]; the plain gradient without a cover) under the story's
+//! scenes ([`super::Shows::Story`]). The Shader tab's ground,
 //! where the song has no story's scenes, is its cover sharp and still,
 //! else a built-in picture, cropped to the screen's shape ([`still`],
 //! [`super::Shows::Still`]). The mode's while it waits to start a song is
@@ -54,6 +56,22 @@ pub fn still(art: Option<&Art>, (width, height): (u32, u32)) -> RgbImage {
         Some(art) => crop(&art.image, w, h),
         None => crop(&crate::work::art::sample_cover(BUILT_IN), w, h),
     }
+}
+
+/// How dark the layer over the loading screen's cover is ([`calm`]): the
+/// lyrics, the lane and the card read over it.
+const CALM_SHADE: f32 = 0.35;
+
+/// The loading screen's ground for `art` on a screen of `width` ×
+/// `height` ([`super::loading`]): its middle in the screen's shape,
+/// filling it, sharp and still, a little shaded, at its own size (the GPU
+/// scales it to the screen).
+pub fn calm(art: &Art, (width, height): (u32, u32)) -> RgbImage {
+    let mut cover = crop(&art.image, width.max(1), height.max(1));
+    cover
+        .pixels_mut()
+        .for_each(|p| p.0 = shade(p.0, CALM_SHADE));
+    cover
 }
 
 /// The share of the screen's height (and at most of its width) the framed

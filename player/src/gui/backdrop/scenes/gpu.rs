@@ -1,15 +1,16 @@
 //! The story scenes on the GPU ([`super`]): the scene drawn and the next
-//! (sent over ahead of its cut, a texture a frame), each its picture and
-//! shape in textures with their smaller levels (the picture read smaller
-//! where the window shows it so, the nearness read blurred), made from
+//! (sent over ahead of its cut), each its picture in a texture with its
+//! smaller levels (read smaller where the window shows it so), made from
 //! the texels the scenes' job made ([`crate::work::scenes::Ready`]); the
-//! rest dropped. A frame's scene is drawn by its shader (`scenes.wgsl`, its
-//! maths in [`super::look`]) over the whole of the backdrop's texture, in
-//! the backdrop's own pass. A scene with Gaussians has them sent over too
-//! (a share a frame), drawn by the frame's camera first
-//! ([`super::super::splats::gpu`]) and read by the shader's `fs_splats`.
-//! A scene without reads the stage's clear texel there instead: one layout
-//! for both.
+//! rest dropped. A scene's Gaussians are sent over too (a share a frame),
+//! drawn by the frame's camera ([`super::super::splats::gpu`]) and read
+//! by the shader's `fs_splats` over the picture (only where they leave a
+//! hole), over the whole of the backdrop's texture, in the backdrop's own
+//! pass (`scenes.wgsl`, its maths in [`super::look`]). Until they are all
+//! sent over the scene is not drawn (the backdrop's loading screen shows,
+//! [`super::super::loading`]); the Story tab's viewer draws its picture
+//! alone meanwhile (`fs`, the Gaussians' texture its clear texel: one
+//! layout for both).
 
 use std::sync::Arc;
 
@@ -39,22 +40,15 @@ pub fn shader(linear: bool) -> String {
     )
 }
 
-/// A scene's textures sent over so far.
-#[derive(Default)]
-struct Textures {
-    picture: Option<wgpu::Texture>,
-    shape: Option<wgpu::Texture>,
-}
-
 /// A scene on the GPU: which (its story's id, its place in it), its
-/// textures, its numbers and what its shader reads (once all are there,
+/// picture's texture, its numbers and what its shader reads (once all are there,
 /// with the Gaussians' texture of that [`SplatStage::generation`]), its
 /// Gaussians where it has them (and those the device refused), and whether
 /// it is drawn from them (once all were sent over).
 struct Held {
     story: u64,
     index: usize,
-    textures: Textures,
+    picture: Option<wgpu::Texture>,
     uniforms: wgpu::Buffer,
     bind: Option<(u64, wgpu::BindGroup)>,
     splats: Option<SplatScene>,
@@ -68,7 +62,7 @@ impl Held {
         Held {
             story: story.id,
             index,
-            textures: Textures::default(),
+            picture: None,
             uniforms: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("jodeldiplom scene look"),
                 size: LOOK_BYTES,
@@ -111,12 +105,12 @@ impl Held {
     }
 
     /// Whether it is drawn from its Gaussians, planned as `planned` (none:
-    /// as its picture): from the frame they are all sent over on (by its
+    /// not): from the frame they are all sent over on (by its
     /// first where they came ahead of its cut; a scene planned so late,
     /// after a start or a seek, changes over to them then), on to its end.
     /// Where none are planned, what was sent is let go; where others are
-    /// planned than those sent (the backdrop changed over), its
-    /// picture until they are all sent.
+    /// planned than those sent (the backdrop changed over), not until they
+    /// are all sent.
     fn drawn_from_gaussians(&mut self, planned: Option<&Arc<Cloud>>) -> bool {
         let sent = (planned.zip(self.splats.as_ref())).is_some_and(|(c, s)| s.is(c));
         if !sent {
@@ -132,8 +126,8 @@ impl Held {
     }
 }
 
-/// The scenes' pipelines (a scene drawn as its picture, and drawn from its
-/// Gaussians, both by one layout), the scenes on the GPU, and the stage
+/// The scenes' pipelines (a scene drawn from its Gaussians, and as its
+/// picture alone for the Story tab's viewer, both by one layout), the scenes on the GPU, and the stage
 /// that draws Gaussians.
 pub struct ScenePass {
     pipeline: wgpu::RenderPipeline,
@@ -164,13 +158,7 @@ impl ScenePass {
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("jodeldiplom scenes"),
-            entries: &[
-                look,
-                texture_entry(1),
-                texture_entry(2),
-                sampler_entry(3),
-                texture_entry(4),
-            ],
+            entries: &[look, texture_entry(1), sampler_entry(2), texture_entry(3)],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("jodeldiplom scenes"),
@@ -213,13 +201,14 @@ impl ScenePass {
         self.stage.clear();
     }
 
-    /// The next frame's scene (none: none, every scene dropped): the one
-    /// drawn sent over whole where it is new, the next a texture a frame
-    /// (their smaller levels made in `encoder` by `stretch`), its Gaussians
-    /// a share a frame; the rest dropped. The scene drawn drawn from its
-    /// Gaussians where it is planned so and they were all there when it was
-    /// first drawn (else as its picture, all through it), its numbers
-    /// written. The scene drawn, where it is there to draw.
+    /// The next frame's scene (none: none, every scene dropped): the
+    /// pictures of the one drawn and the next sent over where they are new
+    /// (their smaller levels made in `encoder` by `stretch`), the next's
+    /// Gaussians a share a frame (the one drawn's where they were planned
+    /// after its cut); the rest dropped. The scene drawn from its Gaussians
+    /// once they are all sent over, its numbers written; until then as its
+    /// picture where the frame asks so ([`SceneFrame::as_picture`]), else
+    /// not at all. The scene drawn, where it is drawn.
     pub(in crate::gui::backdrop) fn set(
         &mut self,
         (device, queue): (&wgpu::Device, &wgpu::Queue),
@@ -244,16 +233,12 @@ impl ScenePass {
             };
             let whole = index == drawn;
             let held = &mut self.held[at];
-            while held.textures.shape.is_none() {
-                send(
+            if held.picture.is_none() {
+                held.picture = Some(send(
                     (device, queue),
                     (encoder, &mut *stretch),
-                    &mut held.textures,
                     &story.scenes[index],
-                );
-                if !whole {
-                    break;
-                }
+                ));
             }
             // The next scene's Gaussians are sent over ahead of its cut; the
             // scene drawn's only where they were planned after it was first
@@ -266,6 +251,9 @@ impl ScenePass {
         }
         let held = (self.held.iter_mut()).find(|h| h.is(story, drawn))?;
         let from = held.drawn_from_gaussians(frame.splats.as_ref().map(|s| &s.cloud));
+        if !from && !frame.as_picture {
+            return None;
+        }
         let splats = frame.splats.as_ref().filter(|_| from);
         if let (Some(s), Some(scene)) = (splats, held.splats.as_ref()) {
             self.stage
@@ -309,53 +297,32 @@ impl ScenePass {
     }
 }
 
-/// `scene`'s next texture not yet sent over (`textures`): its picture, then
-/// its shape; each with its levels.
+/// `scene`'s picture sent over, with its levels.
 fn send(
     (device, queue): (&wgpu::Device, &wgpu::Queue),
     (encoder, stretch): (&mut wgpu::CommandEncoder, &mut Stretch),
-    textures: &mut Textures,
     scene: &Ready,
-) {
-    let (slot, upload) = if textures.picture.is_none() {
-        let picture = Upload {
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            texel: 4,
-            size: scene.size,
-            bytes: &scene.picture,
-        };
-        (&mut textures.picture, picture)
-    } else {
-        let shape = Upload {
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            texel: 4,
-            size: scene.shape_size,
-            bytes: &scene.shape,
-        };
-        (&mut textures.shape, shape)
+) -> wgpu::Texture {
+    let upload = Upload {
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        texel: 4,
+        size: scene.size,
+        bytes: &scene.picture,
     };
     let levels = levels(upload.size);
-    *slot = Some(texture(
-        (device, queue),
-        (encoder, stretch),
-        &upload,
-        levels,
-    ));
+    texture((device, queue), (encoder, stretch), &upload, levels)
 }
 
 /// What `held`'s shader reads (by `layout`, with `sampler`): its numbers,
-/// its picture, its shape, the Gaussians' texture `splats`; none until its
-/// textures are sent over.
+/// its picture, the Gaussians' texture `splats`; none until its picture is
+/// sent over.
 fn bind(
     device: &wgpu::Device,
     (layout, sampler): (&wgpu::BindGroupLayout, &wgpu::Sampler),
     held: &Held,
     splats: &wgpu::TextureView,
 ) -> Option<wgpu::BindGroup> {
-    let t = &held.textures;
-    let (picture, shape) = (t.picture.as_ref()?, t.shape.as_ref()?);
-    let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
-    let (picture, shape) = (view(picture), view(shape));
+    let picture = (held.picture.as_ref()?).create_view(&wgpu::TextureViewDescriptor::default());
     fn entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
         wgpu::BindGroupEntry {
             binding,
@@ -371,12 +338,11 @@ fn bind(
                 resource: held.uniforms.as_entire_binding(),
             },
             entry(1, &picture),
-            entry(2, &shape),
             wgpu::BindGroupEntry {
-                binding: 3,
+                binding: 2,
                 resource: wgpu::BindingResource::Sampler(sampler),
             },
-            entry(4, splats),
+            entry(3, splats),
         ],
     }))
 }
@@ -393,7 +359,7 @@ pub(in crate::gui::backdrop) struct Drawn {
 }
 
 impl Drawn {
-    /// Whether it is drawn from its Gaussians (else as its picture).
+    /// Whether it is drawn from its Gaussians (else as its picture alone).
     pub(in crate::gui::backdrop) fn is_from_gaussians(&self) -> bool {
         self.splats.is_some()
     }
@@ -404,10 +370,10 @@ mod tests {
     use super::*;
 
     /// A scene drawn from its Gaussians whose next planned ones the device
-    /// refused (none held, nothing sent) is drawn as its picture, never from
-    /// Gaussians that are not there; those sent and ready again draw.
+    /// refused (none held, nothing sent) is not drawn from Gaussians that
+    /// are not there.
     #[test]
-    fn gaussians_the_device_refused_after_others_draw_the_picture() {
+    fn gaussians_the_device_refused_after_others_are_not_drawn() {
         let Some((device, _queue)) = jodel_testkit::gpu::gpu() else {
             return;
         };

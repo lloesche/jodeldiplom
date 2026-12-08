@@ -194,8 +194,8 @@ pub enum Op {
     /// Karaoke mode: the demo sings while the key is held
     /// ([`crate::core::singing::Demo`]).
     KaraokeDemo,
-    /// Karaoke mode: the scenes drawn from the next source in turn
-    /// ([`crate::core::karaoke::Backdrop`]).
+    /// Karaoke mode: the scenes drawn from the next maker's Gaussians in
+    /// turn ([`crate::core::karaoke::Backdrop`]).
     BackdropSource,
     /// Karaoke: the slider a step down.
     SliderDown,
@@ -435,7 +435,7 @@ impl Op {
             Op::KaraokeEnterHere => "Karaoke mode where the song is",
             Op::KaraokeNext => "Karaoke: Next, the song held after a count-in",
             Op::KaraokeDemo => "Karaoke: the demo sings (held)",
-            Op::BackdropSource => "Karaoke: the scenes from each maker's Gaussians or the picture",
+            Op::BackdropSource => "Karaoke: the scenes from SHARP's Gaussians or InfiniSplat's",
             Op::SliderDown => "Slider down",
             Op::SliderUp => "Slider up",
             Op::SliderFineDown => "Slider a percent down",

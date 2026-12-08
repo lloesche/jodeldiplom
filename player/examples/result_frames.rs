@@ -204,10 +204,15 @@ fn main() {
         let shown = Arc::new(Shown::new(result, id, 0));
         let mut stage = Stage::default();
         let singing = Singing::default();
-        // Over its picture as a story of one scene (none: the plain
-        // ground), as the window's backdrop.
+        // Over its picture as a story of one scene, its cover the picture
+        // (none: the plain ground), as the window's backdrop: the scene
+        // has no Gaussians, so the cover shows, as on the loading screen.
+        let cover = art.as_ref().map(|a| jodeldiplom::work::art::Art {
+            id: 1,
+            image: Arc::new(a.clone()),
+        });
         let cue = Cue {
-            shows: Shows::Story(art.as_ref().map(sung::one_scene)),
+            shows: Shows::Story(art.as_ref().map(sung::one_scene), cover),
             ..Cue::default()
         };
         let ground = Visualiser::default().step(&cue, (w as u32, h as u32), 0.0);

@@ -201,7 +201,9 @@ impl Gui {
     /// a window's events would tell them.
     pub fn headless(app: App) -> Gui {
         let (wake, _) = Wake::new();
-        Gui::around(Phase::Running(app), wake, Instant::now())
+        let gui = Gui::around(Phase::Running(app), wake, Instant::now());
+        gui.stage.wait_for_passes();
+        gui
     }
 
     /// The window's state as the player starts: the setup screen, at
@@ -234,7 +236,9 @@ impl Gui {
         work: Arc<dyn crate::setup::Work>,
     ) -> Gui {
         let (wake, _) = Wake::new();
-        Gui::starting(options, manifest, work, wake)
+        let gui = Gui::starting(options, manifest, work, wake);
+        gui.stage.wait_for_passes();
+        gui
     }
 
     /// The window's state on the setup screen with no window, `setup`
@@ -248,7 +252,9 @@ impl Gui {
             player,
             theme,
         };
-        Gui::around(phase, wake, Instant::now())
+        let gui = Gui::around(phase, wake, Instant::now());
+        gui.stage.wait_for_passes();
+        gui
     }
 
     /// The window's state in `phase`, started at `started`, before it
@@ -896,7 +902,10 @@ impl Gui {
             size: self.size,
             scale: self.scale,
         };
-        self.pacer.view(super::screens::view(shown, &parts))
+        // The stage's passes asked for from the start: made on their own
+        // thread long before Karaoke mode first shows.
+        let screen = iced::widget::stack![super::screens::view(shown, &parts), StageView::warm()];
+        self.pacer.view(iced::Widget::boxed(screen))
     }
 }
 

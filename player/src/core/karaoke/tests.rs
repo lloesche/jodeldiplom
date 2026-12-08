@@ -40,33 +40,31 @@ fn the_title_fades_before_the_count_and_the_music_waits_for_it() {
 }
 
 /// The backdrop key: `b` in the mode turns its backdrop through every
-/// maker's Gaussians in turn ([`Maker::ALL`]), then the picture, then the
-/// first maker's again. The help names it; a key of the mode, like the
-/// demo's, it stays out of the palette.
+/// maker's Gaussians in turn ([`Maker::ALL`]), then the first maker's
+/// again: SHARP's and InfiniSplat's, nothing else. The help names it; a key
+/// of the mode, like the demo's, it stays out of the palette.
 #[test]
-fn the_backdrop_key_cycles_every_maker_then_the_picture() {
+fn the_backdrop_key_cycles_every_maker_s_gaussians() {
     use crate::core::keymap::{help_sections, lookup, palette_entries, Key, Meaning, KEYMAP};
     use crate::work::scenes::splats::Maker;
     let mut state = State::new("/m".into(), crate::config::Config::default());
     state.gpu = crate::core::Gpu::Present("a GPU".into());
     state.screen = Screen::Karaoke;
-    assert_eq!(state.karaoke.backdrop, Backdrop::Gaussians(Maker::Sharp));
+    assert_eq!(state.karaoke.backdrop, Backdrop(Maker::Sharp));
     assert_eq!(
         lookup(&state, Key::ch('b')),
         Some(Meaning::Op(Op::BackdropSource))
     );
     let mut seen = Vec::new();
-    for _ in 0..Maker::ALL.len() + 1 {
+    for _ in 0..Maker::ALL.len() {
         assert!(apply_mode(&mut state, Op::BackdropSource, &mut Vec::new()));
         seen.push(state.karaoke.backdrop);
     }
-    let mut owed: Vec<_> = (Maker::ALL[1..].iter())
-        .map(|&m| Backdrop::Gaussians(m))
-        .collect();
-    owed.extend([Backdrop::Picture, Backdrop::Gaussians(Maker::Sharp)]);
+    let mut owed: Vec<_> = Maker::ALL[1..].iter().map(|&m| Backdrop(m)).collect();
+    owed.push(Backdrop(Maker::Sharp));
     assert_eq!(seen, owed);
     let labels: Vec<_> = seen.iter().map(|b| b.label()).collect();
-    assert_eq!(labels[labels.len() - 2..], ["picture", "SHARP"]);
+    assert_eq!(labels, ["InfiniSplat", "SHARP"]);
     let row = (KEYMAP.iter())
         .find(|b| b.op == Op::BackdropSource)
         .expect("its row");

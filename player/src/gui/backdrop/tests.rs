@@ -3,9 +3,11 @@
 //! there, a scene all through the song once it is), graded by the theme
 //! of its frame, the look over it taking the scene's palette; the Shader
 //! tab's: the story, else the cover sharp, else the built-in picture; the
-//! theme's shader over it in the mode, not on the tab; and on the GPU the
-//! blurred cover, the plain ground, the sharp cover and the scene drawn,
-//! the theme's shader over them, nothing held once it is gone.
+//! theme's shader over it in the mode, not on the tab; the loading screen
+//! (the cover calm) until the scene is drawn from its Gaussians, the song
+//! never waiting for it; and on the GPU the blurred cover, the plain
+//! ground, the sharp cover and a scene not drawn yet, the theme's shader
+//! over them, nothing held once it is gone.
 
 use std::sync::Arc;
 
@@ -52,7 +54,7 @@ fn art(rgb: [u8; 3]) -> Art {
 /// yet).
 fn cue(story: Option<&Arc<Showing>>, at: f64) -> Cue {
     Cue {
-        shows: Shows::Story(story.cloned()),
+        shows: Shows::Story(story.cloned(), None),
         at,
         ..Cue::default()
     }
@@ -233,7 +235,7 @@ fn waiting_for_start_shows_the_held_song_s_cover_not_the_story_before() {
         state.playing.state = jodel_playback::PlayState::Playing;
         let plays = waiting_for(&state, Some(&before), covers);
         if game {
-            assert!(matches!(plays, Shows::Story(Some(_))), "{plays:?}");
+            assert!(matches!(plays, Shows::Story(Some(_), _)), "{plays:?}");
         } else {
             assert!(matches!(plays, Shows::Blur(Some(ref a)) if a.id == old.id));
         }
@@ -241,7 +243,7 @@ fn waiting_for_start_shows_the_held_song_s_cover_not_the_story_before() {
         state.playing.state = jodel_playback::PlayState::Paused;
         let paused = waiting_for(&state, Some(&before), covers);
         if game {
-            assert!(matches!(paused, Shows::Story(Some(_))), "{paused:?}");
+            assert!(matches!(paused, Shows::Story(Some(_), _)), "{paused:?}");
         } else {
             assert!(matches!(paused, Shows::Blur(Some(_))), "{paused:?}");
         }
@@ -370,7 +372,7 @@ fn the_song_starting_fades_from_its_cover_through_black() {
         assert_eq!(f[last].bright, 1.0);
         assert_eq!(
             f[last].scene.is_some(),
-            matches!(to.shows, Shows::Story(Some(_)))
+            matches!(to.shows, Shows::Story(Some(_), _))
         );
     }
     let f = frames(&cue(Some(&s), 15.0));
@@ -380,14 +382,19 @@ fn the_song_starting_fades_from_its_cover_through_black() {
     v.step(&waiting, WINDOW, DT);
     v.step(&cue(Some(&s), 15.0), WINDOW, DT);
     assert!(v.moving());
-    for _ in 0..40 {
-        v.step(&cue(Some(&s), 15.0), WINDOW, DT);
+    // The scene drawn from its Gaussians: the loading screen gone too.
+    let drawn = Cue {
+        drawn: drawn_from(&s, 0, true),
+        ..cue(Some(&s), 15.0)
+    };
+    for _ in 0..120 {
+        v.step(&drawn, WINDOW, DT);
     }
     assert!(!v.moving());
 }
 
 /// Where the choice is made: the mode with the game off shows the cover
-/// blurred, no look over it; with it on the story (the plain ground till it
+/// blurred, no look over it; with it on the story (its cover calm till it
 /// comes); the Shader tab, the game off, the song's story where it has one,
 /// else its cover sharp; the look over all but the blur.
 #[test]
@@ -404,11 +411,11 @@ fn the_backdrop_shows_by_the_mode_s_setting_and_by_the_tab() {
     );
     assert!(!off.looked_over(), "the blurred cover as it is, no look");
     let on = shows_for(&mode(true), Some(&s), Some(&red));
-    assert!(matches!(on, Shows::Story(Some(_))), "{on:?}");
+    assert!(matches!(on, Shows::Story(Some(_), _)), "{on:?}");
     let coming = shows_for(&mode(true), None, Some(&red));
-    assert!(matches!(coming, Shows::Story(None)), "{coming:?}");
+    assert!(matches!(coming, Shows::Story(None, _)), "{coming:?}");
     let story = shows_for(&tab(false), Some(&s), Some(&red));
-    assert!(matches!(story, Shows::Story(Some(_))), "{story:?}");
+    assert!(matches!(story, Shows::Story(Some(_), _)), "{story:?}");
     let cover = shows_for(&tab(false), None, Some(&red));
     assert!(matches!(cover, Shows::Still(Some(_))), "{cover:?}");
     for looked in [&on, &coming, &story, &cover] {
@@ -417,7 +424,7 @@ fn the_backdrop_shows_by_the_mode_s_setting_and_by_the_tab() {
 }
 
 /// The Shader tab's backdrop: a song with a story shows its scenes (its
-/// cover not under them); one with only a cover shows the cover sharp,
+/// cover calm under them, the loading screen's); one with only a cover shows the cover sharp,
 /// unshaded and still, filling the window; one with neither the built-in
 /// picture, light enough and varied for a look to act on, never the dark
 /// ground. The tab wants the song's scenes whatever the game; the mode
@@ -437,7 +444,7 @@ fn the_shader_tab_shows_the_story_else_the_cover_else_a_picture() {
     // With a story: its scene.
     let scenes = v.step(&tab(Some(&s), Some(&red)), WINDOW, DT);
     assert_eq!(scenes.scene.expect("a scene").drawn.0, 0);
-    assert_eq!(scenes.ground.of.0, Source::Gradient);
+    assert_eq!(scenes.ground.of.0, Source::Calm(red.id));
     // Only a cover: the cover sharp, as it is, no scene.
     let cover = v.step(&tab(None, Some(&red)), WINDOW, DT);
     assert!(cover.scene.is_none());
@@ -585,14 +592,15 @@ fn the_look_takes_the_palette_of_the_scene_showing() {
 }
 
 /// The GPU's frames: without the game the red cover blurred and dark; with
-/// it the plain ground (dark, not black) before the story, its blue scene
-/// once it is there; the Shader tab's red cover sharp, as bright as it
+/// it the plain ground (dark, not black) before the story, and still while
+/// its scene has no Gaussians to be drawn from (never its blue picture);
+/// the Shader tab's red cover sharp, as bright as it
 /// is; a song waited for, its green cover framed sharp in the middle (its
 /// sides from one pixel to the next, the blurred cover dark out to the
-/// corners), then the fade through black to its scene; black and nothing
+/// corners), then the fade through black to the ground; black and nothing
 /// held once the backdrop is gone.
 #[test]
-fn the_backdrop_draws_its_scene_on_the_gpu_and_the_plain_ground_without() {
+fn the_backdrop_draws_the_plain_ground_on_the_gpu_until_a_scene_is_drawn() {
     let Some(mut gpu) = super::tests_viewer::offscreen() else {
         return;
     };
@@ -608,14 +616,11 @@ fn the_backdrop_draws_its_scene_on_the_gpu_and_the_plain_ground_without() {
     let red = blurred(&art([220, 40, 40]));
     let [r, g, b] = rgb(shown(Some(&v.step(&red, (w, h), DT)))[middle]);
     assert!(r > 2 * g && r > 2 * b && r < 160, "{:?}", [r, g, b]);
+    let plain = |[r, g, b]: [u32; 3]| (10..60).contains(&r) && r.abs_diff(b) < 10 && g < 60;
     let [r, g, b] = rgb(shown(Some(&v.step(&cue(None, 12.0), (w, h), DT)))[middle]);
-    assert!(
-        (10..60).contains(&r) && r.abs_diff(b) < 10 && g < 60,
-        "{:?}",
-        [r, g, b]
-    );
+    assert!(plain([r, g, b]), "{:?}", [r, g, b]);
     let [r, g, b] = rgb(shown(Some(&v.step(&cue(Some(&s), 15.0), (w, h), DT)))[middle]);
-    assert!(b > 2 * g && b > 2 * r && b > 60, "{:?}", [r, g, b]);
+    assert!(plain([r, g, b]), "{:?}", [r, g, b]);
     let still = Cue {
         shows: Shows::Still(Some(art([220, 40, 40]))),
         ..Cue::default()
@@ -660,7 +665,7 @@ fn the_backdrop_draws_its_scene_on_the_gpu_and_the_plain_ground_without() {
     let end = fading.nth(half + 1).expect("a frame");
     assert_eq!(end.bright, 1.0);
     let [r, g, b] = rgb(shown(Some(&end))[middle]);
-    assert!(b > 2 * g && b > 2 * r && b > 60, "{:?}", [r, g, b]);
+    assert!(plain([r, g, b]), "{:?}", [r, g, b]);
     // The spotlights over the plain ground: their beams lighten it, here
     // and not there, and move as the song goes on.
     let ground = shown(Some(&v.step(&cue(None, 12.0), (w, h), DT)));
@@ -680,4 +685,155 @@ fn the_backdrop_draws_its_scene_on_the_gpu_and_the_plain_ground_without() {
     assert_ne!(first, later, "sweeping");
     let gone = shown(None);
     assert_eq!(gone[middle] & 0x00ff_ffff, 0);
+}
+
+/// The GPU's word on the story `s`'s scene `index`: drawn from its
+/// Gaussians or not.
+fn drawn_from(s: &Showing, index: usize, from_gaussians: bool) -> Option<gpu::SceneDrawn> {
+    Some(gpu::SceneDrawn {
+        story: s.story.id,
+        index,
+        from_gaussians,
+    })
+}
+
+/// `n` frames of the story `s` at `at` on (the song's clock going on a
+/// frame each), the GPU's word `drawn` on each: the loading screen's share
+/// each, and what it waits for in the last.
+fn loading_frames(
+    v: &mut Visualiser,
+    s: &Arc<Showing>,
+    (at, n): (f64, usize),
+    drawn: Option<gpu::SceneDrawn>,
+) -> (Vec<f32>, loading::Waits) {
+    let mut waits = loading::Waits::Nothing;
+    let shares = (0..n)
+        .map(|k| {
+            let c = Cue {
+                drawn,
+                ..cue(Some(s), at + k as f64 * f64::from(DT))
+            };
+            let f = v.step(&c, WINDOW, DT);
+            let shown = f.loading.expect("the loading screen while the story shows");
+            assert_eq!(f.cover, shown.share);
+            waits = shown.waits;
+            shown.share
+        })
+        .collect();
+    (shares, waits)
+}
+
+/// The story's scene not drawn from its Gaussians yet: the loading screen
+/// whole as long as that takes, saying what it waits for (the story not
+/// there yet, the scene's Gaussians none made here, the GPU); once the GPU
+/// says it drew the scene so, it fades out over half a second, the cover
+/// having shown a second at the least; and all the while the scenes follow
+/// the song's clock, the song never waiting for it.
+#[test]
+fn the_loading_screen_shows_till_the_scene_is_drawn_and_fades_out() {
+    let s = story([[200, 40, 40], [40, 40, 200]]);
+    let mut v = Visualiser::default();
+    // No story yet.
+    let f = v.step(&cue(None, 12.0), WINDOW, DT);
+    let shown = f.loading.expect("the loading screen");
+    assert_eq!((shown.share, shown.waits), (1.0, loading::Waits::Story));
+    // The story, its scene not drawn (no Gaussians made in this one).
+    let (shares, waits) = loading_frames(&mut v, &s, (15.0, 120), None);
+    assert!(shares.iter().all(|&c| c == 1.0));
+    assert_eq!(waits, loading::Waits::Made);
+    assert!(v.moving(), "frames keep coming while it shows");
+    // The scenes go on with the song meanwhile.
+    let f = v.step(&cue(Some(&s), 30.0), WINDOW, DT);
+    assert_eq!((f.scene.expect("a scene").drawn.0, f.cover), (1, 1.0));
+    // Drawn from its Gaussians: shown its least long ago, it fades at once.
+    let (shares, waits) = loading_frames(&mut v, &s, (30.0, 40), drawn_from(&s, 1, true));
+    assert_eq!(waits, loading::Waits::Nothing);
+    assert!(shares.windows(2).all(|w| w[1] <= w[0]), "{shares:?}");
+    assert!(shares[1] < 1.0 && shares[1] > 0.9, "{shares:?}");
+    assert_eq!(*shares.last().expect("frames"), 0.0);
+    let gone = shares.iter().position(|&c| c == 0.0).expect("gone");
+    assert!((28..=33).contains(&gone), "{gone}: {shares:?}");
+    assert!(!v.moving());
+    // Drawn as its picture alone, or another scene: not ready.
+    let mut w = Visualiser::default();
+    let (shares, waits) = loading_frames(&mut w, &s, (30.0, 90), drawn_from(&s, 1, false));
+    assert!(shares.iter().all(|&c| c == 1.0) && waits == loading::Waits::Made);
+    let (shares, _) = loading_frames(&mut w, &s, (30.0, 90), drawn_from(&s, 0, true));
+    assert!(shares.iter().all(|&c| c == 1.0));
+}
+
+/// Everything ready from the first frame, the cover still shows a second
+/// before it fades: never a flash of it.
+#[test]
+fn the_loading_screen_shows_a_second_even_when_all_is_ready() {
+    let s = story([[200, 40, 40], [40, 40, 200]]);
+    let mut v = Visualiser::default();
+    let (shares, _) = loading_frames(&mut v, &s, (15.0, 59), drawn_from(&s, 0, true));
+    assert!(shares.iter().all(|&c| c == 1.0), "{shares:?}");
+    let (shares, _) = loading_frames(&mut v, &s, (16.0, 40), drawn_from(&s, 0, true));
+    assert!(shares[2] < 1.0 && *shares.last().expect("frames") == 0.0);
+}
+
+/// A seek into a scene not drawn from its Gaussians (the GPU still saying
+/// it drew the one before) brings the loading screen back whole within a
+/// fifth of a second, and it shows its least again; a cut to a scene sent
+/// over ahead (the GPU's word a frame late) does not.
+#[test]
+fn a_seek_brings_the_loading_screen_back_a_cut_does_not() {
+    let s = story([[200, 40, 40], [40, 40, 200]]);
+    let mut v = Visualiser::default();
+    let (shares, _) = loading_frames(&mut v, &s, (12.0, 120), drawn_from(&s, 0, true));
+    assert_eq!(*shares.last().expect("frames"), 0.0);
+    // The cut at 25 s: one frame of the old word, then the new one's.
+    let (shares, _) = loading_frames(&mut v, &s, (24.99, 2), drawn_from(&s, 0, true));
+    assert_eq!(shares, [0.0, 0.0]);
+    let (shares, _) = loading_frames(&mut v, &s, (25.03, 30), drawn_from(&s, 1, true));
+    assert!(shares.iter().all(|&c| c == 0.0));
+    // A seek back into scene 0, its Gaussians not on the GPU now.
+    let (shares, waits) = loading_frames(&mut v, &s, (12.0, 15), drawn_from(&s, 1, true));
+    assert_eq!(*shares.last().expect("frames"), 1.0, "{shares:?}");
+    assert_eq!(waits, loading::Waits::Made);
+    let (shares, _) = loading_frames(&mut v, &s, (12.3, 50), drawn_from(&s, 0, true));
+    assert!(shares.iter().all(|&c| c == 1.0), "its least again");
+}
+
+/// Another story (the next song's) shows the loading screen from its
+/// start; a backdrop that is not the story has none.
+#[test]
+fn a_new_story_shows_the_loading_screen_again() {
+    let a = story([[200, 40, 40], [40, 40, 200]]);
+    let other = Story::new(&["c".into(), "d".into()], a.story.scenes.clone());
+    let b = Arc::new(Showing::new(Arc::new(other), None));
+    assert_ne!(a.story.id, b.story.id);
+    let mut v = Visualiser::default();
+    let (shares, _) = loading_frames(&mut v, &a, (12.0, 120), drawn_from(&a, 0, true));
+    assert_eq!(*shares.last().expect("frames"), 0.0);
+    let (shares, _) = loading_frames(&mut v, &b, (12.0, 50), drawn_from(&b, 0, true));
+    assert!(shares.iter().all(|&c| c == 1.0), "{shares:?}");
+    let blur = v.step(&blurred(&art([200, 40, 40])), WINDOW, DT);
+    assert!(blur.loading.is_none() && blur.cover == 0.0);
+}
+
+/// Under the story the ground is the song's cover, sharp, still and a
+/// little shaded, filling the window (the loading screen's); the gradient
+/// without one.
+#[test]
+fn the_loading_screen_s_ground_is_the_cover_calm() {
+    let s = story([[200, 40, 40], [40, 40, 200]]);
+    let red = art([200, 40, 40]);
+    let c = Cue {
+        shows: Shows::Story(Some(Arc::clone(&s)), Some(red.clone())),
+        at: 15.0,
+        ..Cue::default()
+    };
+    let f = Visualiser::default().step(&c, WINDOW, DT);
+    assert_eq!(f.ground.of, (Source::Calm(red.id), WINDOW));
+    let image = &f.ground.image;
+    assert_eq!(image.dimensions(), (64, 36), "the cover's middle, cut wide");
+    let p = image.get_pixel(10, 10).0;
+    assert!(
+        p[0] > 100 && p[0] < 200 && p[1] < 40,
+        "shaded a little: {p:?}"
+    );
+    assert_eq!(f.cover, 1.0);
 }

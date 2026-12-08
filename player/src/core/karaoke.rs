@@ -144,46 +144,34 @@ pub enum Written {
     AsFound,
 }
 
-/// What the mode's backdrop draws its story scenes from: a maker's
-/// Gaussians (the first maker's at first: SHARP's, the reference) or the
-/// picture alone, chosen in turn
-/// with [`Op::BackdropSource`] to compare them.
+/// Whose Gaussians the mode's backdrop draws its story scenes from: the
+/// first maker's at first (SHARP's, the reference), each other maker's
+/// chosen in turn with [Op::BackdropSource] to compare them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Backdrop {
-    /// A maker's Gaussians.
-    Gaussians(Maker),
-    /// The picture, its depth's parallax alone.
-    Picture,
-}
+pub struct Backdrop(pub Maker);
 
 impl Default for Backdrop {
-    /// The first maker's Gaussians ([`Maker::ALL`]).
+    /// The first maker's Gaussians ([Maker::ALL]).
     fn default() -> Backdrop {
-        Backdrop::Gaussians(Maker::ALL[0])
+        Backdrop(Maker::ALL[0])
     }
 }
 
 impl Backdrop {
-    /// The next in turn: each maker's Gaussians ([`Maker::ALL`]), the
-    /// picture, the first maker's again.
+    /// The next in turn: each maker's Gaussians ([Maker::ALL]), then the
+    /// first maker's again.
     pub fn next(self) -> Backdrop {
-        match self {
-            Backdrop::Gaussians(m) => m.next().map_or(Backdrop::Picture, Backdrop::Gaussians),
-            Backdrop::Picture => Backdrop::default(),
-        }
+        self.0.next().map_or_else(Backdrop::default, Backdrop)
     }
 
-    /// Whose Gaussians it draws (none: the picture).
-    pub fn maker(self) -> Option<Maker> {
-        match self {
-            Backdrop::Gaussians(m) => Some(m),
-            Backdrop::Picture => None,
-        }
+    /// Whose Gaussians it draws.
+    pub fn maker(self) -> Maker {
+        self.0
     }
 
     /// How the corner of the screen names it.
     pub fn label(self) -> &'static str {
-        self.maker().map_or("picture", Maker::label)
+        self.0.label()
     }
 }
 

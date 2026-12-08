@@ -3,7 +3,7 @@
 //! words the story model wrote for it (its prompt, and the picture's
 //! prompt as the image model was given it: [`crate::core::story::picture`]),
 //! its picture, its depth as the scenes' depth model left it in its parts
-//! (the nearness the backdrop's parallax goes by), and its Gaussians,
+//! (its nearness), and its Gaussians,
 //! each maker's as the backdrop reads them ([`Clouds`]). Only read: a
 //! picture that cannot be decoded is said, never removed (as the drawing
 //! step would).

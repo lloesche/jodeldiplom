@@ -48,7 +48,9 @@ impl Offscreen {
         if !adapter.features().contains(features) {
             return Err(format!("{}: no {features:?}", adapter.get_info().name));
         }
+        let opening = std::time::Instant::now();
         let (adapter, device, queue) = open(adapter, features)?;
+        crate::trace::took("offscreen: the device opened", opening, true);
         let info = adapter.get_info();
         let format = if srgb {
             wgpu::TextureFormat::Bgra8UnormSrgb
@@ -134,9 +136,16 @@ impl Offscreen {
     }
 
     /// Whether the backdrop last set drew its story scene from the scene's
-    /// Gaussians (else as its picture, or no scene).
+    /// Gaussians (else as its picture alone, or no scene).
     pub fn scene_from_gaussians(&self) -> bool {
         self.painter.backdrop.scene_from_gaussians()
+    }
+
+    /// The story's scene the backdrop last set asked for, and whether it
+    /// was drawn from its Gaussians: the next frame's
+    /// [`crate::gui::backdrop::Cue::drawn`].
+    pub fn scene_drawn(&self) -> Option<crate::gui::backdrop::gpu::SceneDrawn> {
+        self.painter.backdrop.scene_drawn()
     }
 
     /// Karaoke mode's plain backdrop (no story: the window's ground) under
