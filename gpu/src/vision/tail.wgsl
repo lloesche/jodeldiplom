@@ -117,6 +117,75 @@ fn mm_a4(row: u32, k0: u32) -> vec4<f32> {
     return vec4<f32>(vx_patch_at(at, k0), vx_patch_at(at, k0 + 1u), vx_patch_at(at, k0 + 2u), vx_patch_at(at, k0 + 3u));
 }
 
+// A row as `gemm_coop_rows` reads it (`mm_a_row`, taken once a kernel, in two
+// words: held for each of an invocation's eight rows, wider ones slowed the
+// other multiplies): its first value's place in `src`, or its
+// convolution's patch (`vx_patch`) with its first row and column as 16
+// bits each, 32768 on; `yx` all ones past m.
+struct MmRow {
+    at: u32,
+    yx: u32,
+}
+
+const VX_NO_ROW: u32 = 0xffffffffu;
+
+fn mm_a_row(row: u32) -> MmRow {
+    if (row >= mm_m()) {
+        return MmRow(0u, VX_NO_ROW);
+    }
+    if ((vx_flags() & VX_CONV) == 0u) {
+        return MmRow(mm_a() + mm_z * vx_a_batch() + row * mm_lda(), 0u);
+    }
+    let p = vx_patch(row);
+    return MmRow(p.base, (u32(p.y0 + 32768) << 16u) | u32(p.x0 + 32768));
+}
+
+// A step's k as the multiply reads it (`mm_a_k`, taken once a step for all
+// of an invocation's rows): a convolution's tap (ky, kx) and channel where
+// it reads four channels of one tap.
+struct MmK {
+    k0: u32,
+    ky: u32,
+    kx: u32,
+    ci: u32,
+}
+
+fn mm_a_k(k0: u32) -> MmK {
+    let cin = cv_c();
+    if ((vx_flags() & VX_CONV) == 0u || cin % 4u != 0u) {
+        return MmK(k0, 0u, 0u, 0u);
+    }
+    let tap = k0 / cin;
+    let size = cv_shape() & 255u;
+    return MmK(k0, tap / size, tap % size, k0 % cin);
+}
+
+// `mm_a4` through a row and k as `mm_a_row` and `mm_a_k` take them.
+fn mm_a4_held(r: MmRow, k: MmK) -> vec4<f32> {
+    let k0 = k.k0;
+    if (r.yx == VX_NO_ROW || k0 >= mm_k()) {
+        return vec4<f32>(0.0);
+    }
+    if ((vx_flags() & VX_CONV) == 0u) {
+        let at = r.at + k0;
+        if (k0 + 4u <= mm_k()) {
+            return vec4<f32>(src[at], src[at + 1u], src[at + 2u], src[at + 3u]);
+        }
+        return vec4<f32>(vx_row_at(at, k0), vx_row_at(at + 1u, k0 + 1u), vx_row_at(at + 2u, k0 + 2u), vx_row_at(at + 3u, k0 + 3u));
+    }
+    let at = Patch(r.at, i32(r.yx >> 16u) - 32768, i32(r.yx & 0xffffu) - 32768);
+    if (cv_c() % 4u == 0u) {
+        // Four channels of one tap.
+        let pixel = vx_pixel(at, k.ky, k.kx);
+        if (pixel < 0) {
+            return vec4<f32>(0.0);
+        }
+        let i = u32(pixel) + k.ci;
+        return vec4<f32>(src[i], src[i + 1u], src[i + 2u], src[i + 3u]);
+    }
+    return vec4<f32>(vx_patch_at(at, k0), vx_patch_at(at, k0 + 1u), vx_patch_at(at, k0 + 2u), vx_patch_at(at, k0 + 3u));
+}
+
 // A's four values as multiplied: ReLU where the input asks for it.
 fn mm_a_open(v: vec4<f32>) -> vec4<f32> {
     return select(v, max(v, vec4<f32>(0.0)), (vx_flags() & VX_RELU_IN) != 0u);

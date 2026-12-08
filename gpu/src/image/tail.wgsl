@@ -152,6 +152,28 @@ fn mm_a4(row: u32, k0: u32) -> vec4<f32> {
     return v;
 }
 
+// A row and a step's k as the multiply holds them where it does
+// (`mm_a_row`, `mm_a_k`, `mm_a4_held`: `gemm_coop_rows`, which this
+// program does not make): the row's index and k0, the same read.
+struct MmRow {
+    row: u32,
+}
+
+struct MmK {
+    k0: u32,
+}
+
+fn mm_a_row(row: u32) -> MmRow {
+    return MmRow(row);
+}
+
+fn mm_a_k(k0: u32) -> MmK {
+    return MmK(k0);
+}
+
+fn mm_a4_held(r: MmRow, k: MmK) -> vec4<f32> {
+    return mm_a4(r.row, k.k0);
+}
 // A's four values as multiplied: as they were read.
 fn mm_a_open(v: vec4<f32>) -> vec4<f32> {
     return v;

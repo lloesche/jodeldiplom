@@ -14,7 +14,12 @@ fn the_kernels_validate_and_write_for_metal() {
     crate::gemm::tests::check_sources(
         source,
         |coop| Kernel::on(coop).iter().map(|k| k.entry()).collect(),
-        &["gemm_coop", "attention_coop", "attention8"],
+        &[
+            "gemm_coop",
+            "gemm_coop_rows",
+            "attention_coop",
+            "attention8",
+        ],
     );
 }
 

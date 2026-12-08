@@ -895,7 +895,11 @@ impl Plan {
                 Kernel::Gemm => {
                     let mut op = op.clone();
                     if coop {
-                        op.kernel = Kernel::GemmCoop;
+                        op.kernel = if op.params[flags] & CONV as usize != 0 {
+                            Kernel::GemmCoopRows
+                        } else {
+                            Kernel::GemmCoop
+                        };
                     }
                     if half && op.params[flags] & W_INPUT as usize == 0 {
                         op.params[flags] |= W_HALF as usize;

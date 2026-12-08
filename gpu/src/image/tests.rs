@@ -1320,4 +1320,66 @@ fn matmul_rates() {
             2.0 * (m * n * k) as f64 / each / 1e12
         );
     }
+    // The decoder's 3 × 3 convolutions at a picture of 1344 × 768: (h, w,
+    // channels in and out).
+    for (h, w, c) in [(96, 168, 512), (384, 672, 256), (768, 1344, 128)] {
+        let t = bf16_file(&[
+            ("c.weight", vec![c, c, 3, 3], values(3, c * c * 9)),
+            ("c.bias", vec![c], values(4, c)),
+        ]);
+        let mut pack = Packing::new();
+        let mat = pack
+            .conv(Source::Checkpoint(&t), "c", (c, c, 3), c)
+            .unwrap();
+        let loaded = pack.upload("rates").unwrap();
+        let mut p = Plan::new(Some(tiles));
+        for _ in 0..4 {
+            p.slot(0);
+        }
+        p.need(0, h * w * c);
+        p.need(1, h * w * c);
+        let conv = Conv {
+            input: At::new(0, 0),
+            h,
+            w,
+            cin: c,
+            size: 3,
+            stride: 1,
+            pad: 1,
+            trail: 1,
+            up: false,
+        };
+        for _ in 0..REPEATS {
+            p.conv(conv, &mat, At::new(1, 0), Tail::Store, None);
+        }
+        let mut made = Made::new(&loaded, &p, 1).unwrap();
+        let a = values(2, h * w * c);
+        let mut go = || {
+            let input = Input {
+                buf: 0u8,
+                at: 0,
+                values: &a,
+            };
+            let output = Output {
+                buf: 1u8,
+                first: 0,
+                count: 1,
+            };
+            made.run(&loaded, &[input], output).unwrap();
+        };
+        go();
+        crate::profile::start(crate::profile::Detail::Kernels);
+        go();
+        let found = crate::profile::take();
+        let gemm: Duration = (found.shapes.iter())
+            .filter(|s| s.kernel.starts_with("gemm"))
+            .map(|s| s.typical)
+            .sum();
+        let each = gemm.as_secs_f64() / REPEATS as f64;
+        println!(
+            "RATE klein conv {h} x {w}, {c} -> {c}     {:>8.3} ms {:>6.1} TFLOP/s",
+            each * 1e3,
+            2.0 * (h * w * c * c * 9) as f64 / each / 1e12
+        );
+    }
 }

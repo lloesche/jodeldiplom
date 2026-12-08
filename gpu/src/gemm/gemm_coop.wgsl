@@ -48,6 +48,7 @@ fn cm_read(c: CmC, sg: u32, lane: u32) -> Cm8 {
     return out;
 }
 
+
 // One tile of sums through the tail at (row, col): each lane the column
 // lane % 16 of rows 8·(lane / 16).., so that each write is of 16
 // neighbouring columns of two rows (by rows, each lane's eight columns of
@@ -75,6 +76,13 @@ fn cm_swiglu(g: CmC, u: CmC, sg: u32, lane: u32, row: u32, col: u32) {
     mm_swiglu4(r, c + 4u, gv.hi, uv.hi);
 }
 
+// What follows is made twice (`super::kernels`): `gemm_coop` with
+// `CM_HELD` false and `gemm_coop_rows` with it true, its rows of A held:
+// a convolution's (`mm_a_row`) taken once and held through k made it about
+// a quarter quicker, the other multiplies 3 % slower (one kernel taking
+// whether to hold them as an argument was slower still).
+
+
 @compute @workgroup_size(256)
 fn gemm_coop(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
     mm_z = wg.z;
@@ -99,19 +107,49 @@ fn gemm_coop(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_ind
     workgroupBarrier();
     var c00 = cm_zero(); var c01 = cm_zero(); var c02 = cm_zero(); var c03 = cm_zero();
     var c10 = cm_zero(); var c11 = cm_zero(); var c12 = cm_zero(); var c13 = cm_zero();
-    var na0 = mm_a4(row0 + ar, aq);
-    var na1 = mm_a4(row0 + ar + CM_R, aq);
-    var na2 = mm_a4(row0 + ar + 2u * CM_R, aq);
-    var na3 = mm_a4(row0 + ar + 3u * CM_R, aq);
+    // A's rows where they are held (a convolution's patches), and each
+    // step's k once for all of them (unused, and so not made, where they
+    // are not held; `var`s assigned only there were slower).
+    let ra0 = mm_a_row(row0 + ar);
+    let ra1 = mm_a_row(row0 + ar + CM_R);
+    let ra2 = mm_a_row(row0 + ar + 2u * CM_R);
+    let ra3 = mm_a_row(row0 + ar + 3u * CM_R);
+    let ra4 = mm_a_row(row0 + ar + 4u * CM_R);
+    let ra5 = mm_a_row(row0 + ar + 5u * CM_R);
+    let ra6 = mm_a_row(row0 + ar + 6u * CM_R);
+    let ra7 = mm_a_row(row0 + ar + 7u * CM_R);
+    let kq0 = mm_a_k(aq);
+    // A's values through the rows held (`mm_a4_held`), else from the rows'
+    // indices (`mm_a4`); written out, not through a function taking both:
+    // that one was 20 % slower.
+    var na0: vec4<f32>; var na1: vec4<f32>; var na2: vec4<f32>; var na3: vec4<f32>;
+    if (CM_HELD) {
+        na0 = mm_a4_held(ra0, kq0);
+        na1 = mm_a4_held(ra1, kq0);
+        na2 = mm_a4_held(ra2, kq0);
+        na3 = mm_a4_held(ra3, kq0);
+    } else {
+        na0 = mm_a4(row0 + ar, aq);
+        na1 = mm_a4(row0 + ar + CM_R, aq);
+        na2 = mm_a4(row0 + ar + 2u * CM_R, aq);
+        na3 = mm_a4(row0 + ar + 3u * CM_R, aq);
+    }
     var nw0 = mm_w8(col0 + wc, wq);
     var nw1 = mm_w8(col0 + wc, wq + 8u);
     var na4 = na0; var na5 = na0; var na6 = na0; var na7 = na0;
     var nw2 = nw0; var nw3 = nw0;
     if (CM_K > 32u) {
-        na4 = mm_a4(row0 + ar + 4u * CM_R, aq);
-        na5 = mm_a4(row0 + ar + 5u * CM_R, aq);
-        na6 = mm_a4(row0 + ar + 6u * CM_R, aq);
-        na7 = mm_a4(row0 + ar + 7u * CM_R, aq);
+        if (CM_HELD) {
+            na4 = mm_a4_held(ra4, kq0);
+            na5 = mm_a4_held(ra5, kq0);
+            na6 = mm_a4_held(ra6, kq0);
+            na7 = mm_a4_held(ra7, kq0);
+        } else {
+            na4 = mm_a4(row0 + ar + 4u * CM_R, aq);
+            na5 = mm_a4(row0 + ar + 5u * CM_R, aq);
+            na6 = mm_a4(row0 + ar + 6u * CM_R, aq);
+            na7 = mm_a4(row0 + ar + 7u * CM_R, aq);
+        }
         nw2 = mm_w8(col0 + wc, wq + 16u);
         nw3 = mm_w8(col0 + wc, wq + 24u);
     }
@@ -136,17 +174,33 @@ fn gemm_coop(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_ind
         workgroupBarrier();
         if (s + 1u < steps) {
             let k1 = (s + 1u) * CM_K;
-            na0 = mm_a4(row0 + ar, k1 + aq);
-            na1 = mm_a4(row0 + ar + CM_R, k1 + aq);
-            na2 = mm_a4(row0 + ar + 2u * CM_R, k1 + aq);
-            na3 = mm_a4(row0 + ar + 3u * CM_R, k1 + aq);
+            let ka = k1 + aq;
+            let kq = mm_a_k(ka);
+            if (CM_HELD) {
+                na0 = mm_a4_held(ra0, kq);
+                na1 = mm_a4_held(ra1, kq);
+                na2 = mm_a4_held(ra2, kq);
+                na3 = mm_a4_held(ra3, kq);
+            } else {
+                na0 = mm_a4(row0 + ar, ka);
+                na1 = mm_a4(row0 + ar + CM_R, ka);
+                na2 = mm_a4(row0 + ar + 2u * CM_R, ka);
+                na3 = mm_a4(row0 + ar + 3u * CM_R, ka);
+            }
             nw0 = mm_w8(col0 + wc, k1 + wq);
             nw1 = mm_w8(col0 + wc, k1 + wq + 8u);
             if (CM_K > 32u) {
-                na4 = mm_a4(row0 + ar + 4u * CM_R, k1 + aq);
-                na5 = mm_a4(row0 + ar + 5u * CM_R, k1 + aq);
-                na6 = mm_a4(row0 + ar + 6u * CM_R, k1 + aq);
-                na7 = mm_a4(row0 + ar + 7u * CM_R, k1 + aq);
+                if (CM_HELD) {
+                    na4 = mm_a4_held(ra4, kq);
+                    na5 = mm_a4_held(ra5, kq);
+                    na6 = mm_a4_held(ra6, kq);
+                    na7 = mm_a4_held(ra7, kq);
+                } else {
+                    na4 = mm_a4(row0 + ar + 4u * CM_R, ka);
+                    na5 = mm_a4(row0 + ar + 5u * CM_R, ka);
+                    na6 = mm_a4(row0 + ar + 6u * CM_R, ka);
+                    na7 = mm_a4(row0 + ar + 7u * CM_R, ka);
+                }
                 nw2 = mm_w8(col0 + wc, k1 + wq + 16u);
                 nw3 = mm_w8(col0 + wc, k1 + wq + 24u);
             }

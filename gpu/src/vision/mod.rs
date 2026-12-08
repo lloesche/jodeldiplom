@@ -73,6 +73,8 @@ pub(crate) use crate::packer::{Named, Packer};
 pub(crate) enum Kernel {
     Gemm,
     GemmCoop,
+    /// The tensor-core multiply holding its rows of A: a convolution's.
+    GemmCoopRows,
     /// The shared attention on f32, on 16 × 16 and on 8 × 8 ([`Flash`]).
     Attention,
     AttentionCoop,
@@ -97,6 +99,7 @@ impl Kernels for Kernel {
     const ALL: &'static [Kernel] = &[
         Kernel::Gemm,
         Kernel::GemmCoop,
+        Kernel::GemmCoopRows,
         Kernel::Attention,
         Kernel::AttentionCoop,
         Kernel::Attention8,
@@ -123,6 +126,7 @@ impl Kernels for Kernel {
         match self {
             Kernel::Gemm => "gemm",
             Kernel::GemmCoop => "gemm_coop",
+            Kernel::GemmCoopRows => "gemm_coop_rows",
             Kernel::Attention => Flash::F32.entry(),
             Kernel::AttentionCoop => Flash::Sixteen.entry(),
             Kernel::Attention8 => Flash::Eight.entry(),
@@ -150,7 +154,7 @@ impl Kernel {
     pub(crate) fn on(coop: Option<Tiles>) -> Vec<Kernel> {
         (<Kernel as Kernels>::ALL.iter().copied())
             .filter(|&k| match k {
-                Kernel::GemmCoop => coop.is_some(),
+                Kernel::GemmCoop | Kernel::GemmCoopRows => coop.is_some(),
                 Kernel::AttentionCoop | Kernel::Attention8 => {
                     Kernel::attention(Flash::on(coop)) == k
                 }
@@ -215,7 +219,7 @@ pub(crate) fn source(coop: Option<Tiles>) -> String {
         ]
         .map(str::to_owned),
     );
-    parts.extend(crate::gemm::kernels(coop));
+    parts.extend(crate::gemm::kernels(coop, true));
     parts.extend(crate::attention::kernels(coop));
     parts.join("\n")
 }
