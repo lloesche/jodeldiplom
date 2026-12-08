@@ -799,7 +799,7 @@ fn the_next_scene_s_gaussians_are_asked_for_or_a_late_one_s() {
         );
     }
 }
-/// Research mode's backdrop changed over in the middle of a scene: the
+/// The backdrop changed over in the middle of a scene: the
 /// scene planned again at once from the Gaussians asked for (read within
 /// [`LATE`](crate::gui::backdrop::scenes::LATE) as after a seek; the others
 /// let go), or drawn as its picture; each frame says what it is drawn from

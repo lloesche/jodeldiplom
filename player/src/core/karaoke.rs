@@ -144,10 +144,9 @@ pub enum Written {
     AsFound,
 }
 
-/// What the mode's backdrop draws its story scenes from: Flash3D's
-/// Gaussians (always, where made), and in research mode
-/// ([`crate::research`]) SHARP's or the picture alone, chosen in turn with
-/// [`Op::BackdropSource`] to compare them.
+/// What the mode's backdrop draws its story scenes from: a maker's
+/// Gaussians (Flash3D's at first) or the picture alone, chosen in turn
+/// with [`Op::BackdropSource`] to compare them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Backdrop {
     /// A maker's Gaussians.
@@ -278,8 +277,7 @@ pub struct KaraokeState {
     pub keys: HashMap<PathBuf, crate::store::song::SongKey>,
     /// Whether the best scores changed since they were last saved.
     pub bests_changed: bool,
-    /// What the mode's backdrop draws its scenes from (research mode's
-    /// choice; Flash3D's otherwise).
+    /// What the mode's backdrop draws its scenes from.
     pub backdrop: Backdrop,
     /// When the backdrop was last chosen ([`result::clock_ms`]): its name
     /// shows a while after ([`backdrop_named`]).
@@ -566,7 +564,6 @@ pub(crate) fn apply_mode(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> boo
         Op::MicNext => fx.push(Effect::ChooseMic(super::mics::MicPick::Next)),
         Op::KaraokeRecordEcho => fx.push(Effect::RecordEcho),
         Op::KaraokeDemo => state.karaoke.demo.hold(),
-        // Its key is research mode's alone (none bound otherwise).
         Op::BackdropSource => {
             state.karaoke.backdrop = state.karaoke.backdrop.next();
             state.karaoke.backdrop_chosen = Some(result::clock_ms(state));

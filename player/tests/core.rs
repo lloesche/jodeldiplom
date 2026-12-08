@@ -973,8 +973,7 @@ fn keys_mean_different_things_in_each_context() {
 #[test]
 fn help_and_palette_come_from_the_keymap() {
     let help = keymap::help_sections();
-    // Research mode's rows only in research mode (off as the tests run).
-    for binding in KEYMAP.iter().filter(|b| b.live()) {
+    for binding in KEYMAP.iter() {
         if let Op::JumpBar(_) | Op::JumpBarAtEnd(_) = binding.op {
             // Eighteen keys in two lines.
             let section = help.iter().find(|s| s.title == "Transition tab").unwrap();

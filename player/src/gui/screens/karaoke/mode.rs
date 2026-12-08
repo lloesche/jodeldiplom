@@ -13,9 +13,9 @@
 //! controls go. The pointer hides over all of it, controls too, while the
 //! core says ([`crate::core::karaoke::pointer`]).
 //!
-//! In research mode ([`crate::research`]) a small caption in the top left
-//! corner says what the story's scenes are drawn from ([`source`]), for a
-//! while after they are chosen, then fades out.
+//! A small caption in the top left corner says what the story's scenes are
+//! drawn from ([`source`]), for a while after they are chosen, then fades
+//! out.
 
 use iced::mouse::Cursor;
 use iced::widget::{column, container, mouse_area, opaque, row, stack, text, Space};
@@ -76,7 +76,7 @@ pub fn view<'a>(state: &'a State, stage: &StageView) -> Element<'a, Message> {
     };
     let height = size.height.max(1.0);
     let named = karaoke::backdrop_named(state);
-    let corner: Element<'a, Message> = match crate::research::on() && named > 0.0 {
+    let corner: Element<'a, Message> = match named > 0.0 {
         true => source(stage, named),
         false => Space::new().boxed(),
     };
@@ -91,10 +91,10 @@ pub fn view<'a>(state: &'a State, stage: &StageView) -> Element<'a, Message> {
     widgets::hide_pointer(heard, karaoke::pointer::hidden(state))
 }
 
-/// Research mode's caption in the top left corner, `shown` of the way in
-/// (0 to 1: it fades out a while after the backdrop is chosen): what the
-/// scenes are drawn from (Flash3D's Gaussians, SHARP's, the picture), and
-/// why as the picture where they fall back to it.
+/// The caption in the top left corner, `shown` of the way in (0 to 1: it
+/// fades out a while after the backdrop is chosen): what the scenes are
+/// drawn from (a maker's Gaussians or the picture), and why as the picture
+/// where they fall back to it.
 fn source<'a>(stage: &StageView, shown: f32) -> Element<'a, Message> {
     let said = stage
         .scene_source()

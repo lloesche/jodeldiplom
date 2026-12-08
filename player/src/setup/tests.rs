@@ -330,23 +330,22 @@ fn the_models_found_are_known_by_their_paths() {
     }
 }
 
-/// With a GPU, SHARP comes last, whether research mode is on or not (its
-/// Gaussians made ahead, for when it is): at a fixed revision, its licence
-/// named, found as the scenes' SHARP; without a GPU, nothing of it.
+/// With a GPU, SHARP comes last: at a fixed revision, its licence named,
+/// found as the scenes' SHARP; without a GPU, nothing of it.
 #[test]
 fn sharp_comes_last_with_a_gpu() {
     use crate::work::scenes::sharp;
     let off = manifest_for(false);
     assert!(off.iter().all(|n| n.file != sharp::SHARP_FILE));
     let on = manifest_for(true);
-    let research = on.last().unwrap();
-    assert_eq!(research.file, "sharp.pt");
+    let sharp_need = on.last().unwrap();
+    assert_eq!(sharp_need.file, "sharp.pt");
     assert!(
-        research.credit.contains("research use only"),
+        sharp_need.credit.contains("research use only"),
         "{}",
-        research.credit
+        sharp_need.credit
     );
-    let Source::Download(part) = &research.source else {
+    let Source::Download(part) = &sharp_need.source else {
         panic!("one file downloaded");
     };
     assert_eq!(

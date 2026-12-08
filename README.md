@@ -184,11 +184,12 @@ The story's models and its scenes' are got only where there is a usable
 GPU; the story's folders and files are listed in
 [player/src/work/story_models.rs](player/src/work/story_models.rs).
 
-### Research mode
+### More 3D scene makers
 
 Where there is a GPU, setup also downloads Apple's SHARP (`apple/Sharp`'s
 `sharp_2572gikvuh.pt`, at a fixed revision, as `sharp.pt`), whose licence,
 the Apple ML Research Model licence, allows research use only: it is got
 from Apple's repository for the user, never bundled. Its Gaussians are
-made for every story, and shown only in research mode
-([player/README.md](player/README.md#research-mode)).
+made for every story, beside Flash3D's, and the game's background shows
+either, chosen in turn
+([player/README.md](player/README.md#the-3d-scene-makers)).

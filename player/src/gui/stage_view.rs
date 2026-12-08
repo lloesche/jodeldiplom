@@ -130,7 +130,7 @@ impl StageView {
     }
 
     /// What the story's scene showing is drawn from, in the last frame
-    /// (none: no scene shows): research mode's corner says it.
+    /// (none: no scene shows): Karaoke mode's corner says it.
     pub fn scene_source(&self) -> Option<super::backdrop::scenes::Source> {
         let shared = self.lock();
         Some(shared.backdrop.as_ref()?.scene.as_ref()?.source)

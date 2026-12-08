@@ -39,54 +39,46 @@ fn the_title_fades_before_the_count_and_the_music_waits_for_it() {
     assert_eq!(far.at(17.0).map(|(n, _)| n), Some(3));
 }
 
-/// Research mode's backdrop key: its operation turns the mode's backdrop
-/// from Flash3D's Gaussians to SHARP's, to the picture and back. Off (as
-/// the tests run), its key is bound to nothing in the mode and no help,
-/// hint or palette names it; the table still holds its row, so the
-/// shadowing check sees its key.
+/// The backdrop key: `b` in the mode turns its backdrop through every
+/// maker's Gaussians in turn ([`Maker::ALL`]), then the picture, then the
+/// first maker's again. The help names it; a key of the mode, like the
+/// demo's, it stays out of the palette.
 #[test]
-fn the_backdrop_key_cycles_its_sources_and_is_research_mode_s_alone() {
-    use crate::core::keymap::{help_sections, lookup, palette_entries, Key, KEYMAP};
+fn the_backdrop_key_cycles_every_maker_then_the_picture() {
+    use crate::core::keymap::{help_sections, lookup, palette_entries, Key, Meaning, KEYMAP};
     use crate::work::scenes::splats::Maker;
     let mut state = State::new("/m".into(), crate::config::Config::default());
     state.gpu = crate::core::Gpu::Present("a GPU".into());
     state.screen = Screen::Karaoke;
     assert_eq!(state.karaoke.backdrop, Backdrop::Gaussians(Maker::Flash3d));
+    assert_eq!(
+        lookup(&state, Key::ch('b')),
+        Some(Meaning::Op(Op::BackdropSource))
+    );
     let mut seen = Vec::new();
-    for _ in 0..3 {
+    for _ in 0..Maker::ALL.len() + 1 {
         assert!(apply_mode(&mut state, Op::BackdropSource, &mut Vec::new()));
         seen.push(state.karaoke.backdrop);
     }
-    assert_eq!(
-        seen,
-        [
-            Backdrop::Gaussians(Maker::Sharp),
-            Backdrop::Picture,
-            Backdrop::Gaussians(Maker::Flash3d)
-        ]
-    );
+    let mut owed: Vec<_> = (Maker::ALL[1..].iter())
+        .map(|&m| Backdrop::Gaussians(m))
+        .collect();
+    owed.extend([Backdrop::Picture, Backdrop::Gaussians(Maker::Flash3d)]);
+    assert_eq!(seen, owed);
     let labels: Vec<_> = seen.iter().map(|b| b.label()).collect();
-    assert_eq!(labels, ["SHARP", "picture", "Flash3D"]);
-    // Off.
-    assert!(
-        !crate::research::on(),
-        "the tests run with research mode off"
-    );
+    assert_eq!(labels[labels.len() - 2..], ["picture", "Flash3D"]);
     let row = (KEYMAP.iter())
         .find(|b| b.op == Op::BackdropSource)
         .expect("its row");
-    assert!(row.research && !row.live());
     assert_eq!(
         (row.context, row.keys),
         (Context::KaraokeMode, &[Key::ch('b')][..])
     );
-    assert_eq!(lookup(&state, Key::ch('b')), None);
-    assert!(!keymap::binds(Context::KaraokeMode, Op::BackdropSource));
-    let said = help_sections();
-    assert!(said
+    assert!(keymap::binds(Context::KaraokeMode, Op::BackdropSource));
+    assert!(help_sections()
         .iter()
         .flat_map(|s| &s.lines)
-        .all(|(_, t)| *t != row.help));
+        .any(|(_, t)| *t == row.help));
     assert!(palette_entries().iter().all(|e| e.op != Op::BackdropSource));
 }
 

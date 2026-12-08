@@ -21,7 +21,7 @@ pub fn keys_label(binding: &Binding) -> String {
 pub fn hint(context: Context, op: Op) -> String {
     std::iter::once(context)
         .chain(super::ANYWHERE)
-        .find_map(|c| super::rows().find(|b| b.context == c && b.op == op))
+        .find_map(|c| super::KEYMAP.iter().find(|b| b.context == c && b.op == op))
         .and_then(|b| b.keys.first())
         .map_or_else(String::new, |k| k.label())
 }
@@ -85,7 +85,7 @@ const MORE: &[(&str, &[(&str, &str)])] = &[
 /// where its first row is, then [`MORE`].
 pub fn help_sections() -> Vec<HelpSection> {
     let mut sections: Vec<(Context, HelpSection)> = Vec::new();
-    for binding in super::rows() {
+    for binding in super::KEYMAP.iter() {
         let Some(line) = binding.help_line() else {
             continue;
         };
@@ -143,7 +143,7 @@ pub struct PaletteEntry {
 /// once, with its first binding's keys).
 pub fn palette_entries() -> Vec<PaletteEntry> {
     let mut out: Vec<PaletteEntry> = Vec::new();
-    for binding in super::rows() {
+    for binding in super::KEYMAP.iter() {
         if !binding.op.in_palette() || out.iter().any(|e| e.op == binding.op) {
             continue;
         }

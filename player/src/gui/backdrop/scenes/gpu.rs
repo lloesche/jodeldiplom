@@ -115,7 +115,7 @@ impl Held {
     /// first where they came ahead of its cut; a scene planned so late,
     /// after a start or a seek, changes over to them then), on to its end.
     /// Where none are planned, what was sent is let go; where others are
-    /// planned than those sent (research mode's backdrop changed over), its
+    /// planned than those sent (the backdrop changed over), its
     /// picture until they are all sent.
     fn drawn_from_gaussians(&mut self, planned: Option<&Arc<Cloud>>) -> bool {
         let sent = (planned.zip(self.splats.as_ref())).is_some_and(|(c, s)| s.is(c));

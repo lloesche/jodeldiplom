@@ -297,8 +297,8 @@ pub struct StoryTold {
 
 /// A song's story's scenes in 3D as the queue's icon shows it: how many
 /// scenes it has, and of them how many have their Gaussians kept, by each
-/// model that makes them on this run (Flash3D's; SHARP's after them in
-/// research mode), named as the screen names it.
+/// model that makes them ([`Maker::ALL`](crate::work::scenes::splats::Maker::ALL)),
+/// named as the screen names it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GaussiansTold {
     /// Its scenes.

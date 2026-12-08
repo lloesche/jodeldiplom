@@ -251,9 +251,9 @@ pub fn prepare(scenes: &Scenes, store: &SceneStore) -> Result<Arc<Story>, String
         sources.push((scene.picture.clone(), hash.clone()));
         hashes.push(hash);
     }
-    // Their Gaussians read as the backdrop comes to each scene, each
-    // maker's shown.
-    let story = Maker::shown()
+    // Their Gaussians read as the backdrop comes to each scene, every
+    // maker's.
+    let story = Maker::ALL
         .iter()
         .fold(Story::new(&hashes, ready), |story, &maker| {
             story.with_clouds(super::clouds::Clouds::of_maker(maker, sources.clone()))

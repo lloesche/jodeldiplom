@@ -314,7 +314,7 @@ fn a_story_stays_for_its_song_and_goes_for_another() {
 fn a_purge_takes_every_maker_s_gaussians() {
     use crate::store::pieces::commit::manifest_path;
     use crate::store::pieces::registry::{SCENE_SHARP, SCENE_SPLATS};
-    let dir = jodel_testkit::TempDir::new("story-purge-research");
+    let dir = jodel_testkit::TempDir::new("story-purge-makers");
     let scenes = dir.join(crate::store::song::SCENES);
     let (sharp, flash) = (
         scenes.join("scene-00-x.sharp"),

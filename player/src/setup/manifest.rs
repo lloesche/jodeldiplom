@@ -277,15 +277,15 @@ pub fn manifest_for(gpu: bool) -> Vec<Need> {
 }
 
 /// Apple's SHARP (research use only): every story scene's Gaussians made
-/// by it too, shown in research mode ([`crate::research`]).
+/// by it too, for the backdrop to show in turn with Flash3D's.
 fn sharp_need() -> Need {
     use crate::work::scenes::sharp;
     Need {
         file: sharp::SHARP_FILE.to_owned(),
-        title: "the research 3D scene model".to_owned(),
+        title: "Apple's 3D scene model".to_owned(),
         credit: format!("SHARP by Apple ({})", sharp::SHARP_LICENCE),
         why: "It turns each story scene into 3D Gaussians beside Flash3D's, \
-              to compare the two in the game's background in research mode."
+              to compare the two in the game's background."
             .to_owned(),
         source: download(sharp::SHARP_URL, sharp::SHARP_BYTES, sharp::SHARP_SHA256),
     }

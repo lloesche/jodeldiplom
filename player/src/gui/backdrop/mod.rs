@@ -211,8 +211,7 @@ pub struct Cue {
     pub at: f64,
     /// Every driver this frame, playing or not ([`song_look::Looks::hear`]).
     pub signals: jodel_looks::Signals,
-    /// What the story's scenes are drawn from (research mode's choice;
-    /// Flash3D's Gaussians otherwise).
+    /// What the story's scenes are drawn from (chosen in Karaoke mode).
     pub backdrop: crate::core::karaoke::Backdrop,
 }
 

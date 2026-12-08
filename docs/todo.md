@@ -53,27 +53,27 @@ Work agreed on but not started, roughly in the order it was raised.
   with its barriers in a fixed loop).
 - **Gaussians of songs told made earlier in a run** come only at the next
   start or when queued again; look again once the checkpoints arrive.
-- **Research mode: SHARP on the Mac.** Run `gpu/tests/sharp.rs` and the
+- **SHARP on the Mac.** Run `gpu/tests/sharp.rs` and the
   vision tests on the M4 Max (the shared `fold256` reduction changed for
   every kernel set; a 1.2 GB binding, a 1.4 GB weight network in one
   binding, conv row tiles up to 36,864 workgroups along y).
-- **Research mode: SHARP in 8 GB.** It takes 2.62 GB of weights and
+- **SHARP in 8 GB.** It takes 2.62 GB of weights and
   4.51 GB working (7.13 GB), tight on an 8 GB card. Pack its weights to
   8 bits on the user's machine (as Qwen3-ASR's are packed to 4), keep the
   full-precision run to measure what 8 bits cost; Flash3D and UniDepth
   stay as they are.
-- **Research mode: SHARP's colours** are kept as sRGB bytes and blended
+- **SHARP's colours** are kept as sRGB bytes and blended
   so, as Flash3D's are; SHARP blends in linear light. Compare on real
   scenes whether its edges look darker than its own renderer's, and keep
   linear colours if they do.
-- **Research mode: SHARP's cover.** It has no ring past the picture, so a
+- **SHARP's cover.** It has no ring past the picture, so a
   scene is zoomed in up to `Maker::cover_most` (1.5) to keep the sway
   inside it; the corner label says the zoom. On 198 real scenes at
   1920 × 1080 (2026-12-07) 167 fit within 1.5 (Flash3D's: all 198 within
   1.25), 22 would need more than 3: try a ring (the picture's edge
   repeated, as Flash3D's input has) or a wider SHARP input.
-- **Research mode: the principal point** of SHARP's camera is moved to the
-  picture's middle by sliding each Gaussian's centre; its spread is not
+- **SHARP's principal point** (its camera's) is moved to the picture's
+  middle by sliding each Gaussian's centre; its spread is not
   sheared with it (a fraction of a pixel near the edges). Shear the
   covariance too if it shows.
 - **The scenes' depth model is never counted by the stages:** the Gaussians'

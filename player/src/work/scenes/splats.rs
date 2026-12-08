@@ -18,9 +18,8 @@
 //! ([`Splats::grid`]): no gaps there.
 //!
 //! A picture's Gaussians are made by SHARP too ([`super::sharp`]), kept
-//! beside Flash3D's in a file of their own of the same layout ([`Maker`]),
-//! always, so they are there when research mode ([`crate::research`])
-//! shows them.
+//! beside Flash3D's in a file of their own of the same layout ([`Maker`]);
+//! the backdrop shows either, chosen in turn.
 
 use std::path::{Path, PathBuf};
 
@@ -50,7 +49,7 @@ pub const FLASH3D_GRID: (u32, u32) = (SIZE.0 as u32, SIZE.1 as u32);
 pub enum Maker {
     /// UniDepth v1 and Flash3D: `<picture>.splats`.
     Flash3d,
-    /// SHARP: `<picture>.sharp` (shown in research mode only).
+    /// SHARP: `<picture>.sharp`.
     Sharp,
 }
 
@@ -59,21 +58,10 @@ impl Maker {
     /// purged always.
     pub const ALL: [Maker; 2] = [Maker::Flash3d, Maker::Sharp];
 
-    /// The makers whose Gaussians the backdrop reads and shows: Flash3D's,
-    /// and SHARP's in research mode ([`crate::research`]).
-    pub fn shown() -> &'static [Maker] {
-        match crate::research::on() {
-            true => &Maker::ALL,
-            false => &[Maker::Flash3d],
-        }
-    }
-
     /// The next maker in [`Maker::ALL`] (none after the last).
     pub fn next(self) -> Option<Maker> {
-        match self {
-            Maker::Flash3d => Some(Maker::Sharp),
-            Maker::Sharp => None,
-        }
+        let at = Maker::ALL.iter().position(|&m| m == self)?;
+        Maker::ALL.get(at + 1).copied()
     }
 
     /// The ending of its Gaussians' files.
@@ -685,7 +673,7 @@ mod tests {
         assert_eq!(
             Maker::Sharp.file(&picture),
             dir.join("07.sharp"),
-            "research mode's beside Flash3D's"
+            "SHARP's beside Flash3D's"
         );
         let mut sharp = sample();
         sharp.grid = (1344, 768);

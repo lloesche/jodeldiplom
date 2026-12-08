@@ -21,10 +21,10 @@
 //!
 //! A scene whose Gaussians are made ([`crate::work::scenes::cloud`]) is
 //! drawn from them by a real camera moving the same way instead
-//! ([`super::splats`]); one without is drawn as the picture. In research
-//! mode ([`crate::research`]) the scenes may be drawn from SHARP's
-//! Gaussians instead, or as their pictures alone ([`Backdrop`], chosen in
-//! the mode), each frame saying which ([`Source`]).
+//! ([`super::splats`]); one without is drawn as the picture. The scenes
+//! may be drawn from another maker's Gaussians instead, or as their
+//! pictures alone ([`Backdrop`], chosen in the mode), each frame saying
+//! which ([`Source`]).
 //!
 //! [`Showing`] is the processor's side: when each scene shows, and each
 //! frame's numbers ([`SceneLook`], the camera's maths here, the shader's in

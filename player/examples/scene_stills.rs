@@ -25,7 +25,7 @@
 //! many there are, and how long each frame took to draw and read back.
 //!
 //! ```text
-//! cargo run --release -p jodeldiplom --example scene_stills -- SONG_FOLDER SCENE_INDEX OUT_DIR [--size WxH] [--maker flash3d|sharp]
+//! cargo run --release -p jodeldiplom --example scene_stills -- SONG_FOLDER SCENE_INDEX OUT_DIR [--size WxH] [--maker flash3d|sharp|...]
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -244,15 +244,12 @@ fn main() {
         let (w, h) = s.split_once('x').expect("WxH");
         (w.parse().expect("W"), h.parse().expect("H"))
     });
-    let maker = match after("--maker").map(String::as_str) {
-        None | Some("flash3d") => Maker::Flash3d,
-        Some("sharp") => Maker::Sharp,
-        Some(other) => panic!("--maker flash3d or sharp, not {other}"),
-    };
-    // SHARP's Gaussians are read in research mode only.
-    if maker == Maker::Sharp {
-        std::env::set_var("JODELDIPLOM_RESEARCH_MODE", "1");
-    }
+    // A maker by its label, case ignored (`flash3d`, `sharp`, ...).
+    let maker = after("--maker").map_or(Maker::Flash3d, |asked| {
+        (Maker::ALL.into_iter())
+            .find(|m| m.label().eq_ignore_ascii_case(asked))
+            .unwrap_or_else(|| panic!("--maker: one of the makers' labels, not {asked}"))
+    });
     std::fs::create_dir_all(&out).expect("the output folder");
     // The GPU's refusals are noted in the trace only.
     let trace = out.join("trace.txt");

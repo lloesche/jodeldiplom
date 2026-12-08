@@ -66,8 +66,7 @@ pub struct SceneModels {
     /// The Gaussians' models', as setup got them; none: never
     /// made.
     pub splats: Option<SplatModels>,
-    /// SHARP's (shown in research mode: [`crate::research`]): where it is or
-    /// goes once got; none: never made.
+    /// SHARP's: where it is or goes once got; none: never made.
     pub sharp: Option<PathBuf>,
 }
 

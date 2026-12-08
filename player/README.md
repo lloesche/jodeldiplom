@@ -66,20 +66,17 @@ For tests there are two options not in the usage: `--null` plays into a
 null output (no device is opened) and `--exit-after SECONDS` quits; the
 window also takes `--save-frame FILE.png`.
 
-### Research mode
+### The 3D scene makers
 
-Research mode compares Apple's SHARP with Flash3D as the 3D Gaussians of
-karaoke's story scenes. Turn it on by starting the player with the
-environment variable `JODELDIPLOM_RESEARCH_MODE` set to `1` or `true`
-(read once, at start; the trace notes it).
-
-What it shows is made always, so it is there when research mode is
-turned on:
+Every story scene's Gaussians are made by more than one model, so the
+backdrop can show each to compare them: Flash3D's (with UniDepth v1's
+depth), the player's first, and Apple's SHARP:
 
 - setup gets SHARP (`sharp.pt`, about 2.8 GB, into the models
-  folder, before the player starts, where there is a GPU). Its licence, the Apple ML Research Model licence, allows research
-  use only; it is got from Apple's repository at a fixed revision and
-  checked against its SHA-256, never bundled.
+  folder, before the player starts, where there is a GPU). Its licence,
+  the Apple ML Research Model licence, allows research use only; it is
+  got from Apple's repository at a fixed revision and checked against its
+  SHA-256, never bundled.
 - each scene picture of a story also gets SHARP's Gaussians beside it
   (`<picture>.sharp`, the same layout as Flash3D's `.splats`, its
   grid and camera in it), made after Flash3D's in a model turn of their
@@ -87,21 +84,16 @@ turned on:
   the queue's order like every other model, quietly: a
   story is never held back for them, and one without them shows
   Flash3D's or the picture.
-
-With it on:
-
-- in Karaoke mode, `b` turns the backdrop from Flash3D's Gaussians to
-  SHARP's, to the picture alone and back, at once; a caption in the top
-  left corner says which shows, and why a scene is its picture instead
-  (still being read, none made for it, read too late, or not covering the
-  frame), for two seconds after each press, then fades out (clear of the
-  score top right). A scene changed over is looked for until the next scene's are
-  read ahead of its cut, or found to have none. SHARP's Gaussians stop
-  at the picture's edge, so a scene is zoomed in a little
-  further to keep the sway inside them (the caption says by how much).
-
-With it off there is no key and no caption, and the backdrop reads no
-SHARP Gaussians.
+- in Karaoke mode, `b` turns the backdrop through every maker's Gaussians
+  in turn (Flash3D's first), then the picture alone, and back, at once; a
+  caption in the top left corner says which shows, and why a scene is its
+  picture instead (still being read, none made for it, read too late, or
+  not covering the frame), for two seconds after each press, then fades
+  out (clear of the score top right). A scene changed over is looked for
+  until the next scene's are read ahead of its cut, or found to have
+  none. SHARP's Gaussians stop at the picture's edge, so a scene is
+  zoomed in a little further to keep the sway inside them (the caption
+  says by how much).
 
 ## Folders and setup
 
@@ -468,8 +460,8 @@ the icon lights once it is), `§`, an open book, its karaoke story (the
 plan of its scenes the language model writes) and `▣`, a framed
 landscape, its pictures (each scene drawn and taken apart in the
 background, by the GPU's models in turn; the game's backdrop) and `◈`, a
-cube, its scenes in 3D (Flash3D's Gaussians of every scene, and SHARP's
-after them in research mode, made after the pictures). Under the
+cube, its scenes in 3D (every scene's Gaussians by each maker, Flash3D's
+first, made after the pictures). Under the
 pointer each icon shows what is known: the key (`Key: D major (10B)`) and
 the tempo (`124.4 BPM`) in a line; the rough outlines of the four stems,
 a row each (vocals, drums, bass, other: each stem's loudness at 300
