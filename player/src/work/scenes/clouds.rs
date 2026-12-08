@@ -7,7 +7,8 @@
 //!
 //! The story worker keeps a picture's Gaussians (`<picture>.sharp`,
 //! `<picture>.infinisplat`) as it prepares a song, and tells
-//! [`super::PlayingStory::on_drawn`] once all of the song's are kept. That reads the story again, and the same story (the
+//! [`super::PlayingStory::on_drawn`] once all of the song's are kept.
+//! That reads the story again, and the same story (the
 //! same id) is kept as it is, with what it has read and sent over. Each
 //! scene's file is looked for only when its cut comes near, so Gaussians
 //! kept while a song plays show in the scenes still to come.
