@@ -417,7 +417,16 @@ impl App {
                     lyrics: Arc::new(move |path| crate::work::lyrics::settled(&story_lyrics, path)),
                 };
                 let models = Arc::new(GpuModels::new(&files, nets, unreadable));
-                StoryWorker::start(models, places, outbox.clone(), Arc::new(playing.on_drawn()))
+                // Each scene's Gaussians previewed on the stories' thread,
+                // on its own device (`crate::gui::backdrop::preview`).
+                let previews =
+                    std::sync::Mutex::new(crate::gui::backdrop::preview::SplatPreviews::default());
+                let preview: crate::work::story::worker::Preview = Arc::new(move |made| {
+                    let mut previews = previews.lock().unwrap_or_else(|e| e.into_inner());
+                    previews.preview(made)
+                });
+                let told = (Arc::new(playing.on_drawn()) as _, preview);
+                StoryWorker::start(models, places, outbox.clone(), told)
             });
         if stories.is_some() {
             state.preparing.push(core::Job::Story);

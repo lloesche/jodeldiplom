@@ -7,7 +7,9 @@ use jodel_playback::{Command, Event};
 
 use crate::browser::{Details, Entry};
 use crate::core::keymap::Op;
+use crate::core::prep::SplatPreview;
 use crate::core::{DeviceChoice, SettingsRow, Side};
+use crate::work::scenes::splats::Maker;
 
 /// Work the workers do on a file in the background.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -297,20 +299,45 @@ pub struct StoryTold {
 
 /// A song's story's scenes in 3D as the queue's icon shows it: how many
 /// scenes it has, and of them how many have their Gaussians kept, by each
-/// model that makes them ([`Maker::ALL`](crate::work::scenes::splats::Maker::ALL)),
-/// named as the screen names it.
+/// model that makes them ([`Maker::ALL`]),
+/// named as the screen names it; and the latest scene's Gaussians made, as
+/// a frame of them. Told once its story is made, and again with each
+/// scene's Gaussians as they are made (its count gone up, its preview).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GaussiansTold {
     /// Its scenes.
     pub scenes: usize,
     /// Each model's name and how many scenes have its Gaussians.
     pub made: Vec<(&'static str, usize)>,
+    /// The latest scene's Gaussians made, previewed (none: none drawn, or
+    /// none made since it was told).
+    pub latest: Option<SplatPreview>,
 }
 
 impl GaussiansTold {
     /// Every scene has every model's Gaussians.
     pub fn whole(&self) -> bool {
         self.made.iter().all(|&(_, n)| n == self.scenes)
+    }
+
+    /// `maker`'s Gaussians made of one more scene, previewed by `latest`
+    /// where one was drawn (else the one before kept).
+    pub fn made_one(&mut self, maker: Maker, latest: Option<SplatPreview>) {
+        if let Some((_, n)) = self
+            .made
+            .iter_mut()
+            .find(|(name, _)| *name == maker.label())
+        {
+            *n = (*n + 1).min(self.scenes);
+        }
+        self.latest = latest.or(self.latest.take());
+    }
+
+    /// `self` told after `was`: its counts, and its preview, else the one
+    /// shown before (counts told without one keep it).
+    pub fn after(self, was: Option<&GaussiansTold>) -> GaussiansTold {
+        let latest = self.latest.or_else(|| was.and_then(|w| w.latest.clone()));
+        GaussiansTold { latest, ..self }
     }
 }
 

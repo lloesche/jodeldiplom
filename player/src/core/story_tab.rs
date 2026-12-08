@@ -86,6 +86,20 @@ pub struct Orbit {
     pub dolly: f32,
 }
 
+/// The camera a scene's Gaussians are previewed at in the queue the
+/// moment a maker made them (`crate::gui::backdrop::preview`), the tab's
+/// on a key too: turned ten sways to the right (20°), tipped 15° to look
+/// down on the scene, pulled back to twice the middle depth (the picture
+/// behind it at half its size, black past its edges). From there the
+/// scene's layers stand apart in space and the holes behind them show,
+/// all of the picture's middle depth in the frame.
+pub const PREVIEW_CAMERA: Orbit = Orbit {
+    yaw: 10.0 * SWAY_MOST_DEGREES,
+    pitch: 15.0,
+    pan: [0.0, 0.0],
+    dolly: -1.0,
+};
+
 impl Orbit {
     /// The turn in sway units: 1 at the sway's fullest
     /// ([`SWAY_MOST_DEGREES`]).

@@ -341,6 +341,58 @@ fn a_song_analysed_before_says_its_tempo_and_key() {
     );
 }
 
+/// While the scenes are given their depth, the card shows the latest
+/// scene's Gaussians as each comes, one picture taking the last one's
+/// place, said as whose and which scene; the queue's caption stays the
+/// step under way (a preview is no result found); the last scene drawn,
+/// still held, gives way to the first.
+#[test]
+fn the_card_shows_the_latest_scene_s_gaussians_while_they_are_made() {
+    use jodeldiplom::core::prep::SplatPreview;
+    use jodeldiplom::work::scenes::splats::Maker;
+    let (mut state, path) = on_the_queue(1_000);
+    working(&mut state, &path, Job::Story, true);
+    let picture = Arc::new(image::RgbaImage::new(4, 4));
+    let drawn = Story::Scene {
+        index: 2,
+        of: 3,
+        picture,
+    };
+    heard(&mut state, &path, Heard::Story(drawn));
+    heard(&mut state, &path, Heard::Story(Story::Cutting));
+    let view = PrepView::of(&state).unwrap();
+    assert!(matches!(view.hero, Hero::Story(_)), "none made yet");
+    assert_eq!(view.headline, "Scene 3 of 3 drawn", "the scene held");
+    let found = state.prep.found;
+    for index in 0..3 {
+        let preview = SplatPreview {
+            maker: Maker::Flash3d,
+            index,
+            of: 3,
+            picture: Arc::new(image::RgbaImage::new(4, 2)),
+        };
+        let told = jodeldiplom::core::GaussiansTold {
+            scenes: 3,
+            made: vec![("Flash3D", index + 1)],
+            latest: Some(preview.clone()),
+        };
+        heard(&mut state, &path, Heard::Gaussians(told));
+        let view = PrepView::of(&state).unwrap();
+        assert_eq!(view.hero, Hero::Splats(preview), "the latest alone");
+        assert_eq!(
+            view.headline,
+            format!("Flash3D's 3D, scene {} of 3", index + 1)
+        );
+    }
+    assert_eq!(state.prep.found, found, "no result found");
+    // Made: the card is the cover again.
+    working(&mut state, &path, Job::Story, false);
+    assert!(!matches!(
+        PrepView::of(&state).map(|v| v.hero),
+        Some(Hero::Splats(_))
+    ));
+}
+
 /// The story's tiles on the cover are its scenes, each at its own place;
 /// the window is given every tile's picture to make ready.
 #[test]

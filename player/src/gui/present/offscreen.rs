@@ -1,5 +1,7 @@
-//! The window's frames off screen ([`Offscreen`]), for the tests and the
-//! examples: drawn as the window draws them, and read back or timed.
+//! The window's frames off screen ([`Offscreen`]), for the tests, the
+//! examples and the queue's previews of a scene's Gaussians
+//! ([`crate::gui::backdrop::preview`]): drawn as the window draws them,
+//! and read back or timed.
 
 use jodel_gpu::Turned;
 
@@ -7,8 +9,7 @@ use super::{open, Painter};
 use crate::gui::backdrop::BackdropFrame;
 
 /// The window's frames drawn into a texture off screen and read back:
-/// for the tests, the same uploads and passes as the window's (Karaoke
-/// mode's).
+/// the same uploads and passes as the window's (Karaoke mode's).
 pub struct Offscreen {
     painter: Turned<Painter>,
     format: wgpu::TextureFormat,

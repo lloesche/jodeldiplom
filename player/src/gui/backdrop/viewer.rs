@@ -22,7 +22,7 @@ use crate::core::State;
 use crate::work::scenes::cloud::Cloud;
 use crate::work::scenes::clouds::Form;
 use crate::work::scenes::splats::Maker;
-use crate::work::scenes::Ready;
+use crate::work::scenes::{Ready, Story};
 
 /// How often the readout is told to the tab at the most.
 const TELL_EVERY: Duration = Duration::from_millis(250);
@@ -78,8 +78,6 @@ impl Viewer {
             ms
         };
         let cloud = read.clone().flatten();
-        let scene = &inspected.story.scenes[index];
-        let (picture, splats) = drawn(tab, scene, cloud.as_ref(), window);
         let fallback = match &read {
             Some(Some(_)) => None,
             Some(None) => Some(Fallback::NoneMade),
@@ -98,18 +96,8 @@ impl Viewer {
             },
             now,
         );
-        Some(SceneFrame {
-            story: Arc::clone(&inspected.story),
-            drawn: (index, picture),
-            next: None,
-            splats,
-            next_cloud: None,
-            source: Source {
-                asked: Backdrop::Gaussians(maker),
-                fallback,
-                cover: None,
-            },
-        })
+        let shown = (maker, cloud.as_ref(), fallback);
+        Some(scene_frame(tab, (&inspected.story, index), shown, window))
     }
 
     /// `r` to tell the tab: at once where its count or note changed, else
@@ -143,6 +131,30 @@ impl Viewer {
             story.all_clouds().for_each(|c| c.want(None));
         }
         *self = Viewer::default();
+    }
+}
+
+/// Scene `index` of `story` in a `window` of pixels as the viewer draws
+/// it at `tab`'s camera ([`drawn`]): from `maker`'s Gaussians where
+/// `cloud` is read, else as its picture, `fallback` saying why.
+pub fn scene_frame(
+    tab: &StoryTab,
+    (story, index): (&Arc<Story>, usize),
+    (maker, cloud, fallback): (Maker, Option<&Arc<Cloud>>, Option<Fallback>),
+    window: (u32, u32),
+) -> SceneFrame {
+    let (picture, splats) = drawn(tab, &story.scenes[index], cloud, window);
+    SceneFrame {
+        story: Arc::clone(story),
+        drawn: (index, picture),
+        next: None,
+        splats,
+        next_cloud: None,
+        source: Source {
+            asked: Backdrop::Gaussians(maker),
+            fallback,
+            cover: None,
+        },
     }
 }
 

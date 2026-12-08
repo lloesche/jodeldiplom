@@ -42,6 +42,7 @@ pub mod look;
 pub mod moon;
 pub mod music;
 pub mod petals;
+pub mod preview;
 pub mod pulse;
 pub mod scenes;
 pub mod snow;
@@ -523,5 +524,7 @@ impl Visualiser {
 mod tests;
 #[cfg(test)]
 mod tests_picture;
+#[cfg(test)]
+mod tests_preview;
 #[cfg(test)]
 mod tests_viewer;

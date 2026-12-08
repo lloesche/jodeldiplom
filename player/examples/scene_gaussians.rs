@@ -65,7 +65,7 @@ fn main() {
     };
     let started = Instant::now();
     let made = stages::run(&[model.stage], "the scenes' Gaussians", || {
-        make_gaussians(maker, &scenes, &net, &|| true)
+        make_gaussians(maker, &scenes, &net, &|| true, &mut |_| ())
     });
     let all = started.elapsed().as_secs_f64();
     done.store(true, Ordering::Relaxed);

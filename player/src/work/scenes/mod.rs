@@ -40,7 +40,8 @@ pub use describe::{Scene, Scenes, FILE};
 pub(crate) use faces::WEIGHTS as FACES_WEIGHTS;
 pub use faces::{Face, FaceNet};
 pub use job::{
-    gaussians_told, owed, prepare, take_apart, taken_apart, SceneNets, SplatNets, TakenApart, Took,
+    gaussians_told, owed, prepare, take_apart, taken_apart, OnSplatted, SceneNets, SplatNets,
+    Splatted, TakenApart, Took,
 };
 pub use models::{
     GpuNets, GpuSplats, SceneModels, SplatModels, DEPTH_BYTES, DEPTH_FILE, DEPTH_SHA256, DEPTH_URL,
@@ -113,6 +114,26 @@ impl Ready {
             shape,
             focus: focus(parts),
             palette: parts.palette.clone(),
+        }
+    }
+
+    /// The scene spanning `span` of `picture` without its parts: its
+    /// nearness flat at the middle, its subject in the middle, no palette.
+    /// Only for a camera that never slides the picture (the nearness only
+    /// moves it against a slide): the Story tab's viewer's, as the queue's
+    /// preview of a scene's Gaussians draws it the moment they are made
+    /// (`crate::gui::backdrop::preview`).
+    pub fn flat(span: (f64, f64), picture: &RgbImage) -> Ready {
+        let size = picture.dimensions();
+        let (sw, sh) = derive::half(size);
+        Ready {
+            span,
+            size,
+            picture: rgba(picture),
+            shape_size: (sw as u32, sh as u32),
+            shape: [128, 0, 0, 255].repeat(sw * sh),
+            focus: [0.5, 0.5],
+            palette: Vec::new(),
         }
     }
 }

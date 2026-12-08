@@ -12,8 +12,11 @@
 //! scene's file is looked for only when its cut comes near, so Gaussians
 //! kept while a song plays show in the scenes still to come.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+
+use image::RgbImage;
 
 use super::cloud::{cloud, Cloud};
 use super::splats::{Maker, Splats};
@@ -243,8 +246,19 @@ fn as_drawn(maker: Maker, s: Splats, picture: &Path) -> Splats {
         return s;
     }
     match image::open(crate::store::mover::locate(picture)) {
-        Ok(p) => super::finer::finer(&s, &p.to_rgb8()),
+        Ok(p) => drawn_of(maker, &s, &p.to_rgb8()).into_owned(),
         Err(_) => s,
+    }
+}
+
+/// `s`, `maker`'s Gaussians of `picture` (in memory), as the backdrop
+/// draws them ([`as_drawn`]): Flash3D's surface made finer from it, the
+/// others' as they are.
+pub fn drawn_of<'a>(maker: Maker, s: &'a Splats, picture: &RgbImage) -> Cow<'a, Splats> {
+    if maker == Maker::Flash3d {
+        Cow::Owned(super::finer::finer(s, picture))
+    } else {
+        Cow::Borrowed(s)
     }
 }
 

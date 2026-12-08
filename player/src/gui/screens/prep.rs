@@ -6,8 +6,9 @@
 //! one under the other (each its icon, what it does or found, and a
 //! spinner while it runs or a tick once found). While the song's story is
 //! made, it is built on the cover in the card: its words typed out over
-//! the cover darkened, its scenes taking the cover's place tile by tile.
-//! The wheel over it scrolls the list.
+//! the cover darkened, its scenes taking the cover's place tile by tile;
+//! as they are given their depth, the latest scene's Gaussians seen from
+//! above and aside fill the card. The wheel over it scrolls the list.
 
 use iced::widget::text::Wrapping;
 use iced::widget::{column, container, rich_text, row, span, stack, text, Column, Space};
@@ -250,6 +251,13 @@ fn hero<'a>(view: &PrepView, covers: &'a Covers, place: Rectangle) -> Element<'a
             padded(lines.boxed())
         }
         Hero::Story(story) => padded(story_slot(story, covers, room)),
+        Hero::Splats(preview) => padded(
+            iced::widget::Image::new(widgets::thumbs::handle(&preview.picture))
+                .width(room)
+                .height(room)
+                .content_fit(iced::ContentFit::Contain)
+                .boxed(),
+        ),
     }
 }
 

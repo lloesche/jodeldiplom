@@ -34,6 +34,7 @@ use jodel_rhythm::key::Key;
 use jodel_rhythm::waveform::Lane;
 
 use super::{Heard, Job, State};
+use crate::work::scenes::splats::Maker;
 
 /// The songs whose preparation is kept: the most recent.
 pub const KEPT: usize = 6;
@@ -58,6 +59,11 @@ pub const STORY_CHARS: usize = 4_000;
 /// whole picture made smaller, its shape kept), in pixels: what the
 /// preparation view shows it at, a tile of the cover.
 pub const SCENE_WIDTH: u32 = 256;
+/// The width of a scene's Gaussians' preview ([`SplatPreview`]), in
+/// pixels: twice a scene's picture's, as its camera, pulled back to twice
+/// the middle depth, sees the picture at half the frame's width: so it
+/// shows the scene with as many pixels across as its picture told.
+pub const SPLAT_PREVIEW_WIDTH: u32 = 2 * SCENE_WIDTH;
 
 /// The stems separated so far ([`Heard::Separating`]).
 #[derive(Clone, Debug, PartialEq)]
@@ -283,6 +289,49 @@ pub enum Story {
     /// Its scenes being taken apart for the backdrop.
     Cutting,
 }
+
+/// A scene's Gaussians as the queue previews them the moment a maker made
+/// them: whose, which scene of how many, and one frame of them
+/// ([`SPLAT_PREVIEW_WIDTH`] across, the picture's shape) drawn as the
+/// Story tab's viewer draws them at its preview camera
+/// ([`crate::core::story_tab::PREVIEW_CAMERA`]). Told with each maker's
+/// count of scenes made ([`crate::core::GaussiansTold::latest`]); a song
+/// keeps its latest alone: one picture that changes, not a strip.
+#[derive(Clone)]
+pub struct SplatPreview {
+    /// Whose Gaussians.
+    pub maker: Maker,
+    /// Which scene, from 0.
+    pub index: usize,
+    /// How many scenes the story has.
+    pub of: usize,
+    /// The frame.
+    pub picture: Arc<image::RgbaImage>,
+}
+
+impl SplatPreview {
+    /// What it is, in a few words: whose Gaussians of which scene.
+    pub fn caption(&self) -> String {
+        let (n, of) = (self.index + 1, self.of);
+        format!("{}'s 3D, scene {n} of {of}", self.maker.label())
+    }
+}
+
+impl fmt::Debug for SplatPreview {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "SplatPreview({})", self.caption())
+    }
+}
+
+impl PartialEq for SplatPreview {
+    /// The same maker, scene and frame (the very picture, not its pixels).
+    fn eq(&self, other: &SplatPreview) -> bool {
+        (self.maker, self.index, self.of) == (other.maker, other.index, other.of)
+            && Arc::ptr_eq(&self.picture, &other.picture)
+    }
+}
+
+impl Eq for SplatPreview {}
 
 impl fmt::Debug for Story {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

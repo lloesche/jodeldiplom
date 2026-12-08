@@ -612,18 +612,22 @@ fn queue_row<'a>(state: &State, r: &QueueRow, slot: usize, shown: usize) -> Elem
 }
 
 /// The id of what a queue icon's tip shows beside its words: the stems'
-/// outlines, the story's pictures.
+/// outlines, the story's pictures, the latest scene's Gaussians.
 pub const TIP_ID: &str = "queue-tip";
 
 /// How wide a stem's outline is drawn in its tip, and how high.
 const OUTLINE: (f32, f32) = (240.0, 16.0);
 /// How wide a story's picture is drawn in its tip, and how many a row.
 const THUMB: (f32, usize) = (72.0, 4);
+/// How wide the latest scene's Gaussians are drawn in their tip: a row of
+/// the story's pictures' width.
+const PREVIEW: f32 = THUMB.0 * THUMB.1 as f32;
 
 /// What a queue icon's `tip` shows: its words; the stems' outlines, a row
 /// each (vocals, drums, bass, other), "…" while they are read; the story's
 /// pictures small, [`THUMB`] a row, each made ready for the GPU once
-/// ([`widgets::thumbs`]).
+/// ([`widgets::thumbs`]); the latest scene's Gaussians [`PREVIEW`] wide,
+/// its words under it.
 fn tip_shown<'a>(tip: &Tip) -> Element<'a, Message> {
     match tip {
         Tip::Words(said) => widgets::tip::words(said.clone()),
@@ -663,6 +667,15 @@ fn tip_shown<'a>(tip: &Tip) -> Element<'a, Message> {
                 .id(TIP_ID)
                 .boxed()
         }
+        Tip::Preview { picture, said } => container(
+            column![
+                iced::widget::Image::new(widgets::thumbs::handle(picture)).width(PREVIEW),
+                widgets::tip::words(said.clone()),
+            ]
+            .spacing(space::XS),
+        )
+        .id(TIP_ID)
+        .boxed(),
     }
 }
 

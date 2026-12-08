@@ -82,7 +82,7 @@ fn main() {
         let splats = nets
             .splats()
             .map(|s| s as &dyn jodeldiplom::work::scenes::SplatNets);
-        take_apart(&found, &store(), &nets, splats, &|| true)
+        take_apart(&found, &store(), &nets, splats, &|| true, &mut |_| ())
     });
     let Ok(TakenApart::All(took)) = taken else {
         panic!("taken apart: {taken:?}");

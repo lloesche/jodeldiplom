@@ -105,10 +105,10 @@ fn sharp_s_gaussians_are_made_once_beside_each_picture() {
     let nets = Stand::default();
     assert_eq!(owed(Maker::Sharp, &scenes), Ok(true));
     assert_eq!(
-        make_gaussians(Maker::Sharp, &scenes, &nets, &|| false),
+        make_gaussians(Maker::Sharp, &scenes, &nets, &|| false, &mut |_| ()),
         Ok(TakenApart::GivenUp)
     );
-    let took = make_gaussians(Maker::Sharp, &scenes, &nets, &|| true).unwrap();
+    let took = make_gaussians(Maker::Sharp, &scenes, &nets, &|| true, &mut |_| ()).unwrap();
     assert!(matches!(&took, TakenApart::All(t) if t.iter().all(Option::is_some)));
     assert_eq!(nets.calls.load(Ordering::SeqCst), 2);
     assert_eq!(owed(Maker::Sharp, &scenes), Ok(false));
@@ -121,14 +121,20 @@ fn sharp_s_gaussians_are_made_once_beside_each_picture() {
         assert_eq!(back.colours[0], [255, 188, 0]);
     }
     // Again: nothing made.
-    make_gaussians(Maker::Sharp, &scenes, &nets, &|| true).unwrap();
+    make_gaussians(Maker::Sharp, &scenes, &nets, &|| true, &mut |_| ()).unwrap();
     assert_eq!(nets.calls.load(Ordering::SeqCst), 2);
     // A picture drawn again: its Gaussians anew, alone.
     crate::work::scenes::job::tests::picture(Some(100.0))
         .save(&paths[1])
         .unwrap();
     assert_eq!(owed(Maker::Sharp, &scenes), Ok(true));
-    let took = make_gaussians(Maker::Sharp, &scenes, &nets, &|| true).unwrap();
+    // Only the scene made is handed on: whose, which of how many.
+    let mut handed = Vec::new();
+    let mut made = |s: crate::work::scenes::Splatted<'_>| {
+        handed.push((s.maker, s.index, s.of, s.splats.count()));
+    };
+    let took = make_gaussians(Maker::Sharp, &scenes, &nets, &|| true, &mut made).unwrap();
+    assert_eq!(handed, [(Maker::Sharp, 1, 2, 20_000)]);
     assert!(matches!(&took, TakenApart::All(t) if t[0].is_none() && t[1].is_some()));
     assert_eq!(nets.calls.load(Ordering::SeqCst), 3);
 }
@@ -151,7 +157,7 @@ fn each_camera_model_is_its_maker_s_own() {
         }
     }
     assert_eq!(INFINISPLAT.file, "infinisplat-rgb.ckpt");
-    assert!(INFINISPLAT.licence.contains("PRL"));
+    assert!(INFINISPLAT.licence.contains("Apache"));
 }
 
 /// InfiniSplat's Gaussians kept beside SHARP's, neither touching the
@@ -165,7 +171,7 @@ fn infinisplat_s_gaussians_are_kept_beside_sharp_s() {
     let paths = drawn(&store, &song);
     let scenes = store.scenes_of(&song).unwrap();
     let nets = Stand::default();
-    make_gaussians(Maker::InfiniSplat, &scenes, &nets, &|| true).unwrap();
+    make_gaussians(Maker::InfiniSplat, &scenes, &nets, &|| true, &mut |_| ()).unwrap();
     assert_eq!(owed(Maker::InfiniSplat, &scenes), Ok(false));
     assert_eq!(owed(Maker::Sharp, &scenes), Ok(true), "SHARP's still owed");
     for path in &paths {
@@ -175,7 +181,7 @@ fn infinisplat_s_gaussians_are_kept_beside_sharp_s() {
         );
         assert!(!path.with_extension("sharp").exists());
     }
-    make_gaussians(Maker::Sharp, &scenes, &nets, &|| true).unwrap();
+    make_gaussians(Maker::Sharp, &scenes, &nets, &|| true, &mut |_| ()).unwrap();
     assert_eq!(nets.calls.load(Ordering::SeqCst), 2 * paths.len());
     assert_eq!(owed(Maker::InfiniSplat, &scenes), Ok(false));
 }

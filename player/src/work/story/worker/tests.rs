@@ -276,12 +276,14 @@ impl Models for Fakes {
         scenes: &Scenes,
         store: &SceneStore,
         still: &dyn Fn() -> bool,
+        made: &mut scenes::OnSplatted<'_>,
     ) -> Result<TakenApart, String> {
         self.up()?;
         self.did("cut".into());
         let splats = OneSplat(self);
         let splats = self.splats.then_some(&splats as &dyn scenes::SplatNets);
-        scenes::take_apart(scenes, store, &Faceless(ByRed::default()), splats, still)
+        let nets = Faceless(ByRed::default());
+        scenes::take_apart(scenes, store, &nets, splats, still, made)
     }
 
     fn makes_splats(&self) -> bool {
@@ -297,10 +299,11 @@ impl Models for Fakes {
         maker: Maker,
         scenes: &Scenes,
         still: &dyn Fn() -> bool,
+        made: &mut scenes::OnSplatted<'_>,
     ) -> Result<TakenApart<Duration>, String> {
         self.up()?;
         self.did(maker.label().into());
-        scenes::camera::make_gaussians(maker, scenes, &OneCamera(self, maker), still)
+        scenes::camera::make_gaussians(maker, scenes, &OneCamera(self, maker), still, made)
     }
 }
 
@@ -487,6 +490,7 @@ fn next_round(
         still,
         outbox: out,
         on_drawn: &on_drawn,
+        preview: &|_| None,
     };
     let next = round(songs, &ask, tried);
     (drawn.into_inner().unwrap(), next)
@@ -932,6 +936,68 @@ fn the_camera_models_turns_come_with_the_story() {
     );
 }
 
+/// Each scene's Gaussians, of every maker, are told as they are made: one
+/// telling a scene, each maker's count gone up by one (1, 2, … of the
+/// scenes, the others' as they stand), with that scene's preview (whose,
+/// which scene of how many) as the preview draws it.
+#[test]
+fn each_scene_s_gaussians_are_told_as_they_are_made() {
+    let (_dir, places, paths, _) = setting("told-each", 1);
+    let fakes = Fakes {
+        splats: true,
+        cameras: &[Maker::Sharp, Maker::InfiniSplat],
+        ..Fakes::new()
+    };
+    let (out, rx) = outbox();
+    let preview = |made: &scenes::Splatted<'_>| {
+        assert!(made.splats.count() > 0);
+        Some(image::RgbaImage::new(2, 1))
+    };
+    let ask = Ask {
+        models: &fakes,
+        places: &places,
+        still: &|_| true,
+        outbox: &out,
+        on_drawn: &|_| {},
+        preview: &preview,
+    };
+    round(&[wanted(&paths[0])], &ask, &mut Tried::default());
+    let told: Vec<crate::core::GaussiansTold> = rx
+        .try_iter()
+        .filter_map(|a| match a {
+            Action::Heard {
+                part: Heard::Gaussians(g),
+                ..
+            } => g.latest.is_some().then_some(g),
+            _ => None,
+        })
+        .collect();
+    let scenes = pictures_of(&good());
+    let order = [Maker::Flash3d, Maker::Sharp, Maker::InfiniSplat];
+    assert_eq!(
+        told.len(),
+        order.len() * scenes,
+        "one telling a scene a maker"
+    );
+    for (k, g) in told.iter().enumerate() {
+        let (maker, index) = (order[k / scenes], k % scenes);
+        let latest = g.latest.as_ref().expect("its preview");
+        assert_eq!(
+            (latest.maker, latest.index, latest.of),
+            (maker, index, scenes)
+        );
+        for &(name, n) in &g.made {
+            let at = order.iter().position(|m| m.label() == name).unwrap();
+            let want = match at.cmp(&(k / scenes)) {
+                std::cmp::Ordering::Less => scenes,
+                std::cmp::Ordering::Equal => index + 1,
+                std::cmp::Ordering::Greater => 0,
+            };
+            assert_eq!(n, want, "{name} after {maker:?}'s scene {index}");
+        }
+    }
+}
+
 /// A song left without its story now (its encoder failing) is left out
 /// of the rounds until it is to be tried again: it neither runs again at
 /// once nor fills the round's room, so the songs after it are planned in
@@ -1169,7 +1235,7 @@ fn settling(
         let _ = tx.lock().unwrap().send(path.to_owned());
     });
     let models = Arc::clone(fakes) as Arc<dyn Models>;
-    let worker = StoryWorker::start(models, places, out, on_drawn);
+    let worker = StoryWorker::start(models, places, out, (on_drawn, Arc::new(|_| None)));
     worker.asked.change(|a| a.settle = settle);
     (worker, told, drawn)
 }

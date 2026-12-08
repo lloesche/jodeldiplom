@@ -1,16 +1,19 @@
 //! The scenes' turns of a round: their parts taken apart ([`cut`]),
 //! Flash3D's Gaussians made where only they are owed, and each camera
 //! model's after them, each in a model turn of its own ([`gaussians`]);
-//! all of those quietly ([`quiet_turn`]).
+//! all of those quietly ([`quiet_turn`]). Each scene's Gaussians made are
+//! told to the queue as they come ([`Telling`]: the count gone up, a
+//! frame of them).
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::{finish, not_now, turn, Ask, Stands, Tried};
-use crate::core::prep::Story;
-use crate::core::{Action, Heard, StoryFact, StorySong};
+use crate::core::prep::{SplatPreview, Story};
+use crate::core::{Action, GaussiansTold, Heard, StoryFact, StorySong};
 use crate::work::scenes::camera::{CameraModel, CAMERAS};
 use crate::work::scenes::splats::Maker;
-use crate::work::scenes::{self, Scenes, TakenApart, Took};
+use crate::work::scenes::{self, Scenes, Splatted, TakenApart, Took};
 use crate::work::song_name;
 use crate::work::stages::Stage;
 
@@ -25,7 +28,12 @@ pub(super) fn cut(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands)
         Stands::Cut(scenes) => scenes,
         Stands::Splats(scenes) => {
             let still = || (ask.still)(song);
-            let made = || ask.models.take_apart(&scenes, &ask.places.scenes, &still);
+            let mut telling = Telling::new(ask, song, &scenes);
+            let made = || {
+                let made = &mut |s: Splatted<'_>| telling.made(&s);
+                ask.models
+                    .take_apart(&scenes, &ask.places.scenes, &still, made)
+            };
             quiet_turn(
                 ask,
                 song,
@@ -33,15 +41,16 @@ pub(super) fn cut(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands)
                 made,
                 Took::to_string,
             );
-            tell_gaussians(ask, song, &scenes);
             return cameras_owed(ask, scenes, None);
         }
         stand => return Some(stand),
     };
     let still = || (ask.still)(song);
     let store = &ask.places.scenes;
+    let mut telling = Telling::new(ask, song, &scenes);
     let cut = turn(ask, song, Stage::Scenes, Some(Story::Cutting), |_| {
-        ask.models.take_apart(&scenes, store, &still)
+        let made = &mut |s: Splatted<'_>| telling.made(&s);
+        ask.models.take_apart(&scenes, store, &still, made)
     });
     match cut {
         Ok(TakenApart::All(took)) => {
@@ -91,21 +100,49 @@ pub(super) fn gaussians(
         stand => return Some(stand),
     };
     let still = || (ask.still)(song);
-    let made = || ask.models.gaussians(model.maker, &scenes, &still);
+    let mut telling = Telling::new(ask, song, &scenes);
+    let made = || {
+        let made = &mut |s: Splatted<'_>| telling.made(&s);
+        ask.models.gaussians(model.maker, &scenes, &still, made)
+    };
     let what = format!("{}'s Gaussians", model.maker.label());
     let said = |t: &Duration| format!("{what} {:.0} ms", t.as_secs_f64() * 1000.0);
     quiet_turn(ask, song, (model.stage, &what), made, said);
-    tell_gaussians(ask, song, &scenes);
     cameras_owed(ask, scenes, Some(model.maker))
 }
 
-/// How many of `song`'s `scenes` have their Gaussians now, told for the
-/// queue's 3D icon.
-fn tell_gaussians(ask: &Ask, song: &StorySong, scenes: &Scenes) {
-    ask.outbox.send(Action::Heard {
-        path: song.path.clone(),
-        part: Heard::Gaussians(scenes::gaussians_told(scenes)),
-    });
+/// `song`'s scenes in 3D as the queue's 3D icon is told of them while a
+/// maker makes them: each maker's count, read once as its turn starts
+/// ([`scenes::gaussians_told`]), gone up with each scene made, told then
+/// with that scene's preview ([`Ask::preview`]): one telling a scene.
+struct Telling<'a> {
+    ask: &'a Ask<'a>,
+    song: &'a StorySong,
+    told: GaussiansTold,
+}
+
+impl<'a> Telling<'a> {
+    /// For `song`'s `scenes`, their counts as they are now.
+    fn new(ask: &'a Ask<'a>, song: &'a StorySong, scenes: &Scenes) -> Telling<'a> {
+        let told = scenes::gaussians_told(scenes);
+        Telling { ask, song, told }
+    }
+
+    /// `made` (a scene's Gaussians just kept) counted and previewed, and
+    /// told.
+    fn made(&mut self, made: &Splatted<'_>) {
+        let latest = (self.ask.preview)(made).map(|picture| SplatPreview {
+            maker: made.maker,
+            index: made.index,
+            of: made.of,
+            picture: Arc::new(picture),
+        });
+        self.told.made_one(made.maker, latest);
+        self.ask.outbox.send(Action::Heard {
+            path: self.song.path.clone(),
+            part: Heard::Gaussians(self.told.clone()),
+        });
+    }
 }
 
 /// `job` for `song`, its story made, in `stage`'s turn: Gaussians made
@@ -117,7 +154,7 @@ fn quiet_turn<T>(
     ask: &Ask,
     song: &StorySong,
     (stage, what): (Stage, &str),
-    job: impl Fn() -> Result<TakenApart<T>, String>,
+    mut job: impl FnMut() -> Result<TakenApart<T>, String>,
     said: impl Fn(&T) -> String,
 ) {
     let name = song_name(&song.path);

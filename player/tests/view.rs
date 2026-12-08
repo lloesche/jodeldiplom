@@ -1088,7 +1088,11 @@ fn a_queue_rows_icons_are_all_lit_only_when_nothing_is_left_for_it() {
             if job == Job::Story {
                 // Its scenes in 3D, every one, told before it is ready.
                 let made = vec![("Flash3D", 3)];
-                let part = Heard::Gaussians(jodeldiplom::core::GaussiansTold { scenes: 3, made });
+                let part = Heard::Gaussians(jodeldiplom::core::GaussiansTold {
+                    scenes: 3,
+                    made,
+                    latest: None,
+                });
                 let path = path.clone();
                 update(&mut state, Action::Heard { path, part });
             }
@@ -1480,7 +1484,11 @@ fn the_3d_icon_counts_each_models_scenes_and_lights_when_all_are_made() {
     assert_eq!(three_d(&state), (false, None), "not told yet");
     let path = state.queue.paths[0].clone();
     let mut told = |made| {
-        state.facts.get_mut(&path).unwrap().gaussians = Some(GaussiansTold { scenes: 3, made });
+        state.facts.get_mut(&path).unwrap().gaussians = Some(GaussiansTold {
+            scenes: 3,
+            made,
+            latest: None,
+        });
         three_d(&state)
     };
     assert_eq!(
@@ -1494,4 +1502,95 @@ fn the_3d_icon_counts_each_models_scenes_and_lights_when_all_are_made() {
     );
     let (lit, _) = told(vec![("Flash3D", 3), ("SHARP", 3)]);
     assert!(lit, "every scene made by every model");
+}
+
+/// The 3D icon moves scene by scene: as each of a maker's scenes is made,
+/// its count goes up by one (0, 1, 2, 3 of 3) and the latest scene's
+/// Gaussians show as one frame that each new one replaces, said as whose
+/// and which scene over the counts; a count told without a frame (the
+/// story told made) keeps the frame shown; before the story is made, the
+/// frame alone.
+#[test]
+fn the_3d_icon_counts_and_previews_each_scene_as_it_is_made() {
+    use jodeldiplom::core::prep::SplatPreview;
+    use jodeldiplom::core::{GaussiansTold, Heard};
+    use jodeldiplom::view::list::{Body, Fact, Tip};
+    use jodeldiplom::work::scenes::splats::Maker;
+    use std::sync::Arc;
+    let tip = |state: &State| {
+        let Body::Queue(q) = Pane::of(state, 960.0).body else {
+            panic!("the queue");
+        };
+        let s = q.rows[0].facts.iter().find(|s| s.fact == Fact::Gaussians);
+        s.expect("a 3D icon").tip.clone()
+    };
+    let mut state = common::queue_with_facts();
+    let path = state.queue.paths[0].clone();
+    let tell = |state: &mut State, told: GaussiansTold| {
+        update(
+            state,
+            Action::Heard {
+                path: path.clone(),
+                part: Heard::Gaussians(told),
+            },
+        );
+    };
+    let mut told = GaussiansTold {
+        scenes: 3,
+        made: vec![("SHARP", 0), ("Flash3D", 3)],
+        latest: None,
+    };
+    tell(&mut state, told.clone());
+    assert_eq!(
+        tip(&state),
+        Some(Tip::Words(
+            "3D by SHARP: 0 of 3 scenes\n3D by Flash3D: 3 of 3 scenes".into()
+        ))
+    );
+    let mut last = None;
+    for index in 0..3 {
+        let picture = Arc::new(image::RgbaImage::new(4, 2));
+        let preview = SplatPreview {
+            maker: Maker::Sharp,
+            index,
+            of: 3,
+            picture: Arc::clone(&picture),
+        };
+        told.made_one(Maker::Sharp, Some(preview.clone()));
+        tell(&mut state, told.clone());
+        let Some(Tip::Preview {
+            picture: shown,
+            said,
+        }) = tip(&state)
+        else {
+            panic!("a preview");
+        };
+        assert!(Arc::ptr_eq(&shown, &picture), "the latest alone");
+        let n = index + 1;
+        assert_eq!(
+            said,
+            format!(
+                "SHARP's 3D, scene {n} of 3\n3D by SHARP: {n} of 3 scenes\n3D by Flash3D: 3 of 3 scenes"
+            )
+        );
+        last = Some(picture);
+    }
+    // Counts told without a frame keep the one shown.
+    tell(
+        &mut state,
+        GaussiansTold {
+            latest: None,
+            ..told
+        },
+    );
+    let Some(Tip::Preview { picture: shown, .. }) = tip(&state) else {
+        panic!("a preview");
+    };
+    assert!(Arc::ptr_eq(&shown, last.as_ref().unwrap()));
+    // The story not made: the frame alone.
+    state.facts.get_mut(&path).unwrap().story = None;
+    let Some(Tip::Preview { said, .. }) = tip(&state) else {
+        panic!("a preview");
+    };
+    assert_eq!(said, "SHARP's 3D, scene 3 of 3");
 }

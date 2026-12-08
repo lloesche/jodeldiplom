@@ -19,7 +19,7 @@ use crate::work::scenes::{Ready, Story};
 
 /// The GPU drawing offscreen (none: skipped, or failed where
 /// `JODEL_REQUIRE_GPU=1` asks for one).
-fn offscreen() -> Option<Offscreen> {
+pub(super) fn offscreen() -> Option<Offscreen> {
     let got = Offscreen::new(false).ok();
     assert!(
         got.is_some() || std::env::var_os("JODEL_REQUIRE_GPU").is_none_or(|v| v != "1"),
@@ -29,15 +29,15 @@ fn offscreen() -> Option<Offscreen> {
 }
 
 /// A frame's brightness a pixel, and its size.
-struct Shown {
-    luma: Vec<f32>,
-    rgb: Vec<[u8; 3]>,
-    size: (u32, u32),
+pub(super) struct Shown {
+    pub(super) luma: Vec<f32>,
+    pub(super) rgb: Vec<[u8; 3]>,
+    pub(super) size: (u32, u32),
 }
 
 /// Scene `index` of `story` as the viewer draws it at `camera` in a
 /// `window` of pixels: from `cloud`, or as its picture alone (none).
-fn shown(
+pub(super) fn shown(
     gpu: &mut Offscreen,
     (story, index): (&Arc<Story>, usize),
     cloud: Option<&Arc<Cloud>>,
@@ -89,7 +89,7 @@ fn shown(
 impl Shown {
     /// Kept as `<name>.png` in the folder `JODEL_SAVE_FRAMES` names, if it
     /// names one.
-    fn keep(&self, name: &str) {
+    pub(super) fn keep(&self, name: &str) {
         let Some(dir) = std::env::var_os("JODEL_SAVE_FRAMES") else {
             return;
         };
@@ -207,7 +207,7 @@ impl Shown {
 
 /// A picture of `size` with things to place everywhere: soft stripes each
 /// way in three colours and a few hard squares.
-fn pattern(size: (u32, u32)) -> Vec<[u8; 3]> {
+pub(super) fn pattern(size: (u32, u32)) -> Vec<[u8; 3]> {
     let (w, h) = size;
     (0..w * h)
         .map(|i| {
@@ -227,7 +227,7 @@ fn pattern(size: (u32, u32)) -> Vec<[u8; 3]> {
 }
 
 /// A story of one scene of `rgb` (`size`), its depth flat.
-fn story_of(rgb: &[[u8; 3]], size: (u32, u32)) -> Arc<Story> {
+pub(super) fn story_of(rgb: &[[u8; 3]], size: (u32, u32)) -> Arc<Story> {
     let (sw, sh) = (size.0 / 2, size.1 / 2);
     let scene = Ready {
         span: (0.0, 30.0),
@@ -245,7 +245,16 @@ fn story_of(rgb: &[[u8; 3]], size: (u32, u32)) -> Arc<Story> {
 /// one a pixel, each its pixel's colour, seen at the focal lengths `focal`
 /// (shares of the picture), a ring of `ring` pixels past its edges (their
 /// colour the edge's).
-fn wall(rgb: &[[u8; 3]], size: (u32, u32), (focal, depth, ring): ([f32; 2], f32, i32)) -> Cloud {
+pub(super) fn wall(rgb: &[[u8; 3]], size: (u32, u32), shot: ([f32; 2], f32, i32)) -> Cloud {
+    crate::work::scenes::cloud::cloud(&wall_splats(rgb, size, shot)).expect("a cloud")
+}
+
+/// [`wall`]'s Gaussians as kept.
+pub(super) fn wall_splats(
+    rgb: &[[u8; 3]],
+    size: (u32, u32),
+    (focal, depth, ring): ([f32; 2], f32, i32),
+) -> Splats {
     let (w, h) = (size.0 as i32, size.1 as i32);
     let pitch = [0, 1].map(|i| depth / (focal[i] * [w, h][i] as f32));
     let mut s = Splats {
@@ -278,7 +287,7 @@ fn wall(rgb: &[[u8; 3]], size: (u32, u32), (focal, depth, ring): ([f32; 2], f32,
         }
     }
     s.surface = s.means.len();
-    crate::work::scenes::cloud::cloud(&s).expect("a cloud")
+    s
 }
 
 /// The Story tab's camera moved in (`d` of the way to the middle depth)

@@ -26,7 +26,7 @@ use jodel_tensors::{Tensors, TorchFile};
 
 use super::job::{commit_gaussians, picture_of};
 use super::splats::{Maker, Splats, FOV_DEGREES};
-use super::{Scenes, TakenApart};
+use super::{OnSplatted, Scenes, Splatted, TakenApart};
 use crate::setup::Unreadable;
 use crate::work::stages::{self, Stage};
 
@@ -299,17 +299,19 @@ impl CameraNets for GpuCameraNet {
 
 /// `maker`'s Gaussians of `scenes` not kept, made by `nets` and kept beside
 /// each picture, while `still` says they are wanted (asked before each
-/// picture: what is kept stays); the song's piece committed after each.
-/// The first that cannot be made or kept ends it (why returned: the rest
-/// wait for the next round).
+/// picture: what is kept stays); the song's piece committed after each,
+/// and each scene's handed to `made`. The first that cannot be made or
+/// kept ends it (why returned: the rest wait for the next round).
 pub fn make_gaussians(
     maker: Maker,
     scenes: &Scenes,
     nets: &dyn CameraNets,
     still: &dyn Fn() -> bool,
+    made: &mut OnSplatted<'_>,
 ) -> Result<TakenApart<Duration>, String> {
     let mut took = Vec::new();
-    for scene in &scenes.scenes {
+    let of = scenes.scenes.len();
+    for (index, scene) in scenes.scenes.iter().enumerate() {
         let (hash, picture) = picture_of(scene)?;
         if !maker.owed(&scene.picture, &hash) {
             took.push(None);
@@ -321,10 +323,18 @@ pub fn make_gaussians(
         let started = std::time::Instant::now();
         let (w, h) = picture.dimensions();
         let rgb = Rgb::new(w as usize, h as usize, picture.into_raw());
-        let made = nets.gaussians(&rgb, &hash)?;
-        maker.keep(&scene.picture, &made)?;
+        let splats = nets.gaussians(&rgb, &hash)?;
+        maker.keep(&scene.picture, &splats)?;
         commit_gaussians(maker, scenes);
         took.push(Some(started.elapsed()));
+        let picture = image::RgbImage::from_raw(w, h, rgb.data).expect("its own pixels");
+        made(Splatted {
+            maker,
+            index,
+            of,
+            picture: &picture,
+            splats: &splats,
+        });
     }
     Ok(TakenApart::All(took))
 }

@@ -89,7 +89,9 @@ use crate::store::mover::locate;
 use crate::work::outbox::Outbox;
 use crate::work::scenes::camera::{self, GpuCameraNet};
 use crate::work::scenes::splats::Maker;
-use crate::work::scenes::{self, GpuNets, SceneModels, SceneStore, Scenes, TakenApart};
+use crate::work::scenes::{
+    self, GpuNets, OnSplatted, SceneModels, SceneStore, Scenes, Splatted, TakenApart,
+};
 use crate::work::stages::{Stage, Stages};
 use crate::work::story_models::StoryModels;
 use crate::work::{song_name, Queue};
@@ -102,6 +104,11 @@ use stand::{said_of, stands_of};
 /// taken apart): the song playing's story, which takes it up if it is
 /// that song ([`crate::work::scenes::PlayingStory::on_drawn`]).
 pub type OnDrawn = Arc<dyn Fn(&Path) + Send + Sync>;
+
+/// What draws the queue's preview of a scene's Gaussians the moment a
+/// maker made them (`crate::gui::backdrop::preview::SplatPreviews`, on
+/// the stories' thread); none where it cannot.
+pub type Preview = Arc<dyn Fn(&Splatted<'_>) -> Option<image::RgbaImage> + Send + Sync>;
 
 /// A song's lyrics as settled (for its story): none where it has none,
 /// why not where they cannot be read now
@@ -153,12 +160,13 @@ pub trait Models: Send + Sync {
     ) -> Result<Drawn, String>;
     /// `scenes` (kept in `store`) taken apart while `still` wanted
     /// ([`scenes::take_apart`]), their Gaussians made where
-    /// [`Models::makes_splats`].
+    /// [`Models::makes_splats`], each scene's handed to `made`.
     fn take_apart(
         &self,
         scenes: &Scenes,
         store: &SceneStore,
         still: &dyn Fn() -> bool,
+        made: &mut OnSplatted<'_>,
     ) -> Result<TakenApart, String>;
     /// Whether the scenes' Gaussians are made now (their models there, not
     /// failed this run): a story made without them is taken apart again
@@ -172,15 +180,16 @@ pub trait Models: Send + Sync {
         false
     }
     /// The Gaussians of `scenes` made by the camera model of `maker` while
-    /// `still` wanted ([`scenes::camera::make_gaussians`]); nothing where
-    /// it is not made.
+    /// `still` wanted ([`scenes::camera::make_gaussians`]), each scene's
+    /// handed to `made`; nothing where it is not made.
     fn gaussians(
         &self,
         maker: Maker,
         scenes: &Scenes,
         still: &dyn Fn() -> bool,
+        made: &mut OnSplatted<'_>,
     ) -> Result<TakenApart<Duration>, String> {
-        let _ = (maker, scenes, still);
+        let _ = (maker, scenes, still, made);
         Ok(TakenApart::All(Vec::new()))
     }
 }
@@ -388,9 +397,10 @@ impl Models for GpuModels {
         scenes: &Scenes,
         store: &SceneStore,
         still: &dyn Fn() -> bool,
+        made: &mut OnSplatted<'_>,
     ) -> Result<TakenApart, String> {
         let splats = self.nets.splats().map(|s| s as &dyn scenes::SplatNets);
-        scenes::take_apart(scenes, store, &self.nets, splats, still)
+        scenes::take_apart(scenes, store, &self.nets, splats, still, made)
     }
 
     fn makes_splats(&self) -> bool {
@@ -406,10 +416,11 @@ impl Models for GpuModels {
         maker: Maker,
         scenes: &Scenes,
         still: &dyn Fn() -> bool,
+        made: &mut OnSplatted<'_>,
     ) -> Result<TakenApart<Duration>, String> {
         // Only asked where it makes them ([`Models::makes`]).
         match self.camera(maker) {
-            Some(net) => camera::make_gaussians(maker, scenes, net, still),
+            Some(net) => camera::make_gaussians(maker, scenes, net, still, made),
             None => Ok(TakenApart::All(Vec::new())),
         }
     }
@@ -439,12 +450,13 @@ impl Drop for StoryWorker {
 
 impl StoryWorker {
     /// Starts the thread: the stories made with `models`, kept in
-    /// `places`, told on `outbox`, and each finished told to `on_drawn`.
+    /// `places`, told on `outbox` (each scene's Gaussians as `preview`
+    /// draws them), and each finished told to `on_drawn`.
     pub fn start(
         models: Arc<dyn Models>,
         places: Places,
         outbox: Outbox,
-        on_drawn: OnDrawn,
+        (on_drawn, preview): (OnDrawn, Preview),
     ) -> StoryWorker {
         let asked = Arc::new(Queue::new(Asked::new(SETTLE)));
         let thread = Arc::clone(&asked);
@@ -465,6 +477,7 @@ impl StoryWorker {
                         still: &still,
                         outbox: &outbox,
                         on_drawn: &*on_drawn,
+                        preview: &*preview,
                     };
                     next = round(&songs, &ask, &mut tried);
                 }
@@ -482,8 +495,8 @@ impl StoryWorker {
 }
 
 /// What a round works with: the models, where the stories are kept,
-/// whether a song is still wanted, where its news go, and what is told of
-/// each song finished.
+/// whether a song is still wanted, where its news go, what is told of
+/// each song finished, and what draws each scene's Gaussians' preview.
 pub struct Ask<'a> {
     /// The models.
     pub models: &'a dyn Models,
@@ -495,6 +508,8 @@ pub struct Ask<'a> {
     pub outbox: &'a Outbox,
     /// Told of each song finished.
     pub on_drawn: &'a dyn Fn(&Path),
+    /// Draws each scene's Gaussians' preview as they are made ([`Preview`]).
+    pub preview: &'a dyn Fn(&Splatted<'_>) -> Option<image::RgbaImage>,
 }
 
 /// Where a song's story stands in a round: to be planned, drawn (its

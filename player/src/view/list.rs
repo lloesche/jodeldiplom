@@ -17,7 +17,7 @@ use jodel_playback::PlayState;
 use crate::browser::{self, EntryKind};
 use crate::core::karaoke::SongLyrics;
 use crate::core::keymap::{self, Context, Op};
-use crate::core::prep::StoryStand;
+use crate::core::prep::{SplatPreview, StoryStand};
 use crate::core::text::{self, clock};
 use crate::core::{
     browser_rows, list_cursor, list_height, readiness, row_entry, GaussiansTold, Job, ListKind,
@@ -263,6 +263,15 @@ pub enum Tip {
     Outlines(Option<Arc<StemOutlines>>),
     /// The story's pictures, small, in order.
     Pictures(Vec<Arc<image::RgbaImage>>),
+    /// The latest scene's Gaussians as a frame of them seen from above and
+    /// aside ([`crate::core::prep::SplatPreview`]), and a few words under
+    /// it.
+    Preview {
+        /// The frame.
+        picture: Arc<image::RgbaImage>,
+        /// What it says.
+        said: String,
+    },
 }
 
 /// A fact as a queue row shows it: lit once it is known; the lyrics
@@ -630,7 +639,10 @@ fn facts(state: &State, path: &Path) -> Vec<Status> {
                     status(
                         Fact::Gaussians,
                         Some(made && gaussians.as_ref().is_some_and(GaussiansTold::whole)),
-                        gaussians.as_ref().filter(|_| made).map(gaussians_tip),
+                        gaussians_tip(
+                            gaussians.as_ref().filter(|_| made),
+                            gaussians.as_ref().and_then(|g| g.latest.as_ref()),
+                        ),
                     ),
                 ]);
             }
@@ -639,12 +651,25 @@ fn facts(state: &State, path: &Path) -> Vec<Status> {
     out
 }
 
-/// The 3D icon's tip: each model's scenes made of all, a line each.
-fn gaussians_tip(g: &GaussiansTold) -> Tip {
-    let lines: Vec<String> = (g.made.iter())
-        .map(|(name, n)| format!("3D by {name}: {n} of {} scenes", g.scenes))
-        .collect();
-    Tip::Words(lines.join("\n"))
+/// The 3D icon's tip: the latest scene's Gaussians made (`preview`), said
+/// as whose and which scene, as they are made; each model's scenes made
+/// of all (`told` once the story is made), a line each; none with
+/// neither.
+fn gaussians_tip(told: Option<&GaussiansTold>, preview: Option<&SplatPreview>) -> Option<Tip> {
+    let lines = told.map(|g| {
+        (g.made.iter())
+            .map(|(name, n)| format!("3D by {name}: {n} of {} scenes", g.scenes))
+            .collect::<Vec<String>>()
+            .join("\n")
+    });
+    let Some(p) = preview else {
+        return lines.map(Tip::Words);
+    };
+    let said: Vec<String> = [Some(p.caption()), lines].into_iter().flatten().collect();
+    Some(Tip::Preview {
+        picture: Arc::clone(&p.picture),
+        said: said.join("\n"),
+    })
 }
 
 impl Queue {

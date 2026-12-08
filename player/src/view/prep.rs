@@ -12,16 +12,19 @@
 //! The song's story is shown on its cover while it is made
 //! ([`Hero::Story`], [`StoryView`]): typed out over it as a language model
 //! writes it, then its scenes taking the cover's place tile by tile as an
-//! image model draws them, each told as "Scene N of M drawn". Otherwise,
-//! and once its story is made, the card is the song's cover itself
-//! ([`Hero::Cover`]).
+//! image model draws them, each told as "Scene N of M drawn"; as its
+//! scenes are given their depth, the latest scene's Gaussians seen from
+//! above and aside, said as whose and which scene ([`Hero::Splats`]).
+//! Otherwise, and once its story is made, the card is the song's cover
+//! itself ([`Hero::Cover`]).
 
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::core::prep::{
-    self, BeatsFound, Found, Origin, SongPrep, Step, StoryStand, CAPTION_MS, HOLD_MS, REVEAL_MS,
+    self, BeatsFound, Found, Origin, SongPrep, SplatPreview, Step, StoryStand, CAPTION_MS, HOLD_MS,
+    REVEAL_MS,
 };
 use crate::core::{job_done, list_cursor, readiness, Job, LyricsFacts, Readiness, Side, State};
 
@@ -157,6 +160,9 @@ pub enum Hero {
     Words(WordsView),
     /// The story on the cover, as written and drawn so far.
     Story(StoryView),
+    /// The latest scene's Gaussians, seen from above and aside, while its
+    /// scenes are given their depth.
+    Splats(SplatPreview),
 }
 
 /// The story as written so far, and its scenes as drawn so far, on the
@@ -467,9 +473,12 @@ fn stages(state: &State, path: &Path, song: &SongPrep, now: u64) -> Vec<Stage> {
 
 /// What the view shows big, and its headline where it is a result: the
 /// result found last while it is held ([`HOLD_MS`]; a scene drawn shows
-/// the story, while it is still being made); else the stems as they are
-/// separated; else the story on the cover while it is being made (once
-/// anything of it is told, or a worker is at it); else the song's cover.
+/// the story, while it is still being made and no scene's Gaussians are
+/// told after it); else the stems as they are
+/// separated; else, while its scenes are given their depth, the latest
+/// scene's Gaussians where one is told; else the story on the cover while
+/// it is being made (once anything of it is told, or a worker is at it);
+/// else the song's cover.
 fn hero(
     state: &State,
     path: &Path,
@@ -478,9 +487,18 @@ fn hero(
     moves: bool,
 ) -> (Hero, Option<String>) {
     let story = StoryStand::of(state, path);
+    // The scenes' Gaussians as they are made while the scenes are given
+    // their depth: newer than any scene drawn.
+    let splats = (state.facts.get(path))
+        .and_then(|f| f.gaussians.as_ref())
+        .and_then(|g| g.latest.as_ref())
+        .filter(|_| story == StoryStand::Making(Step::Cutting));
     let held = (song.found.as_ref())
         .filter(|(_, at)| state.now_ms.saturating_sub(*at) < HOLD_MS)
-        .filter(|(found, _)| story.making() || !matches!(found, Found::Scene { .. }));
+        .filter(|(found, _)| {
+            let scene = matches!(found, Found::Scene { .. });
+            !scene || (story.making() && splats.is_none())
+        });
     let separating = song.separating.as_ref().filter(|_| {
         !song.stems
             && state
@@ -531,6 +549,9 @@ fn hero(
     }
     if let Some(s) = separating {
         return (Hero::Stems(stems_view(s, s.share)), None);
+    }
+    if let Some(preview) = splats {
+        return (Hero::Splats(preview.clone()), Some(preview.caption()));
     }
     // Built on the cover while it is made (being made now, or to come
     // with some of it told); else the cover.
@@ -650,6 +671,7 @@ impl fmt::Display for PrepView {
                 s.scenes.len(),
                 s.of
             ),
+            Hero::Splats(p) => format!("splats: {}", p.caption()),
         };
         writeln!(f, "[hero] {hero}")?;
         for s in &self.stages {

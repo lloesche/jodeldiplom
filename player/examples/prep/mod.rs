@@ -8,7 +8,7 @@ use jodeldiplom::core::{Action, Side, State};
 
 /// A made-up song being got ready, queued after `state`'s and selected
 /// on the queue, its work at `step` (`stems`, `key`, `beat`, `words`,
-/// `plan`, `story`), each result told as its worker would.
+/// `plan`, `story`, `splats`), each result told as its worker would.
 pub fn preparing(state: &State, step: &str) -> State {
     use jodel_rhythm::key::Key;
     use jodel_rhythm::waveform::Lane;
@@ -201,6 +201,44 @@ pub fn preparing(state: &State, step: &str) -> State {
             }),
         );
     }
-    tell(&mut s, Heard::Story(Story::Drawing(6, of)));
+    if step == "story" {
+        tell(&mut s, Heard::Story(Story::Drawing(6, of)));
+        return s;
+    }
+    // Its scenes given their depth, Flash3D's Gaussians of the third just
+    // made: a frame of them as from above and aside (made up: three
+    // slabs of the picture standing apart, black behind).
+    tell(&mut s, Heard::Story(Story::Cutting));
+    let (w, h) = (512, 292);
+    let frame = image::RgbaImage::from_fn(w, h, |x, y| {
+        let (x, y) = (x as f32, y as f32);
+        let slab = |left: f32, top: f32, shade: u8| {
+            let skew = left + 0.35 * (y - top);
+            (x > skew && x < skew + 150.0 && y > top && y < top + 150.0).then_some(shade)
+        };
+        match slab(250.0, 70.0, 90)
+            .or(slab(170.0, 95.0, 150))
+            .or(slab(90.0, 120.0, 220))
+        {
+            Some(shade) => image::Rgba([shade, 120, 255 - shade, 255]),
+            None => image::Rgba([0, 0, 0, 255]),
+        }
+    });
+    use jodeldiplom::work::scenes::splats::Maker;
+    let latest = jodeldiplom::core::prep::SplatPreview {
+        maker: Maker::Flash3d,
+        index: 2,
+        of,
+        picture: Arc::new(frame),
+    };
+    let made = Maker::ALL.map(|m| (m.label(), if m == Maker::Flash3d { 3 } else { 0 }));
+    tell(
+        &mut s,
+        Heard::Gaussians(jodeldiplom::core::GaussiansTold {
+            scenes: of,
+            made: made.into(),
+            latest: Some(latest),
+        }),
+    );
     s
 }
