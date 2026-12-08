@@ -252,6 +252,15 @@ pub struct Song<'a> {
     /// there in felt and clay: [`crate::theme::Theme::felt`]), as the
     /// backdrop's shader is drawn ([`super::backdrop::theme_shown`]).
     pub backdrop: bool,
+    /// The story's scene's camera as the window shows it this frame, for
+    /// what is placed in the scene (none: no scene is drawn from its
+    /// Gaussians, or the loading screen covers it:
+    /// [`super::backdrop::BackdropFrame::scene_camera`]). The lyrics, the
+    /// lane and the rest stay on the window.
+    pub scene: Option<super::backdrop::splats::view::SceneCamera>,
+    /// The scene's depth at the window's points last asked for
+    /// ([`super::stage_view::StageView::ask_depths`]), a frame or more late.
+    pub depths: Option<&'a super::backdrop::splats::depth::Depths>,
 }
 
 impl<'a> Song<'a> {
@@ -298,6 +307,8 @@ impl<'a> Song<'a> {
             picture,
             id,
             backdrop: super::backdrop::theme_shown(state),
+            scene: None,
+            depths: None,
         }
     }
 
@@ -325,6 +336,8 @@ impl<'a> Song<'a> {
             picture: None,
             id: None,
             backdrop: true,
+            scene: None,
+            depths: None,
         }
     }
 

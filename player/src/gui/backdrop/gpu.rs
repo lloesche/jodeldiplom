@@ -548,6 +548,40 @@ impl BackdropPass {
         self.scene_drawn
     }
 
+    /// The depth of the story's scene the frame drawn last shows from its
+    /// Gaussians, at their texture's resolution
+    /// ([`super::splats::gpu::SplatStage::depth_view`]; to the window by
+    /// the frame's [`super::splats::view::SceneCamera`]); none where it
+    /// shows none.
+    pub fn scene_depth(&self) -> Option<&wgpu::TextureView> {
+        (self.scene_from_gaussians()).then(|| self.scenes.stage().depth_view())
+    }
+
+    /// The scene's depth read back at the window's points `at` by the
+    /// frame's `camera`, where the frame drawn last shows the scene from
+    /// its Gaussians (else what was read is let go): a frame or more late
+    /// ([`BackdropPass::depths`]).
+    pub fn probe(
+        &mut self,
+        gpu: (&wgpu::Device, &wgpu::Queue),
+        camera: Option<&super::splats::view::SceneCamera>,
+        at: &[[f32; 2]],
+    ) {
+        let camera = camera.filter(|_| self.scene_from_gaussians());
+        self.scenes.stage_mut().probe(gpu, camera, at);
+    }
+
+    /// The scene's depths read back last ([`BackdropPass::probe`]).
+    pub fn depths(&mut self) -> Option<&super::splats::depth::Depths> {
+        self.scenes.stage_mut().depths()
+    }
+
+    /// The stage that draws the Gaussians, for the tests to read it back.
+    #[cfg(test)]
+    pub(crate) fn splats(&self) -> &super::splats::gpu::SplatStage {
+        self.scenes.stage()
+    }
+
     /// The next frame's backdrop (`frame`; none: none, everything dropped)
     /// for a window of `size`: the ground and its scene's textures new to
     /// it sent over, the scenes gone dropped, and drawn (unless it is the

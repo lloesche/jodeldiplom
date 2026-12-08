@@ -1598,6 +1598,24 @@ pictures and their `scenes.txt` (what made it, `made HASH`, then a line
 A scene with a maker's Gaussians kept beside its picture (`<picture>.sharp`,
 `<picture>.infinisplat`) is drawn from them, the file never changed.
 
+What is placed in the scene (later: coloured lights behind the people in
+it, the theme's things landing on its ground) goes by the scene's camera
+as the window sees it (`gui/backdrop/splats/view.rs`, `SceneCamera`): a
+point of the scene projected through it lands on the very pixel where
+the Gaussians show that point, the camera's move, sway and swing and the
+beat's enlargement of their texture all in it; a pixel and a depth give
+the scene's point back. Each frame's camera reaches the stage and its
+effects with the frame (`Song::scene`, `StageView::scene_camera`; none
+while the loading screen covers the scene). The lyrics, the lane and the
+rest of the stage stay where they are on the window. Beside their colour
+the Gaussians draw the depth of the surface they show
+(`SplatStage::depth_view`, metres ahead of the camera, 0 where nothing
+is): each Gaussian's depth weighed by how much of it shows, in the same
+blend as the colour, so over a person it is the person's depth and the
+wall behind is hidden. It can be read at up to 64 of the window's points
+on the processor, a frame or two late and never the whole texture
+(`StageView::ask_depths`, `gui/backdrop/splats/depth.rs`).
+
 Where the GPU has the story's models, every song of the queue gets its
 story made in the background as a step of its preparation, like its
 analysis and its lyrics, wherever the player is (`work::story::worker`):

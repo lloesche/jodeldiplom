@@ -19,6 +19,8 @@ use iced::{wgpu, Element, Event, Fill, Point, Rectangle, Size, Widget as _};
 
 use super::backdrop::gpu::SceneDrawn;
 use super::backdrop::music::Song;
+use super::backdrop::splats::depth::Depths;
+use super::backdrop::splats::view::SceneCamera;
 use super::backdrop::BackdropFrame;
 use super::present::Painter;
 use super::stage::{Stage, Tint};
@@ -59,6 +61,13 @@ struct Shared {
     /// The story's scene the backdrop last drew, and whether from its
     /// Gaussians.
     scene_drawn: Option<SceneDrawn>,
+    /// The scene's camera as the window shows it in the frame as it is now
+    /// (none: no scene drawn from its Gaussians shows).
+    scene: Option<SceneCamera>,
+    /// The window's points the scene's depth is read back at, each frame
+    /// until asked otherwise, and the depths read last.
+    asked: Vec<[f32; 2]>,
+    depths: Option<Depths>,
 }
 
 /// Karaoke mode's stage, shared with the frames iced draws.
@@ -88,6 +97,9 @@ impl Default for StageView {
             passes: false,
             wait_for_passes: false,
             scene_drawn: None,
+            scene: None,
+            asked: Vec::new(),
+            depths: None,
         })))
     }
 }
@@ -122,12 +134,16 @@ impl StageView {
             shared.shown = true;
         }
         let signals = (backdrop.as_ref()).map_or(jodel_looks::Signals::QUIET, |b| b.signals);
+        shared.scene = backdrop.as_ref().and_then(|b| b.scene_camera(size));
         shared.backdrop = backdrop;
         let area = (0.0, 0.0, size.0 as f32, size.1 as f32);
-        let song = (
-            &super::stage::Song::of(state, song, signals, art),
-            super::stage::wanted(state),
-        );
+        // What is placed in the scene goes by its camera and its depth.
+        let song = super::stage::Song {
+            scene: shared.scene,
+            depths: shared.depths.as_ref(),
+            ..super::stage::Song::of(state, song, signals, art)
+        };
+        let song = (&song, super::stage::wanted(state));
         let frame = shared.stage.scene(song, picture, area, (heard, dt), tint);
         shared.frame = merge(shared.frame.take(), frame);
     }
@@ -138,6 +154,7 @@ impl StageView {
         let mut shared = self.lock();
         shared.shown = false;
         shared.backdrop = None;
+        shared.scene = None;
         shared.frame = merge(shared.frame.take(), None);
     }
 
@@ -208,6 +225,28 @@ impl StageView {
     /// and whether from its Gaussians (none: none drawn, or not yet).
     pub fn scene_drawn(&self) -> Option<SceneDrawn> {
         self.lock().scene_drawn
+    }
+
+    /// The story's scene's camera as the window shows it in the last frame
+    /// stepped (none: no scene drawn from its Gaussians shows, or the
+    /// loading screen covers it): where a point placed in the scene shows
+    /// ([`SceneCamera::project`]). The stage's own frame has it too
+    /// ([`super::stage::Song::scene`]).
+    pub fn scene_camera(&self) -> Option<SceneCamera> {
+        self.lock().scene
+    }
+
+    /// The scene's depth is read back at the window's points `at` (its
+    /// pixels; the first [`super::backdrop::splats::depth::PROBES`]) in each
+    /// frame from now on, until asked otherwise (none: none read).
+    pub fn ask_depths(&self, at: Vec<[f32; 2]>) {
+        self.lock().asked = at;
+    }
+
+    /// The scene's depths read back last, a frame or more late (none: none
+    /// asked, none back yet, or no scene shows).
+    pub fn depths(&self) -> Option<Depths> {
+        self.lock().depths.clone()
     }
 
     /// Whether the stage's passes are made (they are made on a thread of
@@ -440,6 +479,9 @@ impl shader::Primitive for Frame {
             shared.backdrop.as_ref(),
         );
         shared.scene_drawn = painter.scene_drawn();
+        // The scene's depth read back where asked, by the frame's camera.
+        painter.probe_depths(shared.scene.as_ref(), &shared.asked);
+        shared.depths = painter.depths().cloned();
         if let Some(frame) = &mut shared.frame {
             frame.uploads.clear();
         }

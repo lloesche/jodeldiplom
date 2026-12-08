@@ -201,6 +201,16 @@ impl ScenePass {
         self.stage.clear();
     }
 
+    /// The stage that draws the Gaussians (their depth, read back).
+    pub fn stage(&self) -> &SplatStage {
+        &self.stage
+    }
+
+    /// The stage that draws the Gaussians, to read their depth back.
+    pub fn stage_mut(&mut self) -> &mut SplatStage {
+        &mut self.stage
+    }
+
     /// The next frame's scene (none: none, every scene dropped): the
     /// pictures of the one drawn and the next sent over where they are new
     /// (their smaller levels made in `encoder` by `stretch`), the next's

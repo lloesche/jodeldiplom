@@ -29,10 +29,16 @@
 //! resolution they were made at ([`SHARPEST`]) and no more than the
 //! window shows, which the scenes' shader reads as it reads the picture
 //! (`scenes.wgsl`'s `fs_splats`: the picture itself under where the
-//! Gaussians leave a hole).
+//! Gaussians leave a hole), with the depth of the surface they show beside
+//! it ([`gpu::SplatStage::depth_view`], read at a few points on the
+//! processor by [`depth`]). [`view::SceneCamera`] is the frame's camera as
+//! the window sees it, the texture's enlargement and all: what is placed in
+//! the scene is drawn through it.
 
+pub mod depth;
 pub mod gpu;
 pub mod sort;
+pub mod view;
 
 use std::sync::Arc;
 
@@ -451,3 +457,5 @@ pub fn free_shot(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_view;

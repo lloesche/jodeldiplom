@@ -14,7 +14,11 @@
 // under 1/255), laid under what is there already: the texture holds the
 // colour so far premultiplied and how much is covered, so a Gaussian adds
 // its colour times its alpha times what still shows through, as the
-// front-to-back blend of 3D Gaussian splatting does.
+// front-to-back blend of 3D Gaussian splatting does. Alongside, a second
+// texture sums each Gaussian's depth (read back from its sort key) the
+// same way, so that over what they cover it holds their depth weighted by
+// how much each shows: one over the other, the depth of the surface seen
+// (`depth.wgsl` divides it out).
 
 struct View {
     // The scene to camera turn, a row each, the move in the fourth.
@@ -70,3 +74,6 @@ struct Pair {
 
 // The faintest alpha drawn.
 const FAINTEST: f32 = 0.003921569;
+// A depth's key: its float's bits, the lowest eight dropped (so a key
+// shifted back is the depth to within a 30 000th).
+const KEY_SHIFT: u32 = 8u;

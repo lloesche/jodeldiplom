@@ -516,5 +516,13 @@ pub struct SplatFrame {
     pub look: SceneLook,
 }
 
+impl SplatFrame {
+    /// Its camera as a `window` of pixels shows it: their texture shown
+    /// enlarged as the scene's numbers say ([`SceneLook::splat`]).
+    pub fn scene_camera(&self, window: (u32, u32)) -> super::splats::view::SceneCamera {
+        super::splats::view::SceneCamera::new(self.camera, self.look.splat[0], window)
+    }
+}
+
 #[cfg(test)]
 mod tests;

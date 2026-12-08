@@ -148,6 +148,37 @@ impl Offscreen {
         self.painter.backdrop.scene_drawn()
     }
 
+    /// The story's scene's depth read back at the window's points `at` by
+    /// the frame's `camera`, as the window does after a frame; what came
+    /// back since read ([`Offscreen::depths`]).
+    pub fn probe_depths(
+        &mut self,
+        camera: Option<&crate::gui::backdrop::splats::view::SceneCamera>,
+        at: &[[f32; 2]],
+    ) {
+        self.painter.probe_depths(camera, at);
+    }
+
+    /// The scene's depths read back last, once the GPU is done with them
+    /// (waited for; a frame or more later in the window).
+    pub fn depths(&mut self) -> Option<crate::gui::backdrop::splats::depth::Depths> {
+        let _ = (self.painter.device).poll(wgpu::PollType::wait_indefinitely());
+        self.painter.depths().cloned()
+    }
+
+    /// The device and its queue, and the backdrop's pass: for the tests
+    /// to read what it drew.
+    #[cfg(test)]
+    pub(crate) fn backdrop(
+        &self,
+    ) -> (
+        (&wgpu::Device, &wgpu::Queue),
+        &crate::gui::backdrop::gpu::BackdropPass,
+    ) {
+        let p = &*self.painter;
+        ((&p.device, &p.queue), &p.backdrop)
+    }
+
     /// Karaoke mode's plain backdrop (no story: the window's ground) under
     /// the frames from now on, `width` × `height`.
     pub fn set_plain_ground(&mut self, width: u32, height: u32) {

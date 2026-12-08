@@ -4,24 +4,44 @@
 //! projected (`project.wgsl`), sorted by depth ([`super::sort`]) and laid
 //! one under the other nearest first (`draw.wgsl`) into a texture of
 //! their own, half floats, its colour premultiplied and its alpha what
-//! they cover. What a frame works in is made as a scene's Gaussians come
-//! (sized for the largest yet), never on the frame it is first drawn; all
-//! of it let go with [`SplatStage::clear`]. Without Gaussians drawn, the
-//! stage's texture is one clear texel, so the scenes' shader always reads
-//! one.
+//! they cover; and, beside it, the depth of the surface they show
+//! ([`SplatStage::depth_view`]: metres ahead of the camera along its view,
+//! 0 where nothing is), for what is placed in the scene to tell what is in
+//! front of it from what is behind ([`super::view`]), and read at a few
+//! points on the processor ([`super::depth`]). What a frame works in is
+//! made as a scene's Gaussians come (sized for the largest yet), never on
+//! the frame it is first drawn; all of it let go with
+//! [`SplatStage::clear`]. Without Gaussians drawn, the stage's textures
+//! are one clear texel each, so the scenes' shader always reads one.
+//!
+//! The depth: as each Gaussian lays its colour under what is there, it
+//! lays its depth times its alpha under a sum of its own, so the sum
+//! weighs each depth by how much of that Gaussian shows; the sum over what
+//! is covered is the depth seen (`depth.wgsl`). Over a surface that hides
+//! what is behind it, that is the surface's depth; at an edge, where the
+//! colour is part the near and part the far, so is the depth. It is made
+//! by the same blend as the colour, in the same pass, on every GPU.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use super::super::gpu::{
-    buffer, buffer_binding as entry, compute, storage_entry as storage, uniform_entry as uniform,
+    buffer, buffer_binding as entry, compute, storage_entry as storage, texture_entry,
+    uniform_entry as uniform,
 };
+use super::depth::{DepthProbe, Depths};
 use super::sort::{Sorter, Sorting};
+use super::view::SceneCamera;
 use super::SplatCamera;
 use crate::work::scenes::cloud::{Cloud, GpuSplat};
 
 /// The texture's format.
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// The depth's sum's format: blended as the colour is (its alpha what is
+/// covered).
+const SUMS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// The depth's format, metres.
+pub const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 /// The bytes of a Gaussian as sent over.
 const SPLAT_BYTES: u64 = std::mem::size_of::<GpuSplat>() as u64;
 /// The bytes of a projected Gaussian (`splats.wgsl`'s `Proj`).
@@ -111,28 +131,39 @@ struct Work {
     project: Option<(u64, wgpu::BindGroup)>,
 }
 
-/// A texture the Gaussians are drawn into, or the clear one.
+/// The textures the Gaussians are drawn into, or the clear ones: their
+/// colour, their depth's sum and their depth (and what makes the depth
+/// from the sum).
 struct Target {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
+    _sums: wgpu::Texture,
+    sums_view: wgpu::TextureView,
+    depth: wgpu::Texture,
+    depth_view: wgpu::TextureView,
+    resolve: wgpu::BindGroup,
     size: (u32, u32),
 }
 
 /// The stage that draws scenes' Gaussians: its pipelines, the camera's
-/// numbers, what a frame works in, the texture (and the clear one), which
-/// texture is read (changes as it is made anew), what was drawn last.
+/// numbers, what a frame works in, the textures (and the clear ones), which
+/// texture is read (changes as it is made anew), what was drawn last, and
+/// what reads the depth back.
 pub struct SplatStage {
     project: wgpu::ComputePipeline,
     project_layout: wgpu::BindGroupLayout,
     sorter: Sorter,
     draw: wgpu::RenderPipeline,
     draw_layout: wgpu::BindGroupLayout,
+    resolve: wgpu::RenderPipeline,
+    resolve_layout: wgpu::BindGroupLayout,
     view: wgpu::Buffer,
     work: Option<Work>,
     target: Option<Target>,
     clear: Target,
     generation: u64,
     drawn: Option<(u64, SplatCamera)>,
+    probe: DepthProbe,
 }
 
 /// The types and the view the Gaussians' shaders share, then `source`.
@@ -168,23 +199,28 @@ impl SplatStage {
             entries: &[uniform(0, v), storage(1, true, v), storage(2, true, v)],
         });
         let draw = draw_pipeline(device, &draw_layout);
-        let clear = target(device, (1, 1));
-        queue.write_texture(
-            clear.texture.as_image_copy(),
-            &[0; 8],
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(8),
-                rows_per_image: Some(1),
-            },
-            clear.texture.size(),
-        );
+        let (resolve, resolve_layout) = resolve_pipeline(device);
+        let clear = target(device, &resolve_layout, (1, 1));
+        for (texture, bytes) in [(&clear.texture, 8), (&clear.depth, 4)] {
+            queue.write_texture(
+                texture.as_image_copy(),
+                &[0; 8][..bytes as usize],
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bytes),
+                    rows_per_image: Some(1),
+                },
+                texture.size(),
+            );
+        }
         SplatStage {
             project,
             project_layout,
             sorter: Sorter::new(device),
             draw,
             draw_layout,
+            resolve,
+            resolve_layout,
             view: buffer(
                 device,
                 "jodeldiplom splats view",
@@ -196,6 +232,7 @@ impl SplatStage {
             clear,
             generation: 0,
             drawn: None,
+            probe: DepthProbe::default(),
         }
     }
 
@@ -225,9 +262,38 @@ impl SplatStage {
         self.target.as_ref().map_or(&self.clear.view, |t| &t.view)
     }
 
+    /// The depth of what [`SplatStage::view`] shows, metres ahead of the
+    /// camera along its view (0 where nothing is), at its resolution
+    /// (`R32Float`: read with `textureLoad`, it is not filtered); changes
+    /// with it.
+    pub fn depth_view(&self) -> &wgpu::TextureView {
+        self.target
+            .as_ref()
+            .map_or(&self.clear.depth_view, |t| &t.depth_view)
+    }
+
     /// Changes whenever [`SplatStage::view`] does.
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// The depth read back at the window's points `at` by `camera` (the
+    /// frame's, none: no scene shows, what was read let go), sent by
+    /// `queue` once there is a buffer free; what came back since read
+    /// ([`DepthProbe::ask`]).
+    pub fn probe(
+        &mut self,
+        gpu: (&wgpu::Device, &wgpu::Queue),
+        camera: Option<&SceneCamera>,
+        at: &[[f32; 2]],
+    ) {
+        let depth = &self.target.as_ref().unwrap_or(&self.clear).depth;
+        self.probe.ask(gpu, depth, camera, at);
+    }
+
+    /// The depths read back last ([`SplatStage::probe`]).
+    pub fn depths(&mut self) -> Option<&Depths> {
+        self.probe.depths()
     }
 
     /// Everything a frame works in and the texture let go.
@@ -242,6 +308,12 @@ impl SplatStage {
     #[cfg(test)]
     pub fn texture(&self) -> Option<&wgpu::Texture> {
         self.target.as_ref().map(|t| &t.texture)
+    }
+
+    /// The depth drawn, for reading it back.
+    #[cfg(test)]
+    pub fn depth_texture(&self) -> Option<&wgpu::Texture> {
+        self.target.as_ref().map(|t| &t.depth)
     }
 
     /// Whether it holds what a frame works in.
@@ -263,7 +335,7 @@ impl SplatStage {
         let n = scene.count();
         let size = (camera.size[0].max(1), camera.size[1].max(1));
         if self.target.as_ref().is_none_or(|t| t.size != size) {
-            self.target = Some(target(device, size));
+            self.target = Some(target(device, &self.resolve_layout, size));
             self.generation += 1;
             self.drawn = None;
         }
@@ -304,27 +376,18 @@ impl SplatStage {
             }
             self.sorter.sort(queue, encoder, &work.sorting, n);
         }
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("jodeldiplom splats"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = begin(encoder, &[&target.view, &target.sums_view]);
         if n > 0 {
             pass.set_pipeline(&self.draw);
             pass.set_bind_group(0, &work.draw, &[]);
             pass.draw(0..4, 0..n);
         }
+        drop(pass);
+        // The depth: the sum over what is covered.
+        let mut pass = begin(encoder, &[&target.depth_view]);
+        pass.set_pipeline(&self.resolve);
+        pass.set_bind_group(0, &target.resolve, &[]);
+        pass.draw(0..3, 0..1);
     }
 
     /// What a frame works in for up to `n` Gaussians.
@@ -355,8 +418,63 @@ impl SplatStage {
     }
 }
 
+/// A render pass into `views`, each cleared to nothing first.
+fn begin<'e>(
+    encoder: &'e mut wgpu::CommandEncoder,
+    views: &[&wgpu::TextureView],
+) -> wgpu::RenderPass<'e> {
+    let attachments: Vec<_> = (views.iter())
+        .map(|&view| {
+            Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })
+        })
+        .collect();
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("jodeldiplom splats"),
+        color_attachments: &attachments,
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    })
+}
+
+/// The depth's pipeline (`depth.wgsl`): the depth's sum over what is
+/// covered, into the depth; and the layout of what it reads.
+fn resolve_pipeline(device: &wgpu::Device) -> (wgpu::RenderPipeline, wgpu::BindGroupLayout) {
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("jodeldiplom splats depth"),
+        entries: &[texture_entry(0)],
+    });
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("jodeldiplom splats depth"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("depth.wgsl").into()),
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("jodeldiplom splats depth"),
+        bind_group_layouts: &[Some(&layout)],
+        ..Default::default()
+    });
+    let pipeline = super::super::gpu::full_screen(
+        device,
+        (&pipeline_layout, &module),
+        (DEPTH, "fs"),
+        None,
+        "jodeldiplom splats depth",
+    );
+    (pipeline, layout)
+}
+
 /// The draw's pipeline: a quad a Gaussian, each laid under what is there
-/// (the texture's colour premultiplied, its alpha what is covered).
+/// (the texture's colour premultiplied, its alpha what is covered; the
+/// depth's sum, the same way).
 fn draw_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("jodeldiplom splats draw"),
@@ -391,43 +509,66 @@ fn draw_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> wgpu:
             module: &module,
             entry_point: Some("fs"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: FORMAT,
-                blend: Some(wgpu::BlendState {
-                    color: under,
-                    alpha: under,
-                }),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &[FORMAT, SUMS].map(|format| {
+                Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState {
+                        color: under,
+                        alpha: under,
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })
+            }),
         }),
         multiview_mask: None,
         cache: None,
     })
 }
 
-/// A texture of `size` to draw the Gaussians into and read.
-fn target(device: &wgpu::Device, size: (u32, u32)) -> Target {
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("jodeldiplom splats"),
-        size: wgpu::Extent3d {
-            width: size.0,
-            height: size.1,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC
-            | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
+/// The textures of `size` to draw the Gaussians into and read: their
+/// colour, their depth's sum and their depth (made from the sum by what
+/// `layout` lays out).
+fn target(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, size: (u32, u32)) -> Target {
+    let made = |format: wgpu::TextureFormat| {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("jodeldiplom splats"),
+            size: wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        (texture, view)
+    };
+    let (texture, view) = made(FORMAT);
+    let (sums, sums_view) = made(SUMS);
+    let (depth, depth_view) = made(DEPTH);
+    let resolve = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("jodeldiplom splats depth"),
+        layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&sums_view),
+        }],
     });
-    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     Target {
         texture,
         view,
+        _sums: sums,
+        sums_view,
+        depth,
+        depth_view,
+        resolve,
         size,
     }
 }

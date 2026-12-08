@@ -288,6 +288,18 @@ impl BackdropFrame {
     pub fn palette(&self) -> &[Swatch] {
         self.scene.as_ref().map_or(&[], scenes::SceneFrame::palette)
     }
+
+    /// The story's scene's camera as the `window` (the pixels the frame
+    /// was made for) shows it ([`splats::view::SceneCamera`]): where a
+    /// point placed in the scene shows. None where no scene is drawn from
+    /// its Gaussians, and while the loading screen covers it whole.
+    pub fn scene_camera(&self, window: (u32, u32)) -> Option<splats::view::SceneCamera> {
+        if self.cover >= 1.0 {
+            return None;
+        }
+        let splats = self.scene.as_ref()?.splats.as_ref()?;
+        Some(splats.scene_camera(window))
+    }
 }
 
 /// The backdrop frame by frame: the ground, the music felt, the look, the

@@ -10,8 +10,6 @@ const NEAREST: f32 = 0.01;
 const GUARD: f32 = 0.3;
 // The key of one not drawn: after every depth.
 const LAST: u32 = 0xffffffu;
-// A depth's key: its float's bits, the lowest eight dropped.
-const KEY_SHIFT: u32 = 8u;
 
 @compute @workgroup_size(256)
 fn project(@builtin(global_invocation_id) id: vec3<u32>) {

@@ -291,6 +291,22 @@ impl Painter {
         self.backdrop.scene_drawn()
     }
 
+    /// The story's scene's depth read back at the window's points `at` by
+    /// the frame's `camera` ([`super::backdrop::gpu::BackdropPass::probe`]),
+    /// after the frame is prepared.
+    pub(super) fn probe_depths(
+        &mut self,
+        camera: Option<&super::backdrop::splats::view::SceneCamera>,
+        at: &[[f32; 2]],
+    ) {
+        self.backdrop.probe((&self.device, &self.queue), camera, at);
+    }
+
+    /// The scene's depths read back last.
+    pub(super) fn depths(&mut self) -> Option<&super::backdrop::splats::depth::Depths> {
+        self.backdrop.depths()
+    }
+
     /// What the ground reads, made where the backdrop's texture or the
     /// look's output is new: the look's, while one draws, else the
     /// backdrop's.
