@@ -3,7 +3,11 @@
 //! scene ([`SceneFrame`], through the same passes), its camera the tab's
 //! ([`free_shot`]) instead of the Ken Burns and the sway; no grade, look
 //! or theme over it. While its Gaussians are read (on the story's thread,
-//! [`crate::work::scenes::clouds`]) the picture shows, as in the game. It
+//! [`crate::work::scenes::clouds`]) the picture shows, as in the game, and
+//! under them where they leave a hole: moved in and across with the camera
+//! ([`Free::flat`]), so it stays one with them at their middle depth. The
+//! tab lays the viewer out at the picture's shape, so at rest the window
+//! sees the whole picture (`fitted`'s fill cuts nothing off). It
 //! measures what the tab says under it ([`Readout`]): how many Gaussians,
 //! how long they took to read, the time between frames.
 
@@ -13,10 +17,12 @@ use std::time::{Duration, Instant};
 use super::scenes::{fitted, Fallback, SceneFrame, SceneLook, Source, SplatFrame};
 use super::splats::{free_shot, Free};
 use crate::core::karaoke::Backdrop;
-use crate::core::story_tab::{self, Readout};
+use crate::core::story_tab::{self, Readout, StoryTab};
 use crate::core::State;
+use crate::work::scenes::cloud::Cloud;
 use crate::work::scenes::clouds::Form;
 use crate::work::scenes::splats::Maker;
+use crate::work::scenes::Ready;
 
 /// How often the readout is told to the tab at the most.
 const TELL_EVERY: Duration = Duration::from_millis(250);
@@ -71,31 +77,9 @@ impl Viewer {
         } else {
             ms
         };
-        let (extent, blur) = fitted(&inspected.story.scenes[index], window);
-        let [tint, curve] = crate::theme::Grade::default().uniform();
-        let picture = SceneLook {
-            view: [extent[0], extent[1], 0.5, 0.5],
-            cam: [1.0, blur, 0.0, 0.0],
-            tint,
-            curve: [curve[0], curve[1], 0.0, 0.0],
-            splat: [0.0; 4],
-        };
         let cloud = read.clone().flatten();
-        let orbit = tab.camera;
-        let free = Free {
-            yaw: orbit.yaw.to_radians(),
-            pitch: orbit.pitch.to_radians(),
-            pan: orbit.pan,
-            dolly: orbit.dolly,
-        };
-        let splats = cloud.as_ref().map(|cloud| SplatFrame {
-            cloud: Arc::clone(cloud),
-            camera: free_shot(cloud, free, (extent, window)),
-            look: SceneLook {
-                splat: [1.0, if tab.holes { 1.0 } else { 0.0 }, 0.0, 0.0],
-                ..picture
-            },
-        });
+        let scene = &inspected.story.scenes[index];
+        let (picture, splats) = drawn(tab, scene, cloud.as_ref(), window);
         let fallback = match &read {
             Some(Some(_)) => None,
             Some(None) => Some(Fallback::NoneMade),
@@ -160,4 +144,43 @@ impl Viewer {
         }
         *self = Viewer::default();
     }
+}
+
+/// `scene` in a `window` of pixels as the viewer draws it at `tab`'s
+/// camera: its picture's numbers (moved in and across with the camera,
+/// [`Free::flat`], so it stays one with the Gaussians at their middle
+/// depth), and its Gaussians' frame where `cloud` is read (their holes
+/// in magenta where the tab shows them).
+pub fn drawn(
+    tab: &StoryTab,
+    scene: &Ready,
+    cloud: Option<&Arc<Cloud>>,
+    window: (u32, u32),
+) -> (SceneLook, Option<SplatFrame>) {
+    let (extent, blur) = fitted(scene, window);
+    let orbit = tab.camera;
+    let free = Free {
+        yaw: orbit.yaw.to_radians(),
+        pitch: orbit.pitch.to_radians(),
+        pan: orbit.pan,
+        dolly: orbit.dolly,
+    };
+    let flat = free.flat();
+    let [tint, curve] = crate::theme::Grade::default().uniform();
+    let picture = SceneLook {
+        view: [extent[0], extent[1], flat.centre[0], flat.centre[1]],
+        cam: [flat.zoom, blur, 0.0, 0.0],
+        tint,
+        curve: [curve[0], curve[1], 0.0, 0.0],
+        splat: [0.0; 4],
+    };
+    let splats = cloud.map(|cloud| SplatFrame {
+        cloud: Arc::clone(cloud),
+        camera: free_shot(cloud, free, (extent, window)),
+        look: SceneLook {
+            splat: [1.0, if tab.holes { 1.0 } else { 0.0 }, 0.0, 0.0],
+            ..picture
+        },
+    });
+    (picture, splats)
 }

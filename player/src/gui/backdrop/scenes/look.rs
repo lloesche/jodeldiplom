@@ -1,6 +1,7 @@
 //! The story scenes' shader's maths, each here twice, for the processor and
 //! in WGSL ([`wgsl`]), held to each other in `crate::gui::shader_check`:
-//! where a point of the window reads the picture ([`view`]), how far its
+//! where a point of the window reads the picture ([`view`]) and whether
+//! that is on it ([`within`]), how far its
 //! depth moves it against the sway's slide ([`shift`]) and the far
 //! corners' faint shade ([`vignette`]); then how the picture
 //! is shown ([`finish`]): as it is, graded by the theme ([`grade`], in
@@ -26,6 +27,13 @@ pub const PIVOT: f32 = 0.5;
 /// at zoom 1 (its shares) made smaller by `zoom`.
 pub fn view(p: [f32; 2], extent: [f32; 2], centre: [f32; 2], zoom: f32) -> [f32; 2] {
     [0, 1].map(|i| centre[i] + (p[i] - 0.5) * extent[i] / zoom.max(1e-3))
+}
+
+/// Whether the picture's point `uv` (its shares) is on it: 1 inside, 0
+/// past its edge (black there: the Story tab's camera moved out sees past
+/// it; the game's never does, [`super::EDGE_ROOM`]).
+pub fn within(uv: [f32; 2]) -> f32 {
+    f32::from(u8::from(uv.iter().all(|v| (0.0..=1.0).contains(v))))
 }
 
 /// Where the picture's point `uv` is read at nearness `near` (0 to 1):
@@ -149,6 +157,10 @@ fn scene_view(p: vec2<f32>, extent: vec2<f32>, centre: vec2<f32>, zoom: f32) -> 
     return centre + (p - vec2<f32>(0.5)) * extent / max(zoom, 1e-3);
 }
 
+fn within(uv: vec2<f32>) -> f32 {
+    return select(0.0, 1.0, all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0)));
+}
+
 
 fn encode(l: f32) -> f32 {
     let x = clamp(l, 0.0, 1.0);
@@ -264,6 +276,13 @@ mod tests {
         // Zoomed in, less of it.
         let near = view([0.0, 0.0], e, [0.5, 0.5], 2.0);
         assert!((near[0] - 0.3).abs() < 1e-6 && (near[1] - 0.25).abs() < 1e-6);
+        // On the picture, its edges too; past them, none.
+        for uv in [[0.0, 0.0], [0.5, 0.5], [1.0, 1.0], [0.3, 1.0]] {
+            assert_eq!(within(uv), 1.0, "{uv:?}");
+        }
+        for uv in [[-0.01, 0.5], [0.5, 1.01], [1.2, -0.3]] {
+            assert_eq!(within(uv), 0.0, "{uv:?}");
+        }
     }
 
     /// sRGB's encoding there and back: every byte to itself.

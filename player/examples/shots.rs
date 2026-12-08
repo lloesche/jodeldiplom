@@ -1419,12 +1419,14 @@ fn main() {
 /// The Story tab on the real song whose folder in a data folder
 /// `JODEL_STORY_SONG` names (only read; none named: no shots), as the queue's
 /// song: the picture of its third scene (`gui-story`), its depth
-/// (`gui-story-depth`), Flash3D's Gaussians in the viewer at the picture's
-/// camera (`gui-story-flash3d`), at the sway's fullest right
+/// (`gui-story-depth`); Flash3D's Gaussians at the sway's fullest right
 /// (`gui-story-flash3d-sway`), turned, tipped and moved in by hand
 /// (`gui-story-flash3d-orbit`), there with the holes shown
-/// (`gui-story-flash3d-holes`), as kept (`gui-story-flash3d-kept`), and
-/// SHARP's (`gui-story-sharp`).
+/// (`gui-story-flash3d-holes`), as kept (`gui-story-flash3d-kept`); each
+/// maker's at the picture's camera, the whole picture (`gui-story-flash3d`,
+/// `gui-story-sharp`, ...) and moved in by 0.3 (`gui-story-flash3d-in`,
+/// ...); and in a window of 1920 × 1080, the picture (`gui-story-wide`) and
+/// Flash3D's (`gui-story-wide-flash3d`).
 fn story_shots(shots: &mut Shots, state: &State, wanted: &dyn Fn(&str) -> bool) {
     use jodeldiplom::core::story_tab::{Orbit, View};
     use jodeldiplom::work::scenes::splats::Maker;
@@ -1457,7 +1459,6 @@ fn story_shots(shots: &mut Shots, state: &State, wanted: &dyn Fn(&str) -> bool) 
         pan: [0.03, 0.0],
         dolly: 0.25,
     };
-    let flash = View::Gaussians(Maker::Flash3d);
     for (name, shown) in [
         ("story", at(View::Picture, rest, false, false)),
         ("story-depth", at(View::Depth, rest, false, false)),
@@ -1466,19 +1467,40 @@ fn story_shots(shots: &mut Shots, state: &State, wanted: &dyn Fn(&str) -> bool) 
             shots.shot_story(name, &shown, size, scale);
         }
     }
+    let flash = View::Gaussians(Maker::Flash3d);
     for (name, shown) in [
-        ("story-flash3d", at(flash, rest, false, false)),
         ("story-flash3d-sway", at(flash, sway, false, false)),
         ("story-flash3d-orbit", at(flash, orbit, false, false)),
         ("story-flash3d-holes", at(flash, orbit, true, false)),
         ("story-flash3d-kept", at(flash, rest, false, true)),
-        (
-            "story-sharp",
-            at(View::Gaussians(Maker::Sharp), rest, false, false),
-        ),
     ] {
         if wanted(name) {
             shots.shot_story(name, &shown, size, scale);
+        }
+    }
+    // Each maker's Gaussians at rest (the whole picture) and moved in.
+    let moved_in = Orbit { dolly: 0.3, ..rest };
+    for maker in Maker::ALL {
+        let short = format!("{maker:?}").to_lowercase();
+        for (name, camera) in [
+            (format!("story-{short}"), rest),
+            (format!("story-{short}-in"), moved_in),
+        ] {
+            if wanted(&name) {
+                shots.shot_story(
+                    &name,
+                    &at(View::Gaussians(maker), camera, false, false),
+                    size,
+                    scale,
+                );
+            }
+        }
+    }
+    // A wide window: the words across their panel, the views whole.
+    let wide = Size::new(1920.0, 1080.0);
+    for (name, view) in [("story-wide", View::Picture), ("story-wide-flash3d", flash)] {
+        if wanted(name) {
+            shots.shot_story(name, &at(view, rest, false, false), wide, 1.0);
         }
     }
 }

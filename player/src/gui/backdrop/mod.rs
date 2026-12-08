@@ -524,3 +524,5 @@ impl Visualiser {
 mod tests;
 #[cfg(test)]
 mod tests_picture;
+#[cfg(test)]
+mod tests_viewer;

@@ -12,7 +12,9 @@
 
 use std::fmt::Write as _;
 
-use iced::widget::{column, container, opaque, row, scrollable, stack, text, Column, Space};
+use iced::widget::{
+    column, container, opaque, responsive, row, scrollable, stack, text, Column, Space,
+};
 use iced::{Alignment, ContentFit, Element, Fill, FillPortion, Padding, Size, Widget as _};
 
 use super::list;
@@ -117,7 +119,9 @@ pub fn view<'a>(state: &State, size: Size, stage: &StageView) -> Element<'a, Mes
 /// The scenes as thumbnails, the first at the top, each with its number
 /// and span.
 fn strip<'a>(state: &State, story: &Inspected) -> Element<'a, Message> {
-    let mut list = Column::<Element<'a, Message>>::new().spacing(space::XS);
+    let mut list = Column::<Element<'a, Message>>::new()
+        .spacing(space::XS)
+        .width(Fill);
     for (k, (thumb, words)) in story.thumbs.iter().zip(&story.scenes).enumerate() {
         let (from, to) = words.span;
         // Sized here: iced reads a picture's size only once it is loaded.
@@ -135,11 +139,16 @@ fn strip<'a>(state: &State, story: &Inspected) -> Element<'a, Message> {
             .on_press(act(StoryAction::Scene(k)));
         list = list.push(container(r).id(scene_id(k)).boxed());
     }
-    widgets::panel(scrollable(list.padding(space::XS)).id(STRIP).height(Fill))
-        .padding(widgets::panel::ROWS_INSET)
-        .width(Fill)
-        .height(Fill)
-        .boxed()
+    widgets::panel(
+        scrollable(list.padding(space::XS))
+            .id(STRIP)
+            .width(Fill)
+            .height(Fill),
+    )
+    .padding(widgets::panel::ROWS_INSET)
+    .width(Fill)
+    .height(Fill)
+    .boxed()
 }
 
 /// The scene selected's words above, its views below.
@@ -152,7 +161,9 @@ fn main<'a>(state: &State, story: &Inspected, stage: &StageView) -> Element<'a, 
         return Space::new().boxed();
     };
     let (from, to) = words.span;
-    let mut said = Column::<Element<'a, Message>>::new().spacing(space::S);
+    let mut said = Column::<Element<'a, Message>>::new()
+        .spacing(space::S)
+        .width(Fill);
     said = said.push(
         text(format!(
             "Scene {} of {}   {} – {}",
@@ -205,6 +216,7 @@ fn main<'a>(state: &State, story: &Inspected, stage: &StageView) -> Element<'a, 
     let words = widgets::panel(
         scrollable(said.padding(Padding::from([space::S, space::M])))
             .id("story-words")
+            .width(Fill)
             .height(Fill),
     )
     .width(Fill)
@@ -226,7 +238,14 @@ fn main<'a>(state: &State, story: &Inspected, stage: &StageView) -> Element<'a, 
     let pane: Element<'a, Message> = match shown {
         View::Picture => picture(&story.pictures[k]),
         View::Depth => picture(&story.depths[k]),
-        View::Gaussians(maker) => viewer(state, maker, stage),
+        View::Gaussians(maker) => {
+            let p = &story.pictures[k];
+            viewer(
+                state,
+                (maker, Size::new(p.width() as f32, p.height() as f32)),
+                stage,
+            )
+        }
     };
     column![
         words,
@@ -249,47 +268,28 @@ fn picture<'a>(image: &std::sync::Arc<image::RgbaImage>) -> Element<'a, Message>
     .boxed()
 }
 
-/// The viewer: the stage drawing the scene from `maker`'s Gaussians, the
-/// pointer moving its camera; under it what it measured, the camera in
-/// sway units against the sway's range, and its keys.
-fn viewer<'a>(state: &State, maker: Maker, stage: &StageView) -> Element<'a, Message> {
+/// The viewer: the stage drawing the scene from `maker`'s Gaussians at the
+/// shape of its `picture` (its size), as large as it fits, as the picture
+/// itself is shown ([`picture`]: at rest the whole picture, nothing cut
+/// off), the pointer moving its camera; under it what it measured, the
+/// camera in sway units against the sway's range, and its keys.
+fn viewer<'a>(
+    state: &State,
+    (maker, picture): (Maker, Size),
+    stage: &StageView,
+) -> Element<'a, Message> {
     let tab = &state.story_tab;
-    let held = widgets::area()
-        .id("story-viewer")
-        .on_press(|bounds, at| {
-            Message::Grab(
-                Grab::Scene {
-                    pan: false,
-                    bounds,
-                    from: at,
-                },
-                at,
-            )
-        })
-        .on_right_press(|bounds, at| {
-            Message::Grab(
-                Grab::Scene {
-                    pan: true,
-                    bounds,
-                    from: at,
-                },
-                at,
-            )
-        })
-        .on_scroll(|_, _, delta| {
-            Message::Steps(
-                WheelOn::Scene,
-                delta,
-                Box::new((
-                    Action::Story(StoryAction::Dolly(1)),
-                    Action::Story(StoryAction::Dolly(-1)),
-                )),
-            )
-        });
-    let shown = container(stack![stage.view(), held])
-        .width(Fill)
-        .height(Fill)
-        .clip(true);
+    let stage = stage.clone();
+    let shown = responsive(move |room| {
+        let fit = ContentFit::Contain.fit(picture, room);
+        container(
+            stack![stage.view(), held()]
+                .width(fit.width)
+                .height(fit.height),
+        )
+        .center(Fill)
+        .boxed()
+    });
     let r = &tab.readout;
     let c = tab.camera;
     let count = r.count.map_or_else(
@@ -356,6 +356,45 @@ fn viewer<'a>(state: &State, maker: Maker, stage: &StageView) -> Element<'a, Mes
     ]
     .spacing(space::S)
     .boxed()
+}
+
+/// What the pointer does over the viewer: the main button's drag turns
+/// the camera about the scene's middle, the secondary's moves it across
+/// ([`Grab::Scene`]), the wheel moves it in and out.
+fn held<'a>() -> Element<'a, Message> {
+    widgets::area()
+        .id("story-viewer")
+        .on_press(|bounds, at| {
+            Message::Grab(
+                Grab::Scene {
+                    pan: false,
+                    bounds,
+                    from: at,
+                },
+                at,
+            )
+        })
+        .on_right_press(|bounds, at| {
+            Message::Grab(
+                Grab::Scene {
+                    pan: true,
+                    bounds,
+                    from: at,
+                },
+                at,
+            )
+        })
+        .on_scroll(|_, _, delta| {
+            Message::Steps(
+                WheelOn::Scene,
+                delta,
+                Box::new((
+                    Action::Story(StoryAction::Dolly(1)),
+                    Action::Story(StoryAction::Dolly(-1)),
+                )),
+            )
+        })
+        .into()
 }
 
 /// The tab as an outline: the song, its scenes (the selected marked) with

@@ -325,6 +325,31 @@ pub struct Free {
     pub dolly: f32,
 }
 
+/// How the picture shows to a camera moved by hand ([`Free::flat`]): at
+/// what zoom about which middle (its shares) it is read, as the picture's
+/// shader reads it (`SceneLook`'s `cam` and `view`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flat {
+    /// The zoom.
+    pub zoom: f32,
+    /// The middle seen.
+    pub centre: [f32; 2],
+}
+
+impl Free {
+    /// The picture as the scene's middle depth shows to this camera, so
+    /// the two stay one there: moved in `dolly` of the way, what is there
+    /// is enlarged by 1 / (1 − `dolly`), about the window's middle; moved
+    /// across, it moves `pan` with it. The turn and the tip are left out
+    /// (a flat picture cannot turn): it stays as it is under them.
+    pub fn flat(&self) -> Flat {
+        Flat {
+            zoom: 1.0 / (1.0 - self.dolly).max(1e-3),
+            centre: [0.5 - self.pan[0], 0.5 - self.pan[1]],
+        }
+    }
+}
+
 /// `cloud`'s camera at `free`, the window of `window` pixels seeing
 /// `extent` of the picture: at rest the picture's own camera framing the
 /// picture as it fills the window (zoom 1, nothing moved).

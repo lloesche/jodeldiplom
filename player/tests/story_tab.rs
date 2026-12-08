@@ -246,3 +246,66 @@ fn a_song_without_a_story_folder_says_why() {
     let why = jodeldiplom::work::story::inspect::inspect(&dir).unwrap_err();
     assert_eq!(why, "no scenes drawn for it");
 }
+
+/// The tab laid out on a real song's story (`JODEL_STORY_SONG`, as above)
+/// in a window of 1280 × 800 and of 1920 × 1080 points: the scene's words
+/// fill their panel's width (their scrollbar at its right edge, however
+/// wide the window), the strip of thumbnails its own; each maker's viewer
+/// is the picture's shape (the whole picture at rest), inside the pane.
+#[test]
+fn the_tab_lays_out_its_words_whole_and_its_viewer_at_the_picture_s_shape() {
+    use iced::widget::Id;
+    let Some(folder) = std::env::var_os("JODEL_STORY_SONG").map(PathBuf::from) else {
+        return;
+    };
+    let story =
+        std::sync::Arc::new(jodeldiplom::work::story::inspect::inspect(&folder).expect("read"));
+    let mut state = story_tab();
+    let song = story_tab::song(&state).expect("a song").to_path_buf();
+    state.story_tab.asked = Some((song.clone(), false));
+    state.story_tab.read = Some((song, Ok(std::sync::Arc::clone(&story))));
+    let picture = &story.pictures[0];
+    let shape = picture.width() as f32 / picture.height() as f32;
+    for size in [
+        iced::Size::new(1280.0, 800.0),
+        iced::Size::new(1920.0, 1080.0),
+    ] {
+        for view in View::all().into_iter().filter(|v| v.maker().is_some()) {
+            let mut s = state.clone();
+            s.story_tab.view = view;
+            let app = common::window_player("story-layout", None);
+            let Some(gui) = common::open_window(app, s, size) else {
+                return;
+            };
+            let mut sim = iced_test::Simulator::with_size(
+                jodeldiplom::gui::iced_settings(),
+                size,
+                gui.view(),
+            );
+            let mut bounds = |id: &'static str| sim.find(Id::new(id)).expect(id).bounds();
+            let words = bounds("story-words");
+            let strip = bounds("story-scenes");
+            let viewer = bounds("story-viewer");
+            // The words from beside the strip to the pane's right, less the
+            // panels' insets.
+            assert!(
+                words.x + words.width > size.width - 80.0,
+                "{size:?}: the words end at {}",
+                words.x + words.width
+            );
+            assert!(
+                words.x < strip.x + strip.width + 60.0,
+                "{size:?}: {words:?} {strip:?}"
+            );
+            assert!(
+                (viewer.width / viewer.height - shape).abs() < 0.01,
+                "{size:?} {view:?}: the viewer is {viewer:?}, the picture {shape}"
+            );
+            assert!(
+                viewer.x >= words.x - 1.0 && viewer.x + viewer.width <= size.width,
+                "{size:?} {view:?}: {viewer:?}"
+            );
+            assert!(viewer.width > 300.0 && viewer.height > 150.0, "{viewer:?}");
+        }
+    }
+}

@@ -733,13 +733,15 @@ fn the_stage_shader_s_bit_reliefs_are_their_reference() {
 
 /// The story scenes' shader's maths, worked out by the shader as the
 /// backdrop composes it (`scenes.wgsl` with it, so the whole shader is
-/// made too): [`scenes::look::view`], [`scenes::look::shift`],
+/// made too): [`scenes::look::view`], [`scenes::look::within`],
+/// [`scenes::look::shift`],
 /// [`scenes::look::vignette`], sRGB's encoding
 /// both ways ([`scenes::look::encode`], [`scenes::look::decode`]), the
 /// theme's grade ([`scenes::look::grade`], at every theme's) and the light
 /// added ([`scenes::look::shine`]), as the processor's.
 ///
 /// [`scenes::look::view`]: super::backdrop::scenes::look::view
+/// [`scenes::look::within`]: super::backdrop::scenes::look::within
 /// [`scenes::look::shift`]: super::backdrop::scenes::look::shift
 /// [`scenes::look::vignette`]: super::backdrop::scenes::look::vignette
 /// [`scenes::look::encode`]: super::backdrop::scenes::look::encode
@@ -780,7 +782,7 @@ fn the_scene_shader_s_maths_is_its_reference() {
     outs[i * 4u] = vec4<f32>(v, sh);
     outs[i * 4u + 1u] = vec4<f32>(vignette(s.x, s.y), vignette(s.z, s.w - 1.0), 0.0, 0.0);
     outs[i * 4u + 2u] = vec4<f32>(grade(s.xyz, tint, curve), shine(s.x, s.y * 0.5));
-    outs[i * 4u + 3u] = vec4<f32>(encode(s.x), decode(s.y), encode(decode(s.z)), 0.0);";
+    outs[i * 4u + 3u] = vec4<f32>(encode(s.x), decode(s.y), encode(decode(s.z)), within(s.xy * 1.4 - vec2<f32>(0.2)));";
     let source = super::backdrop::scenes::gpu::shader(false);
     let outs = run(&gpu, &source, body, &ins, (samples.len(), 4));
     let close = |g: &[f32], c: &[f32], what: &str| {
@@ -809,6 +811,8 @@ fn the_scene_shader_s_maths_is_its_reference() {
             look::encode(look::decode(s[2])),
         ];
         close(&g[3][..3], &coded, &format!("{what}: the encoding"));
+        let on = look::within([s[0] * 1.4 - 0.2, s[1] * 1.4 - 0.2]);
+        close(&g[3][3..], &[on], &format!("{what}: on the picture"));
     }
 }
 /// Every theme's shader over the backdrop as its processor's

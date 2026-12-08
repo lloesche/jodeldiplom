@@ -3,7 +3,8 @@
 // camera's middle at its zoom (`scene_view`), each point moved a little by
 // its nearness against the sway's slide (`shift`: the shape's red, read
 // blurred at the camera's level so a step of depth bends the picture
-// gently, never tears it). Then the far corners' faint shade, and the
+// gently, never tears it); black past its edge (`within`: only the Story
+// tab's camera moved out sees there). Then the far corners' faint shade, and the
 // picture shown as it is, graded by the theme, the lift added as light
 // (`finish`). Colours are linear light until they are shown;
 // `LINEAR` (set as the pipeline is made) says whether the texture takes
@@ -39,7 +40,7 @@ struct Scene {
 fn fs(o: Out) -> @location(0) vec4<f32> {
     let uv = scene_view(o.uv, scene.view.xy, scene.view.zw, scene.cam.x);
     let near = textureSampleLevel(shape, soft, uv, scene.cam.y).r;
-    let col = textureSample(picture, soft, shift(uv, near, scene.cam.zw)).rgb;
+    let col = textureSample(picture, soft, shift(uv, near, scene.cam.zw)).rgb * within(uv);
     let shaded = col * vignette(o.uv.x, o.uv.y);
     return vec4<f32>(finish(shaded, scene.tint, scene.curve, o.pos.xy), 1.0);
 }
@@ -48,7 +49,7 @@ fn fs(o: Out) -> @location(0) vec4<f32> {
 fn fs_splats(o: Out) -> @location(0) vec4<f32> {
     let uv = scene_view(o.uv, scene.view.xy, scene.view.zw, scene.cam.x);
     // The Story tab shows where they leave a hole in magenta (splat.y).
-    let under = mix(encode3(textureSample(picture, soft, uv).rgb), vec3<f32>(1.0, 0.0, 1.0), scene.splat.y);
+    let under = mix(encode3(textureSample(picture, soft, uv).rgb) * within(uv), vec3<f32>(1.0, 0.0, 1.0), scene.splat.y);
     let s = textureSample(splats, soft, (o.uv - vec2<f32>(0.5)) * scene.splat.x + vec2<f32>(0.5));
     let col = decode3(s.rgb + (1.0 - clamp(s.a, 0.0, 1.0)) * under);
     let shaded = col * vignette(o.uv.x, o.uv.y);

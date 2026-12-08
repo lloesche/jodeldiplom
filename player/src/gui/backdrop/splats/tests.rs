@@ -1100,3 +1100,55 @@ fn the_free_camera_at_rest_is_the_pictures_own() {
     assert!((at[0] - (px[0] / 2.0 + 0.1 * px[0] / extent[0])).abs() < 0.01);
     assert!((at[1] - (px[1] / 2.0 - 0.05 * px[1] / extent[1])).abs() < 0.01);
 }
+
+/// Moved in and across (and out), the picture read as [`Free::flat`] has
+/// it shows each point of the middle depth where the camera shows it:
+/// the window's point the Gaussians' camera puts it at reads the picture
+/// at that point's own share.
+#[test]
+fn the_picture_moves_in_and_across_with_the_free_camera_at_the_middle_depth() {
+    use crate::gui::backdrop::scenes::look;
+    let cloud = scene_like(Vec::new());
+    let extent = [1.0, 1.0];
+    for free in [
+        Free::default(),
+        Free {
+            dolly: 0.3,
+            ..Free::default()
+        },
+        Free {
+            dolly: 0.8,
+            pan: [-0.1, 0.04],
+            ..Free::default()
+        },
+        Free {
+            dolly: -1.5,
+            pan: [0.05, -0.02],
+            ..Free::default()
+        },
+    ] {
+        let camera = free_shot(&cloud, free, (extent, WINDOW));
+        let px = [camera.size[0] as f32, camera.size[1] as f32];
+        let flat = free.flat();
+        assert!((flat.zoom - 1.0 / (1.0 - free.dolly)).abs() < 1e-6);
+        for (u, v) in [(0.5, 0.5), (0.2, 0.3), (0.9, 0.75)] {
+            let z = cloud.middle;
+            let point = [
+                (u - 0.5) * z / cloud.focal[0],
+                (v - 0.5) * z / cloud.focal[1],
+                z,
+            ];
+            let at = seen(&camera, point);
+            let read = look::view(
+                [at[0] / px[0], at[1] / px[1]],
+                extent,
+                flat.centre,
+                flat.zoom,
+            );
+            assert!(
+                (read[0] - u).abs() < 1e-4 && (read[1] - v).abs() < 1e-4,
+                "{free:?} {u} {v}: {read:?}"
+            );
+        }
+    }
+}
