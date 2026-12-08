@@ -454,7 +454,7 @@ impl Showing {
         // are asked for while it looks for them, else the next scene's.
         let (plan, looking, source) = self.plan((index, from), (extent, shown.end), at);
         let splats = plan.map(|plan| {
-            let shot = super::splats::shot(&plan, &cam, (extent, window), at);
+            let shot = super::splats::shot(&plan, &cam, (extent, window), (at, felt.swing));
             SplatFrame {
                 cloud: plan.cloud,
                 camera: shot.camera,

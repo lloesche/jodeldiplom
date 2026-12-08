@@ -109,8 +109,10 @@ Work agreed on but not started, roughly in the order it was raised.
 - **UniDepth's licence at download time:** it is CC BY-NC 4.0 and fetched
   in the background on every GPU machine; decide whether setup should ask
   first and show the licence.
-- **Larger camera moves:** the sway stays at ±2° with Gaussians too; try
-  more once the fill behind people looks right on real songs.
+- **Larger camera moves:** with Gaussians the camera now swings to the
+  beat (±3.5°, a shallow U, `gui/backdrop/swing.rs`) over the ±2° sway;
+  check on real songs how the fill behind people holds at the swing's
+  ends, and whether the picture-only backdrop should swing a little too.
 
 ## Data folder
 

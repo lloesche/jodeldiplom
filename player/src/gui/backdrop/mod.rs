@@ -50,6 +50,7 @@ pub mod song_look;
 pub mod splats;
 pub mod spotlights;
 pub mod summer;
+pub mod swing;
 pub mod theme_shader;
 pub mod viewer;
 

@@ -104,8 +104,8 @@ in the picture's camera (`work/scenes/camera.rs`):
   out (clear of the score top right). A scene changed over is looked for
   until the next scene's are read ahead of its cut, or found to have
   none. SHARP's and InfiniSplat's Gaussians stop at the picture's edge,
-  so a scene is zoomed in a little further to keep the sway inside them
-  (the caption says by how much).
+  so a scene is zoomed in a little further to keep the sway and the swing
+  inside them (the caption says by how much).
 
 ## Folders and setup
 
@@ -1201,7 +1201,9 @@ longer the streak). Your voice is a glowing bead of clay at
 the playhead, gliding to your pitch (a spring that settles in about
 40 ms, at any frame rate), a comet's tail behind it (the bead keeps its size): a short glowing
 neck, then a long, warm, translucent fan of light opening back along the
-path your voice took like a spearhead, streaked lengthwise, with a
+path your voice took like a spearhead (with weight: where your voice
+jumps, the tail swings after it in a curve, a little past and back, and
+pieces breaking off as it swings are flung on that way), streaked lengthwise, with a
 fainter, cooler streak running straight back beside it; fine pieces of
 clay break off the head and stream back in the streaks, see-through,
 sparser, smaller and fainter further back, with real gaps between them,
@@ -1571,7 +1573,13 @@ the picture's edge), over a little parallax by its depth (one slow
 sideways sway of 40 s on the song's clock, never more than 2° of the
 camera's yaw either way, the depth read blurred so it bends the picture,
 never tears it), the camera pushed in a little on the beat and thumped
-on the kick drum, a cut landing with a punch. The picture shows
+on the kick drum, a cut landing with a punch. Drawn from its Gaussians,
+the camera also swings to the music as a hand would: a shallow U about
+the scene's middle depth, 3.5° either way and rising 0.9° at the ends,
+one way in two beats (four over 140 a minute), through the middle on the
+strong beats, easing into each turn and following on a spring so it
+never jerks; as much of it as the scene's Gaussians cover (all, half or
+none), as surely as the beat grid is sure. The picture shows
 as it is in its file: only the theme's colour grade changes it (Winter
 icier and a little less colourful, Summer more orange, the contrast
 never lowered), the light a section adds rolls off softly towards white,

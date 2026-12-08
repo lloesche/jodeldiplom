@@ -13,6 +13,12 @@
 //! as a comet's second tail. The light is added over what is under it (no
 //! cover, no outline), and it is what carries the tail over a word.
 //!
+//! The tail has weight: its path is not the voice's own but a spring
+//! pulled after it ([`Heavy`]), so where the voice jumps the tail swings
+//! after it in a curve, a little past and back, the bead pulling the part
+//! nearest it along ([`BEND`]). A piece broken off while it swings keeps
+//! on that way a while ([`FLING`]).
+//!
 //! In the warm fan, fine pieces of clay break off the head and stream
 //! back, each at a moment of its own (on a grid of [`GAP`], jittered,
 //! skipped in clusters so there are real gaps), see-through in part, of a
@@ -177,6 +183,23 @@ const BURN_SHRINK: f32 = 1.6;
 /// The fan's far end, for the pieces' sizes and how much of them shows:
 /// seconds of the lane back from the head.
 const FAN_LONG: f64 = 0.5;
+/// The tail's weight: its path is a heavy follower of the voice's (a
+/// spring, [`Heavy`]), how quickly it swings after it (radians a second)
+/// and how much it is damped (below 1: it swings a little past, and back).
+const SWING: f32 = 11.0;
+const DAMPING: f32 = 0.7;
+/// How many steps of the spring a moment of [`PATH_STEP`] takes.
+const SPRING_STEPS: u32 = 4;
+/// How far back of the head the tail bends from the bead to the heavy
+/// path, seconds of path: the bead pulls it along there.
+const BEND: f64 = 0.14;
+/// A piece breaking off while the tail swings keeps its swing: how long
+/// it keeps on (seconds: the share it goes of the way the swing would
+/// carry it in that long), the least share of it a piece keeps, and the
+/// farthest it goes (a share of a pill).
+const FLING: f32 = 0.12;
+const FLING_LEAST: f32 = 0.35;
+const FLING_MOST: f32 = 1.4;
 /// Stardust off the arrow a second.
 pub const DUST: f32 = 90.0;
 
@@ -295,10 +318,47 @@ pub fn wgsl() -> String {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Comet {
     path: VecDeque<(f64, f32)>,
+    /// The heavy path, at each moment of [`PATH_STEP`] the path reaches
+    /// back to (oldest first).
+    heavy: VecDeque<Heavy>,
     /// How far it has grown (0 to 1, eased toward the rung's).
     grow: f32,
     /// How much it twists (0 to 1, eased toward the rung's).
     twist: f32,
+}
+
+/// The tail's heavy path at the `n`th moment of [`PATH_STEP`]: a spring
+/// pulled after the voice ([`SWING`], [`DAMPING`]), so where the voice
+/// jumps the tail swings after it in a curve, a little past and back,
+/// never in a corner. How far down it is, and how fast it moves (pixels a
+/// second).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Heavy {
+    n: i64,
+    y: f32,
+    v: f32,
+}
+
+impl Heavy {
+    /// A moment on, pulled towards `to` (as the voice was then).
+    fn next(self, to: f32) -> Heavy {
+        let dt = (PATH_STEP / f64::from(SPRING_STEPS)) as f32;
+        let (mut y, mut v) = (self.y, self.v);
+        for _ in 0..SPRING_STEPS {
+            v += (SWING * SWING * (to - y) - 2.0 * DAMPING * SWING * v) * dt;
+            y += v * dt;
+        }
+        Heavy {
+            n: self.n + 1,
+            y,
+            v,
+        }
+    }
+
+    /// Its moment, seconds of the song.
+    fn at(self) -> f64 {
+        self.n as f64 * PATH_STEP
+    }
 }
 
 /// A piece of the tail as it is drawn: its middle, half its size, how
@@ -335,6 +395,7 @@ impl Comet {
     pub fn step(&mut self, at: Option<(f64, f32)>, rung: Option<Tier>) {
         let Some((now, y)) = at else {
             self.path.clear();
+            self.heavy.clear();
             return;
         };
         let dt = (self.path.back()).map_or(0.0, |&(t, _)| (now - t).clamp(0.0, EASE_STEP_MOST));
@@ -345,6 +406,7 @@ impl Comet {
         // A jump back (a seek): a tail afresh.
         if self.path.back().is_some_and(|&(t, _)| t > now) {
             self.path.clear();
+            self.heavy.clear();
         }
         // The clock holding still (paused): the same place moved, not one
         // more, so the path never grows while time stands.
@@ -355,10 +417,77 @@ impl Comet {
         while self.path.front().is_some_and(|&(t, _)| now - t > LONG) {
             self.path.pop_front();
         }
+        self.follow(now);
     }
 
-    /// Where it was down at `t` (the song's time), between its places;
-    /// none before its first.
+    /// The heavy path on to the last moment of [`PATH_STEP`] by `now`, each
+    /// moment pulled towards where the voice was then; from rest where the
+    /// path starts. None older than the path.
+    fn follow(&mut self, now: f64) {
+        let last = (now / PATH_STEP).floor() as i64;
+        if self.heavy.is_empty() {
+            let Some(&(first, _)) = self.path.front() else {
+                return;
+            };
+            let n = (first / PATH_STEP).ceil() as i64;
+            if let Some(y) = (n <= last)
+                .then(|| self.y_at(n as f64 * PATH_STEP))
+                .flatten()
+            {
+                self.heavy.push_back(Heavy { n, y, v: 0.0 });
+            }
+        }
+        while let Some(&h) = self.heavy.back().filter(|h| h.n < last) {
+            let Some(to) = self.y_at((h.n + 1) as f64 * PATH_STEP) else {
+                break;
+            };
+            self.heavy.push_back(h.next(to));
+        }
+        while self.heavy.front().is_some_and(|h| now - h.at() > LONG) {
+            self.heavy.pop_front();
+        }
+    }
+
+    /// The heavy path at `t` (the song's time), between its moments, held
+    /// past its last; none before its first.
+    fn heavy_at(&self, t: f64) -> Option<Heavy> {
+        let i = self.heavy.partition_point(|h| h.at() < t);
+        let Some(&b) = self.heavy.get(i) else {
+            return self.heavy.back().copied();
+        };
+        let Some(&a) = i.checked_sub(1).and_then(|k| self.heavy.get(k)) else {
+            return (b.at() - t < 1e-9).then_some(b);
+        };
+        let f = ((t - a.at()) / PATH_STEP) as f32;
+        Some(Heavy {
+            n: a.n,
+            y: a.y + (b.y - a.y) * f,
+            v: a.v + (b.v - a.v) * f,
+        })
+    }
+
+    /// Where the tail is down at `t`, at `now` (the head's time): the heavy
+    /// path, bent towards the bead over the last [`BEND`] (all the way at
+    /// the head); the voice's own path where the heavy one does not reach.
+    fn tail_y(&self, t: f64, now: f64) -> Option<f32> {
+        let (Some(h), Some(&(_, y_now)), Some(end)) =
+            (self.heavy_at(t), self.path.back(), self.heavy_at(now))
+        else {
+            return self.y_at(t);
+        };
+        let pull = 1.0 - smoothstep(0.0, BEND as f32, (now - t) as f32);
+        Some(h.y + (y_now - end.y) * pull)
+    }
+
+    /// How far a piece broken off at `born` has gone on the way the tail
+    /// swung then, `age` seconds on, the pills `p` high: on as the swing
+    /// was, slowing over [`FLING`], never past [`FLING_MOST`].
+    fn flung(&self, born: f64, age: f64, p: f32) -> f32 {
+        let swung = self.heavy_at(born).map_or(0.0, |h| h.v);
+        let gone = swung * FLING * (1.0 - (-(age as f32) / FLING).exp());
+        gone.clamp(-FLING_MOST * p, FLING_MOST * p)
+    }
+
     /// How many times as long and as wide as at no rung it is now.
     fn size(&self) -> (f32, f32) {
         (
@@ -372,6 +501,8 @@ impl Comet {
         GLOW_LONG * f64::from(self.size().0)
     }
 
+    /// Where it was down at `t` (the song's time), between its places;
+    /// none before its first.
     fn y_at(&self, t: f64) -> Option<f32> {
         let i = self.path.partition_point(|&(at, _)| at < t);
         let b = *self.path.get(i)?;
@@ -406,7 +537,7 @@ impl Comet {
             if !(0.0..1.0).contains(&s) || now - t < HEAD_APART {
                 continue;
             }
-            let Some(y) = self.y_at(t) else {
+            let Some(y) = self.tail_y(t, now) else {
                 continue;
             };
             (top, bottom) = (top.min(y), bottom.max(y));
@@ -486,13 +617,14 @@ impl Comet {
         // Along the path the voice took where it is now; the fan wider the
         // further back, each piece its own way across it.
         let behind = lane.behind_by(x).max(0.0);
-        let y_path = self.y_at(now - lane.took(behind));
+        let y_path = self.tail_y(now - lane.took(behind), now);
+        let flung = self.flung(born, age, p) * (FLING_LEAST + (1.0 - FLING_LEAST) * r(11));
         // In one of the streaks, straying a little from it.
         let s = behind / lane.moved(self.glow_long());
         let k = (r(4) * RAYS.len() as f32) as usize % RAYS.len();
         let (ray, _, _) = streak(k, s.clamp(0.0, 1.0), spin(now), self.twist);
         let across = (ray + STRAY * (r(5) - 0.5)) * self.fan(s, p);
-        let at = (x, y_path.unwrap_or(y_from) + across);
+        let at = (x, y_path.unwrap_or(y_from) + across + flung);
         // Smaller and fainter the further back, and the older.
         let far = (behind / lane.moved(FAN_LONG)).min(1.0);
         let burn = if r(6) < BURN { 1.0 - f } else { 0.0 };
@@ -718,13 +850,18 @@ mod tests {
         for w in line.windows(2) {
             assert!((w[0][2] - w[1][2] - (PATH_STEP / GLOW_LONG) as f32).abs() < 0.03);
         }
+        // Where it was before the jump; swung after it in a curve (no step
+        // between two points), a little past, settled near it later.
         for q in line {
             if q[0] < lane.x(0.49) {
                 assert_eq!(q[1], 100.0);
-            } else if q[0] > lane.x(0.51) {
-                assert_eq!(q[1], 200.0);
+            } else if q[0] > lane.x(0.85) {
+                assert!((q[1] - 200.0).abs() < 8.0, "{q:?}");
             }
         }
+        assert!(line.windows(2).all(|w| (w[1][1] - w[0][1]).abs() < 25.0));
+        assert!(line.iter().any(|q| q[1] > 202.0), "a little past");
+        assert!(line.iter().all(|q| q[1] < 220.0), "only a little");
         // Its box holds the fan at its widest either side of the path and
         // the cool tail below; from the oldest point to past the head.
         let wide = lane.pill * FAN_FAR;
@@ -850,6 +987,38 @@ mod tests {
         let gaps: Vec<f32> = xs.windows(2).map(|w| w[1] - w[0]).collect();
         let typical = gaps.iter().sum::<f32>() / gaps.len() as f32;
         assert!(gaps.iter().any(|&g| g > 3.0 * typical), "{gaps:?}");
+    }
+
+    /// Just after a jump the tail runs from the bead (at the new place)
+    /// back in a curve to where the voice was, the heavy path barely moved
+    /// yet; pieces broken off as it swings are flung on the jump's way.
+    #[test]
+    fn a_jump_swings_the_tail_after_the_bead() {
+        let (_, paths) = traced(0.53, 120.0, jump);
+        let line = &paths[3..];
+        let head = line[line.len() - 1];
+        assert_eq!(head[1], 200.0);
+        let lane = lane(0.53);
+        let before = line.iter().filter(|q| q[0] < lane.x(0.53 - BEND));
+        assert!(before.clone().count() > 5 && before.clone().all(|q| q[1] == 100.0));
+        // From there to the bead: bent up to it in a curve, never a corner.
+        let between: Vec<f32> = (line.iter())
+            .filter(|q| q[0] > lane.x(0.53 - BEND))
+            .map(|q| q[1])
+            .collect();
+        assert!(between.windows(2).all(|w| w[1] >= w[0]), "{between:?}");
+        assert!(between.iter().any(|&y| y > 110.0 && y < 190.0));
+        // A piece broken off as it swung down goes on down a while, as far
+        // as its most; one broken off at rest stays.
+        let mut c = Comet::default();
+        for k in 0..=96 {
+            let t = f64::from(k) / 120.0;
+            c.step(Some((t, jump(t))), None);
+        }
+        assert_eq!(c.flung(0.3, 0.2, 30.0), 0.0);
+        let (soon, later) = (c.flung(0.55, 0.05, 30.0), c.flung(0.55, 0.3, 30.0));
+        assert!(soon > 2.0 && later > soon, "{soon} {later}");
+        assert!(c.flung(0.55, 10.0, 30.0) <= FLING_MOST * 30.0);
     }
 
     /// A piece shrinks and fades as it ages, keeping its hand.

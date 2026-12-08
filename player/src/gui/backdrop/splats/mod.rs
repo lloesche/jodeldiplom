@@ -1,14 +1,17 @@
 //! A story scene drawn from its Gaussians ([`crate::work::scenes::cloud`])
 //! instead of as a flat picture: a real camera in the scene, the picture's
 //! own at the start, moved as the 2.5D picture's camera moves
-//! ([`super::scenes::camera`]) and swaying slowly sideways on the song's
-//! clock ([`super::scenes::sway`]).
+//! ([`super::scenes::camera`]), swaying slowly sideways on the song's
+//! clock ([`super::scenes::sway`]) and swung to the music in a shallow U
+//! as a hand swings it ([`super::swing`]: [`SWING`] across, rising
+//! [`DIP`] at either end), each scene as much of it as its Gaussians
+//! cover ([`SWING_SHARES`]).
 //!
 //! The Ken Burns' push is part a dolly towards the scene's middle depth,
 //! part a zoom ([`DOLLY`]), the dolly never more than a little of the way
 //! to the nearest surface ([`NEAR_DOLLY`]); its pan moves what the camera
-//! frames. The sway turns the camera about the middle depth, so the middle
-//! stays put and the near and far move against each other. The beat's
+//! frames. The sway and the swing turn the camera about the middle depth,
+//! so the middle stays put and the near and far move against each other. The beat's
 //! push, the kick drum's thump and a cut's punch zoom the final picture as
 //! they always did.
 //!
@@ -38,6 +41,17 @@ use crate::work::scenes::splats::Maker;
 
 /// The sway at its fullest either way, radians.
 pub const SWAY: f32 = SWAY_MOST_DEGREES * std::f32::consts::PI / 180.0;
+/// The swing to the music ([`super::swing`]) at its fullest either way,
+/// radians of turn about the middle depth.
+pub const SWING: f32 = 3.5 * std::f32::consts::PI / 180.0;
+/// How far the camera rises over the swing at either end, radians of tip
+/// (looking down at the middle): a shallow U.
+pub const DIP: f32 = 0.9 * std::f32::consts::PI / 180.0;
+/// How many steps through a scene's Ken Burns its plan looks at.
+pub const PLAN_STEPS: u32 = 40;
+/// The shares of the swing a scene is planned with, the most first: the
+/// most whose frames its Gaussians cover within the zoom allowed.
+pub const SWING_SHARES: [f32; 3] = [1.0, 0.5, 0.0];
 /// The share of the Ken Burns' push made by moving the camera in (the
 /// rest by zooming).
 pub const DOLLY: f32 = 0.5;
@@ -87,6 +101,8 @@ pub struct Plan {
     pub cloud: Arc<Cloud>,
     /// The zoom in for their cover.
     pub cover: f32,
+    /// The share of the swing it swings ([`SWING_SHARES`]).
+    pub swing: f32,
 }
 
 /// A frame of a scene drawn from its Gaussians: their camera, the zoom the
@@ -110,13 +126,30 @@ pub fn sway_yaw(at: f64) -> f32 {
 }
 
 /// The scene to camera turn of a camera moved `dolly` in towards the
-/// point `middle` ahead and swayed by `yaw` about it (to its right for a
-/// positive one); and where the camera is.
-fn pose(yaw: f32, middle: f32, dolly: f32) -> ([[f32; 3]; 3], [f32; 3]) {
-    let (s, c) = yaw.sin_cos();
-    let rows = [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]];
+/// point `middle` ahead and turned `yaw` and tipped `pitch` about it (to
+/// its right, from above, for positive ones); and where the camera is.
+fn pose(yaw: f32, pitch: f32, middle: f32, dolly: f32) -> ([[f32; 3]; 3], [f32; 3]) {
+    let (sy, cy) = yaw.sin_cos();
+    let (sp, cp) = pitch.sin_cos();
+    // The tip after the turn; each row a camera axis in the scene.
+    let rows = [
+        [cy, 0.0, sy],
+        [sp * sy, cp, -sp * cy],
+        [-cp * sy, sp, cp * cy],
+    ];
     let r = middle - dolly;
-    (rows, [r * s, 0.0, middle - r * c])
+    let eye = [0, 1, 2].map(|k| [0.0, 0.0, middle][k] - r * rows[2][k]);
+    (rows, eye)
+}
+
+/// The camera's turn and tip at `at` seconds into the song, the swing
+/// where it is in its U (`swing`: across, up) and `share` of it planned:
+/// the slow sway and the swing turning it, the swing tipping it.
+pub fn turn(at: f64, swing: [f32; 2], share: f32) -> (f32, f32) {
+    (
+        sway_yaw(at) + share * SWING * swing[0],
+        share * DIP * swing[1],
+    )
 }
 
 /// How the Gaussians' camera frames what the 2.5D camera at `cam` does:
@@ -145,17 +178,27 @@ fn framing(cloud: &Cloud, cam: &Camera) -> Framing {
     }
 }
 
-/// Whether the camera of `cloud` moved `dolly` in, swayed to either side
-/// at its fullest, its frame `centre` (the picture's shares) seeing
-/// `extent` of the picture at `zoom`, sees only what the Gaussians cover:
-/// every corner of its frame, at the surface's nearest and far away,
-/// inside them (less [`COVER_ROOM`]).
-pub fn covers(cloud: &Cloud, centre: [f32; 2], extent: [f32; 2], zoom: f32, dolly: f32) -> bool {
+/// Whether the camera of `cloud` moved `dolly` in, swayed and swung
+/// (`share` of the swing) to either side at their fullest, tipped or not,
+/// its frame `centre` (the picture's shares) seeing `extent` of the
+/// picture at `zoom`, sees only what the Gaussians cover: every corner of
+/// its frame, at the surface's nearest and far away, inside them (less
+/// [`COVER_ROOM`]).
+pub fn covers(
+    cloud: &Cloud,
+    (centre, extent): ([f32; 2], [f32; 2]),
+    (zoom, dolly): (f32, f32),
+    share: f32,
+) -> bool {
     let reach = [0, 1].map(|i| (0.5 + cloud.ring[i] - COVER_ROOM) / cloud.focal[i]);
     let tan =
         |i: usize, side: f32| (centre[i] + side * extent[i] / (2.0 * zoom) - 0.5) / cloud.focal[i];
-    for yaw in [-SWAY, SWAY] {
-        let (rows, at) = pose(yaw, cloud.middle, dolly);
+    let most = SWAY + share * SWING;
+    let turns = [-most, most]
+        .into_iter()
+        .flat_map(|y| [(y, 0.0), (y, share * DIP)]);
+    for (yaw, pitch) in turns {
+        let (rows, at) = pose(yaw, pitch, cloud.middle, dolly);
         for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
             let (tx, ty) = (tan(0, sx), tan(1, sy));
             // The ray through the corner, in the scene (the turn's rows are
@@ -181,15 +224,20 @@ pub fn covers(cloud: &Cloud, centre: [f32; 2], extent: [f32; 2], zoom: f32, doll
 }
 
 /// The least zoom in (1 or more, to a hundred thousandth) at which the
-/// camera of `cloud` [`covers`] at `framing`; none past `most`.
-fn cover(cloud: &Cloud, framing: &Framing, extent: [f32; 2], most: f32) -> Option<f32> {
+/// camera of `cloud` [`covers`] at `framing`, `share` of the swing; none
+/// past `most`.
+fn cover(
+    cloud: &Cloud,
+    framing: &Framing,
+    extent: [f32; 2],
+    (most, share): (f32, f32),
+) -> Option<f32> {
     let fits = |k: f32| {
         covers(
             cloud,
-            framing.centre,
-            extent,
-            framing.zoom * k,
-            framing.dolly,
+            (framing.centre, extent),
+            (framing.zoom * k, framing.dolly),
+            share,
         )
     };
     if fits(1.0) {
@@ -232,17 +280,21 @@ pub fn plan_within(
     (focus, extent): ([f32; 2], [f32; 2]),
     limit: f32,
 ) -> Option<Plan> {
-    let mut most = 1.0f32;
-    for step in 0..=20 {
-        let e = step as f32 / 20.0;
-        // Long after the cut, no beat: the Ken Burns alone.
-        let cam = camera((index, e, 60.0), (0.0, 0.0, speed), (focus, extent));
-        most = most.max(cover(cloud, &framing(cloud, &cam), extent, limit)?);
-    }
-    Some(Plan {
-        cloud: Arc::clone(cloud),
-        cover: most,
-    })
+    let planned = |share: f32| {
+        let mut most = 1.0f32;
+        for step in 0..=PLAN_STEPS {
+            let e = step as f32 / PLAN_STEPS as f32;
+            // Long after the cut, no beat: the Ken Burns alone.
+            let cam = camera((index, e, 60.0), (0.0, 0.0, speed), (focus, extent));
+            most = most.max(cover(cloud, &framing(cloud, &cam), extent, (limit, share))?);
+        }
+        Some(Plan {
+            cloud: Arc::clone(cloud),
+            cover: most,
+            swing: share,
+        })
+    };
+    SWING_SHARES.into_iter().find_map(planned)
 }
 
 /// The texture Gaussians made at `made_at` ([`Cloud::made_at`]) are drawn
@@ -260,15 +312,21 @@ pub fn texture_size(extent: [f32; 2], window: (u32, u32), made_at: [u32; 2]) -> 
     ((side(0), side(1)), scale)
 }
 
-/// The frame of `plan` at `at` seconds into the song, the 2.5D camera at
-/// `cam`, the window of `window` pixels seeing `extent` of the picture at
-/// zoom 1.
-pub fn shot(plan: &Plan, cam: &Camera, (extent, window): ([f32; 2], (u32, u32)), at: f64) -> Shot {
+/// The frame of `plan` at `at` seconds into the song, the swing where it
+/// is in its U (`swing`: across, up), the 2.5D camera at `cam`, the window
+/// of `window` pixels seeing `extent` of the picture at zoom 1.
+pub fn shot(
+    plan: &Plan,
+    cam: &Camera,
+    (extent, window): ([f32; 2], (u32, u32)),
+    (at, swing): (f64, [f32; 2]),
+) -> Shot {
     let cloud = &plan.cloud;
     let framing = framing(cloud, cam);
     let zoom = framing.zoom * plan.cover;
     let base = cam.base * plan.cover;
-    let pose = pose(sway_yaw(at), cloud.middle, framing.dolly);
+    let (yaw, pitch) = turn(at, swing, plan.swing);
+    let pose = pose(yaw, pitch, cloud.middle, framing.dolly);
     let total = cam.zoom + base - cam.base;
     Shot {
         camera: lens(cloud, pose, (zoom, framing.centre), (extent, window)),
@@ -358,16 +416,12 @@ pub fn free_shot(
     free: Free,
     (extent, window): ([f32; 2], (u32, u32)),
 ) -> SplatCamera {
-    let (sy, cy) = free.yaw.sin_cos();
-    let (sp, cp) = free.pitch.sin_cos();
-    // The tip after the turn; each row a camera axis in the scene.
-    let rows = [
-        [cy, 0.0, sy],
-        [sp * sy, cp, -sp * cy],
-        [-cp * sy, sp, cp * cy],
-    ];
-    let r = cloud.middle * (1.0 - free.dolly);
-    let mut eye = [0, 1, 2].map(|k| [0.0, 0.0, cloud.middle][k] - r * rows[2][k]);
+    let (rows, mut eye) = pose(
+        free.yaw,
+        free.pitch,
+        cloud.middle,
+        cloud.middle * free.dolly,
+    );
     for i in 0..2 {
         let across = free.pan[i] * cloud.middle / cloud.focal[i].max(1e-6);
         for (k, e) in eye.iter_mut().enumerate() {

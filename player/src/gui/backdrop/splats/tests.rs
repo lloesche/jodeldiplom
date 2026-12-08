@@ -58,20 +58,25 @@ const WINDOW: (u32, u32) = (2560, 1440);
 fn the_camera_frames_the_middle_depth_as_the_picture_s_camera_frames_the_picture() {
     let extent = [1.0, 0.964];
     let plan = planned(scene_like(Vec::new()), extent).expect("planned");
-    assert_eq!(plan.cover, 1.0, "the ring covers it as it is");
+    assert!(
+        (1.0..1.08).contains(&plan.cover),
+        "the ring covers it, swung, zoomed in a little: {}",
+        plan.cover
+    );
     let cloud = &plan.cloud;
     for (index, e) in [(0, 0.0), (1, 0.3), (2, 0.8), (3, 1.0)] {
         let cam = camera((index, e, 5.0), (0.0, 0.0, 1.0), ([0.6, 0.4], extent));
         // Unswayed (on the sway's zero), a point of the middle depth shows
         // where the 2.5D camera shows the picture's point it is in front
         // of.
-        let shot = shot(&plan, &cam, (extent, WINDOW), 0.0);
+        let shot = shot(&plan, &cam, (extent, WINDOW), (0.0, [0.0; 2]));
         let size = [shot.camera.size[0] as f32, shot.camera.size[1] as f32];
         for share in [[0.3, 0.4], [0.5, 0.5], [0.62, 0.55]] {
             let p = [0, 1].map(|i| (share[i] - 0.5) / cloud.focal[i] * cloud.middle);
             let at = seen(&shot.camera, [p[0], p[1], cloud.middle]);
             for i in 0..2 {
-                let want = (share[i] - cam.centre[i]) * cam.base / extent[i] + 0.5;
+                // Zoomed in by the cover, about the frame's middle.
+                let want = (share[i] - cam.centre[i]) * cam.base * plan.cover / extent[i] + 0.5;
                 let got = at[i] / size[i];
                 assert!(
                     (got - want).abs() < 1e-3,
@@ -80,7 +85,8 @@ fn the_camera_frames_the_middle_depth_as_the_picture_s_camera_frames_the_picture
             }
         }
         // The beat, the thump and the punch only enlarge it.
-        assert!(shot.enlarge >= 1.0 && (shot.zoom / shot.enlarge - cam.base).abs() < 1e-4);
+        let base = cam.base * plan.cover;
+        assert!(shot.enlarge >= 1.0 && (shot.zoom / shot.enlarge - base).abs() < 1e-4);
     }
 }
 
@@ -92,8 +98,8 @@ fn the_camera_sways_about_the_middle_depth_once_in_forty_seconds() {
     let extent = [1.0, 0.964];
     let plan = planned(scene_like(Vec::new()), extent).expect("planned");
     let cam = camera((0, 0.5, 5.0), (0.0, 0.0, 1.0), ([0.5, 0.5], extent));
-    let still = shot(&plan, &cam, (extent, WINDOW), 0.0).camera;
-    let swayed = shot(&plan, &cam, (extent, WINDOW), 10.0).camera;
+    let still = shot(&plan, &cam, (extent, WINDOW), (0.0, [0.0; 2])).camera;
+    let swayed = shot(&plan, &cam, (extent, WINDOW), (10.0, [0.0; 2])).camera;
     // The middle depth's middle stays put, the near moves one way, the far
     // the other, each a few pixels.
     let mid = [0.0, 0.0, plan.cloud.middle];
@@ -107,6 +113,38 @@ fn the_camera_sways_about_the_middle_depth_once_in_forty_seconds() {
     );
 }
 
+/// Swung to one end, the camera turns about the middle depth by the
+/// swing's fullest more than the sway alone, and rises to look down on
+/// it: the middle stays put, the far moves against the near across, and
+/// the far shows higher than the near (seen from above).
+#[test]
+fn the_swing_turns_and_tips_the_camera_about_the_middle_depth() {
+    let extent = [1.0, 0.964];
+    let plan = planned(scene_like(Vec::new()), extent).expect("planned");
+    assert_eq!(plan.swing, 1.0, "room for all of it");
+    assert_eq!(turn(0.0, [1.0, 1.0], 1.0), (SWING, DIP));
+    assert_eq!(turn(0.0, [1.0, 1.0], 0.5), (SWING / 2.0, DIP / 2.0));
+    let cam = camera((0, 0.5, 5.0), (0.0, 0.0, 1.0), ([0.5, 0.5], extent));
+    let still = shot(&plan, &cam, (extent, WINDOW), (0.0, [0.0; 2])).camera;
+    let swung = shot(&plan, &cam, (extent, WINDOW), (0.0, [1.0, 1.0])).camera;
+    let mid = [0.0, 0.0, plan.cloud.middle];
+    let (a, b) = (seen(&still, mid), seen(&swung, mid));
+    assert!(
+        (a[0] - b[0]).abs() < 1e-2 && (a[1] - b[1]).abs() < 1e-2,
+        "{a:?} {b:?}"
+    );
+    let moved = |p: [f32; 3]| {
+        let (s, w) = (seen(&still, p), seen(&swung, p));
+        [w[0] - s[0], w[1] - s[1]]
+    };
+    let (near, far) = (moved([0.0, 0.0, 2.5]), moved([0.0, 0.0, 20.0]));
+    assert!(
+        near[0] * far[0] < 0.0 && near[0].abs() > 10.0,
+        "{near:?} {far:?}"
+    );
+    assert!(far[1] < 0.0 && near[1] > 0.0, "{near:?} {far:?}");
+}
+
 /// Every frame of a planned scene, its camera as drawn (moved in, swayed
 /// either way), sees only what the Gaussians cover; the zoom in for it is
 /// the same all through the scene; a scene whose Gaussians reach too
@@ -115,7 +153,7 @@ fn the_camera_sways_about_the_middle_depth_once_in_forty_seconds() {
 #[test]
 fn the_frame_never_sees_past_the_gaussians() {
     let extent = [1.0, 0.964];
-    let mut zoomed = Vec::new();
+    let (mut zoomed, mut shares) = (Vec::new(), Vec::new());
     for near in [2.5, 1.0, 0.6] {
         let cloud = Arc::new(Cloud {
             near,
@@ -133,14 +171,21 @@ fn the_frame_never_sees_past_the_gaussians() {
                 let f = framing(&cloud, &cam);
                 let zoom = f.zoom * plan.cover * 1.0001;
                 assert!(
-                    covers(&cloud, f.centre, extent, zoom, f.dolly),
+                    covers(&cloud, (f.centre, extent), (zoom, f.dolly), plan.swing),
                     "{near} {index} {e}"
                 );
             }
+            shares.push((near, plan.swing));
         }
     }
+    // A far foreground swings all of it; a nearer less.
     assert!(
-        zoomed.contains(&1.0) && zoomed.iter().any(|&z| z > 1.0),
+        shares.iter().any(|s| s.1 == 1.0) && shares.iter().any(|s| s.1 < 1.0),
+        "{shares:?}"
+    );
+    assert!(
+        zoomed.iter().all(|&z| (1.0..=COVER_MOST).contains(&z))
+            && zoomed.iter().any(|&z| z != zoomed[0]),
         "{zoomed:?}"
     );
     // No ring past the picture: the zoom in alone covers it while the
@@ -551,7 +596,13 @@ fn a_sharp_sized_cloud_on_its_own_grid_draws_whole() {
     assert!((1.0..=Maker::Sharp.cover_most()).contains(&planned.cover));
     for k in [0u32, 7, 13, 20] {
         let cam = camera_at(k, extent);
-        let shot = shot(&planned, &cam, (extent, WINDOW), f64::from(k) * 2.0);
+        let swing = [[1.0, 1.0], [-1.0, 1.0], [0.0, 0.0], [0.6, 0.36]][k as usize % 4];
+        let shot = shot(
+            &planned,
+            &cam,
+            (extent, WINDOW),
+            (f64::from(k) * 2.0, swing),
+        );
         let got = draw_into(&gpu, &mut stage, &cloud, &shot.camera);
         let size = texture_size(extent, WINDOW, cloud.made_at).0;
         assert_eq!(got.len(), (size.0 * size.1) as usize);
@@ -658,7 +709,11 @@ fn the_backdrop_changes_over_between_its_sources_at_once() {
     flash.put(0, Some(Arc::new(scene_like(Vec::new()))));
     let (drawn, source) = at(flash3d, 1.0);
     assert!(drawn && source.fallback.is_none());
-    assert_eq!((source.asked, source.cover), (flash3d, Some(1.0)));
+    assert_eq!(source.asked, flash3d);
+    assert!(
+        source.cover.is_some_and(|c| (1.0..1.08).contains(&c)),
+        "{source:?}"
+    );
     // SHARP's asked for: planned again at once, Flash3D's let go.
     let (drawn, source) = at(sharp_s, 2.0);
     assert!(!drawn && source.fallback == Some(Fallback::Reading));
