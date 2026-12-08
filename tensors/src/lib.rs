@@ -8,8 +8,9 @@
 //! bytes, mapped from it while it is read ([`Bytes`]); byte-pair encoding
 //! over a vocabulary's ids ([`bpe`], the story's tokenisers'); half floats
 //! ([`half`]); a small JSON reader ([`json`]); a PyTorch checkpoint's
-//! tensors as `torch.save` writes them ([`torch`]); and what the CPU kernels
-//! share ([`kernels`], [`fast!`]).
+//! tensors as `torch.save` writes them ([`torch`]); an ONNX model's graph
+//! and weights ([`onnx`]); and what the CPU kernels share ([`kernels`],
+//! [`fast!`]).
 //!
 //! A `.safetensors` file is an 8-byte length, a JSON header naming each
 //! tensor's type, shape and place, and the data.
@@ -20,6 +21,7 @@ pub mod gguf;
 pub mod half;
 pub mod json;
 pub mod kernels;
+pub mod onnx;
 pub mod torch;
 
 use std::collections::HashMap;
@@ -28,6 +30,7 @@ use std::path::Path;
 pub use bytes::Bytes;
 use half::{bf16_to_f32, f16_to_f32};
 use json::Json;
+pub use onnx::OnnxFile;
 pub use torch::TorchFile;
 
 /// How a tensor's values are stored.

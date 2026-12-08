@@ -529,8 +529,10 @@ time at 48 kHz in the device's place, so no device is touched.
 
 `cargo test -p jodel-playback` needs no device. The engine tests play the
 PCM fixtures (`tests/fixtures/pcm`, 44.1 kHz 16-bit and 48 kHz 24-bit
-FLAC, made by its `make.py`) into memory outputs and compare the bytes
-with the files' own samples: gapless concatenation, a reopen when the
+FLAC, made by `examples/fixtures.rs`) into memory outputs and compare
+the bytes with the files' own samples (`tests/formats.rs` checks those
+against the ramps they were made from): gapless concatenation, a reopen
+when the
 target's format changes between tracks (new settings during its play-out
 reach the next track), seeks, pause and resume, `NoRoute`
 on a 16-bit target, skipped files, settings changes, the spectrum
@@ -618,8 +620,8 @@ independent channels, the dither, clip counting, and the speed (release
 builds only; print the numbers with
 `cargo test --release -p jodel-playback --test resample -- --nocapture`).
 `tests/formats.rs` covers the other formats with the small fixtures in
-`tests/fixtures/formats` (made by its `make.py` with FFmpeg, see its
-README): AIFF (written by the test, 16 and 24 bits), ALAC in MP4 and CAF
+`tests/fixtures/formats` (made by `examples/fixtures.rs` with FFmpeg,
+see its README): AIFF (written by the test, 16 and 24 bits), ALAC in MP4 and CAF
 decode to exactly the PCM of the FLAC fixture and seek exactly; MP3,
 Vorbis and AAC-LC in MP4 (its edit list) have their original sample
 count, start on the first sample (the best-matching lag against the

@@ -1,4 +1,4 @@
-//! Packs the pitch network's weights (`tools/convert_fcpe.py` makes them at
+//! Packs the pitch network's weights (`convert fcpe`, beside it, makes them at
 //! full precision) into the file `jodel_rhythm::pitch` builds in.
 //!
 //! Vectors (and tensors under 4096 values) stay as they are. A matrix's

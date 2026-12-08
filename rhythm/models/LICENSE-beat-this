@@ -1,7 +1,7 @@
 beat_this_small.bin holds the weights of the Beat This! small model
-(checkpoint "small0"), converted by tools/convert_beat_this.py. The model,
-its code and its weights are published at https://github.com/CPJKU/beat_this
-under this licence:
+(checkpoint "small0"), converted by rhythm/tools (convert beat-this). The
+model, its code and its weights are published at
+https://github.com/CPJKU/beat_this under this licence:
 
 MIT License
 

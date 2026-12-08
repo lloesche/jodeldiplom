@@ -28,9 +28,9 @@ So a crate that wants only a beat grid compiles all of it and builds in
 about 90 MB of weights. The player uses every part; it shows the tempo,
 the key and a beat pulse, and sings along.
 
-The tools that make and measure the built-in pitch weights are a crate
-of their own, kept out of the library: `jodel-rhythm-tools` in
-[tools/](tools), beside the Python converters.
+The tools that make the built-in weights from the authors' checkpoints
+(`convert`), and pack and measure the pitch weights, are a crate of their
+own, kept out of the library: `jodel-rhythm-tools` in [tools/](tools).
 
 Timings below were measured on one machine, a 12th Gen Intel Core
 i9-12900K (24 threads; the analysis takes 12) under Windows 11, in a
@@ -118,7 +118,7 @@ its weights taken from the CPU model as it holds them
 The weights are built in from [models/mini_bs_roformer.bin](models)
 (`model.safetensors` of the model's page, SHA-256
 `61b54904c702c3a4ff52f761bab8ad364554179f493df468439b4fc3a3930d6e`,
-converted by [tools/convert_mini_bs_roformer.py](tools/convert_mini_bs_roformer.py)),
+converted by `convert mini-bs-roformer` of [tools/](tools/src/convert.rs)),
 in single precision: half precision moved the vocal stem by 0.1 %.
 
 The parts builder also makes each stem's waveform for display
@@ -204,10 +204,11 @@ licence ([models/LICENSE-beat-this](models/LICENSE-beat-this)).
 The weights are built in from [models/beat_this_small.bin](models): the
 authors' `small0` checkpoint (SHA-256
 `6074be2c4d490c5f6101fcc374a1ec72ae93456e23bb6019783b849f5dc7d47b`),
-converted by [tools/convert_beat_this.py](tools/convert_beat_this.py). The
-converter reads the checkpoint without PyTorch, and without running anything
-in it. It folds each batch normalisation into a scale and shift, and keeps
-single precision: half precision moved the logits by up to 0.012.
+converted by `convert beat-this` of [tools/](tools/src/convert.rs). The
+converter reads the checkpoint with `jodel-tensors`' reader, without
+PyTorch, and without running anything in it. It folds each batch
+normalisation into a scale and shift, and keeps single precision: half
+precision moved the logits by up to 0.012.
 `tests/network.rs` checks our output against the authors' PyTorch code on
 a generated track (`tests/fixtures/net_logits.txt`). Ours is within
 0.00004 of it.
@@ -341,7 +342,7 @@ and minor keys, with how sure it is. It is our own inference of the KeyNet
 of [MusicalKeyCNN](https://github.com/a1ex90/MusicalKeyCNN) (Alexander
 Sommer, after Korzeniowski and Widmer, ISMIR 2018; MIT, see
 `models/LICENSE-musical-key-cnn`), its weights built in (`models/keynet.bin`,
-1.8 MB, from `tools/convert_keynet.py`):
+1.8 MB, from `convert keynet` of `tools/`):
 
 - **The spectrum.** A constant-Q spectrum as `librosa.cqt` makes it for the
   network: 105 bins, 24 an octave from 65 Hz, a frame every 0.2 s, each
@@ -392,7 +393,7 @@ of [FCPE](https://github.com/CNChTu/FCPE) (CNChTu, MIT, see
   the block layout of GGML's files: blocks of 256 with eight 6-bit scales
   and minimums under a half-precision scale and minimum), fitted by GPTQ on
   the products of the inputs of 120 voice stems, 8.1 MB against 43 MB.
-  `tools/convert_fcpe.py` reads the checkpoint (weight norm folded); the
+  `convert fcpe` (`tools/`) reads the checkpoint (weight norm folded); the
   `pitch_pack` tool (`jodel-rhythm-tools`) packs it into `models/pitch.bin`
   (`BTQ1`, see `nn::weights`), the first convolution and the depthwise ones
   as halves (their rows are not whole blocks), the vectors as they are.

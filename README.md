@@ -121,9 +121,9 @@ every file is written through `durable` is clippy's to check
 `#[expect(clippy::disallowed_methods, reason = "…")]` on it says why.
 
 No test needs an audio device. The shared fixtures are in
-[tests/fixtures](tests/fixtures): small format files (`formats`, made by
-its `make.py` with FFmpeg) and two PCM FLAC files (`pcm`, made by its
-`make.py`).
+[tests/fixtures](tests/fixtures): small format files (`formats`) and two
+PCM FLAC files (`pcm`), made by `jodel-playback`'s `fixtures` example
+with FFmpeg.
 
 ## Crates
 
@@ -133,7 +133,7 @@ its `make.py` with FFmpeg) and two PCM FLAC files (`pcm`, made by its
 | `jodel-output` | [output](output) | shared PCM output through the system's mixer (WASAPI, Core Audio HAL, ALSA default), the mixer, microphone input with echo cancellation and singer isolation |
 | `jodel-playback` | [playback](playback) | the playback engine: files to the device, the rate policy, the resampler, gapless track changes, seeks, jumps, stems, transitions, events timed to what is heard |
 | `jodel-rhythm` | [rhythm](rhythm) | beat, downbeat, tempo, key and pitch analysis, and the stem separator on the CPU, in plain Rust |
-| `jodel-tensors` | [tensors](tensors) | the networks' numeric base: a `.safetensors` checkpoint's tensors as f32 or as stored (for the speech, depth and picture models), a GGUF file's metadata and tensors (for the story's language model), half floats, a small JSON reader, and what the CPU kernels share (threads, the AVX2 builds) |
+| `jodel-tensors` | [tensors](tensors) | the networks' numeric base: a `.safetensors` checkpoint's tensors as f32 or as stored (for the speech, depth and picture models), a PyTorch checkpoint's and an ONNX model's, a GGUF file's metadata and tensors (for the story's language model), half floats, a small JSON reader, and what the CPU kernels share (threads, the AVX2 builds) |
 | `jodel-dsp` | [dsp](dsp) | the signal tools the audio crates share: the FFTs, the windows, the mel scale, xorshift, FNV-1a, WAV files and the 24-bit full scale |
 | `jodel-testkit` | [testkit](testkit) | what the tests share (a dev-dependency only): one real-time test at a time, the PCM fixtures, a temporary folder that goes, an allocator that counts |
 | `jodel-gpu` | [gpu](gpu) | the stem separator, the beat network, the speech recogniser, the story scenes' depth model, the story's language model (Gemma 4 E4B) and its picture model (FLUX.2 klein) on the GPU, through `wgpu` |
@@ -152,7 +152,7 @@ Built-in models and fonts keep their own licences, kept beside them:
   `LICENSE-mini-bs-roformer`, `LICENSE-musical-key-cnn`, `LICENSE-fcpe`;
 - the story scenes' face detector's weights in
   [player/models](player/models) (YuNet, MIT, folded by
-  `player/tools/convert_yunet.py`): `LICENSE-yunet`;
+  `jodeldiplom`'s `convert_yunet` example): `LICENSE-yunet`;
 - the player's fonts in [player/fonts](player/fonts):
   `LICENSE-SarasaGothic.txt`, `LICENSE-NotoEmoji.txt`,
   `LICENSE-AtkinsonHyperlegibleNext.txt`, `LICENSE-Nunito.txt`,

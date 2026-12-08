@@ -5,8 +5,8 @@
 //!
 //! It reads its own spectrogram ([`NetFrontend`]) and gives, per frame at
 //! 50 frames a second, a beat logit and a downbeat logit. The weights are
-//! built into the crate; `tools/convert_beat_this.py` made them from the
-//! authors' `small0` checkpoint.
+//! built into the crate; `convert beat-this` (`rhythm/tools`) made them
+//! from the authors' `small0` checkpoint.
 //!
 //! A track is run in pieces of 30 s (1500 frames) that overlap by 12
 //! frames; the 6 frames at each edge of a piece are dropped, and where

@@ -8,6 +8,8 @@
 #   in random bytes;
 # - every text file is stored with LF line endings (in the index: as it
 #   is committed);
+# - no Python file is tracked: the project is Rust throughout, its tools
+#   (the weights' converters, the fixtures' maker) included;
 # - no smoothstep in a shader (or the Rust writing one) has its numeric
 #   edges reversed (undefined in WGSL);
 # - no tracked .wgsl shader writes one lane of a vector by index (Apple's
@@ -82,6 +84,17 @@ else
     fail "git ls-files --eol failed"
 fi
 
+echo "== No Python"
+# Any tracked .py file (its name alone; what it holds does not matter).
+if files=$(g ls-files); then
+    if py=$(printf '%s\n' "$files" | grep -E '\.py$'); then
+        printf '%s\n' "$py"
+        fail "the Python files above are tracked (write the tool in Rust)"
+    fi
+else
+    fail "git ls-files failed"
+fi
+
 echo "== Shader lane writes"
 # A store into one lane of a vector by index (`a[i][j] = v`, `a[i].x = v`)
 # in any WGSL: on Apple's GPUs it may write the whole vector back, over
@@ -143,7 +156,7 @@ echo "== Big files (a question for review, not a failure)"
 # tests.rs) not counted, nor a file's `#[cfg(test)] mod tests` (its
 # attributes too) and what follows it. Those over 1000, largest first; a
 # notice each on GitHub.
-g ls-files -z -- '*.rs' '*.wgsl' '*.sh' '*.py' |
+g ls-files -z -- '*.rs' '*.wgsl' '*.sh' |
     xargs -0 awk '
         function done_file() { if (f != "" && n > 1000) printf "%6d  %s\n", n, f }
         FNR == 1 {

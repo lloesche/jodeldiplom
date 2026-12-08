@@ -1,6 +1,6 @@
 //! Where a picture's faces are: our own inference of YuNet (Shiqi Yu and
 //! others, OpenCV Zoo's face detector, MIT, see `models/LICENSE-yunet`),
-//! read from its export by `tools/convert_yunet.py` and built in.
+//! read from its export by `examples/convert_yunet.rs` and built in.
 //!
 //! The picture, at 640 × 640 in blue, green, red order (values 0 to 255, as
 //! OpenCV gives it), goes through YuNet's backbone (pairs of a 1 × 1 and a
@@ -18,7 +18,7 @@ use jodel_rhythm::nn::weights::Weights;
 
 use super::layers::{Conv, Map};
 
-/// The weights, built in (`tools/convert_yunet.py`).
+/// The weights, built in (`examples/convert_yunet.rs`).
 pub(crate) static WEIGHTS: &[u8] = include_bytes!("../../../models/yunet.bin");
 
 /// The side the picture is looked at.

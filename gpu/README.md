@@ -968,7 +968,7 @@ group of 64 rows at a time on each of half its threads: the player's
 felt-and-clay style (80 matrices, rank 16) merges in about 1.5 s on an
 i9-12900K (the checkpoint in the file cache: the drawer loads in 3.9 s
 with it, 2.6 s without), its bytes and scales the same, bit for bit, as
-the Python reference merge's (`torch`'s rounding to `float8_e4m3fn`), and
+the reference merge's (PyTorch's rounding to `float8_e4m3fn`), and
 its pictures the same, pixel for pixel, as those drawn from that merged
 checkpoint. A style that names a matrix the transformer does not ask
 for, or one of another shape, or a pair holding NaN or infinity, is an

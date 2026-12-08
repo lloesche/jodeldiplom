@@ -12,7 +12,7 @@
 //! and [`OF_GAP`] of the run), gets those lines again there: at the first
 //! boundary between lines after the last word matched.
 //!
-//! On 152 songs with LRCLIB's texts (`research/asrbench/repeats.py`) it put
+//! On 152 songs with LRCLIB's texts (measured out of this repository) it put
 //! lines in for 22: each a chorus, hook or outro sung more often than
 //! written (DMX's hook four times over), the share of the heard words the
 //! text accounts for up by 1 to 30 points.

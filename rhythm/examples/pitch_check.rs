@@ -1,7 +1,7 @@
-//! Checks the pitch network against the original's values (`ref_fcpe.py`
-//! writes them, out of this repository): our spectrogram against the
-//! authors', the network layer by layer on their spectrogram, the pitch
-//! the whole way. With `--weights FILE` it runs those weights (the full
+//! Checks the pitch network against the original's values (a reference
+//! script writes them, out of this repository): our spectrogram against
+//! the authors', the network layer by layer on their spectrogram, the
+//! pitch the whole way. With `--weights FILE` it runs those weights (the full
 //! precision ones, say) instead of the built-in ones.
 //!
 //! ```text

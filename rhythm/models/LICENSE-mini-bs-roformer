@@ -1,6 +1,6 @@
 mini_bs_roformer.bin holds the weights of Mini-BS-RoFormer-18M by HiDolen,
-converted by tools/convert_mini_bs_roformer.py. The model and its weights
-are published at https://huggingface.co/HiDolen/Mini-BS-RoFormer-18M,
+converted by rhythm/tools (convert mini-bs-roformer). The model and its
+weights are published at https://huggingface.co/HiDolen/Mini-BS-RoFormer-18M,
 whose model card gives their licence as MIT. Its code is adapted from
 https://github.com/lucidrains/BS-RoFormer (MIT).
 

@@ -65,6 +65,8 @@ impl Entry {
 pub struct TorchFile {
     bytes: Bytes,
     entries: HashMap<String, Entry>,
+    /// The tensors' names in the order the pickle holds them.
+    order: Vec<String>,
 }
 
 impl TorchFile {
@@ -94,11 +96,18 @@ impl TorchFile {
         let mut budget = pickle.len().max(1 << 16);
         walk(&root, String::new(), 0, &mut budget, &mut found)?;
         let mut entries = HashMap::new();
+        let mut order = Vec::new();
         for (name, t) in found {
             let entry = place(&zip, &prefix, &name, &t)?;
-            entries.insert(name, entry);
+            if entries.insert(name.clone(), entry).is_none() {
+                order.push(name);
+            }
         }
-        Ok(TorchFile { bytes, entries })
+        Ok(TorchFile {
+            bytes,
+            entries,
+            order,
+        })
     }
 
     /// Whether it has a tensor `name`.
@@ -106,9 +115,10 @@ impl TorchFile {
         self.entries.contains_key(name)
     }
 
-    /// Its tensors' names, in no order.
+    /// Its tensors' names, in the order the checkpoint holds them (a
+    /// state dict's, as it was saved).
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.entries.keys().map(String::as_str)
+        self.order.iter().map(String::as_str)
     }
 
     /// Tensor `name`'s shape.
@@ -956,11 +966,11 @@ mod tests {
     #[test]
     fn a_checkpoint_s_tensors_are_read_by_their_names() {
         let t = TorchFile::parse(checkpoint()).unwrap();
-        let mut names: Vec<&str> = t.names().collect();
-        names.sort_unstable();
+        // In the state dict's order.
+        let names: Vec<&str> = t.names().collect();
         assert_eq!(
             names,
-            ["model.enc.bias", "model.enc.weight", "model.enc.weight_t"]
+            ["model.enc.weight", "model.enc.weight_t", "model.enc.bias"]
         );
         assert_eq!(
             t.get("model.enc.weight", &[2, 3]).unwrap(),

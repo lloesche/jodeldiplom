@@ -1,10 +1,13 @@
 # Format fixtures
 
 Small files for `playback/tests/formats.rs` and `player/tests/browser.rs`,
-made by `make.py` in this folder (`python make.py`, with FFmpeg 9.0 on
-`PATH`, built with libmp3lame and libvorbis). The script writes two source
-signals, encodes them and deletes its intermediate files; the tests
-recompute both signals from the same formulas.
+made by `jodel-playback`'s `fixtures` example
+(`cargo run --release -p jodel-playback --example fixtures -- formats`,
+with FFmpeg 9.0 on `PATH`, built with libmp3lame and libvorbis). It writes
+two source signals (`playback/tests/signals`), has FFmpeg encode them in a
+temporary folder that goes, and writes the files here; the tests
+recompute both signals from the same functions. FFmpeg 9.0 gives these
+files back byte for byte.
 
 - **Lossless signal**: 3,000 stereo frames at 44.1 kHz, 24 bits, a
   triangle wave plus a small hashed noise (integers only).

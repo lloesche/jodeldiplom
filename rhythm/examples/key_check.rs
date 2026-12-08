@@ -1,6 +1,7 @@
-//! Checks the key finder against the original's values (`ref_key.py`
-//! writes them, out of this repository): our spectrum against librosa's,
-//! the network layer by layer on librosa's spectrum, and the whole way.
+//! Checks the key finder against the original's values (a reference
+//! script writes them, out of this repository): our spectrum against
+//! librosa's, the network layer by layer on librosa's spectrum, and the
+//! whole way.
 //!
 //! ```text
 //! cargo run --release -p jodel-rhythm --example key_check -- REF_DIR...

@@ -1,4 +1,4 @@
-//! The weights file: named tensors (see `tools/convert_beat_this.py`).
+//! The weights file: named tensors (written by [`encode`]).
 //!
 //! Two layouts:
 //!
@@ -225,6 +225,62 @@ impl Weights {
     }
 }
 
+/// A tensor to write: its name, shape and values. The values are kept in
+/// double precision so that what a converter works out from a checkpoint
+/// (a folded normalisation) is rounded once, as it is written.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Named {
+    /// Its name.
+    pub name: String,
+    /// Its dimensions, the last the fastest.
+    pub shape: Vec<usize>,
+    /// Its values in row-major order.
+    pub values: Vec<f64>,
+}
+
+/// The `BTW1` file of `tensors`, in their order, each value rounded to the
+/// nearest (ties to even) half (`width` 2) or single (`width` 4). The
+/// converters in `rhythm/tools` and `player/examples` write the built-in
+/// weights with it.
+pub fn encode(tensors: &[Named], width: u32) -> Result<Vec<u8>, String> {
+    if width != 2 && width != 4 {
+        return Err(format!("elements of {width} bytes"));
+    }
+    let mut out = b"BTW1".to_vec();
+    out.extend(width.to_le_bytes());
+    let count = u32::try_from(tensors.len()).map_err(|_| "too many tensors")?;
+    out.extend(count.to_le_bytes());
+    for t in tensors {
+        let len = t.shape.iter().product::<usize>();
+        if len != t.values.len() {
+            return Err(format!(
+                "{}: {} values for {:?}",
+                t.name,
+                t.values.len(),
+                t.shape
+            ));
+        }
+        let name_len = u16::try_from(t.name.len()).map_err(|_| format!("{}: too long", t.name))?;
+        out.extend(name_len.to_le_bytes());
+        out.extend(t.name.as_bytes());
+        let rank = u8::try_from(t.shape.len()).map_err(|_| format!("{}: rank", t.name))?;
+        out.push(rank);
+        for &d in &t.shape {
+            let d = u32::try_from(d).map_err(|_| format!("{}: a dimension of {d}", t.name))?;
+            out.extend(d.to_le_bytes());
+        }
+        out.reserve(len * width as usize);
+        for &v in &t.values {
+            if width == 2 {
+                out.extend(jodel_tensors::half::f64_to_f16(v).to_le_bytes());
+            } else {
+                out.extend((v as f32).to_le_bytes());
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,6 +340,44 @@ mod tests {
         assert_eq!(w.take("b", &[2]).unwrap(), vec![1.0, -2.0]);
         assert!(w.take("c", &[32]).is_err());
         assert!(w.left().is_empty());
+    }
+
+    #[test]
+    fn written_files_read_back() {
+        let tensors = [
+            Named {
+                name: "a.weight".into(),
+                shape: vec![2, 2],
+                values: vec![1.0, -2.5, 0.125, 1.0 / 3.0],
+            },
+            Named {
+                name: "b".into(),
+                shape: vec![1],
+                values: vec![65504.0],
+            },
+        ];
+        let singles = Weights::parse(&encode(&tensors, 4).unwrap()).unwrap();
+        assert_eq!(
+            singles.shapes(),
+            vec![("a.weight", &[2, 2][..]), ("b", &[1])]
+        );
+        assert_eq!(
+            singles.get("a.weight").unwrap(),
+            [1.0, -2.5, 0.125, 1.0f32 / 3.0]
+        );
+        let halves = encode(&tensors, 2).unwrap();
+        // Header, two names (2 + 8, 2 + 1), ranks and dimensions (1 + 8,
+        // 1 + 4), five halves.
+        assert_eq!(halves.len(), 12 + 10 + 3 + 9 + 5 + 10);
+        let halves = Weights::parse(&halves).unwrap();
+        assert_eq!(halves.get("a.weight").unwrap()[3], 0.333_251_95);
+        assert_eq!(halves.get("b").unwrap(), [65504.0]);
+        let short = Named {
+            values: vec![1.0],
+            ..tensors[0].clone()
+        };
+        assert!(encode(&[short], 4).is_err());
+        assert!(encode(&tensors, 8).is_err());
     }
 
     #[test]

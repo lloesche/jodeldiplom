@@ -1,9 +1,13 @@
 # PCM fixtures
 
 Two short lossless files for the engine's and the player's tests, made by
-`make.py` in this folder (`python make.py`, with FFmpeg on `PATH`): 8,193
-stereo frames each (an odd length, so the last block is short), of integer sawtooth ramps at half scale, the right channel a third of a
-period ahead. No tags, no cover.
+`jodel-playback`'s `fixtures` example
+(`cargo run --release -p jodel-playback --example fixtures -- pcm`, with
+FFmpeg on `PATH`, its FLAC encoder): 8,193 stereo frames each (an odd
+length, so the last block is short), of integer sawtooth ramps at half
+scale, the right channel a third of a period ahead
+(`playback/tests/signals`; `playback/tests/formats.rs` checks the files
+against them). No tags, no cover.
 
 | File | Rate | Bits |
 |---|---|---|

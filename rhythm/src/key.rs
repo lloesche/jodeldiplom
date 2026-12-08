@@ -23,7 +23,7 @@ use jodel_tensors::kernels::{par_chunks, threads};
 
 use crate::nn::weights::Weights;
 
-/// The weights, built in (`tools/convert_keynet.py`).
+/// The weights, built in (`convert keynet` of `rhythm/tools`).
 static WEIGHTS: &[u8] = include_bytes!("../models/keynet.bin");
 
 /// The rate the spectrum is made at.

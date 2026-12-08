@@ -1,7 +1,8 @@
 //! The formats beside FLAC and WAV: AIFF, CAF, ALAC and AAC in MP4, MP3,
 //! MP2, Vorbis in Ogg, and the requantization of floating-point and 32-bit PCM.
-//! The fixtures in `tests/fixtures/formats` are made by its `make.py` from
-//! the two signals recomputed here ([`lossless`], [`lossy`]).
+//! The fixtures in `tests/fixtures/formats` are made by
+//! `examples/fixtures.rs` from the two signals recomputed here
+//! ([`lossless`], [`lossy`], one formula for both in `tests/signals`).
 
 #![allow(
     clippy::disallowed_methods,
@@ -9,6 +10,7 @@
 )]
 
 mod common;
+mod signals;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -21,10 +23,8 @@ use jodel_playback::{
     MemoryTarget, PlayState, Player, PlayerOptions, Resampler, Settings, Source, LOSSY_HEADROOM,
 };
 use jodel_testkit::TempDir;
+use signals::{lossless, lossy, ramp, LOSSLESS_FRAMES, LOSSY_FRAMES, PCM_FRAMES, RATE};
 
-const RATE: u32 = 44_100;
-const LOSSLESS_FRAMES: usize = 3_000;
-const LOSSY_FRAMES: usize = 20_000;
 /// The average bit rate `aac.m4a`'s descriptor states (96 kbit/s asked).
 const AAC_BITRATE: u32 = 96_808;
 
@@ -34,31 +34,10 @@ fn format_fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// The lossless signal (as in `make.py`): 24-bit integers.
-fn lossless(i: usize, c: usize) -> i32 {
-    let t = (i + 100 * c) % 400;
-    let tri = if t < 200 { t } else { 400 - t } as i64 - 100;
-    let hash = ((i * 7919 + c * 104_729) as u64).wrapping_mul(2_654_435_761) & 0xffff_ffff;
-    let value = tri * 40_000 + (hash >> 24) as i64 - 128;
-    (if c == 0 { value } else { -value.div_euclid(2) }) as i32
-}
-
 fn lossless_samples() -> Vec<i32> {
     (0..LOSSLESS_FRAMES)
         .flat_map(|i| [lossless(i, 0), lossless(i, 1)])
         .collect()
-}
-
-/// The lossy signal (as in `make.py`), in [-0.5, 0.5].
-fn lossy(i: usize, c: usize) -> f64 {
-    let t = i as f64 / f64::from(RATE);
-    let length = LOSSY_FRAMES as f64 / f64::from(RATE);
-    let phase = 2.0 * std::f64::consts::PI * (100.0 * t + 1_900.0 * t * t / (2.0 * length));
-    if c == 1 {
-        0.25 * (phase + std::f64::consts::FRAC_PI_2).sin()
-    } else {
-        0.5 * phase.sin()
-    }
 }
 
 fn read_all(path: &Path) -> (Source, Vec<i32>) {
@@ -200,6 +179,20 @@ fn lossless_formats_decode_exactly() {
     let (source, got) = read_all(&aiff16);
     assert_eq!((source.info().bits, source.info().rate), (16, 48_000));
     assert!(got == sixteen.iter().map(|s| s << 8).collect::<Vec<_>>());
+}
+
+/// The PCM fixtures (`tests/fixtures/pcm`) hold the ramps that
+/// `examples/fixtures.rs` writes, sample for sample (16 bits shifted up).
+#[test]
+fn the_pcm_fixtures_hold_their_ramps() {
+    for (name, rate, bits) in [(F44, 44_100, 16), (F48, 48_000, 24)] {
+        let (source, got) = read_all(&jodel_testkit::fixture(name));
+        assert_eq!((source.info().rate, source.info().bits), (rate, bits));
+        let want: Vec<i32> = (0..PCM_FRAMES)
+            .flat_map(|i| [0, 1].map(|c| ramp(i, c, bits) << (24 - bits)))
+            .collect();
+        assert!(got == want, "{name}");
+    }
 }
 
 #[test]

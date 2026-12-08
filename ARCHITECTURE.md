@@ -58,13 +58,13 @@ are no cycles.
 | Crate | Folder | Holds | Depends on |
 |---|---|---|---|
 | `durable` | `durable/` | every file write: whole or not at all, made durable; journals and atomic folders | nothing |
-| `jodel-tensors` | `tensors/` | the networks' numeric base: a `.safetensors` checkpoint's tensors as `f32`, half floats, the JSON reader, what the CPU kernels share (`par_chunks`, `threads`, `fast!`) | nothing |
+| `jodel-tensors` | `tensors/` | the networks' numeric base: a `.safetensors` checkpoint's tensors as `f32`, a PyTorch checkpoint's and an ONNX model's (read without running anything in them), half floats, the JSON reader, what the CPU kernels share (`par_chunks`, `threads`, `fast!`) | nothing |
 | `jodel-dsp` | `dsp/` | the signal tools: the FFTs (complex and real, `f32` or `f64`), the Hann window and the windowed sinc's parts, the Slaney mel scale, xorshift, FNV-1a, WAV files as bytes, the 24-bit `FULL_SCALE` and `PEAK` | nothing |
 | `jodel-testkit` | `testkit/` | what the tests share: `real_time`/`heavy`, `fixture`, `TempDir`, the counting allocator (a dev-dependency only) | nothing |
 | `jodel-synth` | `synth/` | the real-time synthesizer: ten engines, a voice host, chorus, delay, hall and dynamics; nothing allocates after construction | `jodel-dsp` |
 | `jodel-rhythm` | `rhythm/` | the music analysis on the CPU: the beat grid voted on by several trackers, the meter and bars, the key, a voice's pitch (YIN live, a network for whole songs), the stem separator, waveforms, loudness | `jodel-tensors`, `jodel-dsp` |
 | `jodel-looks` | `looks/` | Karaoke mode's looks (a theme's, the Shader tab's): shader passes as data (each its WGSL and its maths on the processor), the presets, their catalogue, the music's curves that move them, the guards (ranges, flashes, the lyric band, the budget) | `jodel-rhythm` |
-| `jodel-rhythm-tools` | `rhythm/tools/` | the tools that pack and measure the pitch network's built-in weights | `jodel-rhythm`, `jodel-tensors`, `jodel-dsp`, `durable` |
+| `jodel-rhythm-tools` | `rhythm/tools/` | the tools that make the built-in weights from the authors' checkpoints (`convert`), and pack and measure the pitch network's | `jodel-rhythm`, `jodel-tensors`, `jodel-dsp`, `durable` |
 | `jodel-lyrics` | `lyrics/` | lyrics as data, LRC in and out, the speech model and the recogniser on the CPU, forced alignment, whether a text fits a recording | `durable`, `jodel-tensors`, `jodel-dsp` |
 | `jodel-gpu` | `gpu/` | every network on the GPU through `wgpu`: stems, beats, speech, the recogniser, the story scenes' depth, the story's language and picture models; the GPU shared with the window in short submissions | `jodel-rhythm`, `jodel-lyrics`, `jodel-tensors` |
 | `jodel-output` | `output/` | the device, shared through the system's mixer (WASAPI, Core Audio HAL, ALSA); the mixer (the desk); microphone capture, the echo canceller and the singer's isolation | `durable`, `jodel-synth`, `jodel-tensors`, `jodel-dsp` |

@@ -53,7 +53,8 @@ pub const DELAY: usize = HOP;
 const N_FFT: usize = 320;
 const HOP: usize = 160;
 
-/// The weights, as `export.py` writes them (see [`Weights::parse`]).
+/// The weights, as the trainer's export (out of this repository) writes
+/// them (see [`Weights::parse`]).
 static MODEL: &[u8] = include_bytes!("../models/voice-v6.bin");
 
 struct Layer {
@@ -480,7 +481,7 @@ impl Downsampler {
 mod tests {
     use super::*;
 
-    /// The signal `export.py` made its reference from.
+    /// The signal the trainer's export made its reference from.
     fn test_signal() -> Vec<f32> {
         let mut state: u32 = 0x1234_5678;
         (0..64_000)
