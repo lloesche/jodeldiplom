@@ -1,7 +1,7 @@
 // The vision network's tail of the shared matrix multiplies (`../gemm/`:
 // `gemm.wgsl` on f32 multiply-adds, `gemm_coop.wgsl` on cooperative
 // matrices), what both read and write here: C (m × n, from c_off, ldc
-// apart) (+)= A (m × k) times W (k × n), then the tail (`vx_put`); in a
+// apart) (+)= A (m × k) times W (k × n), then the tail (`mm_put`); in a
 // batch of such (the dispatch's z, `mm_z`: an attention's heads), each
 // one's A, W and C `vx_a_batch`, `vx_w_batch` and `vx_c_batch` on.
 //
@@ -188,33 +188,109 @@ fn mm_w_open(w: W8) -> W8 {
     return W8(vec4<f32>(unpack2x16float(b.x), unpack2x16float(b.y)), vec4<f32>(unpack2x16float(b.z), unpack2x16float(b.w)));
 }
 
-// The tail of one value: scaled, the bias, added to what is there, the
-// activation; written where its pixel lands.
-fn vx_put(row: u32, col: u32, value: f32) {
-    if (row >= mm_m() || col >= mm_n()) {
-        return;
-    }
-    var v = value * bitcast<f32>(vx_scale());
+// What the tail takes from a column: its channel `c` and its place `d` in
+// a transposed convolution's stride × stride pixels (`up` > 1), its bias.
+struct VxCol {
+    col: u32,
+    c: u32,
+    d: u32,
+    up: u32,
+    bias: f32,
+}
+
+fn vx_col(col: u32) -> VxCol {
     let up = cv_shape() >> 24u;
     var c = col;
-    var at = mm_c() + mm_z * vx_c_batch() + row * mm_ldc() + col;
+    var d = 0u;
     if (up > 1u) {
         let n = mm_n() / (up * up);
-        let d = col / n;
+        d = col / n;
         c = col % n;
+    }
+    var bias = 0.0;
+    if ((mm_flags() & MM_BIAS) != 0u) {
+        bias = aux[mm_bias() + c];
+    }
+    return VxCol(col, c, d, up, bias);
+}
+
+// The tail of one value: scaled, the bias, added to what is there, the
+// activation; written where its pixel lands.
+fn mm_put(row: u32, col: u32, value: f32) {
+    if (row < mm_m() && col < mm_n()) {
+        let k = vx_col(col);
+        let at = vx_at(row, k);
+        vx_end(at, k, value, vx_old(at));
+    }
+}
+
+// The tail of eight values of one column, rows `row`.. (`a.x` first): the
+// column's part taken once, and what is there read for all eight before
+// any is written (a read after a write waits for it). On the 5080 their
+// writes came 5 to 15 % sooner than one value at a time.
+fn mm_put_col8(row: u32, col: u32, a: vec4<f32>, b: vec4<f32>) {
+    if (col >= mm_n()) {
+        return;
+    }
+    let k = vx_col(col);
+    // The rows past the matrix's end: their places are never read or
+    // written.
+    let left = min(mm_m() - min(row, mm_m()), 8u);
+    let at0 = vx_at(row, k);
+    let at1 = vx_at(row + 1u, k);
+    let at2 = vx_at(row + 2u, k);
+    let at3 = vx_at(row + 3u, k);
+    let at4 = vx_at(row + 4u, k);
+    let at5 = vx_at(row + 5u, k);
+    let at6 = vx_at(row + 6u, k);
+    let at7 = vx_at(row + 7u, k);
+    var o0 = 0.0; var o1 = 0.0; var o2 = 0.0; var o3 = 0.0;
+    var o4 = 0.0; var o5 = 0.0; var o6 = 0.0; var o7 = 0.0;
+    if (left == 8u) {
+        o0 = vx_old(at0); o1 = vx_old(at1); o2 = vx_old(at2); o3 = vx_old(at3);
+        o4 = vx_old(at4); o5 = vx_old(at5); o6 = vx_old(at6); o7 = vx_old(at7);
+        vx_end(at0, k, a.x, o0); vx_end(at1, k, a.y, o1);
+        vx_end(at2, k, a.z, o2); vx_end(at3, k, a.w, o3);
+        vx_end(at4, k, b.x, o4); vx_end(at5, k, b.y, o5);
+        vx_end(at6, k, b.z, o6); vx_end(at7, k, b.w, o7);
+        return;
+    }
+    if (left > 0u) { vx_end(at0, k, a.x, vx_old(at0)); }
+    if (left > 1u) { vx_end(at1, k, a.y, vx_old(at1)); }
+    if (left > 2u) { vx_end(at2, k, a.z, vx_old(at2)); }
+    if (left > 3u) { vx_end(at3, k, a.w, vx_old(at3)); }
+    if (left > 4u) { vx_end(at4, k, b.x, vx_old(at4)); }
+    if (left > 5u) { vx_end(at5, k, b.y, vx_old(at5)); }
+    if (left > 6u) { vx_end(at6, k, b.z, vx_old(at6)); }
+}
+
+// Where a row's value of a column is written.
+fn vx_at(row: u32, k: VxCol) -> u32 {
+    if (k.up > 1u) {
+        let up = k.up;
         let per = cv_ow() * cv_oh();
         let rem = row % per;
-        let y = (rem / cv_ow()) * up + d / up;
-        let x = (rem % cv_ow()) * up + d % up;
-        at = mm_c() + (((row / per) * cv_oh() * up + y) * cv_ow() * up + x) * mm_ldc() + c;
+        let y = (rem / cv_ow()) * up + k.d / up;
+        let x = (rem % cv_ow()) * up + k.d % up;
+        return mm_c() + (((row / per) * cv_oh() * up + y) * cv_ow() * up + x) * mm_ldc() + k.c;
+    }
+    return mm_c() + mm_z * vx_c_batch() + row * mm_ldc() + k.col;
+}
+
+// What is there to be added to (`MM_ADD`), else 0.
+fn vx_old(at: u32) -> f32 {
+    if ((mm_flags() & MM_ADD) != 0u) {
+        return dst[at];
+    }
+    return 0.0;
+}
+
+fn vx_end(at: u32, k: VxCol, value: f32, old: f32) {
+    var v = value * bitcast<f32>(vx_scale()) + k.bias;
+    if ((mm_flags() & MM_ADD) != 0u) {
+        v += old;
     }
     let flags = vx_flags();
-    if ((mm_flags() & MM_BIAS) != 0u) {
-        v += aux[mm_bias() + c];
-    }
-    if ((mm_flags() & MM_ADD) != 0u) {
-        v += dst[at];
-    }
     if ((flags & VX_GELU) != 0u) {
         v = gelu(v);
     }
@@ -229,13 +305,12 @@ fn vx_put(row: u32, col: u32, value: f32) {
     }
     dst[at] = v;
 }
-
 // Four neighbouring columns of one row through the tail.
 fn mm_put4(row: u32, col: u32, v: vec4<f32>) {
-    vx_put(row, col, v.x);
-    vx_put(row, col + 1u, v.y);
-    vx_put(row, col + 2u, v.z);
-    vx_put(row, col + 3u, v.w);
+    mm_put(row, col, v.x);
+    mm_put(row, col + 1u, v.y);
+    mm_put(row, col + 2u, v.z);
+    mm_put(row, col + 3u, v.w);
 }
 
 // SwiGLU's pairs (`MM_SWIGLU`; no vision network asks for them): silu(g)

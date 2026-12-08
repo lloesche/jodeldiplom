@@ -48,13 +48,20 @@ fn cm_read(c: CmC, sg: u32, lane: u32) -> Cm8 {
     return out;
 }
 
-// One tile of sums through the tail at (row, col).
+// One tile of sums through the tail at (row, col): each lane the column
+// lane % 16 of rows 8·(lane / 16).., so that each write is of 16
+// neighbouring columns of two rows (by rows, each lane's eight columns of
+// its own row, a write had touched 32 rows).
 fn cm_tail(c: CmC, sg: u32, lane: u32, row: u32, col: u32) {
-    let v = cm_read(c, sg, lane);
-    let r = row + lane % 16u;
-    let c0 = col + 8u * (lane / 16u);
-    mm_put4(r, c0, v.lo);
-    mm_put4(r, c0 + 4u, v.hi);
+    cm_st_ct(c, sg * 256u, 16u);
+    workgroupBarrier();
+    let base = sg * 256u + 128u * (lane / 16u) + lane % 16u;
+    let v = Cm8(
+        vec4<f32>(cm_f[base], cm_f[base + 16u], cm_f[base + 32u], cm_f[base + 48u]),
+        vec4<f32>(cm_f[base + 64u], cm_f[base + 80u], cm_f[base + 96u], cm_f[base + 112u]),
+    );
+    workgroupBarrier();
+    mm_put_col8(row + 8u * (lane / 16u), col + lane % 16u, v.lo, v.hi);
 }
 
 // A gate's tile and its up's: silu(gate) · up of each value, at column

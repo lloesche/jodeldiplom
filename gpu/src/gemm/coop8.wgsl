@@ -67,6 +67,15 @@ fn cm_st_c(c: CmC, at: u32, stride: u32) {
     coopStore(c.m11, &cm_f[at + d + 8u], stride);
 }
 
+// C by rows to `cm_f`.
+fn cm_st_ct(c: CmC, at: u32, stride: u32) {
+    let d = 8u * stride;
+    coopStoreT(c.m00, &cm_f[at], stride);
+    coopStoreT(c.m01, &cm_f[at + 8u], stride);
+    coopStoreT(c.m10, &cm_f[at + d], stride);
+    coopStoreT(c.m11, &cm_f[at + d + 8u], stride);
+}
+
 // C by columns from `cm_f`.
 fn cm_ld_c(at: u32, stride: u32) -> CmC {
     let d = 8u * stride;

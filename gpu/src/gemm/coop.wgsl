@@ -7,7 +7,7 @@
 // 16 × 16 × 16 a tile; `coop8.wgsl`: four of 8 × 8 × 8, where the GPU has
 // only those, as Metal does). Both layers name the same types (`CmA`,
 // `CmB`, `CmC`) and the multiply's functions (`cm_ld_at`, `cm_ld_b`,
-// `cm_mma`, `cm_st_c`, `cm_ld_c`; on 16 × 16 `cm_mma` is the matrices' own
+// `cm_mma`, `cm_st_c`, `cm_st_ct`, `cm_ld_c`; on 16 × 16 `cm_mma` is the matrices' own
 // product, written in its place), so the multiply is the same on both; the
 // attention on 16 × 16 is written on these tiles too, Apple's 8 × 8 has
 // one of its own (`image/attention8.wgsl`, `Tiles::attention`).

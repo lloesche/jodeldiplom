@@ -49,6 +49,51 @@ fn mm_put(row: u32, col: u32, v0: f32) {
     }
 }
 
+// Eight rows of one column, `row`.. (`a.x` first), through the tail: the
+// column's bias and gate read once, and what is there read for all eight
+// before any is written (a read after a write waits for it).
+fn mm_put_col8(row: u32, col: u32, a: vec4<f32>, b: vec4<f32>) {
+    if (col >= mm_n()) {
+        return;
+    }
+    if (row + 8u > mm_m()) {
+        mm_put(row, col, a.x);
+        mm_put(row + 1u, col, a.y);
+        mm_put(row + 2u, col, a.z);
+        mm_put(row + 3u, col, a.w);
+        mm_put(row + 4u, col, b.x);
+        mm_put(row + 5u, col, b.y);
+        mm_put(row + 6u, col, b.z);
+        return;
+    }
+    var bias = 0.0;
+    if ((mm_flags() & MM_BIAS) != 0u) {
+        bias = small[mm_bias() + col];
+    }
+    let gated = (mx_flags() & MX_GATED) != 0u;
+    var g = 1.0;
+    if (gated) {
+        g = src2[mm_gates() + col];
+    }
+    let at = mm_c() + row * mm_ldc() + col;
+    let d = mm_ldc();
+    var o0 = 0.0; var o1 = 0.0; var o2 = 0.0; var o3 = 0.0;
+    var o4 = 0.0; var o5 = 0.0; var o6 = 0.0; var o7 = 0.0;
+    if (gated || (mm_flags() & MM_ADD) != 0u) {
+        o0 = dst_at(at); o1 = dst_at(at + d); o2 = dst_at(at + 2u * d); o3 = dst_at(at + 3u * d);
+        o4 = dst_at(at + 4u * d); o5 = dst_at(at + 5u * d); o6 = dst_at(at + 6u * d); o7 = dst_at(at + 7u * d);
+    }
+    // Without a gate `g` is 1: o + v, as `mm_put` adds or writes (o is 0).
+    dst_put(at, o0 + g * (a.x + bias));
+    dst_put(at + d, o1 + g * (a.y + bias));
+    dst_put(at + 2u * d, o2 + g * (a.z + bias));
+    dst_put(at + 3u * d, o3 + g * (a.w + bias));
+    dst_put(at + 4u * d, o4 + g * (b.x + bias));
+    dst_put(at + 5u * d, o5 + g * (b.y + bias));
+    dst_put(at + 6u * d, o6 + g * (b.z + bias));
+    dst_put(at + 7u * d, o7 + g * (b.w + bias));
+}
+
 // Four neighbouring columns of one row through the tail.
 fn mm_put4(row: u32, col: u32, v: vec4<f32>) {
     mm_put(row, col, v.x);

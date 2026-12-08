@@ -30,6 +30,11 @@ fn cm_st_c(c: CmC, at: u32, stride: u32) {
     coopStore(c, &cm_f[at], stride);
 }
 
+// C by rows to `cm_f`.
+fn cm_st_ct(c: CmC, at: u32, stride: u32) {
+    coopStoreT(c, &cm_f[at], stride);
+}
+
 // C by columns from `cm_f`.
 fn cm_ld_c(at: u32, stride: u32) -> CmC {
     return coopLoad<CmC>(&cm_f[at], stride);
