@@ -415,6 +415,7 @@ mod tests {
             }
         }
     }
+
     /// A sliding layer's ring takes each position to its own place for as
     /// long as its window and a chunk's rows read it; a global layer's
     /// every position; the rotary tables hold each position's turned
