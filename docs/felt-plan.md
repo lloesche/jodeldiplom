@@ -244,9 +244,10 @@ wgpu.
   whose background dough is nearest one in OKLab (a larger share
   counting as nearer); no colour to go by, one fixed by the song's id
   (FNV-1a).
-- **Cost** (RTX 5080, Vulkan; the Mac's to be measured): a word's whole
-  push at once about 0.35 ms of GPU time; while three words are sung,
-  0.002 ms a frame. Memory: a slot is 384 KiB of strip, 72 KiB of bits
+- **Cost** (RTX 5080, Vulkan): a word's whole push at once about 0.35 ms
+  of GPU time; while three words are sung, 0.002 ms a frame. On the M4
+  Max (Metal, 2026-12-08): 0.81 ms a push, 0.020 ms a frame; the test's
+  bound for a push is 1 ms. Memory: a slot is 384 KiB of strip, 72 KiB of bits
   and 96 KiB of grid (552 KiB); 32 slots 17.25 MiB.
 - **To see it**: `cargo run -p jodeldiplom --example dough_words -- OUT`
   (every theme; `--sing` for a word sung frame by frame, `--scale 2`).
