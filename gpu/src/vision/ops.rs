@@ -1,8 +1,9 @@
 //! A network's plan: its buffers and its dispatches, each written by a
-//! helper that knows its kernel's numbers (`conv.wgsl`, `ops.wgsl`,
-//! `attention.wgsl`).
+//! helper that knows its kernel's numbers (`tail.wgsl`, `ops.wgsl`,
+//! `attention.wgsl`, `stats.wgsl`).
 
 use super::Kernel;
+use crate::attention::{self, Attention, Flash, Layout};
 use crate::engine::{self, params, spread};
 
 /// One dispatch: its kernel, its buffers (the plan's: src, src2, dst), its
@@ -85,7 +86,8 @@ pub(crate) struct ConvW {
     pub(crate) up: usize,
 }
 
-/// What a convolution does on the way in and out.
+/// What a convolution (or any matrix multiply) does on the way in and out
+/// (`tail.wgsl`'s `VX_*`; [`ADD`] is the engine's too, `MM_ADD`).
 pub(crate) const ADD: u32 = 2;
 pub(crate) const RELU_IN: u32 = 4;
 pub(crate) const GELU: u32 = 8;
@@ -95,6 +97,81 @@ pub(crate) const REFLECT: u32 = 32;
 pub(crate) const ELU: u32 = 64;
 /// The logistic function on the output.
 pub(crate) const SIGMOID: u32 = 128;
+/// A matrix multiply's own: A a convolution's patches, read where they
+/// lie; W as n rows of k (else k rows of n); W the second input (else the
+/// weights).
+pub(crate) const CONV: u32 = 1;
+pub(crate) const W_ROWS: u32 = 256;
+pub(crate) const W_INPUT: u32 = 512;
+
+/// Where a matrix multiply's numbers after the engine's ten are, by the
+/// names `tail.wgsl` reads them by: W's row stride, the flags above, the
+/// batch's strides of A, W and C, the scale (f32 bits); a convolution's
+/// input channels, columns and rows, its output's columns and rows, its
+/// size | stride << 8 | pad << 16 | up << 24; the dispatch's first row of
+/// tiles (always 0: the vision network's multiplies are not cut).
+pub(crate) const MM_NUMBERS: [(&str, usize); 13] = [
+    ("mm_ldw", 10),
+    ("vx_flags", 11),
+    ("vx_a_batch", 12),
+    ("vx_w_batch", 13),
+    ("vx_c_batch", 14),
+    ("vx_scale", 15),
+    ("cv_c", 16),
+    ("cv_w", 17),
+    ("cv_h", 18),
+    ("cv_ow", 19),
+    ("cv_oh", 20),
+    ("cv_shape", 21),
+    ("mm_y0", 22),
+];
+
+/// A matrix in a buffer: the buffer, its first value, its rows' stride,
+/// and the stride from one of a batch to the next.
+#[derive(Clone, Copy, Debug)]
+struct Operand {
+    buf: usize,
+    off: usize,
+    ld: usize,
+    batch: usize,
+}
+
+impl Operand {
+    fn new(buf: usize, off: usize, ld: usize) -> Operand {
+        Operand {
+            buf,
+            off,
+            ld,
+            batch: 0,
+        }
+    }
+
+    /// One of a batch every `batch` values.
+    fn every(self, batch: usize) -> Operand {
+        Operand { batch, ..self }
+    }
+}
+
+/// One matrix multiply on the shared kernels (`tail.wgsl`): C (`m × n`)
+/// (+)= A (`m × k`) times W (`k × n`, or `n × k` with [`W_ROWS`]) times
+/// `scale`, the bias added, through `flags`; `batch` of them, each one's
+/// operands their strides on. W in buffer [`SPARE`] is the weights; any
+/// other buffer is the second input. A convolution's shape (`conv`: input
+/// channels, columns, rows, output columns, rows, size | stride << 8 | pad
+/// << 16 | up << 24) places its patches ([`CONV`]) and its spread pixels.
+struct MatMul {
+    m: usize,
+    n: usize,
+    k: usize,
+    a: Operand,
+    w: Operand,
+    c: Operand,
+    bias: Option<usize>,
+    flags: u32,
+    scale: f32,
+    batch: usize,
+    conv: [usize; 6],
+}
 
 /// What a statistic over an image gathers (`stats.wgsl`'s `GATHER_*`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,7 +238,7 @@ pub(crate) enum Grid {
     Prefixed { prefix: usize, rows: usize },
 }
 
-/// An attention's operands (see `attention.wgsl`).
+/// An attention's operands ([`Plan::attend`]).
 pub(crate) struct Attend {
     pub(crate) q: Img,
     pub(crate) k: Img,
@@ -252,37 +329,74 @@ impl Plan {
         assert_eq!(out.c, w.cout, "the output's channels");
         assert_eq!(out.views, x.views);
         let n = w.cout * w.up * w.up;
-        let rows = x.views * out_h * out_w;
-        let mut f = flags;
-        if w.bias.is_some() {
-            f |= 1;
-        }
-        let p = params(&[
-            rows,
+        // A 1 × 1 convolution's patches are its input's pixels, rows `ld`
+        // apart.
+        let patches = w.k > 1 || w.stride > 1 || w.pad > 0;
+        self.matmul(&MatMul {
+            m: x.views * out_h * out_w,
             n,
-            w.k * w.k * w.cin,
-            x.off,
-            w.at,
-            w.bias.unwrap_or(0),
-            out.off,
-            out.ld,
-            f as usize,
-            w.cin,
-            x.ld,
-            in_w,
-            in_h,
-            out_w,
-            out_h,
-            w.k | (w.stride << 8) | (w.pad << 16) | (w.up << 24),
+            k: w.k * w.k * w.cin,
+            a: Operand::new(x.buf, x.off, x.ld),
+            w: Operand::new(SPARE, w.at, n),
+            c: Operand::new(out.buf, out.off, out.ld),
+            bias: w.bias,
+            flags: flags | if patches { CONV } else { 0 },
+            scale: 1.0,
+            batch: 1,
+            conv: [
+                w.cin,
+                in_w,
+                in_h,
+                out_w,
+                out_h,
+                w.k | (w.stride << 8) | (w.pad << 16) | (w.up << 24),
+            ],
+        });
+    }
+
+    /// A matrix multiply ([`MatMul`]) on the shared kernels: in f32 here
+    /// ([`Kernel::Gemm`]), on cooperative matrices where the network runs
+    /// fast on them (the network swaps the kernel, `net::Net::plan`).
+    fn matmul(&mut self, mm: &MatMul) {
+        let flags = mm.flags | if mm.w.buf == SPARE { 0 } else { W_INPUT };
+        let engine_flags = mm.bias.map_or(0, |_| engine::BIAS)
+            | if mm.flags & ADD != 0 {
+                engine::After::Add.flag()
+            } else {
+                0
+            };
+        let mut p = params(&[
+            mm.m,
+            mm.n,
+            mm.k,
+            mm.a.off,
+            mm.a.ld,
+            mm.w.off,
+            mm.c.off,
+            mm.c.ld,
+            mm.bias.unwrap_or(0),
+            engine_flags,
         ]);
-        assert!(rows.div_ceil(64) <= 65_535, "{rows} rows");
+        let ours = [
+            mm.w.ld,
+            flags as usize,
+            mm.a.batch,
+            mm.w.batch,
+            mm.c.batch,
+            mm.scale.to_bits() as usize,
+        ];
+        for ((_, at), v) in MM_NUMBERS.iter().zip(ours.into_iter().chain(mm.conv)) {
+            p[*at] = v;
+        }
+        let groups = [mm.n.div_ceil(128), mm.m.div_ceil(128), mm.batch];
+        assert!(groups.iter().all(|&g| g <= 65_535), "{groups:?} workgroups");
         self.push(
-            Kernel::Conv,
-            x.buf,
-            SPARE,
-            out.buf,
+            Kernel::Gemm,
+            mm.a.buf,
+            mm.w.buf,
+            mm.c.buf,
             p,
-            [n.div_ceil(64) as u32, rows.div_ceil(64) as u32, 1],
+            groups.map(|g| g as u32),
         );
     }
 
@@ -706,57 +820,9 @@ impl Plan {
         self.push(Kernel::Table, SPARE, SPARE, buf, p, spread(count));
     }
 
-    /// A batched matrix multiply (see `bmm` in `attention.wgsl`): one batch
-    /// a head; A (src) and B (src2) and C (dst) each a buffer, an offset and
-    /// their strides.
-    fn bmm(
-        &mut self,
-        (m, n, k): (usize, usize, usize),
-        heads: usize,
-        a: (usize, usize, [usize; 2]),
-        b: (usize, usize, [usize; 3]),
-        c: (usize, usize, [usize; 2]),
-        scale: f32,
-    ) {
-        let p = params(&[
-            m,
-            n,
-            k,
-            a.1,
-            a.2[0],
-            a.2[1],
-            b.1,
-            b.2[0],
-            b.2[1],
-            b.2[2],
-            c.1,
-            c.2[0],
-            c.2[1],
-            scale.to_bits() as usize,
-        ]);
-        assert!(heads <= 65_535 && m.div_ceil(64) <= 65_535);
-        self.push(
-            Kernel::Bmm,
-            a.0,
-            b.0,
-            c.0,
-            p,
-            [n.div_ceil(64) as u32, m.div_ceil(64) as u32, heads as u32],
-        );
-    }
-
-    /// Attention (see [`Attend`]): the scores of a chunk of queries at a
-    /// time, at most [`SCORES`] of them.
-    pub(crate) fn attend(&mut self, a: &Attend) {
-        /// The most scores held at once.
-        const SCORES: usize = 1 << 24;
-        let query_chunk = if a.heads * a.nq * a.nk <= SCORES {
-            a.nq
-        } else {
-            (SCORES / (a.heads * a.nk)).max(64) / 64 * 64
-        };
-        let len = a.heads * query_chunk.min(a.nq) * a.nk;
-        let scores = match self.scores {
+    /// The scratch buffer attention's scores go to, at least `len` long.
+    fn scores(&mut self, len: usize) -> usize {
+        let buf = match self.scores {
             Some(buf) => buf,
             None => {
                 let buf = self.buffer(len);
@@ -764,39 +830,106 @@ impl Plan {
                 buf
             }
         };
-        self.grow(scores, len);
+        self.grow(buf, len);
+        buf
+    }
+
+    /// Each of `rows` rows of `n` scores (from the start of `scores`)
+    /// through its softmax, in place.
+    fn softmax(&mut self, scores: usize, rows: usize, n: usize) {
+        let x = rows.clamp(1, 65_535);
+        self.push(
+            Kernel::Softmax,
+            SPARE,
+            SPARE,
+            scores,
+            params(&[rows, n, 0]),
+            [x as u32, rows.div_ceil(x) as u32, 1],
+        );
+    }
+
+    /// Scores = q · kᵀ · `scale` for `m` queries (A, `q`) against `n` keys
+    /// (W as n rows of `d`, `k`), a head a batch; softmax; out = scores · v
+    /// (W, `v`: k rows of `d`). Each scores matrix `m × n` lies `m · n`
+    /// after the last.
+    fn attention(
+        &mut self,
+        (m, n, d): (usize, usize, usize),
+        heads: usize,
+        qkv: [Operand; 3],
+        out: Operand,
+        scale: f32,
+    ) {
+        let [q, k, v] = qkv;
+        let scores = self.scores(heads * m * n);
+        let s = Operand::new(scores, 0, n).every(m * n);
+        let mm = |m, n, k, a, w, c, flags, scale| MatMul {
+            m,
+            n,
+            k,
+            a,
+            w,
+            c,
+            bias: None,
+            flags,
+            scale,
+            batch: heads,
+            conv: [0; 6],
+        };
+        self.matmul(&mm(m, n, d, q, k, s, W_ROWS, scale));
+        self.softmax(scores, heads * m, n);
+        self.matmul(&mm(m, d, n, s, v, out, 0, 1.0));
+    }
+
+    /// Attention (see [`Attend`]): the shared flash attention where its
+    /// heads are at most [`attention::WIDEST`] wide (a multiple of 4) and
+    /// its keys and values lie in one buffer, its kernel the f32 one (the
+    /// network on the device takes its own, [`super::net::Net`]); else as
+    /// two matrix multiplies around a softmax, the scores of a chunk of
+    /// queries at a time, at most [`SCORES`] of them.
+    pub(crate) fn attend(&mut self, a: &Attend) {
+        if a.d <= attention::WIDEST && a.d.is_multiple_of(4) && a.k.buf == a.v.buf {
+            let layout = |img: &Img| Layout {
+                at: img.off,
+                row: img.ld,
+                head: a.d,
+            };
+            let fa = Attention {
+                queries: a.nq,
+                keys: a.nk,
+                counted: a.nk,
+                heads: a.heads,
+                group: 1,
+                width: a.d,
+                q: layout(&a.q),
+                k: layout(&a.k),
+                values: a.v.off,
+                out: layout(&a.out),
+                scale: a.scale,
+                causal: false,
+            };
+            let groups = fa.groups(Flash::F32);
+            let p = params(&fa.numbers());
+            self.push(Kernel::Attention, a.q.buf, a.k.buf, a.out.buf, p, groups);
+            return;
+        }
+        /// The most scores held at once (256 MB): chunks of a thousand
+        /// queries and more against DINOv3's 4000 keys, enough rows of
+        /// tiles that the multiplies fill the GPU.
+        const SCORES: usize = 1 << 26;
+        let query_chunk = if a.heads * a.nq * a.nk <= SCORES {
+            a.nq
+        } else {
+            (SCORES / (a.heads * a.nk)).max(128) / 128 * 128
+        };
         let mut q0 = 0;
         while q0 < a.nq {
             let qs = query_chunk.min(a.nq - q0);
-            let s_strides = [qs * a.nk, a.nk];
-            // Scores: q · kᵀ · scale.
-            self.bmm(
-                (qs, a.nk, a.d),
-                a.heads,
-                (a.q.buf, a.q.off + q0 * a.q.ld, [a.d, a.q.ld]),
-                (a.k.buf, a.k.off, [a.d, 1, a.k.ld]),
-                (scores, 0, s_strides),
-                a.scale,
-            );
-            let rows = a.heads * qs;
-            let x = rows.clamp(1, 65_535);
-            self.push(
-                Kernel::Softmax,
-                SPARE,
-                SPARE,
-                scores,
-                params(&[rows, a.nk, 0]),
-                [x as u32, rows.div_ceil(x) as u32, 1],
-            );
-            // Out: scores · v.
-            self.bmm(
-                (qs, a.d, a.nk),
-                a.heads,
-                (scores, 0, s_strides),
-                (a.v.buf, a.v.off, [a.d, a.v.ld, 1]),
-                (a.out.buf, a.out.off + q0 * a.out.ld, [a.d, a.out.ld]),
-                1.0,
-            );
+            let q = Operand::new(a.q.buf, a.q.off + q0 * a.q.ld, a.q.ld).every(a.d);
+            let k = Operand::new(a.k.buf, a.k.off, a.k.ld).every(a.d);
+            let v = Operand::new(a.v.buf, a.v.off, a.v.ld).every(a.d);
+            let out = Operand::new(a.out.buf, a.out.off + q0 * a.out.ld, a.out.ld).every(a.d);
+            self.attention((qs, a.nk, a.d), a.heads, [q, k, v], out, a.scale);
             q0 += qs;
         }
     }
@@ -808,41 +941,10 @@ impl Plan {
     pub(crate) fn attend_heads(&mut self, a: &Attend) {
         assert_eq!(a.nq, a.nk, "a token's own heads");
         let (tokens, h, d) = (a.nq, a.heads, a.d);
-        let len = tokens * h * h;
-        let scores = match self.scores {
-            Some(buf) => buf,
-            None => {
-                let buf = self.buffer(len);
-                self.scores = Some(buf);
-                buf
-            }
-        };
-        self.grow(scores, len);
-        self.bmm(
-            (h, h, d),
-            tokens,
-            (a.q.buf, a.q.off, [a.q.ld, d]),
-            (a.k.buf, a.k.off, [a.k.ld, 1, d]),
-            (scores, 0, [h * h, h]),
-            a.scale,
-        );
-        let rows = tokens * h;
-        let x = rows.clamp(1, 65_535);
-        self.push(
-            Kernel::Softmax,
-            SPARE,
-            SPARE,
-            scores,
-            params(&[rows, h, 0]),
-            [x as u32, rows.div_ceil(x) as u32, 1],
-        );
-        self.bmm(
-            (h, d, h),
-            tokens,
-            (scores, 0, [h * h, h]),
-            (a.v.buf, a.v.off, [a.v.ld, d, 1]),
-            (a.out.buf, a.out.off, [a.out.ld, d]),
-            1.0,
-        );
+        let q = Operand::new(a.q.buf, a.q.off, d).every(a.q.ld);
+        let k = Operand::new(a.k.buf, a.k.off, d).every(a.k.ld);
+        let v = Operand::new(a.v.buf, a.v.off, d).every(a.v.ld);
+        let out = Operand::new(a.out.buf, a.out.off, d).every(a.out.ld);
+        self.attention((h, h, d), tokens, [q, k, v], out, a.scale);
     }
 }

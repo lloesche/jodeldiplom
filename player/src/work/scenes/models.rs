@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use jodel_gpu::vision::prep::Rgb;
 use jodel_gpu::vision::{splat, Depth, GpuFlash3d, GpuUniDepth};
-use jodel_gpu::{Footprint, GpuDepth, Kept, OnDevice, Resident};
+use jodel_gpu::{Footprint, GpuDepth, Kept, OnDevice, Precision, Resident};
 use jodel_tensors::{SafeTensors, TorchFile};
 
 use image::RgbImage;
@@ -152,7 +152,8 @@ impl GpuNets {
             move || depth_footprint(&plan),
             Box::new(move || {
                 // The checkpoint mapped only while its model is made.
-                let depth = SafeTensors::open(&load).and_then(|t| GpuDepth::new(&t));
+                let depth =
+                    SafeTensors::open(&load).and_then(|t| GpuDepth::new(&t, Precision::Fast));
                 let depth = told.report(DEPTH_FILE, depth)?;
                 let name = depth.name();
                 Ok((depth, name))
@@ -216,9 +217,11 @@ impl GpuSplats {
             move || splats_footprint(&plan),
             Box::new(move || {
                 // Each checkpoint mapped only while its model is made.
-                let unidepth = TorchFile::open(&load.unidepth).and_then(|t| GpuUniDepth::new(&t));
+                let unidepth = TorchFile::open(&load.unidepth)
+                    .and_then(|t| GpuUniDepth::new(&t, Precision::Fast));
                 let unidepth = told.report(UNIDEPTH_FILE, unidepth)?;
-                let flash3d = TorchFile::open(&load.flash3d).and_then(|t| GpuFlash3d::new(&t));
+                let flash3d = TorchFile::open(&load.flash3d)
+                    .and_then(|t| GpuFlash3d::new(&t, Precision::Fast));
                 let flash3d = told.report(FLASH3D_FILE, flash3d)?;
                 let name = unidepth.name();
                 Ok((SplatPair { unidepth, flash3d }, name))

@@ -1,6 +1,7 @@
-// What the two tensor-core kernels (`gemm_coop.wgsl`, `attention_coop.wgsl`)
-// share: their workgroup memory, and f16 written into it. They are written
-// on tiles of 16 × 16: A (16 rows × 16 of k, f16), B (16 of k × 16 columns,
+// What the tensor-core kernels (`gemm_coop.wgsl`, and the picture models'
+// `image/attention_coop.wgsl`) share: their workgroup memory, and f16
+// written into it. They are written on tiles of 16 × 16: A (16 rows × 16
+// of k, f16), B (16 of k × 16 columns,
 // f16) and C (16 × 16 f32 sums), loaded from and stored to these two arrays
 // by the tile's layer (`coop16.wgsl`: one cooperative matrix of
 // 16 × 16 × 16 a tile; `coop8.wgsl`: four of 8 × 8 × 8, where the GPU has
@@ -9,7 +10,7 @@
 // `cm_mma`, `cm_st_c`, `cm_ld_c`; on 16 × 16 `cm_mma` is the matrices' own
 // product, written in its place), so the multiply is the same on both; the
 // attention on 16 × 16 is written on these tiles too, Apple's 8 × 8 has
-// one of its own (`attention8.wgsl`, `Tiles::attention`).
+// one of its own (`image/attention8.wgsl`, `Tiles::attention`).
 // The layer also sets the step of k the multiply takes (`CM_K`: 64, or 32
 // where the workgroup memory is Apple's 32 KB), so the size of `cm_h`
 // (`CM_H`): on 8 × 8 the multiply takes 20 KB of f16 and 9 KB of f32; on

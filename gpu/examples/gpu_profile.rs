@@ -242,7 +242,7 @@ fn main() {
         let image = cover();
         let checkpoint =
             jodel_tensors::SafeTensors::open(&models.join("da3-small.safetensors")).unwrap();
-        let depth = GpuDepth::new(&checkpoint).unwrap();
+        let depth = GpuDepth::new(&checkpoint, jodel_gpu::vision::check::precision()).unwrap();
         measure("depth", || (), none, || depth.depth(&image).unwrap());
     }
 }

@@ -1,8 +1,17 @@
-// The matrix multiply on f32 multiply-adds (its numbers and tails in
-// `tail.wgsl`). Tiles of 128 rows × 128 columns through k in steps of 16,
-// the next step's values read while this one is multiplied; each of 256
-// invocations keeps 8 rows × 8 columns (rows ty·4.. and 64 + ty·4..,
-// columns likewise).
+// The matrix multiply on f32 multiply-adds. What it reads and writes is
+// the program's tail's (the picture models' `image/tail.wgsl`, the vision
+// network's `vision/tail.wgsl`): its numbers (`mm_m`, `mm_n`, `mm_k`,
+// `mm_flags`, `mm_y0`), A's values four at a time (`mm_a4`), W's eight
+// (`mm_w8`, a `W8`), and the products through the tail (`mm_put4`, or
+// SwiGLU's pairs with `MM_SWIGLU`: `mm_swiglu4`). Tiles of 128 rows × 128
+// columns through k in steps of 16, the next step's values read while
+// this one is multiplied; each of 256 invocations keeps 8 rows × 8 columns
+// (rows ty·4.. and 64 + ty·4.., columns likewise).
+
+// The dispatch's batch (its workgroups' z), set as a workgroup starts: a
+// tail that multiplies a batch of matrices in one dispatch (the vision
+// network's heads) places each one's by it.
+var<private> mm_z: u32;
 
 // A's tile as [16 k][128 rows] and W's as [16 k][128 columns], in f32s
 // read four at a time ([`gemm_a4`], [`gemm_b4`]): an invocation writes
@@ -133,5 +142,6 @@ fn gemm_f32(wg: vec3<u32>, li: u32) {
 
 @compute @workgroup_size(256)
 fn gemm(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+    mm_z = wg.z;
     gemm_f32(wg, li);
 }

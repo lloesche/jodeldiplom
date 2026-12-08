@@ -62,8 +62,11 @@ fn main() {
 
 fn reference(root: &Path, only: &[String]) {
     let started = Instant::now();
-    let depth = GpuDepth::new(&SafeTensors::open(&model()).unwrap())
-        .unwrap_or_else(|e| panic!("depth: {e}"));
+    let depth = GpuDepth::new(
+        &SafeTensors::open(&model()).unwrap(),
+        jodel_gpu::vision::check::precision(),
+    )
+    .unwrap_or_else(|e| panic!("depth: {e}"));
     println!(
         "on {}: set up in {:.2} s",
         depth.name(),

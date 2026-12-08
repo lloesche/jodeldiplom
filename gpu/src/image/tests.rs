@@ -10,7 +10,7 @@ use jodel_tensors::SafeTensors;
 
 use super::check::{worst, ATTENTION_TOLERANCE, F16_TOLERANCE};
 use super::gpu::{Gpu, Loaded, Made, Tiles};
-use super::plan::{At, Buf, Conv, Mat, Norm, Plan, Rope, Tail, FA_X0, MM_Y0};
+use super::plan::{At, Buf, Conv, Mat, Norm, Plan, Rope, Tail, MM_Y0};
 use super::style::e4m3;
 use super::weights::{Bytes, Fp8, Packing, Source};
 use super::Kernel;
@@ -50,103 +50,18 @@ fn a_slot_handed_over_and_read_is_caught() {
     assert_eq!(check(&written), None);
 }
 
-/// The kernels validate, and (without the tensor-core ones) write for
-/// Metal; with them, they validate on both tiles, each
-/// tensor-core kernel within the workgroup memory its tiles are chosen for
-/// (`Tiles::memory`; on 8 × 8 within Apple's 32 KB), and on the 8 × 8 ones
-/// (Metal's simdgroup matrices: the multiply and `attention8.wgsl`) write
-/// for Metal in every language version wgpu may take there (2.3, the
-/// first with them, to 4.0), their products as simdgroup matrices of f16
-/// into f32.
+/// The kernels validate and write for Metal on every tiles, the
+/// tensor-core ones (the multiply and both attentions) within the
+/// workgroup memory their tiles are chosen for
+/// ([`crate::gemm::tests::check_sources`]).
 #[test]
 fn the_kernels_validate() {
     use crate::engine::Kernels;
-    let entries = |coop| -> Vec<&str> { Kernel::on(coop).iter().map(|k| k.entry()).collect() };
-    crate::engine::check_source(
-        &super::source(None),
-        naga::valid::Capabilities::empty(),
-        &entries(None),
+    crate::gemm::tests::check_sources(
+        super::source,
+        |coop| Kernel::on(coop).iter().map(|k| k.entry()).collect(),
+        &["gemm_coop", "attention_coop", "attention8"],
     );
-    assert!(
-        Tiles::Eight.memory() <= 32 * 1024,
-        "8 × 8 within Apple's 32 KB"
-    );
-    for tiles in [Tiles::Sixteen, Tiles::Eight] {
-        let module = naga::front::wgsl::parse_str(&super::source(Some(tiles)))
-            .unwrap_or_else(|e| panic!("{tiles:?}: {e}"));
-        let info = naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::SHADER_FLOAT16
-                | naga::valid::Capabilities::COOPERATIVE_MATRIX,
-        )
-        .validate(&module)
-        .unwrap_or_else(|e| panic!("{tiles:?}: {e:?}"));
-        // The program's kernels are the source's entry points, all of them.
-        let mut all = entries(Some(tiles));
-        let mut points: Vec<&str> = module
-            .entry_points
-            .iter()
-            .map(|e| e.name.as_str())
-            .collect();
-        all.sort_unstable();
-        points.sort_unstable();
-        assert_eq!(points, all, "{tiles:?}");
-        for entry in ["gemm_coop", "attention_coop", "attention8"] {
-            if !all.contains(&entry) {
-                continue;
-            }
-            let bytes = workgroup_bytes(&module, &info, entry);
-            assert!(
-                bytes <= tiles.memory(),
-                "{entry} on {tiles:?}: {bytes} bytes of workgroup memory"
-            );
-        }
-        if tiles == Tiles::Sixteen {
-            continue;
-        }
-        for lang_version in [(2, 3), (3, 2), (4, 0)] {
-            let options = naga::back::msl::Options {
-                lang_version,
-                ..Default::default()
-            };
-            let (msl, _) = naga::back::msl::write_string(
-                &module,
-                &info,
-                &options,
-                &naga::back::msl::PipelineOptions::default(),
-            )
-            .unwrap_or_else(|e| panic!("Metal {lang_version:?}: {e}"));
-            for e in &all {
-                assert!(msl.contains(e), "{e} in Metal {lang_version:?}");
-            }
-            for part in [
-                "simdgroup_half8x8",
-                "simdgroup_float8x8",
-                "simdgroup_multiply_accumulate",
-                "simdgroup_store",
-            ] {
-                assert!(msl.contains(part), "{part} in Metal {lang_version:?}");
-            }
-            assert!(!msl.contains("16x16"), "no 16 × 16 in Metal");
-        }
-    }
-}
-
-/// The bytes of workgroup memory the entry point `entry` of `module` uses
-/// (its workgroup variables', each counted once).
-fn workgroup_bytes(module: &naga::Module, info: &naga::valid::ModuleInfo, entry: &str) -> u32 {
-    let index = module
-        .entry_points
-        .iter()
-        .position(|e| e.name == entry)
-        .unwrap_or_else(|| panic!("{entry} is an entry point"));
-    let uses = info.get_entry_point(index);
-    module
-        .global_variables
-        .iter()
-        .filter(|(h, g)| g.space == naga::AddressSpace::WorkGroup && !uses[*h].is_empty())
-        .map(|(_, g)| module.types[g.ty].inner.size(module.to_ctx()))
-        .sum()
 }
 
 /// A few weights of each kind packed from `src` (the FP8 matrix's bytes
@@ -353,16 +268,16 @@ fn emulated_eight() -> Option<Loaded> {
     }
     let shared = Gpu::shared().expect("the picture kernels set up on the GPU");
     let device = shared.program.device.clone();
-    let source = [
+    let constants = super::constants();
+    let mut source = vec![
         "enable f16;\n",
         include_str!("prelude.wgsl"),
-        &super::constants(),
+        &constants,
         include_str!("../common.wgsl"),
-        include_str!("attention.wgsl"),
-        include_str!("matrix8_emulated.wgsl"),
-        include_str!("attention8.wgsl"),
-    ]
-    .join("\n");
+        include_str!("tail.wgsl"),
+    ];
+    source.extend(crate::attention::emulated_eight());
+    let source = source.join("\n");
     let program = crate::engine::guarded(&device, || {
         Ok(Program::of(
             device.clone(),
@@ -993,7 +908,7 @@ fn a_dispatch_past_the_budget_is_cut() {
             }
             for (i, op) in p.ops[3..].iter().enumerate() {
                 assert_eq!(
-                    (op.groups, op.params[FA_X0]),
+                    (op.groups, op.params[crate::attention::X0]),
                     ([1, 2, 1], i),
                     "block of queries {i}"
                 );

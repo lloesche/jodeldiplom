@@ -430,7 +430,7 @@ fn the_rest(
     part.store(7, Ordering::Release);
     drop(timed(lines, "depth", || {
         let checkpoint = SafeTensors::open(&root.join("da3-small.safetensors")).unwrap();
-        GpuDepth::new(&checkpoint).unwrap()
+        GpuDepth::new(&checkpoint, jodel_gpu::vision::check::precision()).unwrap()
     }));
     part.store(0, Ordering::Release);
 }

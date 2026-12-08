@@ -5,7 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
-use jodel_gpu::vision::check::{self, stats};
+use jodel_gpu::vision::check::{self, precision, stats};
+use jodel_gpu::Precision;
 use jodel_tensors::TorchFile;
 
 /// The fixture folder `var` names.
@@ -53,9 +54,23 @@ pub fn last(values: &[f32], c: usize) -> Vec<f32> {
     (0..n * c).map(|i| values[(i % c) * n + i / c]).collect()
 }
 
+/// What a stage is held to (its correlation at least, its largest
+/// difference over the reference's range at most): `exact` on f32
+/// multiply-adds; on the fast path (f16 inputs on tensor cores, the
+/// default: `jodel_gpu::vision::check::precision`) `fast`, which is never
+/// looser than what the authors' own code reaches against the same f32
+/// fixture in the precision it runs in by default (f16, bf16, or TF32's
+/// convolutions; each test's numbers say where they were measured).
+pub fn held(exact: (f64, f64), fast: (f64, f64)) -> (f64, f64) {
+    match precision() {
+        Precision::Fast => fast,
+        Precision::Full => exact,
+    }
+}
+
 /// `ours` against `reference`: at least `correlation`, at most `max_rel`
 /// off over the reference's range.
-pub fn check(what: &str, ours: &[f32], reference: &[f32], correlation: f64, max_rel: f64) {
+pub fn check(what: &str, ours: &[f32], reference: &[f32], (correlation, max_rel): (f64, f64)) {
     assert_eq!(ours.len(), reference.len(), "{what}: lengths");
     let s = stats(ours, reference);
     eprintln!("{what}: {s:?}");

@@ -5,18 +5,27 @@
 //! Gaussians (the last two share Depth Pro, `depth_pro`).
 //!
 //! It runs on one small set of kernels (`prelude.wgsl` and
-//! `../common.wgsl`, then `conv.wgsl`, `ops.wgsl`, `attention.wgsl`,
-//! `stats.wgsl`): a convolution as a matrix multiply that reads its
+//! `../common.wgsl`, then `tail.wgsl`, `ops.wgsl`, `attention.wgsl`,
+//! `stats.wgsl`, and the shared matrix multiply and attention, `../gemm/`
+//! and `../attention/`): a convolution as a matrix multiply that reads its
 //! patches where they lie (a linear layer is a 1 × 1 one, a transposed one
 //! with its stride as its size writes its pixels spread out), LayerNorm,
-//! attention as two batched matrix multiplies around a softmax, resizing
-//! as PyTorch's bilinear interpolate with the corners aligned does,
-//! strided copies, 2-D rotary positions, tables, sampling at points,
-//! blends, GELU (with the error function, as PyTorch's), ReLU and the
-//! sigmoid, and statistics over whole images
-//! (GroupNorm's, the largest value). Images lie as views × rows × columns
-//! × channels; everything is f32, the weights as the checkpoint holds
-//! them.
+//! flash attention over heads of up to 128 (wider ones, and attention
+//! across a token's heads, as two batched matrix multiplies around a
+//! softmax), resizing as PyTorch's bilinear
+//! interpolate with the corners aligned does, strided copies, 2-D rotary
+//! positions, tables, sampling at points, blends, GELU (with the error
+//! function, as PyTorch's), ReLU and the sigmoid, and statistics over
+//! whole images (GroupNorm's, the largest value). Images lie as views ×
+//! rows × columns × channels, in f32; the weights are f32 as the
+//! checkpoint holds them. With [`crate::Precision::Fast`], where the GPU
+//! has cooperative matrices, the multiplies and the attention run on them
+//! (the picture models' tiles and kernels, [`crate::gemm`],
+//! [`crate::attention`]; the attention only where the picture models'
+//! check trusts it, `image::attention_fault`): their inputs rounded to
+//! f16, their sums f32, as the reference runs Depth Pro (in f16) and DINOv3 (in
+//! bf16); with [`crate::Precision::Full`], or where it has none, on f32
+//! multiply-adds.
 //!
 //! A network is planned for its input's size ([`Plan`]: its buffers and
 //! dispatches), made on the device ([`net::Net`], on the vision GPU,
@@ -42,7 +51,9 @@ mod vit;
 
 use jodel_tensors::Tensors;
 
-use crate::engine::{Access, Kernels};
+use crate::attention::Flash;
+use crate::engine::{self, Access, Kernels};
+use crate::gemm::Tiles;
 
 pub use depth::{Depth, GpuDepth};
 pub use flash3d::GpuFlash3d;
@@ -58,13 +69,17 @@ pub(crate) use crate::packer::{Named, Packer};
 /// The kernels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Kernel {
-    Conv,
+    Gemm,
+    GemmCoop,
+    /// The shared attention on f32, on 16 × 16 and on 8 × 8 ([`Flash`]).
+    Attention,
+    AttentionCoop,
+    Attention8,
     LayerNorm,
     Resize,
     Copy,
     Rope,
     Table,
-    Bmm,
     Softmax,
     DwConv,
     MaxPool,
@@ -78,13 +93,16 @@ pub(crate) enum Kernel {
 
 impl Kernels for Kernel {
     const ALL: &'static [Kernel] = &[
-        Kernel::Conv,
+        Kernel::Gemm,
+        Kernel::GemmCoop,
+        Kernel::Attention,
+        Kernel::AttentionCoop,
+        Kernel::Attention8,
         Kernel::LayerNorm,
         Kernel::Resize,
         Kernel::Copy,
         Kernel::Rope,
         Kernel::Table,
-        Kernel::Bmm,
         Kernel::Softmax,
         Kernel::DwConv,
         Kernel::MaxPool,
@@ -101,13 +119,16 @@ impl Kernels for Kernel {
 
     fn entry(self) -> &'static str {
         match self {
-            Kernel::Conv => "conv",
+            Kernel::Gemm => "gemm",
+            Kernel::GemmCoop => "gemm_coop",
+            Kernel::Attention => Flash::F32.entry(),
+            Kernel::AttentionCoop => Flash::Sixteen.entry(),
+            Kernel::Attention8 => Flash::Eight.entry(),
             Kernel::LayerNorm => "layernorm",
             Kernel::Resize => "resize",
             Kernel::Copy => "copy",
             Kernel::Rope => "rope",
             Kernel::Table => "table",
-            Kernel::Bmm => "bmm",
             Kernel::Softmax => "softmax",
             Kernel::DwConv => "dwconv",
             Kernel::MaxPool => "maxpool",
@@ -121,17 +142,79 @@ impl Kernels for Kernel {
     }
 }
 
-/// The kernels' source.
-pub(crate) fn source() -> String {
-    [
-        include_str!("prelude.wgsl"),
-        include_str!("../common.wgsl"),
-        include_str!("conv.wgsl"),
-        include_str!("ops.wgsl"),
-        include_str!("attention.wgsl"),
-        include_str!("stats.wgsl"),
-    ]
-    .join("\n")
+impl Kernel {
+    /// The kernels a device runs: the tensor-core multiply only where there
+    /// are `coop` tiles, and the attention on them ([`Flash::on`]).
+    pub(crate) fn on(coop: Option<Tiles>) -> Vec<Kernel> {
+        (<Kernel as Kernels>::ALL.iter().copied())
+            .filter(|&k| match k {
+                Kernel::GemmCoop => coop.is_some(),
+                Kernel::AttentionCoop | Kernel::Attention8 => {
+                    Kernel::attention(Flash::on(coop)) == k
+                }
+                _ => true,
+            })
+            .collect()
+    }
+
+    /// The attention on `flash`'s kernel.
+    pub(crate) fn attention(flash: Flash) -> Kernel {
+        match flash {
+            Flash::F32 => Kernel::Attention,
+            Flash::Sixteen => Kernel::AttentionCoop,
+            Flash::Eight => Kernel::Attention8,
+        }
+    }
+}
+
+/// The numbers the kernels share with the plan, declared for them: the
+/// matrix multiply's flags (the engine's and the network's own) and its
+/// numbers by name (the engine's ten as `mm_m()` and on, then the
+/// network's, [`ops::MM_NUMBERS`]).
+fn constants() -> String {
+    let mut out = engine::wgsl_consts(&[
+        ("MM_BIAS", engine::BIAS),
+        ("MM_ADD", engine::After::Add.flag()),
+        ("MM_SWIGLU", engine::After::SwiGlu.flag()),
+        ("VX_CONV", ops::CONV as usize),
+        ("VX_RELU_IN", ops::RELU_IN as usize),
+        ("VX_GELU", ops::GELU as usize),
+        ("VX_RELU", ops::RELU as usize),
+        ("VX_REFLECT", ops::REFLECT as usize),
+        ("VX_ELU", ops::ELU as usize),
+        ("VX_SIGMOID", ops::SIGMOID as usize),
+        ("VX_W_ROWS", ops::W_ROWS as usize),
+        ("VX_W_INPUT", ops::W_INPUT as usize),
+    ]);
+    let engine_ten = (0..)
+        .zip(engine::MUL_NUMBERS)
+        .map(|(i, n)| (format!("mm_{n}"), i));
+    out += &engine::wgsl_numbers("f", engine_ten);
+    out += &engine::wgsl_numbers("f", ops::MM_NUMBERS);
+    out += &engine::wgsl_numbers("f", crate::attention::NUMBERS.iter().zip(0..));
+    out
+}
+
+/// The kernels' source, the shared multiply's and attention's on `coop`'s
+/// tiles too where the device has cooperative matrices and f16
+/// ([`Kernel::on`]).
+pub(crate) fn source(coop: Option<Tiles>) -> String {
+    let mut parts = vec![crate::gemm::enables(coop).to_owned()];
+    parts.extend(
+        [
+            include_str!("prelude.wgsl"),
+            &constants(),
+            include_str!("../common.wgsl"),
+            include_str!("tail.wgsl"),
+            include_str!("ops.wgsl"),
+            include_str!("attention.wgsl"),
+            include_str!("stats.wgsl"),
+        ]
+        .map(str::to_owned),
+    );
+    parts.extend(crate::gemm::kernels(coop));
+    parts.extend(crate::attention::kernels(coop));
+    parts.join("\n")
 }
 
 /// A checkpoint's tensors read into the packer by name, laid out as the

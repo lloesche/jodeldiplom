@@ -5,6 +5,17 @@
 //! checkpoint (`sharp_2572gikvuh.pt`) at `JODEL_SHARP_MODEL`. Skipped with
 //! a note where either is missing, or there is no usable GPU
 //! (`JODEL_REQUIRE_GPU=1` makes that a failure).
+//!
+//! On the fast path ([`held`]) the stages are held to what the authors'
+//! code reaches by default (its convolutions in TF32) against this f32
+//! fixture, measured on the same picture: the Gaussians' heads amplify
+//! any rounding (their features move by 0.72 and 0.82 of their range
+//! there, ours by 0.80 and 0.81), and ours end where theirs do (the
+//! means 0.999 999 2 and 0.019 against 0.999 999 2 and 0.019, the colours
+//! 0.999 995 and 0.079 against 0.999 996 and 0.077, the opacities 0.998 2
+//! and 0.92 against 0.998 3 and 0.92, the shapes 0.77 and 138 against
+//! 0.80 and 152). Its encoder runs in f32 there; ours in f16 moves the
+//! encodings by up to 0.014, which the heads' amplification swamps.
 
 mod vision_fixture;
 
@@ -16,7 +27,7 @@ use jodel_gpu::vision::prep::Rgb;
 use jodel_gpu::vision::sharp::stages::{self, COUNT, DELTAS, HALF, SIDE};
 use jodel_gpu::vision::sharp::{GpuSharp, Reading};
 use jodel_tensors::json::Json;
-use vision_fixture::{check, checkpoint, fixture, last, npy, on_gpu};
+use vision_fixture::{check, checkpoint, fixture, held, last, npy, on_gpu};
 
 /// The fixture's picture, as the bytes it was made from.
 fn picture(dir: &Path) -> Rgb {
@@ -87,20 +98,18 @@ fn sharp_matches_its_authors_stage_by_stage() {
         "input",
         &input[..SIDE * SIDE * 3],
         &last(&reference, 3),
-        0.999999,
-        1e-4,
+        (0.999999, 1e-4),
     );
     let (_, reference) = npy(&dir, "02_image_encoder_input");
     check(
         "quarter",
         stages::quarter(&input),
         &last(&reference, 3),
-        0.999999,
-        1e-4,
+        (0.999999, 1e-4),
     );
     drop(input);
 
-    let Some(model) = on_gpu(GpuSharp::new(&t)) else {
+    let Some(model) = on_gpu(GpuSharp::new(&t, jodel_gpu::vision::check::precision())) else {
         return;
     };
     let run = |reading| model.raw(&resized, factor, reading).unwrap();
@@ -109,8 +118,7 @@ fn sharp_matches_its_authors_stage_by_stage() {
         "image encoder",
         &run(Reading::ImageTokens),
         &last(&reference, 1024),
-        0.99999,
-        1e-3,
+        held((0.99999, 1e-3), (0.999_999_5, 0.006)),
     );
 
     let patches = run(Reading::Patches);
@@ -123,7 +131,12 @@ fn sharp_matches_its_authors_stage_by_stage() {
         .chunks(576 * 1024)
         .flat_map(|view| last(view, 1024))
         .collect();
-    check("patch encoder", &ours, &theirs, 0.99999, 1e-3);
+    check(
+        "patch encoder",
+        &ours,
+        &theirs,
+        held((0.99999, 1e-3), (0.999_999, 0.012)),
+    );
     drop((patches, ours, theirs));
 
     let encodings = run(Reading::Encodings);
@@ -138,8 +151,7 @@ fn sharp_matches_its_authors_stage_by_stage() {
             &format!("encoding {l}"),
             &encodings[at..at + n],
             &last(&reference, c),
-            0.99999,
-            1e-3,
+            held((0.99999, 1e-3), (0.999_995, 0.02)),
         );
         at += n;
     }
@@ -151,8 +163,7 @@ fn sharp_matches_its_authors_stage_by_stage() {
         "depth decoder",
         &run(Reading::Decoder),
         &last(&reference, 256),
-        0.99999,
-        1e-3,
+        held((0.99999, 1e-3), (0.999_999, 0.03)),
     );
     drop(reference);
 
@@ -161,8 +172,7 @@ fn sharp_matches_its_authors_stage_by_stage() {
         "feature input",
         &run(Reading::FeatureInput),
         &last(&reference, 5),
-        0.99999,
-        1e-4,
+        held((0.99999, 1e-4), (0.999_999_8, 0.0012)),
     );
 
     let features = run(Reading::Features);
@@ -176,8 +186,7 @@ fn sharp_matches_its_authors_stage_by_stage() {
             &format!("{name} features"),
             &ours,
             &last(&reference, 32),
-            0.9999,
-            0.03,
+            held((0.9999, 0.03), (0.997, 0.85)),
         );
     }
     drop(features);
@@ -197,9 +206,19 @@ fn sharp_matches_its_authors_stage_by_stage() {
     drop(again);
     let (disparity, deltas) = raw.split_at(SIDE * SIDE * 2);
     let (_, reference) = npy(&dir, "07_disparity");
-    check("disparity", disparity, &last(&reference, 2), 0.99999, 1e-4);
+    check(
+        "disparity",
+        disparity,
+        &last(&reference, 2),
+        held((0.99999, 1e-4), (0.999_999, 0.0015)),
+    );
     let (_, reference) = npy(&dir, "11_deltas");
-    check("deltas", deltas, &last(&reference, DELTAS), 0.9999, 0.05);
+    check(
+        "deltas",
+        deltas,
+        &last(&reference, DELTAS),
+        held((0.9999, 0.05), (0.999, 3.0)),
+    );
 
     let initial = stages::initial(&resized, disparity, factor);
     let (_, reference) = npy(&dir, "08_global_scale");
@@ -207,17 +226,25 @@ fn sharp_matches_its_authors_stage_by_stage() {
         "global scale: {} against {}",
         initial.global_scale, reference[0]
     );
-    assert!((initial.global_scale / reference[0] - 1.0).abs() < 1e-4);
+    // The nearest point's depth: one pixel's disparity, so held as the
+    // disparity's pixels are (on the fast path the authors' own reach
+    // 1.5e-3 of the range there, and 1.3e-4 off on this one).
+    let (_, most) = held((0.0, 1e-4), (0.0, 1e-3));
+    assert!((initial.global_scale / reference[0] - 1.0).abs() < most as f32);
     let (_, reference) = npy(&dir, "08_base_disparity");
     check(
         "base disparity",
         &initial.disparity,
         &reference,
-        0.99999,
-        1e-4,
+        held((0.99999, 1e-4), (0.999_999, 0.0015)),
     );
     let (_, reference) = npy(&dir, "08_base_scales");
-    check("base scales", &initial.scales, &reference, 0.99999, 1e-4);
+    check(
+        "base scales",
+        &initial.scales,
+        &reference,
+        held((0.99999, 1e-4), (0.999_996, 0.006)),
+    );
     let (_, reference) = npy(&dir, "08_base_colours");
     // Both layers start with the same colours: the first's.
     let first: Vec<f32> = reference
@@ -230,34 +257,46 @@ fn sharp_matches_its_authors_stage_by_stage() {
         "base colours",
         &initial.colours,
         &last(&first, 3),
-        0.999999,
-        1e-4,
+        (0.999999, 1e-4),
     );
 
     let ndc = stages::ndc(&initial, deltas);
     let flat3 = |v: &[[f32; 3]]| v.concat();
     let (_, reference) = npy(&dir, "12_ndc_mean_vectors");
-    check("ndc means", &flat3(&ndc.means), &reference, 0.99999, 1e-3);
+    check(
+        "ndc means",
+        &flat3(&ndc.means),
+        &reference,
+        held((0.99999, 1e-3), (0.999_998, 0.06)),
+    );
     let (_, reference) = npy(&dir, "12_ndc_singular_values");
-    check("ndc scales", &flat3(&ndc.scales), &reference, 0.9999, 0.05);
+    check(
+        "ndc scales",
+        &flat3(&ndc.scales),
+        &reference,
+        held((0.9999, 0.05), (0.985, 1.5)),
+    );
     let (_, reference) = npy(&dir, "12_ndc_quaternions");
     check(
         "ndc quaternions",
         &ndc.quaternions.concat(),
         &reference,
-        0.9999,
-        0.1,
+        held((0.9999, 0.1), (0.996, 4.0)),
     );
     let (_, reference) = npy(&dir, "12_ndc_colors");
     check(
         "ndc colours",
         &flat3(&ndc.colours),
         &reference,
-        0.9999,
-        0.01,
+        held((0.9999, 0.01), (0.999_99, 0.1)),
     );
     let (_, reference) = npy(&dir, "12_ndc_opacities");
-    check("ndc opacity", &ndc.opacity, &reference, 0.9999, 0.05);
+    check(
+        "ndc opacity",
+        &ndc.opacity,
+        &reference,
+        held((0.9999, 0.05), (0.997, 1.0)),
+    );
 
     let started = Instant::now();
     let g = model.gaussians(&image, fov).unwrap();
@@ -266,22 +305,41 @@ fn sharp_matches_its_authors_stage_by_stage() {
     assert_eq!((g.width, g.height), (image.width, image.height));
     assert!((f64::from(g.fx) - focal).abs() < 1e-3 * focal);
     let (_, reference) = npy(&dir, "13_mean_vectors");
-    check("means", &flat3(&g.means), &reference, 0.99999, 1e-3);
+    check(
+        "means",
+        &flat3(&g.means),
+        &reference,
+        held((0.99999, 1e-3), (0.999_998, 0.025)),
+    );
     let (_, sizes) = npy(&dir, "13_singular_values");
-    check("scales", &flat3(&g.scales), &sizes, 0.9999, 0.2);
+    check(
+        "scales",
+        &flat3(&g.scales),
+        &sizes,
+        held((0.9999, 0.2), (0.985, 2.0)),
+    );
     let (_, rotations) = npy(&dir, "13_quaternions");
     let sizes = sizes.as_chunks::<3>().0;
     check(
         "shapes",
         &shapes(&g.rotations, &g.scales, sizes),
         &shapes(rotations.as_chunks::<4>().0, sizes, sizes),
-        0.9999,
-        0.15,
+        held((0.9999, 0.15), (0.75, 160.0)),
     );
     let (_, reference) = npy(&dir, "13_colors");
-    check("colours", &flat3(&g.colours), &reference, 0.9999, 0.01);
+    check(
+        "colours",
+        &flat3(&g.colours),
+        &reference,
+        held((0.9999, 0.01), (0.999_99, 0.1)),
+    );
     let (_, reference) = npy(&dir, "13_opacities");
-    check("opacity", &g.opacity, &reference, 0.9999, 0.05);
+    check(
+        "opacity",
+        &g.opacity,
+        &reference,
+        held((0.9999, 0.05), (0.997, 1.0)),
+    );
     // A focal length past f32's range: an error, not NaN Gaussians.
     assert!(model.gaussians(&image, 1e-40).is_err());
 

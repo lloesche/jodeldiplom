@@ -14,14 +14,21 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::{source, Kernel, Packer, Plan};
-use crate::engine::{bytes, guarded, Input, OnDevice, Output, Program, Recorded, SharedDevice};
-use crate::Turned;
+use crate::attention::Flash;
+use crate::engine::{
+    self, bytes, guarded, Input, OnDevice, Output, Program, Recorded, SharedDevice,
+};
+use crate::gemm::Tiles;
+use crate::{Precision, Turned};
 
 /// The vision network's GPU.
 pub(crate) struct Gpu {
     program: Program<Kernel>,
     /// The GPU's name.
     pub(crate) name: String,
+    /// The tiles the matrix multiplies run on tensor cores with, where they
+    /// do (the picture models' choice: [`crate::gemm::open`]).
+    coop: Option<Tiles>,
 }
 
 /// The GPU while set up (never torn down once set up: it holds no
@@ -43,23 +50,39 @@ impl Gpu {
         GPU.get()
     }
 
-    /// The device and the program of the kernels.
+    /// The device, with tensor cores where the adapter has them, and the
+    /// program of the kernels.
     fn open() -> Result<Gpu, String> {
-        let (mut gpu, name) = crate::device::open("jodel-gpu vision", Gpu::on)?;
+        let (mut gpu, name) = crate::gemm::open("jodel-gpu vision", Gpu::on)?;
         gpu.name = name;
         Ok(gpu)
     }
 
-    fn on(device: wgpu::Device, queue: wgpu::Queue, limits: &wgpu::Limits) -> Result<Gpu, String> {
-        if limits.max_compute_workgroup_storage_size < 16 * 1024 {
+    /// The program on `device`, its multiply on `coop`'s tiles too (the
+    /// device has their features: it was asked for them).
+    fn on(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        limits: &wgpu::Limits,
+        coop: Option<Tiles>,
+    ) -> Result<Gpu, String> {
+        if limits.max_compute_workgroup_storage_size < 32 * 1024 {
             return Err(format!(
-                "{} bytes of workgroup memory, 16 KB needed",
+                "{} bytes of workgroup memory, 32 KB needed (the attention's 24 KB)",
                 limits.max_compute_workgroup_storage_size
             ));
         }
         Ok(Gpu {
-            program: Program::new(device, queue, limits, "jodel-gpu vision", &source()),
+            program: Program::of(
+                device,
+                queue,
+                limits,
+                "jodel-gpu vision",
+                &source(coop),
+                &Kernel::on(coop),
+            ),
             name: String::new(),
+            coop,
         })
     }
 }
@@ -85,6 +108,13 @@ pub(crate) struct Net {
     base: usize,
     tail: usize,
     planned: Option<Planned>,
+    /// Whether its matrix multiplies run on tensor cores
+    /// ([`Precision::Fast`] on a GPU with them).
+    coop: bool,
+    /// The attention's kernel: on the tensor cores where the multiplies
+    /// are and the picture models' check trusts their attention there
+    /// (the same kernels), else on f32.
+    flash: Flash,
     /// The bytes the last plan's buffers took.
     plan_bytes: u64,
     pieces: crate::pace::Pieces,
@@ -92,8 +122,15 @@ pub(crate) struct Net {
 
 impl Net {
     /// The network's weights (`base`) on the GPU, with room for `tail`
-    /// f32s of constants after them.
-    pub(crate) fn new(label: &'static str, base: &[f32], tail: usize) -> Result<Net, String> {
+    /// f32s of constants after them; its matrix multiplies and attention on
+    /// tensor cores where `precision` is fast and the GPU has them (the
+    /// attention where they compute it right, [`crate::image::attention_fault`]).
+    pub(crate) fn new(
+        label: &'static str,
+        base: &[f32],
+        tail: usize,
+        precision: Precision,
+    ) -> Result<Net, String> {
         let gpu = Gpu::shared()?;
         let program = &gpu.program;
         let weights = guarded(&program.device, || {
@@ -106,7 +143,14 @@ impl Net {
             upload.finish()?;
             Ok(w)
         })?;
+        let coop = gpu.coop.filter(|_| precision == Precision::Fast);
+        let flash = match coop {
+            Some(tiles) if crate::image::tensor_core_attention_right(tiles) => Flash::on(coop),
+            _ => Flash::F32,
+        };
         Ok(Net {
+            coop: coop.is_some(),
+            flash,
             gpu,
             weights,
             base: base.len(),
@@ -163,7 +207,7 @@ impl Net {
         self.planned = None;
         let gpu = Arc::clone(&self.gpu);
         let program = &gpu.program;
-        let (weights, base) = (&self.weights, self.base);
+        let (weights, base, coop, flash) = (&self.weights, self.base, self.coop, self.flash);
         let planned = guarded(&program.device, || {
             let mut upload = program.upload((tail.len() * 4) as u64);
             upload.write(weights, (base * 4) as u64, &bytes(tail))?;
@@ -175,8 +219,29 @@ impl Net {
                 .map(|i| made.remove(&i).expect("every buffer made"))
                 .collect();
             let staging = program.staging(read);
+            // The multiplies and the attention on tensor cores where it runs
+            // them there (the plan made for the f32 kernels: an attention's
+            // workgroups counted again, by its queries, for the kernel's).
+            let ops: Vec<_> = (plan.ops.iter())
+                .map(|op| match op.kernel {
+                    Kernel::Gemm if coop => engine::Op {
+                        kernel: Kernel::GemmCoop,
+                        ..op.clone()
+                    },
+                    Kernel::Attention => engine::Op {
+                        kernel: Kernel::attention(flash),
+                        groups: [
+                            op.params[0].div_ceil(flash.queries()) as u32,
+                            op.groups[1],
+                            1,
+                        ],
+                        ..op.clone()
+                    },
+                    _ => op.clone(),
+                })
+                .collect();
             // A kernel's buffers: src, the weights, dst, then src2.
-            let recorded = program.record(&plan.ops, |[src, src2, dst]: [usize; 3]| {
+            let recorded = program.record(&ops, |[src, src2, dst]: [usize; 3]| {
                 vec![&buffers[src], weights, &buffers[dst], &buffers[src2]]
             })?;
             Ok(Planned {

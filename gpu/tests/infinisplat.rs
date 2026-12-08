@@ -26,10 +26,28 @@ use jodel_gpu::vision::infinisplat::{
 };
 use jodel_gpu::vision::prep::Rgb;
 use jodel_tensors::json::Json;
-use vision_fixture::{check, checkpoint, fixture, last, npy, on_gpu};
+use vision_fixture::{check, checkpoint, fixture, held, last, npy, on_gpu};
 
 /// Depth Pro's side.
 const SIDE: usize = 1536;
+
+// On the fast path ([`held`]) the stages are held to what the authors'
+// code reaches in its own precision (Depth Pro in f16, DINOv3 in bf16, the
+// head's convolutions in TF32) against this f32 fixture, on the same
+// picture and points: correlation and the largest difference over the
+// range, rounded. Ours there are closer than theirs at every stage (the
+// head's changes: 0.999 999 and 0.14 against 0.999 973 and 0.81).
+
+/// Depth Pro's encodings on the fast path (their own: 0.999 997 5 and
+/// 0.012, 0.999 992 and 0.016, 0.999 996 and 0.012, 0.999 998 8 and 0.0037,
+/// 0.999 999 8 and 0.0016).
+const ENCODINGS_FAST: [(f64, f64); 5] = [
+    (0.999_997, 0.0125),
+    (0.999_99, 0.0165),
+    (0.999_996, 0.0115),
+    (0.999_998, 0.004),
+    (0.999_999_7, 0.002),
+];
 
 /// The fixture's picture, as the bytes it was made from.
 fn picture(dir: &Path) -> Rgb {
@@ -133,7 +151,7 @@ fn infinisplat_matches_its_authors_stage_by_stage() {
         "resized: {:.6} of the values the same",
         same(&resized, &theirs_picture)
     );
-    check("resized", &resized, &theirs_picture, 0.999999, 1e-6);
+    check("resized", &resized, &theirs_picture, (0.999999, 1e-6));
     let (_, k_ref) = npy(&dir, "02_intrinsics");
     let (_, k) = stages::cameras((image.width, image.height), fov);
     for (ours, theirs) in [
@@ -152,10 +170,13 @@ fn infinisplat_matches_its_authors_stage_by_stage() {
     let depth_picture = stages::depth_picture(&resized);
     let (_, reference) = npy(&dir, "03_depth_input");
     let ours: Vec<f32> = depth_picture.iter().map(|v| 2.0 * v - 1.0).collect();
-    check("depth input", &ours, &last(&reference, 3), 0.999999, 1e-5);
+    check("depth input", &ours, &last(&reference, 3), (0.999999, 1e-5));
     drop((ours, reference));
 
-    let Some(model) = on_gpu(GpuInfiniSplat::new(&t)) else {
+    let Some(model) = on_gpu(GpuInfiniSplat::new(
+        &t,
+        jodel_gpu::vision::check::precision(),
+    )) else {
         return;
     };
     let run = |reading| model.depth_raw(&depth_picture, reading).unwrap();
@@ -164,21 +185,20 @@ fn infinisplat_matches_its_authors_stage_by_stage() {
         "image encoder",
         &run(DepthReading::ImageTokens),
         &reference[1024..],
-        0.99999,
-        1e-3,
+        held((0.99999, 1e-3), (0.999_999_2, 0.005)),
     );
     let (_, reference) = npy(&dir, "05_patch_encoder_output");
     check(
         "patch encoder",
         &run(DepthReading::Patches),
         &reference,
-        0.99999,
-        1e-3,
+        held((0.99999, 1e-3), (0.999_998_7, 0.018)),
     );
     let encodings = run(DepthReading::Encodings);
     let mut at = 0;
-    for (l, (c, side)) in [(256, 768), (256, 384), (512, 192), (1024, 96), (1024, 48)]
+    for (l, ((c, side), fast)) in [(256, 768), (256, 384), (512, 192), (1024, 96), (1024, 48)]
         .into_iter()
+        .zip(ENCODINGS_FAST)
         .enumerate()
     {
         let n = side * side * c;
@@ -187,8 +207,7 @@ fn infinisplat_matches_its_authors_stage_by_stage() {
             &format!("encoding {l}"),
             &encodings[at..at + n],
             &last(&reference, c),
-            0.99999,
-            1e-3,
+            held((0.99999, 1e-3), fast),
         );
         at += n;
     }
@@ -198,8 +217,7 @@ fn infinisplat_matches_its_authors_stage_by_stage() {
         "decoder",
         &run(DepthReading::Decoder),
         &last(&reference, 256),
-        0.99999,
-        1e-3,
+        held((0.99999, 1e-3), (0.999_998_5, 0.012)),
     );
     let started = Instant::now();
     let canonical = run(DepthReading::InverseDepth);
@@ -209,8 +227,7 @@ fn infinisplat_matches_its_authors_stage_by_stage() {
         "canonical inverse depth",
         &canonical,
         &theirs_canonical,
-        0.99999,
-        1e-3,
+        held((0.99999, 1e-3), (0.999_998, 0.004)),
     );
     assert_eq!(canonical.len(), SIDE * SIDE);
 
@@ -221,11 +238,10 @@ fn infinisplat_matches_its_authors_stage_by_stage() {
         "depth (theirs in)",
         &stages::depth(&theirs_canonical, k.fx),
         &theirs_depth,
-        0.999999,
-        1e-5,
+        (0.999999, 1e-5),
     );
     let depth = stages::depth(&canonical, k.fx);
-    check("depth", &depth, &theirs_depth, 0.9999, 1e-2);
+    check("depth", &depth, &theirs_depth, (0.9999, 1e-2));
 
     // The points of their depth and picture: the sampler alone.
     let theirs = points(&dir);
@@ -275,16 +291,14 @@ fn infinisplat_matches_its_authors_stage_by_stage() {
         "vertex areas",
         &ours.area[..vertices],
         &theirs.area[..vertices],
-        0.99999,
-        1e-4,
+        (0.99999, 1e-4),
     );
     assert!(faces_near as f64 >= 0.75 * faces as f64);
     check(
         "face points' density",
         &density(&ours.yx[vertices..]),
         &density(&theirs.yx[vertices..]),
-        0.999,
-        0.02,
+        (0.999, 0.02),
     );
     let of_ours = stages::sample(&depth, &resized, (WIDTH, HEIGHT), k, POINTS).unwrap();
     eprintln!(
@@ -296,10 +310,10 @@ fn infinisplat_matches_its_authors_stage_by_stage() {
 
     let depths = stages::sampled(&theirs_depth, (WIDTH, HEIGHT, 1), &theirs.yx);
     let (_, reference) = npy(&dir, "11_sample_depths");
-    check("sampled depths", &depths, &reference, 0.999999, 1e-5);
+    check("sampled depths", &depths, &reference, (0.999999, 1e-5));
     let rgb = stages::sampled(&theirs_picture, (WIDTH, HEIGHT, 3), &theirs.yx);
     let (_, reference) = npy(&dir, "11_sampled_rgb");
-    check("sampled colours", &rgb, &reference, 0.999999, 1e-5);
+    check("sampled colours", &rgb, &reference, (0.999999, 1e-5));
 
     let features = |reading| model.features_raw(&resized, &theirs.yx, reading).unwrap();
     let tokens = features(FeatureReading::DinoTokens);
@@ -308,8 +322,7 @@ fn infinisplat_matches_its_authors_stage_by_stage() {
         "DINOv3 tokens",
         &tokens[5 * 1024..],
         &reference,
-        0.9999,
-        1e-2,
+        held((0.9999, 1e-2), (0.999_95, 0.057)),
     );
     drop(tokens);
     let (_, reference) = npy(&dir, "13_basic");
@@ -317,54 +330,60 @@ fn infinisplat_matches_its_authors_stage_by_stage() {
         "small encoder",
         &features(FeatureReading::Basic),
         &last(&reference, 128),
-        0.9999,
-        1e-2,
+        (0.9999, 1e-2),
     );
     let started = Instant::now();
     let deltas = features(FeatureReading::Deltas);
     eprintln!("features and head: {:?}", started.elapsed());
     assert_eq!(deltas.len(), n * DELTAS);
     let (_, theirs_deltas) = npy(&dir, "14_delta");
-    check("deltas", &deltas, &theirs_deltas, 0.999, 0.05);
+    check(
+        "deltas",
+        &deltas,
+        &theirs_deltas,
+        held((0.999, 0.05), (0.999_97, 0.8)),
+    );
     drop(deltas);
 
     // The decoder on their points and changes: the step alone.
     let ndc = stages::ndc(&theirs, (&depths, &rgb), &theirs_deltas, k);
     let flat3 = |v: &[[f32; 3]]| v.concat();
     let (_, reference) = npy(&dir, "15_ndc_mean_vectors");
-    check("ndc means", &flat3(&ndc.means), &reference, 0.999999, 1e-4);
+    check(
+        "ndc means",
+        &flat3(&ndc.means),
+        &reference,
+        (0.999999, 1e-4),
+    );
     let (_, reference) = npy(&dir, "15_ndc_singular_values");
     check(
         "ndc scales",
         &flat3(&ndc.scales),
         &reference,
-        0.999999,
-        1e-4,
+        (0.999999, 1e-4),
     );
     let (_, reference) = npy(&dir, "15_ndc_quaternions");
     check(
         "ndc quaternions",
         &ndc.quaternions.concat(),
         &reference,
-        0.999999,
-        1e-5,
+        (0.999999, 1e-5),
     );
     let (_, reference) = npy(&dir, "15_ndc_colors");
     check(
         "ndc colours",
         &flat3(&ndc.colours),
         &reference,
-        0.999999,
-        1e-4,
+        (0.999999, 1e-4),
     );
     let (_, reference) = npy(&dir, "15_ndc_opacities");
-    check("ndc opacity", &ndc.opacity, &reference, 0.999999, 1e-4);
+    check("ndc opacity", &ndc.opacity, &reference, (0.999999, 1e-4));
 
     let size = (image.width, image.height);
     let (seen, _) = stages::cameras(size, fov);
     let g = stages::unproject(ndc, k, (size, seen));
     let (_, theirs_means) = npy(&dir, "16_means");
-    check("means", &flat3(&g.means), &theirs_means, 0.999999, 1e-4);
+    check("means", &flat3(&g.means), &theirs_means, (0.999999, 1e-4));
     let (_, reference) = npy(&dir, "16_covariances");
     let theirs_cov: Vec<[[f64; 3]; 3]> = reference
         .as_chunks::<9>()
@@ -382,11 +401,10 @@ fn infinisplat_matches_its_authors_stage_by_stage() {
         "shapes",
         &shapes(&ours_cov, &g.scales),
         &shapes(&theirs_cov, &g.scales),
-        0.9999,
-        1e-2,
+        (0.9999, 1e-2),
     );
     let (_, reference) = npy(&dir, "16_colors");
-    check("colours", &flat3(&g.colours), &reference, 0.999999, 1e-4);
+    check("colours", &flat3(&g.colours), &reference, (0.999999, 1e-4));
 
     // The floaters of their means.
     let means = theirs_means.as_chunks::<3>().0.to_vec();
@@ -441,7 +459,10 @@ fn a_real_scene_is_seen_in_3d() {
     let png = image::open(&file).unwrap().to_rgb8();
     let (w, h) = (png.width() as usize, png.height() as usize);
     let image = Rgb::new(w, h, png.into_raw());
-    let Some(model) = on_gpu(GpuInfiniSplat::new(&t)) else {
+    let Some(model) = on_gpu(GpuInfiniSplat::new(
+        &t,
+        jodel_gpu::vision::check::precision(),
+    )) else {
         return;
     };
     let started = Instant::now();

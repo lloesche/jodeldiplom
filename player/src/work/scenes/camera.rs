@@ -199,7 +199,7 @@ macro_rules! camera_net {
                 <$net>::footprint(checkpoint)
             }
             fn open(checkpoint: &dyn Tensors) -> Result<Self, String> {
-                <$net>::new(checkpoint)
+                <$net>::new(checkpoint, jodel_gpu::Precision::Fast)
             }
             fn name(&self) -> String {
                 <$net>::name(self)

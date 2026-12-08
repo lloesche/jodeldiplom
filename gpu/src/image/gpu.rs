@@ -11,13 +11,11 @@ use super::{source, Kernel};
 use crate::engine::{guarded, Input, OnDevice, Output, Program, Recorded, SharedDevice, Write};
 use crate::{Precision, Turned};
 
+pub(crate) use crate::gemm::Tiles;
+
 /// The workgroup memory the f32 kernels take at most (the attention's,
 /// 24 KB).
 const WORKGROUP_MEMORY: u32 = 32 * 1024;
-
-/// The features the tensor-core kernels need.
-pub(crate) const COOP: wgpu::Features =
-    wgpu::Features::SHADER_F16.union(wgpu::Features::EXPERIMENTAL_COOPERATIVE_MATRIX);
 
 /// The picture models' GPU.
 pub(crate) struct Gpu {
@@ -26,35 +24,6 @@ pub(crate) struct Gpu {
     pub(crate) name: String,
     /// The tiles the fast kernels run on tensor cores with, where they do.
     pub(crate) coop: Option<Tiles>,
-}
-
-/// The cooperative matrices the tensor-core kernels are made of
-/// (`coop.wgsl`): their tiles of 16 × 16 as one of 16 × 16 × 16 each, or
-/// as four of 8 × 8 × 8 (all Metal offers).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Tiles {
-    Sixteen,
-    Eight,
-}
-
-impl Tiles {
-    /// The side of its cooperative matrices.
-    fn side(self) -> u32 {
-        match self {
-            Tiles::Sixteen => 16,
-            Tiles::Eight => 8,
-        }
-    }
-
-    /// The workgroup memory its kernels take at most (on 16 × 16 the
-    /// attention's 46.5 KB, on 8 × 8 the multiply's 29 KB: `coop.wgsl`;
-    /// the 8 × 8 attention takes 23 KB; `the_kernels_validate` sums them).
-    pub(crate) fn memory(self) -> u32 {
-        match self {
-            Tiles::Sixteen => 47 * 1024,
-            Tiles::Eight => 29 * 1024,
-        }
-    }
 }
 
 /// The GPU while set up (never torn down once set up: the parts hold their
@@ -67,32 +36,6 @@ impl OnDevice for Gpu {
     }
 }
 
-/// The tiles the tensor-core kernels take on `adapter`, where it has what
-/// they need: f16, cooperative matrices of 16 × 16 × 16 (else of 8 × 8 ×
-/// 8) in f16 with f32 sums, subgroups of 32 (eight to a workgroup of 256)
-/// and the workgroup memory the kernels take on those tiles
-/// ([`Tiles::memory`]). Through Metal wgpu offers the same 8 × 8 matrices
-/// on Apple's GPUs (family Apple7) and on the Intel and AMD GPUs of older
-/// Macs (Mac2); only Apple's subgroups are known to be 32 wide
-/// ([`crate::device::subgroups_of_32`]), and a simdgroup matrix is one of
-/// them.
-fn tiles(adapter: &wgpu::Adapter) -> Option<Tiles> {
-    if !adapter.features().contains(COOP) || !crate::device::subgroups_of_32(&adapter.get_info()) {
-        return None;
-    }
-    let memory = adapter.limits().max_compute_workgroup_storage_size;
-    let properties = adapter.cooperative_matrix_properties();
-    [Tiles::Sixteen, Tiles::Eight].into_iter().find(|t| {
-        let n = t.side();
-        memory >= t.memory()
-            && properties.iter().any(|p| {
-                (p.m_size, p.n_size, p.k_size) == (n, n, n)
-                    && p.ab_type == wgpu::CooperativeScalarType::F16
-                    && p.cr_type == wgpu::CooperativeScalarType::F32
-            })
-    })
-}
-
 impl Gpu {
     /// The picture models' GPU, set up when first asked for (and again once
     /// its device is lost: the parts on the lost one say so); why not where
@@ -103,29 +46,7 @@ impl Gpu {
 
     /// The device, with tensor cores where the adapter has them.
     fn open() -> Result<Gpu, String> {
-        let (mut gpu, name) = crate::device::open_with(
-            "jodel-gpu image",
-            |adapter| {
-                let coop = tiles(adapter);
-                if coop.is_none() {
-                    return (
-                        wgpu::Features::empty(),
-                        wgpu::ExperimentalFeatures::disabled(),
-                        None,
-                    );
-                }
-                // SAFETY: wgpu's cooperative matrices are experimental: its
-                // checks of what a kernel does with them may be incomplete,
-                // so a wrong kernel could misbehave on the device instead of
-                // failing validation. That risk is accepted for the two
-                // tensor-core kernels, and only on adapters that pass
-                // `tiles` (the matrices' shape and types, the
-                // subgroup size and workgroup memory they are written for);
-                // the tests hold them to the f32 kernels on such a GPU.
-                (COOP, unsafe { wgpu::ExperimentalFeatures::enabled() }, coop)
-            },
-            Gpu::on,
-        )?;
+        let (mut gpu, name) = crate::gemm::open("jodel-gpu image", Gpu::on)?;
         gpu.name = name;
         Ok(gpu)
     }

@@ -1,5 +1,6 @@
-// What the two matrix multiplies (`gemm.wgsl` on f32 multiply-adds,
-// `gemm_coop.wgsl` on cooperative matrices) share: C (m × n, from c_off,
+// The picture models' tail of the shared matrix multiplies (`../gemm/`:
+// `gemm.wgsl` on f32 multiply-adds, `gemm_coop.wgsl` on cooperative
+// matrices), what both read and write here: C (m × n, from c_off,
 // ldc apart) = A (m × k) times Wᵀ (n rows of k, each row ldw values
 // apart, zeros after k), then the tail (`mm_put`). A is f32 rows (from
 // a_off, lda apart: both multiples of 4) or a convolution's patches read
@@ -133,4 +134,19 @@ fn mm_w8(col: u32, k0: u32) -> W8 {
     let pair = select(w.xy, w.zw, (i & 8u) != 0u);
     let s = mm_scale(col, k0);
     return W8(e4m3x4(pair.x) * s, e4m3x4(pair.y) * s);
+}
+
+// The shared attention's operands (`../attention/attention.wgsl`): the
+// queries, keys and values all in `src` (four values a vector, from a
+// multiple of 4), the output to `dst`.
+fn fa_src4(at: u32) -> vec4<f32> {
+    return src[at >> 2u];
+}
+
+fn fa_kv4(at: u32) -> vec4<f32> {
+    return src[at >> 2u];
+}
+
+fn fa_put(at: u32, v: f32) {
+    dst_put(at, v);
 }

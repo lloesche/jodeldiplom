@@ -8,6 +8,7 @@ use std::ops::Range;
 
 use super::gpu::Tiles;
 use super::Kernel;
+use crate::attention::{Attention, Flash, Layout, X0};
 use crate::engine::{self, params, spread, After, Matrix, Mul, MUL_NUMBERS};
 use crate::pace::{Cost, M4_MAX_BANDWIDTH, RTX_5080_BANDWIDTH};
 
@@ -37,8 +38,6 @@ const CV_H: usize = 14;
 const GN_AT: usize = 22;
 const MX_FLAGS: usize = 27;
 pub(crate) const MM_Y0: usize = 28;
-/// The attention's number of its dispatch's first block of queries.
-pub(crate) const FA_X0: usize = 12;
 
 /// The pixels a chunk of the group norm's statistics takes (`gn_stats`),
 /// and the f32s of its partial sums (a count, mean and squared deviations
@@ -98,9 +97,9 @@ pub(crate) enum Family {
 pub(crate) fn cut(kernel: Kernel) -> Option<Cut> {
     let (family, axis, first, rows) = match kernel {
         Kernel::Gemm | Kernel::GemmCoop => (Family::Multiply, 1, MM_Y0, 128),
-        Kernel::Attention => (Family::Attention, 0, FA_X0, 64),
-        Kernel::AttentionCoop => (Family::Attention, 0, FA_X0, 128),
-        Kernel::Attention8 => (Family::Attention, 0, FA_X0, 32),
+        Kernel::Attention => (Family::Attention, 0, X0, Flash::F32.queries()),
+        Kernel::AttentionCoop => (Family::Attention, 0, X0, Flash::Sixteen.queries()),
+        Kernel::Attention8 => (Family::Attention, 0, X0, Flash::Eight.queries()),
         _ => return None,
     };
     Some(Cut {
@@ -804,23 +803,33 @@ impl Plan {
         let scale = 1.0f32 / 128f32.sqrt();
         let kernel = (self.tiles(Family::Attention)).map_or(Kernel::Attention, Tiles::attention);
         let per = cut(kernel).expect("an attention is cut").rows;
+        let head = |at: At, tokens: usize| Layout {
+            at: at.off,
+            row: 128,
+            head: tokens * 128,
+        };
+        let a = Attention {
+            queries,
+            keys,
+            counted: valid,
+            heads,
+            group: heads / kv_heads,
+            width: 128,
+            q: head(q, queries),
+            k: head(k, keys),
+            values: v.off,
+            out: Layout {
+                at: out.off,
+                row: os,
+                head: 128,
+            },
+            scale,
+            causal,
+        };
         self.push_cut(
             kernel,
             [q.buf(), Buf::Small, out.buf(), Buf::Small, Buf::Small],
-            &[
-                queries,
-                keys,
-                heads,
-                heads / kv_heads,
-                q.off,
-                k.off,
-                v.off,
-                out.off,
-                os,
-                scale.to_bits() as usize,
-                usize::from(causal),
-                valid,
-            ],
+            &a.numbers(),
             [queries.div_ceil(per) as u32, heads as u32, 1],
         );
     }

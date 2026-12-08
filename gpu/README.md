@@ -92,31 +92,36 @@ the 5080.
    buffers are rounded up to whole vectors (`whole_vectors`), and their
    sizes are counted so too; a network that reads its buffers as vectors
    does the same, and no kernel writes past its binding's end.
-5. **The Mac runs the plain paths, but for klein's multiply and attention.**
+5. **The Mac runs the plain paths, but for the shared multiply and attention.**
    Metal through `wgpu` has experimental cooperative matrices of 8 × 8
    only (f32, f16 → f16 and f16 → f32), and the probe on the M4 Max found
    their products right (section 8); unlike NVIDIA's they raise no
    ceiling there (f16 → f32 at 13.0 TFLOP/s, plain f32 multiply-adds at
    12.1), but they read far less workgroup memory a multiply-add. klein's
-   tensor-core multiply is written on tiles of 16 × 16
-   (`image/coop.wgsl`), each four 8 × 8 matrices there (`coop8.wgsl`)
+   tensor-core multiply (`gemm/`, shared with the vision network) is
+   written on tiles of 16 × 16 (`gemm/coop.wgsl`), each four 8 × 8
+   matrices there (`coop8.wgsl`)
    and one 16 × 16 on the 5080 (`coop16.wgsl`), so the 5080's tests
    check all of its code but those few loads, stores and products; on
    the M4 Max it took 9.9 s of a picture where the f32 one took 25.7.
    Its tensor-core attention, built the same way, took 334 s of a 350 s
    picture there (3.3 s a dispatch: each subgroup held 16 rows, its
    queries and sums as 32 matrices each) and its test's output was
-   wrong. Apple's attention is a kernel of its own (`attention8.wgsl`,
-   `Tiles::attention`), shaped as MLX's: 8 rows a subgroup, their sums
+   wrong. Apple's attention is a kernel of its own
+   (`attention/attention8.wgsl`, `attention::Flash`, shared with the
+   vision network like the other attention kernels), shaped as MLX's: 8 rows a subgroup, their sums
    16 matrices, the queries in workgroup memory, and only the loads and
    stores the probe found right on the M4 Max (section 8: A by rows, B
    and C by columns, every 8 × 8 tile); it is right there and took 8.1 s
-   of a picture where the f32 attention took 15.0. `tests.rs` holds it
+   of a picture where the f32 attention took 15.0. `image/tests.rs` holds it
    to the processor on a GPU with 8 × 8 matrices, and on one with 16 ×
    16 ones through its matrices written out on f32s
    (`matrix8_emulated.wgsl`; on the M4 Max that never finished).
-   Everything else is the plain path on an Apple GPU too: klein's other
-   kernels and `Precision::Full`, and Gemma's f32 path (`Full`). An
+   The vision network takes the same multiply and attention with
+   `Precision::Fast` (its attention only where klein's check trusts it).
+   Everything else is the plain path on an Apple GPU too: klein's and the
+   vision network's other kernels and `Precision::Full`, and Gemma's f32
+   path (`Full`). An
    optimisation made only to the fast (tensor-core, int8) paths does
    nothing for them, and one that breaks the plain paths breaks the Mac
    while the 5080's tests stay green.
@@ -598,13 +603,17 @@ On an RTX 5080:
 ## The scenes' depth
 
 `GpuDepth` runs Depth Anything 3 Small (Apache-2.0, `depth-anything/DA3-SMALL`)
-on its checkpoint as published (read through `jodel-tensors`), in full
-precision, for the player's story scenes (`jodeldiplom::work::scenes`). It
-runs on one small set of kernels (`src/vision/*.wgsl` after the shared
-`src/common.wgsl`): a convolution as a matrix multiply that reads its
-patches where they lie (a linear layer is a 1 × 1 one; a transposed one with
-its stride as its size writes its pixels spread out), attention as two
-batched matrix multiplies around a softmax, LayerNorm, resizing as
+on its checkpoint as published (read through `jodel-tensors`), for the
+player's story scenes (`jodeldiplom::work::scenes`). With `Precision::Fast`
+(the player's) its multiplies and attention run on the tensor cores where
+the GPU has them, their inputs rounded to f16 (the reference runs the
+backbone in bf16); with `Precision::Full` on f32 multiply-adds. It runs on one small set of kernels (`src/vision/*.wgsl` after the shared
+`src/common.wgsl`, with the multiply and attention it shares with klein,
+`src/gemm/` and `src/attention/`): a convolution as a matrix multiply that
+reads its patches where they lie (a linear layer is a 1 × 1 one; a
+transposed one with its stride as its size writes its pixels spread out),
+flash attention over heads of up to 128 (wider ones as two batched matrix
+multiplies around a softmax), LayerNorm, resizing as
 PyTorch's bilinear interpolate with the corners aligned, strided copies,
 2-D rotary positions and tables.
 
@@ -633,8 +642,9 @@ comparison on reference dumps.
 `GpuUniDepth` and `GpuFlash3d` turn a story scene's picture into two layers
 of 3D Gaussians (`vision::splat::gaussians`), for the player's backdrop
 (`jodeldiplom::work::scenes::splats`). Both read their authors' checkpoints
-as published (PyTorch's zip files, through `jodel-tensors`' `TorchFile`), in
-full precision:
+as published (PyTorch's zip files, through `jodel-tensors`' `TorchFile`),
+their multiplies and attention on the tensor cores with `Precision::Fast`
+as the depth's:
 
 - UniDepth v1 ViT-L/14 (`lpiccinelli/unidepth-v1-vitl14`, CC BY-NC 4.0:
   non-commercial use only; the user downloads it from its origin, it is never
@@ -1043,10 +1053,12 @@ tolerance. NVIDIA's driver 610.88 on an RTX 4070 computed it wrongly
 right; where the check fails, the attention runs on f32 multiply-adds for
 the rest of the process, the multiplies stay on the tensor cores, and
 `image::attention_fault()` says why, naming the GPU and its driver. The
-kernels (`src/image/*.wgsl`):
+kernels (`src/image/*.wgsl`, and the multiply and attention shared with
+the vision network, `src/gemm/` and `src/attention/`, each reading and
+writing through a program's tail):
 
-- the matrix multiply (`gemm.wgsl`, `gemm_coop.wgsl`, the shared tail in
-  `tail.wgsl`): tiles of 128 × 128, the next step of k read while this one
+- the matrix multiply (`gemm.wgsl`, `gemm_coop.wgsl`, klein's tail in
+  `image/tail.wgsl`): tiles of 128 × 128, the next step of k read while this one
   is multiplied, each multiply planned as the engine's `Mul`; its tail
   fused: a bias, added to what is there, added times a gate per column
   (the modulation's gates), or SwiGLU (the gate and up matrices packed in

@@ -19,6 +19,7 @@ use super::ops::{Img, Plan, ADD, ELU, REFLECT, RELU};
 use super::{At, Named, Packer, Shapes, Sizing};
 use crate::engine::OnDevice;
 use crate::Footprint;
+use crate::Precision;
 
 /// The tensor names' prefix.
 const PRE: &str = "model.models.unidepth_extended.";
@@ -447,11 +448,12 @@ impl GpuFlash3d {
     }
 
     /// The model from its checkpoint (`model_re10k_v2.pth`), its weights on
-    /// the GPU (planned when it first runs).
-    pub fn new(checkpoint: &dyn Tensors) -> Result<GpuFlash3d, String> {
+    /// the GPU (planned when it first runs), its matrix multiplies on tensor
+    /// cores where `precision` is fast and the GPU has them.
+    pub fn new(checkpoint: &dyn Tensors, precision: Precision) -> Result<GpuFlash3d, String> {
         let mut weights = read(checkpoint, Named::default())?;
         let values = weights.take_values();
-        let net = Net::new("jodel-gpu flash3d", &values, 0)?;
+        let net = Net::new("jodel-gpu flash3d", &values, 0, precision)?;
         Ok(GpuFlash3d {
             weights,
             net: SizedNet::new("splat model", net),

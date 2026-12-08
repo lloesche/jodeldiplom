@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use jodel_gpu::vision::check::{pooled, scene, stats};
 use jodel_gpu::vision::prep;
-use jodel_gpu::GpuDepth;
+use jodel_gpu::{GpuDepth, Precision};
 use jodel_tensors::SafeTensors;
 
 fn fixture(name: &str) -> Vec<f32> {
@@ -57,7 +57,7 @@ fn the_depth_is_the_official_models() {
     let Some(tensors) = checkpoint("JODEL_DEPTH_MODEL", "da3-small.safetensors") else {
         return;
     };
-    let depth = match GpuDepth::new(&tensors) {
+    let depth = match GpuDepth::new(&tensors, jodel_gpu::vision::check::precision()) {
         Ok(d) => d,
         Err(e) => {
             eprintln!("no usable GPU ({e}): skipped");
@@ -69,8 +69,15 @@ fn the_depth_is_the_official_models() {
     let ours: Vec<f32> = raw.as_chunks().0.iter().map(|&[v, _]| v.exp()).collect();
     let s = stats(&pooled(&ours, 504, 504, 8), &fixture("scene.depth.f32"));
     eprintln!("depth against the reference: {s:?}");
-    assert!(s.correlation > 0.99999, "{s:?}");
-    assert!(s.max_rel < 0.005, "{s:?}");
+    // On the fast path (f16 inputs on tensor cores) twice what it reaches,
+    // 0.999 991 and 0.0082: the authors' code by default (its backbone in
+    // bf16) reaches 0.999 79 and 0.061 against the f32 run.
+    let (correlation, max_rel) = match jodel_gpu::vision::check::precision() {
+        Precision::Fast => (0.999_98, 0.016),
+        Precision::Full => (0.999_99, 0.005),
+    };
+    assert!(s.correlation > correlation, "{s:?}");
+    assert!(s.max_rel < max_rel, "{s:?}");
     // The figure stands in front of the floor behind it, the sky is
     // farthest.
     let at = |x: usize, y: usize| ours[y * 504 + x];

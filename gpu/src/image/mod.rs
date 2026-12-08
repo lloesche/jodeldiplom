@@ -31,11 +31,12 @@
 //! ([`attention_fault`] says why).
 //!
 //! The kernels (the constants they share with the plan, `prelude.wgsl`,
-//! `../common.wgsl`, then `tail.wgsl`, `gemm.wgsl`, `ops.wgsl`,
-//! `attention.wgsl`, and on such a GPU `coop.wgsl`, its tiles' layer
-//! `coop16.wgsl` or `coop8.wgsl`, `gemm_coop.wgsl`, and the attention on
-//! those tiles, `attention_coop.wgsl` on 16 × 16, `matrix8.wgsl` and
-//! `attention8.wgsl` on 8 × 8): the matrix multiply in tiles of 128 × 128 with
+//! `../common.wgsl`, then `tail.wgsl`, `ops.wgsl`, the shared multiply
+//! (`crate::gemm`: `gemm.wgsl`, and on such a GPU `coop.wgsl`, its tiles'
+//! layer and `gemm_coop.wgsl`), and the shared attention
+//! (`crate::attention`: `attention.wgsl`, and on those tiles
+//! `attention_coop.wgsl` on 16 × 16, `matrix8.wgsl` and `attention8.wgsl`
+//! on 8 × 8): the matrix multiply in tiles of 128 × 128 with
 //! its tail fused (a bias, added to what is there, times a gate per column,
 //! or SwiGLU's pairs), reading a convolution's patches where they lie (the
 //! group norm and SiLU before it taken on the way); flash attention (an
@@ -66,10 +67,12 @@ mod transformer;
 mod vae;
 mod weights;
 
+use crate::attention::Flash;
 use crate::engine::{self, Access, After, Kernels};
 use gpu::Tiles;
 
 pub use check::attention_fault;
+pub(crate) use check::tensor_core_attention_right;
 pub use drawer::{Drawer, Part, Picture, PIPELINE_FILES, STEPS, TRANSFORMER_FILES};
 pub use encoder::{Embeds, TextEncoder, ENCODER_FILES};
 pub use sampling::{noise, schedule};
@@ -182,70 +185,38 @@ fn constants() -> String {
         .map(|(i, n)| (format!("mm_{n}"), i));
     out += &engine::wgsl_numbers("n", engine_ten);
     out += &engine::wgsl_numbers("n", plan::MM_NUMBERS);
+    out += &engine::wgsl_numbers("n", crate::attention::NUMBERS.iter().zip(0..));
     out
 }
 
 /// The kernels' source, with the tensor-core kernels on `coop`'s tiles
-/// where the device has cooperative matrices and f16 ([`Kernel::on`]).
+/// where the device has cooperative matrices and f16 ([`Kernel::on`]):
+/// the shared multiply's ([`crate::gemm::kernels`]) and attention's
+/// ([`crate::attention::kernels`]).
 pub(crate) fn source(coop: Option<Tiles>) -> String {
-    let mut parts = Vec::new();
-    if coop.is_some() {
-        parts.push("enable f16;\nenable wgpu_cooperative_matrix;\n".to_owned());
-    }
+    let mut parts = vec![crate::gemm::enables(coop).to_owned()];
     parts.extend(
         [
             include_str!("prelude.wgsl"),
             &constants(),
             include_str!("../common.wgsl"),
             include_str!("tail.wgsl"),
-            include_str!("gemm.wgsl"),
             include_str!("ops.wgsl"),
-            include_str!("attention.wgsl"),
         ]
         .map(str::to_owned),
     );
-    if let Some(tiles) = coop {
-        parts.push(include_str!("coop.wgsl").to_owned());
-        parts.push(tiles.layer().to_owned());
-        parts.push(tiles.kernel(include_str!("gemm_coop.wgsl")));
-        match tiles {
-            Tiles::Sixteen => parts.push(tiles.kernel(include_str!("attention_coop.wgsl"))),
-            Tiles::Eight => {
-                parts.push(include_str!("matrix8.wgsl").to_owned());
-                parts.push(include_str!("attention8.wgsl").to_owned());
-            }
-        }
-    }
+    parts.extend(crate::gemm::kernels(coop));
+    parts.extend(crate::attention::kernels(coop));
     parts.join("\n")
 }
 
 impl Tiles {
-    /// The attention on these tiles: on 16 × 16 the multiply's tiles'
-    /// (`attention_coop.wgsl`); on Apple's 8 × 8 a kernel of their own
-    /// (`attention8.wgsl`: the 16 × 16 one's shape there took 334 s of a
-    /// 350 s picture on the M4 Max, and was wrong).
+    /// The attention on these tiles ([`Flash::on`]).
     pub(crate) fn attention(self) -> Kernel {
-        match self {
-            Tiles::Sixteen => Kernel::AttentionCoop,
-            Tiles::Eight => Kernel::Attention8,
-        }
-    }
-
-    /// The kernels' layer for these tiles.
-    fn layer(self) -> &'static str {
-        match self {
-            Tiles::Sixteen => include_str!("coop16.wgsl"),
-            Tiles::Eight => include_str!("coop8.wgsl"),
-        }
-    }
-
-    /// A tensor-core kernel's source on these tiles: on 16 × 16 its
-    /// products (`cm_mma`) are the cooperative matrices' own
-    /// (`coopMultiplyAdd`, the same arguments), written in place.
-    fn kernel(self, source: &str) -> String {
-        match self {
-            Tiles::Sixteen => source.replace("cm_mma(", "coopMultiplyAdd("),
-            Tiles::Eight => source.to_owned(),
+        match Flash::on(Some(self)) {
+            Flash::Sixteen => Kernel::AttentionCoop,
+            Flash::Eight => Kernel::Attention8,
+            Flash::F32 => Kernel::Attention,
         }
     }
 }

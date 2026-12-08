@@ -1,8 +1,8 @@
-// Attention on cooperative matrices of 16 × 16 (the numbers of
-// `attention.wgsl`; on 8 × 8 `attention8.wgsl`): a workgroup takes
-// 128 queries of a head, each of its eight subgroups 16 of
-// them, the queries (scaled) held as eight tiles of 16 × 16 in f16
-// (`coop.wgsl`); keys and values come 32 at a time as f16, shared by all
+// Attention on cooperative matrices of 16 × 16 (the numbers and operands
+// of `attention.wgsl`; on 8 × 8 `attention8.wgsl`): a workgroup takes 128
+// queries of a head, each of its eight subgroups 16 of them, the queries
+// (scaled) held as eight tiles of 16 × 16 in f16 (`coop.wgsl`; a head of
+// 64 values takes the first four); keys and values come 32 at a time as f16, shared by all
 // eight. Each subgroup's scores of 16 queries × 32 keys go through its
 // 16 × 16 of `cm_f`, the first 16 keys' then the next 16's, into
 // registers, two invocations a row (16 keys each): the row's largest score
@@ -63,8 +63,8 @@ fn fc_out(o: CmC, sg: u32, lane: u32, q0: u32, h: u32, d: u32) {
         let e = lane * 8u + j;
         let r = e % 16u;
         let query = q0 + sg * 16u + r;
-        if (query < p.n0) {
-            dst_put(p.n7 + query * p.n8 + h * 128u + d * 16u + e / 16u, cm_f[at + e] / fc_part[sg * 32u + r]);
+        if (query < fa_queries()) {
+            fa_out_put(h, query, d * 16u + e / 16u, cm_f[at + e] / fc_part[sg * 32u + r]);
         }
     }
     workgroupBarrier();
@@ -77,8 +77,8 @@ fn fc_queries(li: u32, h: u32, q0: u32, scale: f32) {
         let e = li + 256u * j;
         let r = e / 32u;
         var v = vec4<f32>(0.0);
-        if (q0 + r < p.n0) {
-            v = src[(p.n4 + (h * p.n0 + q0 + r) * 128u) / 4u + e % 32u] * scale;
+        if (q0 + r < fa_queries()) {
+            v = fa_query4(h, q0 + r, e % 32u) * scale;
         }
         fc_put4(r * FC_S + 4u * (e % 32u), v);
     }
@@ -106,7 +106,7 @@ fn fc_qf(row: u32) -> Qf {
 }
 
 // The scores of the subgroup's queries and 16 keys (from row `k` of the
-// keys' tile).
+// keys' tile): a head's second 64 values only where it has them.
 fn fc_scores(q: Qf, k: u32) -> CmC {
     let b = k * FC_S;
     var s = cm_zero();
@@ -114,6 +114,9 @@ fn fc_scores(q: Qf, k: u32) -> CmC {
     s = cm_mma(q.q1, cm_ld_b(b + 16u, FC_S), s);
     s = cm_mma(q.q2, cm_ld_b(b + 32u, FC_S), s);
     s = cm_mma(q.q3, cm_ld_b(b + 48u, FC_S), s);
+    if (fa_width() <= 64u) {
+        return s;
+    }
     s = cm_mma(q.q4, cm_ld_b(b + 64u, FC_S), s);
     s = cm_mma(q.q5, cm_ld_b(b + 80u, FC_S), s);
     s = cm_mma(q.q6, cm_ld_b(b + 96u, FC_S), s);
@@ -198,14 +201,14 @@ fn fc_pv(o: CmC, p0: CmA, p1: CmA, d: u32) -> CmC {
 @compute @workgroup_size(256)
 fn attention_coop(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
     let h = wg.y;
-    let kvh = h / p.n3;
-    let q0 = (wg.x + p.n12) * 128u;
+    let kvh = h / fa_group();
+    let q0 = (wg.x + fa_x0()) * 128u;
     let sg = li / 32u;
     let lane = li % 32u;
     let row = lane % 16u;
     let half = lane / 16u;
     let query = q0 + sg * 16u + row;
-    let scale = bitcast<f32>(p.n9);
+    let scale = bitcast<f32>(fa_scale());
     cm_zero_init(li);
     // The queries, half at a time through `cm_h` (the second half's
     // subgroups load the first's rows too, then their own: no cooperative
@@ -227,9 +230,7 @@ fn attention_coop(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocatio
     // This invocation's row: its largest score so far, its half's sum.
     var best = -1.0e30;
     var total = 0.0;
-    let kbase = p.n5 + kvh * p.n1 * 128u;
-    let vbase = p.n6 + kvh * p.n1 * 128u;
-    let tiles = (p.n1 + 31u) / 32u;
+    let tiles = (fa_keys() + 31u) / 32u;
     // Its 16 exps in the subgroup's 16 × 32 (over the keys).
     let pat = sg * 512u + row * 32u + half * 16u;
     for (var t = 0u; t < tiles; t++) {
@@ -240,9 +241,9 @@ fn attention_coop(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocatio
             let key = t * 32u + e / 32u;
             var kv = vec4<f32>(0.0);
             var vv = vec4<f32>(0.0);
-            if (key < p.n1) {
-                kv = src[(kbase + key * 128u) / 4u + e % 32u];
-                vv = src[(vbase + key * 128u) / 4u + e % 32u];
+            if (key < fa_keys()) {
+                kv = fa_key4(kvh, key, e % 32u);
+                vv = fa_value4(kvh, key, e % 32u);
             }
             let kat = (e / 32u) * FC_S + 4u * (e % 32u);
             fc_put4(kat, kv);
@@ -299,10 +300,12 @@ fn attention_coop(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocatio
         o1 = fc_pv(o1, p0, p1, 16u);
         o2 = fc_pv(o2, p0, p1, 32u);
         o3 = fc_pv(o3, p0, p1, 48u);
-        o4 = fc_pv(o4, p0, p1, 64u);
-        o5 = fc_pv(o5, p0, p1, 80u);
-        o6 = fc_pv(o6, p0, p1, 96u);
-        o7 = fc_pv(o7, p0, p1, 112u);
+        if (fa_width() > 64u) {
+            o4 = fc_pv(o4, p0, p1, 64u);
+            o5 = fc_pv(o5, p0, p1, 80u);
+            o6 = fc_pv(o6, p0, p1, 96u);
+            o7 = fc_pv(o7, p0, p1, 112u);
+        }
     }
     // Each row's sum: its two halves'.
     workgroupBarrier();
@@ -318,8 +321,10 @@ fn attention_coop(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocatio
     fc_out(o1, sg, lane, q0, h, 1u);
     fc_out(o2, sg, lane, q0, h, 2u);
     fc_out(o3, sg, lane, q0, h, 3u);
-    fc_out(o4, sg, lane, q0, h, 4u);
-    fc_out(o5, sg, lane, q0, h, 5u);
-    fc_out(o6, sg, lane, q0, h, 6u);
-    fc_out(o7, sg, lane, q0, h, 7u);
+    if (fa_width() > 64u) {
+        fc_out(o4, sg, lane, q0, h, 4u);
+        fc_out(o5, sg, lane, q0, h, 5u);
+        fc_out(o6, sg, lane, q0, h, 6u);
+        fc_out(o7, sg, lane, q0, h, 7u);
+    }
 }

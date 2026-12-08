@@ -103,7 +103,7 @@ fn each_network_takes_about_what_its_shapes_say() {
         holds(
             "the cover's depth",
             GpuDepth::footprint(&d).unwrap(),
-            || GpuDepth::new(&d),
+            || GpuDepth::new(&d, jodel_gpu::vision::check::precision()),
         );
     }
 }

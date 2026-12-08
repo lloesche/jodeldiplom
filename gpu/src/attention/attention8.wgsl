@@ -1,5 +1,5 @@
 // Attention on Apple's simdgroup matrices of 8 × 8 (`matrix8.wgsl`; the
-// numbers of `attention.wgsl`), shaped as MLX's steel attention is for
+// numbers and operands of `attention.wgsl`), shaped as MLX's steel attention is for
 // heads of 128: a workgroup of four subgroups of 32 takes 32 queries of a
 // head, each subgroup 8 of them, and the keys and values come 16 at a
 // time. A subgroup keeps only its 8 rows' 128 sums as sixteen f32
@@ -70,10 +70,10 @@ fn a8_zero() -> M8c {
 }
 
 // The subgroup's 8 queries (from `qa`) times 8 keys (from row `k` of the
-// keys' tile): their scores.
+// keys' tile): their scores, over the values the heads have.
 fn a8_scores(qa: u32, k: u32) -> M8c {
     var s = a8_zero();
-    for (var j = 0u; j < 16u; j++) {
+    for (var j = 0u; j < fa_width() / 8u; j++) {
         s = m8_mma(m8_ld_a(qa + 8u * j, A8_QS), m8_ld_b(A8_K + k * A8_QS + 8u * j, A8_QS), s);
     }
     return s;
@@ -150,8 +150,8 @@ fn a8_out(o: M8c, sg: u32, lane: u32, q0: u32, h: u32, m: u32) {
         let e = lane * 2u + j;
         let r = e % 8u;
         let query = q0 + sg * 8u + r;
-        if (query < p.n0) {
-            dst_put(p.n7 + query * p.n8 + h * 128u + 8u * m + e / 8u, a8_f[at + e] / a8_sum[sg * 8u + r]);
+        if (query < fa_queries()) {
+            fa_out_put(h, query, 8u * m + e / 8u, a8_f[at + e] / a8_sum[sg * 8u + r]);
         }
     }
     workgroupBarrier();
@@ -160,15 +160,15 @@ fn a8_out(o: M8c, sg: u32, lane: u32, q0: u32, h: u32, m: u32) {
 @compute @workgroup_size(128)
 fn attention8(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
     let h = wg.y;
-    let kvh = h / p.n3;
-    let q0 = (wg.x + p.n12) * 32u;
+    let kvh = h / fa_group();
+    let q0 = (wg.x + fa_x0()) * 32u;
     let sg = li / 32u;
     let lane = li % 32u;
     // This invocation's row and its four keys of each 16.
     let r = lane % 8u;
     let g = lane / 8u;
     let query = q0 + sg * 8u + r;
-    let scale = bitcast<f32>(p.n9);
+    let scale = bitcast<f32>(fa_scale());
     if (li < 64u) {
         a8_f[A8_ZERO + li] = 0.0;
     }
@@ -180,8 +180,8 @@ fn attention8(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_in
         let e = li + 128u * j;
         let row = e / 32u;
         var v = vec4<f32>(0.0);
-        if (q0 + row < p.n0) {
-            v = src[(p.n4 + (h * p.n0 + q0 + row) * 128u) / 4u + e % 32u] * scale;
+        if (q0 + row < fa_queries()) {
+            v = fa_query4(h, q0 + row, e % 32u) * scale;
         }
         a8_put4(row * A8_QS + 4u * (e % 32u), v);
     }
@@ -194,9 +194,7 @@ fn attention8(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_in
     // row's sum.
     var best = -1.0e30;
     var total = 0.0;
-    let kbase = p.n5 + kvh * p.n1 * 128u;
-    let vbase = p.n6 + kvh * p.n1 * 128u;
-    let tiles = (p.n1 + 15u) / 16u;
+    let tiles = (fa_keys() + 15u) / 16u;
     let qa = sg * 8u * A8_QS;
     let sa = sg * 128u;
     let pa = A8_P + sg * 8u * A8_PS;
@@ -207,8 +205,8 @@ fn attention8(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_in
             let e = li + 128u * j;
             let key = t * 16u + e / 32u;
             var kv = vec4<f32>(0.0);
-            if (key < p.n1) {
-                kv = src[(kbase + key * 128u) / 4u + e % 32u];
+            if (key < fa_keys()) {
+                kv = fa_key4(kvh, key, e % 32u);
             }
             a8_put4(A8_K + (e / 32u) * A8_QS + 4u * (e % 32u), kv);
         }
@@ -221,11 +219,11 @@ fn attention8(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_in
             let k0 = t * 16u + 2u * i;
             var v0 = vec4<f32>(0.0);
             var v1 = vec4<f32>(0.0);
-            if (k0 < p.n1) {
-                v0 = src[(vbase + k0 * 128u) / 4u + dq];
+            if (k0 < fa_keys()) {
+                v0 = fa_value4(kvh, k0, dq);
             }
-            if (k0 + 1u < p.n1) {
-                v1 = src[(vbase + (k0 + 1u) * 128u) / 4u + dq];
+            if (k0 + 1u < fa_keys()) {
+                v1 = fa_value4(kvh, k0 + 1u, dq);
             }
             let at = A8_V + 4u * dq * A8_VS + 2u * i;
             a8_pair(at, v0.x, v1.x);
@@ -281,10 +279,12 @@ fn attention8(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_in
         o2 = a8_pv(o2, p0, p1, 2u); o3 = a8_pv(o3, p0, p1, 3u);
         o4 = a8_pv(o4, p0, p1, 4u); o5 = a8_pv(o5, p0, p1, 5u);
         o6 = a8_pv(o6, p0, p1, 6u); o7 = a8_pv(o7, p0, p1, 7u);
-        o8 = a8_pv(o8, p0, p1, 8u); o9 = a8_pv(o9, p0, p1, 9u);
-        o10 = a8_pv(o10, p0, p1, 10u); o11 = a8_pv(o11, p0, p1, 11u);
-        o12 = a8_pv(o12, p0, p1, 12u); o13 = a8_pv(o13, p0, p1, 13u);
-        o14 = a8_pv(o14, p0, p1, 14u); o15 = a8_pv(o15, p0, p1, 15u);
+        if (fa_width() > 64u) {
+            o8 = a8_pv(o8, p0, p1, 8u); o9 = a8_pv(o9, p0, p1, 9u);
+            o10 = a8_pv(o10, p0, p1, 10u); o11 = a8_pv(o11, p0, p1, 11u);
+            o12 = a8_pv(o12, p0, p1, 12u); o13 = a8_pv(o13, p0, p1, 13u);
+            o14 = a8_pv(o14, p0, p1, 14u); o15 = a8_pv(o15, p0, p1, 15u);
+        }
     }
     // Each row's sum: its four invocations' shares.
     workgroupBarrier();
@@ -299,8 +299,10 @@ fn attention8(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_in
     a8_out(o2, sg, lane, q0, h, 2u); a8_out(o3, sg, lane, q0, h, 3u);
     a8_out(o4, sg, lane, q0, h, 4u); a8_out(o5, sg, lane, q0, h, 5u);
     a8_out(o6, sg, lane, q0, h, 6u); a8_out(o7, sg, lane, q0, h, 7u);
-    a8_out(o8, sg, lane, q0, h, 8u); a8_out(o9, sg, lane, q0, h, 9u);
-    a8_out(o10, sg, lane, q0, h, 10u); a8_out(o11, sg, lane, q0, h, 11u);
-    a8_out(o12, sg, lane, q0, h, 12u); a8_out(o13, sg, lane, q0, h, 13u);
-    a8_out(o14, sg, lane, q0, h, 14u); a8_out(o15, sg, lane, q0, h, 15u);
+    if (fa_width() > 64u) {
+        a8_out(o8, sg, lane, q0, h, 8u); a8_out(o9, sg, lane, q0, h, 9u);
+        a8_out(o10, sg, lane, q0, h, 10u); a8_out(o11, sg, lane, q0, h, 11u);
+        a8_out(o12, sg, lane, q0, h, 12u); a8_out(o13, sg, lane, q0, h, 13u);
+        a8_out(o14, sg, lane, q0, h, 14u); a8_out(o15, sg, lane, q0, h, 15u);
+    }
 }

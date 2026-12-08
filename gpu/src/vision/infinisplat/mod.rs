@@ -31,6 +31,7 @@ use super::prep::Rgb;
 use super::{At, Named, Packer, Shapes, Sizing};
 use crate::engine::OnDevice;
 use crate::Footprint;
+use crate::Precision;
 
 pub use features::Reading as FeatureReading;
 
@@ -126,10 +127,11 @@ impl<K: Copy + PartialEq> Part<K> {
         t: &dyn Tensors,
         read: fn(&dyn Tensors, Named) -> Result<Named, String>,
         (label, what): (&'static str, &'static str),
+        precision: Precision,
     ) -> Result<Part<K>, String> {
         let mut named = read(t, Named::default())?;
         let values = named.take_values();
-        let net = Net::new(label, &values, 0)?;
+        let net = Net::new(label, &values, 0, precision)?;
         Ok(Part {
             named,
             net: SizedNet::new(what, net),
@@ -173,8 +175,9 @@ impl GpuInfiniSplat {
     }
 
     /// The model from its checkpoint (`infinisplat_rgb.ckpt`), its weights
-    /// on the GPU (planned when it first runs).
-    pub fn new(checkpoint: &dyn Tensors) -> Result<GpuInfiniSplat, String> {
+    /// on the GPU (planned when it first runs), its matrix multiplies on
+    /// tensor cores where `precision` is fast and the GPU has them.
+    pub fn new(checkpoint: &dyn Tensors, precision: Precision) -> Result<GpuInfiniSplat, String> {
         Ok(GpuInfiniSplat {
             image: Part::new(
                 checkpoint,
@@ -183,16 +186,19 @@ impl GpuInfiniSplat {
                     "jodel-gpu infinisplat image encoder",
                     "InfiniSplat's image encoder",
                 ),
+                precision,
             )?,
             depth: Part::new(
                 checkpoint,
                 read_depth,
                 ("jodel-gpu infinisplat depth", "InfiniSplat's Depth Pro"),
+                precision,
             )?,
             features: Part::new(
                 checkpoint,
                 read_features,
                 ("jodel-gpu infinisplat features", "InfiniSplat's features"),
+                precision,
             )?,
         })
     }

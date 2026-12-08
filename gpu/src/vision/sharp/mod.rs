@@ -30,6 +30,7 @@ use super::prep::Rgb;
 use super::{At, Named, Packer, Shapes, Sizing};
 use crate::engine::OnDevice;
 use crate::Footprint;
+use crate::Precision;
 
 use compose::{DELTAS, DEPTH_LIMITS, HALF};
 use decoder::GaussWork;
@@ -194,16 +195,17 @@ impl GpuSharp {
     }
 
     /// The model from its checkpoint (`sharp_2572gikvuh.pt`), its weights
-    /// on the GPU (planned when it first runs).
-    pub fn new(checkpoint: &dyn Tensors) -> Result<GpuSharp, String> {
+    /// on the GPU (planned when it first runs), its matrix multiplies on
+    /// tensor cores where `precision` is fast and the GPU has them.
+    pub fn new(checkpoint: &dyn Tensors, precision: Precision) -> Result<GpuSharp, String> {
         let mut image = read_image(checkpoint, Named::default())?;
         let values = image.take_values();
-        let net = Net::new("jodel-gpu sharp image encoder", &values, 0)?;
+        let net = Net::new("jodel-gpu sharp image encoder", &values, 0, precision)?;
         drop(values);
         let image = (image, SizedNet::new("SHARP's image encoder", net));
         let mut rest = read_rest(checkpoint, Named::default())?;
         let values = rest.take_values();
-        let net = Net::new("jodel-gpu sharp", &values, 0)?;
+        let net = Net::new("jodel-gpu sharp", &values, 0, precision)?;
         Ok(GpuSharp {
             image,
             rest: (rest, SizedNet::new("SHARP", net)),

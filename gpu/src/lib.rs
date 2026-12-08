@@ -57,9 +57,11 @@
 //! ```
 
 mod asr;
+mod attention;
 mod device;
 mod diag;
 mod engine;
+mod gemm;
 pub mod image;
 pub mod llm;
 pub mod memory;

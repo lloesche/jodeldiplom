@@ -1,8 +1,20 @@
 //! What the networks are checked on and with: a generated scene (a figure
 //! standing on a checkered floor under a sky), the measures an output is
-//! held to its reference by, and a reader for references kept as `.npy`.
+//! held to its reference by, a reader for references kept as `.npy`, and
+//! the precision the checks run the networks at.
 
 use super::prep::Rgb;
+use crate::Precision;
+
+/// The precision the checks and examples run the networks at:
+/// `JODEL_VISION_PRECISION=full` for f32 multiply-adds throughout (the
+/// path a GPU without cooperative matrices takes), else fast.
+pub fn precision() -> Precision {
+    match std::env::var("JODEL_VISION_PRECISION").as_deref() {
+        Ok("full") => Precision::Full,
+        _ => Precision::Fast,
+    }
+}
 
 /// A generated square scene of `side` pixels: a sky, a checkered floor
 /// going off to the horizon, and a figure (a head on a body) in front.

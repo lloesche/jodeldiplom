@@ -12,6 +12,7 @@ use super::features::DELTAS;
 use super::surface::{Intrinsics, Kind, Points};
 use super::{HEIGHT, WIDTH};
 use crate::vision::depth_pro::SIDE;
+use jodel_tensors::kernels::{par_chunks, threads};
 
 /// PIL's bilinear filter weights: its fixed point's fraction bits.
 const PRECISION_BITS: u32 = 22;
@@ -200,8 +201,9 @@ pub fn ndc(points: &Points, (depths, rgb): (&[f32], &[f32]), deltas: &[f32], k: 
         SCALE_MAX / (SCALE_MAX - 1.0),
         inverse_sigmoid(1.0 / SCALE_MAX),
     );
-    let mut out = Ndc::default();
-    for i in 0..n {
+    // A point's Gaussian: its centre, sizes, rotation, colour and opacity.
+    type One = ([f32; 3], [f32; 3], [f32; 4], [f32; 3], f32);
+    let one = |i: usize| -> One {
         let d = &deltas[i * DELTAS..(i + 1) * DELTAS];
         let depth = (depths[i] * factor).min(FARTHEST);
         let [y, x] = points.yx[i];
@@ -213,18 +215,35 @@ pub fn ndc(points: &Points, (depths, rgb): (&[f32], &[f32]), deltas: &[f32], k: 
         let (xx, yy) = (x + DELTA_XY * d[0], y + DELTA_XY * d[1]);
         let predicted = softplus(inverse_softplus(inverse) + DELTA_Z * d[2]);
         let zz = 1.0 / (predicted + 1e-3);
-        out.means
-            .push([zz * xx * global, zz * yy * global, zz * global]);
         let base = base * inverse * (1.0 / predicted.max(1e-6));
         let size = |k: usize| base * (SCALE_MAX * sigmoid(a * d[3 + k] + b)) * global;
-        out.scales.push([size(0), size(1), size(2)]);
-        out.quaternions.push([1.0 + d[6], d[7], d[8], d[9]]);
         let colour = |c: usize| {
             let start = rgb[3 * i + c].clamp(CLAMP.0, CLAMP.1);
             linear(sigmoid(inverse_sigmoid(start) + DELTA_COLOUR * d[10 + c]))
         };
-        out.colours.push([colour(0), colour(1), colour(2)]);
-        out.opacity.push(sigmoid(inverse_sigmoid(OPACITY) + d[13]));
+        (
+            [zz * xx * global, zz * yy * global, zz * global],
+            [size(0), size(1), size(2)],
+            [1.0 + d[6], d[7], d[8], d[9]],
+            [colour(0), colour(1), colour(2)],
+            sigmoid(inverse_sigmoid(OPACITY) + d[13]),
+        )
+    };
+    // The points apart from each other, on every core.
+    const CHUNK: usize = 16 * 1024;
+    let mut all: Vec<One> = vec![Default::default(); n];
+    par_chunks(&mut all, CHUNK, threads(), |c, piece| {
+        for (k, g) in piece.iter_mut().enumerate() {
+            *g = one(c * CHUNK + k);
+        }
+    });
+    let mut out = Ndc::default();
+    for (mean, scale, quaternion, colour, opacity) in all {
+        out.means.push(mean);
+        out.scales.push(scale);
+        out.quaternions.push(quaternion);
+        out.colours.push(colour);
+        out.opacity.push(opacity);
     }
     out
 }

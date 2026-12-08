@@ -31,7 +31,8 @@ fn main() {
     let started = Instant::now();
     let checkpoint = TorchFile::open(&model).unwrap_or_else(|e| panic!("{e}"));
     let footprint = GpuSharp::footprint(&checkpoint).unwrap();
-    let sharp = GpuSharp::new(&checkpoint).unwrap_or_else(|e| panic!("{e}"));
+    let sharp = GpuSharp::new(&checkpoint, jodel_gpu::vision::check::precision())
+        .unwrap_or_else(|e| panic!("{e}"));
     drop(checkpoint);
     println!(
         "on {}: set up in {:.2} s; footprint {:.2} GB resident, {:.2} GB working",

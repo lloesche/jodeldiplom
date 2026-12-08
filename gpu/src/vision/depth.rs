@@ -17,6 +17,7 @@ use super::prep::{self, Rgb};
 use super::{vit, At, Named, Packer};
 use crate::engine::{rotary, Angles, Freqs, OnDevice};
 use crate::Footprint;
+use crate::Precision;
 
 const C: usize = 384;
 const HEADS: usize = 6;
@@ -507,13 +508,19 @@ impl GpuDepth {
     }
 
     /// The model from its checkpoint (`model.safetensors`), its weights on
-    /// the GPU (planned when it first runs).
-    pub fn new(checkpoint: &SafeTensors) -> Result<GpuDepth, String> {
+    /// the GPU (planned when it first runs), its matrix multiplies on tensor
+    /// cores where `precision` is fast and the GPU has them.
+    pub fn new(checkpoint: &SafeTensors, precision: Precision) -> Result<GpuDepth, String> {
         let weights = Weights::read(checkpoint)?;
         let base = weights.packer.data.len();
         let mut tail = Packer::at(base);
         plan(&weights, &mut tail, MOST, MOST);
-        let net = Net::new("jodel-gpu depth", &weights.packer.data, tail.data.len())?;
+        let net = Net::new(
+            "jodel-gpu depth",
+            &weights.packer.data,
+            tail.data.len(),
+            precision,
+        )?;
         Ok(GpuDepth {
             weights,
             net: SizedNet::new("depth model", net),

@@ -23,6 +23,7 @@ use super::prep::resize_aa;
 use super::{vit, At, Named, Shapes, Sizing};
 use crate::engine::OnDevice;
 use crate::Footprint;
+use crate::Precision;
 
 const C: usize = 1024;
 const HEADS: usize = 16;
@@ -755,11 +756,12 @@ impl GpuUniDepth {
         })
     }
     /// The model from its checkpoint (`pytorch_model.bin`), its weights on
-    /// the GPU (planned when it first runs).
-    pub fn new(checkpoint: &dyn Tensors) -> Result<GpuUniDepth, String> {
+    /// the GPU (planned when it first runs), its matrix multiplies on tensor
+    /// cores where `precision` is fast and the GPU has them.
+    pub fn new(checkpoint: &dyn Tensors, precision: Precision) -> Result<GpuUniDepth, String> {
         let mut weights = read(checkpoint, Named::default())?;
         let values = weights.take_values();
-        let net = Net::new("jodel-gpu unidepth", &values, 0)?;
+        let net = Net::new("jodel-gpu unidepth", &values, 0, precision)?;
         Ok(GpuUniDepth {
             weights,
             net: SizedNet::new("depth model", net),

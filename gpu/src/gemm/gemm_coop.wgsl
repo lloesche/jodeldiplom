@@ -1,5 +1,6 @@
-// The matrix multiply on cooperative matrices (tensor cores): the numbers
-// and tails of `tail.wgsl`, A rounded to f16 (clamped to its range) and
+// The matrix multiply on cooperative matrices (tensor cores): the numbers,
+// reads and tails of `gemm.wgsl` (the program's tail's), A rounded to f16
+// (clamped to its range) and
 // W's values (times their scales) to f16, multiplied a tile of 16 × 16 ×
 // 16 at a time into f32 sums (`coop.wgsl`). Tiles of 128 rows × 128
 // columns through k in steps of `CM_K` (the layer's: 64, or 32 in 32 KB of
@@ -66,6 +67,7 @@ fn cm_swiglu(g: CmC, u: CmC, sg: u32, lane: u32, row: u32, col: u32) {
 
 @compute @workgroup_size(256)
 fn gemm_coop(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+    mm_z = wg.z;
     let sg = li / 32u;
     let lane = li % 32u;
     let wm = 32u * (sg / 2u);

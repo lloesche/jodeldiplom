@@ -4,6 +4,11 @@
 //! names, the checkpoints at `JODEL_UNIDEPTH_MODEL` and
 //! `JODEL_FLASH3D_MODEL`. Skipped with a note where any is missing, or
 //! there is no usable GPU.
+//!
+//! On the fast path ([`held`]) UniDepth's encoder levels move by up to
+//! 0.013 of their range (its authors run them in f32) and Flash3D's
+//! layers' depths by 0.014; what they make, the depth and the Gaussians,
+//! stays within the bounds of f32.
 
 mod vision_fixture;
 
@@ -12,7 +17,7 @@ use std::time::Instant;
 use jodel_gpu::vision::camera::Camera;
 use jodel_gpu::vision::flash3d::{self, GpuFlash3d, CHANNELS};
 use jodel_gpu::vision::unidepth::{self, GpuUniDepth, Reading, HEIGHT, WIDTH};
-use vision_fixture::{check, checkpoint, fixture, last, npy, on_gpu};
+use vision_fixture::{check, checkpoint, fixture, held, last, npy, on_gpu};
 
 /// The fixture's camera (its K for the padded picture).
 fn camera(dir: &std::path::Path) -> Camera {
@@ -43,11 +48,10 @@ fn unidepth_matches_its_authors_stage_by_stage() {
         "input",
         &input[..HEIGHT * WIDTH * 3],
         &last(&reference, 3),
-        0.99999,
-        0.01,
+        (0.99999, 0.01),
     );
 
-    let Some(model) = on_gpu(GpuUniDepth::new(&t)) else {
+    let Some(model) = on_gpu(GpuUniDepth::new(&t, jodel_gpu::vision::check::precision())) else {
         return;
     };
 
@@ -65,8 +69,7 @@ fn unidepth_matches_its_authors_stage_by_stage() {
             &format!("level {l}"),
             &levels[l * per..(l + 1) * per],
             &reference,
-            0.99999,
-            0.002,
+            held((0.99999, 0.002), (0.999_998, 0.02)),
         );
     }
     model.release();
@@ -90,11 +93,11 @@ fn unidepth_matches_its_authors_stage_by_stage() {
     let depths = unidepth::depths(&raw);
     for (d, name) in depths.iter().zip(["out8", "out4", "out2"]) {
         let (_, reference) = npy(&dir, &format!("04_unidepth_{name}"));
-        check(name, d, &reference, 0.99999, 0.005);
+        check(name, d, &reference, (0.99999, 0.005));
     }
     let depth = unidepth::finish(&raw, &fit, (h, w));
     let (_, reference) = npy(&dir, "05_unidepth_depth");
-    check("depth", &depth, &reference, 0.99999, 0.002);
+    check("depth", &depth, &reference, (0.99999, 0.002));
 }
 
 #[test]
@@ -116,9 +119,9 @@ fn flash3d_matches_its_authors_stage_by_stage() {
         .iter()
         .map(|v| (v - 0.45) / 0.225)
         .collect();
-    check("input", &input, &normal, 0.999999, 1e-4);
+    check("input", &input, &normal, (0.999999, 1e-4));
 
-    let Some(model) = on_gpu(GpuFlash3d::new(&t)) else {
+    let Some(model) = on_gpu(GpuFlash3d::new(&t, jodel_gpu::vision::check::precision())) else {
         return;
     };
 
@@ -131,8 +134,7 @@ fn flash3d_matches_its_authors_stage_by_stage() {
             &format!("level {l}"),
             &levels[at..at + n],
             &last(&reference, c),
-            0.9999,
-            0.15,
+            (0.9999, 0.15),
         );
         at += n;
     }
@@ -152,7 +154,7 @@ fn flash3d_matches_its_authors_stage_by_stage() {
     assert_eq!(raw, raw2);
     let full = w * h;
     let (_, reference) = npy(&dir, "08_depthdec_raw");
-    check("depth decoder", &raw[..full], &reference, 0.9999, 0.05);
+    check("depth decoder", &raw[..full], &reference, (0.9999, 0.05));
     for g in 0..2 {
         let (_, reference) = npy(&dir, &format!("09_gaussdec{g}_raw"));
         let ours = &raw[full * (1 + g * CHANNELS)..full * (1 + (g + 1) * CHANNELS)];
@@ -160,8 +162,7 @@ fn flash3d_matches_its_authors_stage_by_stage() {
             &format!("Gaussians {g}"),
             ours,
             &last(&reference, CHANNELS),
-            0.9999,
-            0.1,
+            (0.9999, 0.1),
         );
     }
     let gaussians = flash3d::gaussians(&raw, &d0, (w, h), &camera(&dir));
@@ -170,30 +171,37 @@ fn flash3d_matches_its_authors_stage_by_stage() {
         "layers' depths",
         &gaussians.depths.concat(),
         &reference,
-        0.99999,
-        0.01,
+        held((0.99999, 0.01), (0.999_98, 0.02)),
     );
     let flat3 = |v: &[[f32; 3]]| v.concat();
     let (_, reference) = npy(&dir, "11_means");
-    check("means", &flat3(&gaussians.means), &reference, 0.99999, 0.05);
+    check(
+        "means",
+        &flat3(&gaussians.means),
+        &reference,
+        (0.99999, 0.05),
+    );
     let (_, reference) = npy(&dir, "11_opacity");
-    check("opacity", &gaussians.opacity, &reference, 0.9999, 0.1);
+    check("opacity", &gaussians.opacity, &reference, (0.9999, 0.1));
     let (_, reference) = npy(&dir, "11_scales");
-    check("scales", &flat3(&gaussians.scales), &reference, 0.9999, 0.1);
+    check(
+        "scales",
+        &flat3(&gaussians.scales),
+        &reference,
+        (0.9999, 0.1),
+    );
     let (_, reference) = npy(&dir, "11_rotation_wxyz");
     check(
         "rotations",
         &gaussians.rotations.concat(),
         &reference,
-        0.9999,
-        0.1,
+        (0.9999, 0.1),
     );
     let (_, reference) = npy(&dir, "11_sh_coeffs_rgb");
     check(
         "colours",
         &gaussians.colours.concat(),
         &reference,
-        0.9999,
-        0.1,
+        (0.9999, 0.1),
     );
 }

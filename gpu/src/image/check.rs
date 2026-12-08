@@ -7,7 +7,9 @@
 //! a few milliseconds, once a process, and holds the two to the kernel
 //! tests' tolerance. Where they differ, or the check cannot run, the
 //! attention runs on f32 multiply-adds for the rest of the process; the
-//! matrix multiplies stay on the tensor cores.
+//! matrix multiplies stay on the tensor cores. The vision network runs the
+//! same attention kernels (`crate::attention`) and asks the same verdict
+//! ([`tensor_core_attention_right`]).
 
 use std::sync::{Arc, OnceLock};
 
@@ -38,6 +40,14 @@ pub(super) fn attention_right(gpu: &Arc<Turned<Gpu>>, tiles: Tiles) -> bool {
     CHECKED
         .get_or_init(|| verdict(compare(gpu, tiles), &described(&gpu.name)))
         .is_ok()
+}
+
+/// Whether the tensor-core attention on `tiles` is right on this GPU: the
+/// check above on the picture models' device (set up for it where it is
+/// not yet), for the vision network, which runs the same kernels
+/// (`crate::attention`) on the same tiles.
+pub(crate) fn tensor_core_attention_right(tiles: Tiles) -> bool {
+    Gpu::shared().is_ok_and(|gpu| gpu.coop == Some(tiles) && attention_right(&gpu, tiles))
 }
 
 /// Why the pictures' attention runs on f32 multiply-adds although the GPU
