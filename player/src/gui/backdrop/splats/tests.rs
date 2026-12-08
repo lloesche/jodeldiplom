@@ -114,16 +114,16 @@ fn the_camera_sways_about_the_middle_depth_once_in_forty_seconds() {
 }
 
 /// Swung to one end, the camera turns about the middle depth by the
-/// swing's fullest more than the sway alone, and rises to look down on
+/// swing's fullest more than the sway alone, and sinks to look up at
 /// it: the middle stays put, the far moves against the near across, and
-/// the far shows higher than the near (seen from above).
+/// the far shows lower than the near (seen from below).
 #[test]
 fn the_swing_turns_and_tips_the_camera_about_the_middle_depth() {
     let extent = [1.0, 0.964];
     let plan = planned(scene_like(Vec::new()), extent).expect("planned");
     assert_eq!(plan.swing, 1.0, "room for all of it");
-    assert_eq!(turn(0.0, [1.0, 1.0], 1.0), (SWING, DIP));
-    assert_eq!(turn(0.0, [1.0, 1.0], 0.5), (SWING / 2.0, DIP / 2.0));
+    assert_eq!(turn(0.0, [1.0, 1.0], 1.0), (SWING, -DIP));
+    assert_eq!(turn(0.0, [1.0, 1.0], 0.5), (SWING / 2.0, -DIP / 2.0));
     let cam = camera((0, 0.5, 5.0), (0.0, 0.0, 1.0), ([0.5, 0.5], extent));
     let still = shot(&plan, &cam, (extent, WINDOW), (0.0, [0.0; 2])).camera;
     let swung = shot(&plan, &cam, (extent, WINDOW), (0.0, [1.0, 1.0])).camera;
@@ -142,7 +142,7 @@ fn the_swing_turns_and_tips_the_camera_about_the_middle_depth() {
         near[0] * far[0] < 0.0 && near[0].abs() > 10.0,
         "{near:?} {far:?}"
     );
-    assert!(far[1] < 0.0 && near[1] > 0.0, "{near:?} {far:?}");
+    assert!(far[1] > 0.0 && near[1] < 0.0, "{near:?} {far:?}");
 }
 
 /// Every frame of a planned scene, its camera as drawn (moved in, swayed

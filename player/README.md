@@ -1575,9 +1575,10 @@ camera's yaw either way, the depth read blurred so it bends the picture,
 never tears it), the camera pushed in a little on the beat and thumped
 on the kick drum, a cut landing with a punch. Drawn from its Gaussians,
 the camera also swings to the music as a hand would: a shallow U about
-the scene's middle depth, 3.5° either way and rising 0.9° at the ends,
-one way in two beats (four over 140 a minute), through the middle on the
-strong beats, easing into each turn and following on a spring so it
+the scene's middle depth, 3.5° either way and sinking 0.9° at the ends,
+one way in a bar of four beats (eight over 140 a minute), through the
+middle on the bars' first beats, keeping its own steady count of the
+beats pulled gently towards the grid's, easing into each turn and following on a spring so it
 never jerks; as much of it as the scene's Gaussians cover (all, half or
 none), as surely as the beat grid is sure. The picture shows
 as it is in its file: only the theme's colour grade changes it (Winter

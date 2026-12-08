@@ -3,7 +3,7 @@
 //! own at the start, moved as the 2.5D picture's camera moves
 //! ([`super::scenes::camera`]), swaying slowly sideways on the song's
 //! clock ([`super::scenes::sway`]) and swung to the music in a shallow U
-//! as a hand swings it ([`super::swing`]: [`SWING`] across, rising
+//! as a hand swings it ([`super::swing`]: [`SWING`] across, sinking
 //! [`DIP`] at either end), each scene as much of it as its Gaussians
 //! cover ([`SWING_SHARES`]).
 //!
@@ -44,8 +44,8 @@ pub const SWAY: f32 = SWAY_MOST_DEGREES * std::f32::consts::PI / 180.0;
 /// The swing to the music ([`super::swing`]) at its fullest either way,
 /// radians of turn about the middle depth.
 pub const SWING: f32 = 3.5 * std::f32::consts::PI / 180.0;
-/// How far the camera rises over the swing at either end, radians of tip
-/// (looking down at the middle): a shallow U.
+/// How far the camera sinks over the swing at either end, radians of tip
+/// (looking up at the middle): a shallow U, as the hand draws it.
 pub const DIP: f32 = 0.9 * std::f32::consts::PI / 180.0;
 /// How many steps through a scene's Ken Burns its plan looks at.
 pub const PLAN_STEPS: u32 = 40;
@@ -148,7 +148,7 @@ fn pose(yaw: f32, pitch: f32, middle: f32, dolly: f32) -> ([[f32; 3]; 3], [f32; 
 pub fn turn(at: f64, swing: [f32; 2], share: f32) -> (f32, f32) {
     (
         sway_yaw(at) + share * SWING * swing[0],
-        share * DIP * swing[1],
+        -share * DIP * swing[1],
     )
 }
 
@@ -196,7 +196,7 @@ pub fn covers(
     let most = SWAY + share * SWING;
     let turns = [-most, most]
         .into_iter()
-        .flat_map(|y| [(y, 0.0), (y, share * DIP)]);
+        .flat_map(|y| [(y, 0.0), (y, -share * DIP)]);
     for (yaw, pitch) in turns {
         let (rows, at) = pose(yaw, pitch, cloud.middle, dolly);
         for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
@@ -331,7 +331,7 @@ pub fn shot(
     Shot {
         camera: lens(cloud, pose, (zoom, framing.centre), (extent, window)),
         zoom: total,
-        enlarge: total / base,
+        enlarge: (total / base).max(1.0),
     }
 }
 

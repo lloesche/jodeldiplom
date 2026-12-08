@@ -338,6 +338,8 @@ pub struct Hearing {
     pub phrase: bool,
     /// The music, as its clock has it.
     pub music: Music,
+    /// The song's time, seconds.
+    pub at: f64,
 }
 
 impl Feel {
@@ -353,7 +355,7 @@ impl Feel {
             tier: self.tier.step(tier, dt),
             flare,
             beat,
-            swing: self.swing.step(&heard.music, dt),
+            swing: self.swing.step(&heard.music, heard.at, dt),
         };
         let aims = [
             (felt.glow, lit),

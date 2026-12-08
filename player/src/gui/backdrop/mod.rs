@@ -397,6 +397,7 @@ impl Visualiser {
                 section,
                 phrase,
                 music,
+                at: heard,
             },
             grade: state.theme().grade,
             shader: shader_for(state),
