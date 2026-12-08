@@ -356,7 +356,7 @@ impl Plan {
 
     /// A matrix multiply ([`MatMul`]) on the shared kernels: in f32 here
     /// ([`Kernel::Gemm`]), on cooperative matrices where the network runs
-    /// fast on them (the network swaps the kernel, `net::Net::plan`).
+    /// fast on them ([`Plan::on_device`]).
     fn matmul(&mut self, mm: &MatMul) {
         let flags = mm.flags | if mm.w.buf == SPARE { 0 } else { W_INPUT };
         let engine_flags = mm.bias.map_or(0, |_| engine::BIAS)
@@ -881,10 +881,34 @@ impl Plan {
         self.matmul(&mm(m, d, n, s, v, out, 0, 1.0));
     }
 
+    /// The dispatches on a device's kernels (the plan is made for the f32
+    /// ones): the multiplies on the tensor cores where `coop`, the attention
+    /// on `flash`'s kernel, its workgroups counted again by its queries.
+    pub(crate) fn on_device(&self, coop: bool, flash: Flash) -> Vec<Op> {
+        (self.ops.iter())
+            .map(|op| match op.kernel {
+                Kernel::Gemm if coop => Op {
+                    kernel: Kernel::GemmCoop,
+                    ..op.clone()
+                },
+                Kernel::Attention => Op {
+                    kernel: Kernel::attention(flash),
+                    groups: [
+                        op.params[attention::QUERIES].div_ceil(flash.queries()) as u32,
+                        op.groups[1],
+                        1,
+                    ],
+                    ..op.clone()
+                },
+                _ => op.clone(),
+            })
+            .collect()
+    }
+
     /// Attention (see [`Attend`]): the shared flash attention where its
     /// heads are at most [`attention::WIDEST`] wide (a multiple of 4) and
-    /// its keys and values lie in one buffer, its kernel the f32 one (the
-    /// network on the device takes its own, [`super::net::Net`]); else as
+    /// its keys and values lie in one buffer, its kernel the f32 one (a
+    /// device's own in [`Plan::on_device`]); else as
     /// two matrix multiplies around a softmax, the scores of a chunk of
     /// queries at a time, at most [`SCORES`] of them.
     pub(crate) fn attend(&mut self, a: &Attend) {

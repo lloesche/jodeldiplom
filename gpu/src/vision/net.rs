@@ -15,9 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::{source, Kernel, Packer, Plan};
 use crate::attention::Flash;
-use crate::engine::{
-    self, bytes, guarded, Input, OnDevice, Output, Program, Recorded, SharedDevice,
-};
+use crate::engine::{bytes, guarded, Input, OnDevice, Output, Program, Recorded, SharedDevice};
 use crate::gemm::Tiles;
 use crate::{Precision, Turned};
 
@@ -219,27 +217,7 @@ impl Net {
                 .map(|i| made.remove(&i).expect("every buffer made"))
                 .collect();
             let staging = program.staging(read);
-            // The multiplies and the attention on tensor cores where it runs
-            // them there (the plan made for the f32 kernels: an attention's
-            // workgroups counted again, by its queries, for the kernel's).
-            let ops: Vec<_> = (plan.ops.iter())
-                .map(|op| match op.kernel {
-                    Kernel::Gemm if coop => engine::Op {
-                        kernel: Kernel::GemmCoop,
-                        ..op.clone()
-                    },
-                    Kernel::Attention => engine::Op {
-                        kernel: Kernel::attention(flash),
-                        groups: [
-                            op.params[0].div_ceil(flash.queries()) as u32,
-                            op.groups[1],
-                            1,
-                        ],
-                        ..op.clone()
-                    },
-                    _ => op.clone(),
-                })
-                .collect();
+            let ops = plan.on_device(coop, flash);
             // A kernel's buffers: src, the weights, dst, then src2.
             let recorded = program.record(&ops, |[src, src2, dst]: [usize; 3]| {
                 vec![&buffers[src], weights, &buffers[dst], &buffers[src2]]

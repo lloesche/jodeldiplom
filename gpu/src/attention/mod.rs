@@ -39,6 +39,10 @@ pub(crate) const NUMBERS: [&str; 19] = [
     "fa_width",
 ];
 
+/// The place of the queries' count (a dispatch's workgroups are counted
+/// by it, [`Attention::groups`]).
+pub(crate) const QUERIES: usize = 0;
+
 /// The place of the dispatch's first block of queries (a dispatch cut into
 /// slices along them).
 pub(crate) const X0: usize = 12;
