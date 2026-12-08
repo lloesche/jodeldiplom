@@ -8,7 +8,10 @@
 //! Both sets without an argument. FFmpeg must be on `PATH`, built with
 //! libmp3lame and libvorbis (its own FLAC, ALAC, MP2 and AAC encoders);
 //! the committed files are FFmpeg 9.0's, and that version gives them back
-//! byte for byte. The source WAV files, the cover and FFmpeg's outputs are
+//! byte for byte. Without FFmpeg (`ffmpeg -version` does not run) it says
+//! so and what to install, touches no fixture (the committed ones stay as
+//! they are) and ends without an error; with FFmpeg, an encode that fails
+//! is an error. The source WAV files, the cover and FFmpeg's outputs are
 //! made in a temporary folder that goes; each fixture is then written
 //! whole, through `durable`.
 //!
@@ -37,6 +40,22 @@ fn main() {
     if sets.is_empty() {
         sets = vec!["formats".into(), "pcm".into()];
     }
+    if let Some(set) = sets
+        .iter()
+        .find(|s| !["formats", "pcm"].contains(&s.as_str()))
+    {
+        eprintln!("no fixture set {set} (formats, pcm)");
+        std::process::exit(1);
+    }
+    if !ffmpeg_runs() {
+        println!(
+            "FFmpeg is not on PATH (`ffmpeg -version` does not run): the committed \
+             fixtures stay as they are, none is written. To make them, install FFmpeg \
+             built with libmp3lame and libvorbis (the committed files are FFmpeg 9.0's) \
+             and run this again."
+        );
+        return;
+    }
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
     for set in sets {
         let result = match set.as_str() {
@@ -49,6 +68,16 @@ fn main() {
             std::process::exit(1);
         }
     }
+}
+
+/// Whether FFmpeg runs at all (`ffmpeg -version`, quietly).
+fn ffmpeg_runs() -> bool {
+    Command::new("ffmpeg")
+        .arg("-version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 /// A folder to work in and the folder the fixtures go to.

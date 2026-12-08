@@ -311,6 +311,7 @@ mod tests {
         out
     }
 
+    /// A node's message (its fields; the graph holds it as field 1).
     fn node_message(op: &str, inputs: &[&str], output: &str) -> Vec<u8> {
         let mut n: Vec<u8> = inputs
             .iter()
@@ -345,8 +346,8 @@ mod tests {
         s.extend(int_field(2, 7));
         s.extend(bytes_field(7, &[3]));
         s.extend(bytes_field(8, b"shape"));
-        let mut graph = node_message("Conv", &["x", "w", "b"], "y");
-        graph.extend(node_message("Relu", &["y"], "z"));
+        let mut graph = bytes_field(1, &node_message("Conv", &["x", "w", "b"], "y"));
+        graph.extend(bytes_field(1, &node_message("Relu", &["y"], "z")));
         graph.extend(bytes_field(5, &w));
         graph.extend(bytes_field(5, &b));
         graph.extend(bytes_field(5, &s));

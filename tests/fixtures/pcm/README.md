@@ -7,7 +7,8 @@ FFmpeg on `PATH`, its FLAC encoder): 8,193 stereo frames each (an odd
 length, so the last block is short), of integer sawtooth ramps at half
 scale, the right channel a third of a period ahead
 (`playback/tests/signals`; `playback/tests/formats.rs` checks the files
-against them). No tags, no cover.
+against them). Without FFmpeg the example says so and leaves these files
+as they are. No tags, no cover.
 
 | File | Rate | Bits |
 |---|---|---|
