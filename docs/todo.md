@@ -63,6 +63,15 @@ Work agreed on but not started, roughly in the order it was raised.
   `gather` and `blend` kernels, the sigmoid flag of the convolution, the
   rope table with prefix tokens, Depth Pro's head made in bands; then
   `examples/scene_gaussians.rs` on a copied song for its time a scene.
+- **Vision on Apple's 8 × 8 tiles** (2026-12-08): the vision networks now
+  run their multiplies and attention on the shared tensor-core kernels.
+  On the M4 Max run `cargo test --release -p jodel-gpu --lib` (the kernels
+  validated for Metal 2.3–4.0, convolution and attention on both
+  precisions: `attention8` with 64-wide heads has never run on real 8 × 8
+  tiles), then `--test infinisplat --test sharp --test splats --test
+  vision` as they are and with `JODEL_VISION_PRECISION=full`, and klein's
+  picture end check (its attention kernels now take their layout as
+  numbers).
 - **InfiniSplat's look.** On a real scene (2026-12-08) its sway shows a
   faint copy of a near figure on the background just behind it, and the
   figure moves more against the background than in SHARP's (the same
