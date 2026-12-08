@@ -23,6 +23,16 @@
 #   make clean                         removes the build output, and does
 #                                      clean-cache and clean-diag; the
 #                                      models and the settings stay
+#   make test                          every test of every crate, release,
+#                                      one at a time (the GPU's tests may
+#                                      not share it), a missing GPU a
+#                                      failure; then the vision networks'
+#                                      again in full precision. The checks
+#                                      against the models' authors' outputs
+#                                      skip where their checkpoints and
+#                                      fixtures are not named (the
+#                                      variables in VISION_FILES): make
+#                                      says which are not
 #
 # Everything lands in target/release (or $CARGO_TARGET_DIR/release). The
 # player's fonts come from player/fonts. rust-toolchain.toml picks Rust;
@@ -46,7 +56,16 @@ endif
 
 PLAYER := $(CARGO) run --release --locked -q -p jodeldiplom --
 
-.PHONY: all jodeldiplom diag clean-cache clean-diag clean
+.PHONY: all jodeldiplom diag clean-cache clean-diag clean test
+
+# The player needs a GPU: a test that finds none fails (0 lets it skip).
+JODEL_REQUIRE_GPU ?= 1
+export JODEL_REQUIRE_GPU
+
+# What the vision networks' checks against their authors' outputs read.
+VISION_FILES := JODEL_SHARP_MODEL JODEL_SHARP_FIXTURE \
+	JODEL_INFINISPLAT_MODEL JODEL_INFINISPLAT_FIXTURE \
+	JODEL_UNIDEPTH_MODEL JODEL_FLASH3D_MODEL JODEL_FLASH3D_FIXTURE
 
 all: jodeldiplom
 
@@ -71,3 +90,10 @@ clean-diag:
 
 clean: clean-cache clean-diag
 	$(CARGO) clean
+
+test:
+	@$(foreach v,$(VISION_FILES),$(if $($(v)),,echo "$(v) is not set: its checks skip";))
+	$(CARGO) test --workspace --release --locked --no-fail-fast -- --test-threads=1
+	JODEL_VISION_PRECISION=full $(CARGO) test --release --locked -p jodel-gpu \
+		--lib --test infinisplat --test sharp --test splats --test vision \
+		-- --test-threads=1

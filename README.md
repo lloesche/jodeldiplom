@@ -101,9 +101,16 @@ publishes them as a release.
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets
-cargo test --workspace
+make test
 bash scripts/check-rules.sh
 ```
+
+`make test` runs every crate's tests in release, one at a time (the GPU's
+tests may not share it), a missing GPU a failure (`JODEL_REQUIRE_GPU=0`
+lets those skip), then the vision networks' again in full precision. Their
+checks against the authors' outputs need the checkpoints and fixtures
+named by the variables `make test` lists as not set; without them those
+checks skip.
 
 `scripts/check-rules.sh` checks the project's rules over the tracked
 files: a word that stays out of the project, and LF line endings. It also
