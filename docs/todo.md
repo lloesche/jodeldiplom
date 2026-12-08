@@ -214,7 +214,7 @@ timestamps put that time on the GPU.
   bandwidth-heavy synthetic load; another driver; the Linux boxes' RX
   9060 XT. If it is the steady load, short gaps (each submission waited
   for) may avoid it, at the picture's cost.
-- **Probe:** `--example frames -- MODELS --klein [--game --told]` (it
+- **Probe:** `--example frames_under_load -- MODELS --klein [--game --told]` (it
   reports the most frames missed in a row). The Mac's frames were clean
   (klein's first picture 13.2 ms at most).
 

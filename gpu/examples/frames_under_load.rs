@@ -11,7 +11,7 @@
 //! seconds, Gemma's prompt of some 3,000 tokens and its tokens a second).
 //!
 //! ```text
-//! cargo run --release -p jodel-gpu --example frames -- MODELS [--told] [--moving | --game [--hz N]] [--klein | --tokens N]
+//! cargo run --release -p jodel-gpu --example frames_under_load -- MODELS [--told] [--moving | --game [--hz N]] [--klein | --tokens N]
 //! ```
 //!
 //! `MODELS` is the player's models folder (its `story/`: klein's
