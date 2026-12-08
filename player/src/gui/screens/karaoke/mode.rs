@@ -298,7 +298,7 @@ mod tests {
         assert_eq!(said_of(Backdrop::Picture, None, None), "picture");
         assert_eq!(
             said_of(Backdrop::default(), Some(Fallback::Reading), None),
-            "Flash3D: reading, picture for now"
+            "SHARP: reading, picture for now"
         );
         assert_eq!(
             said_of(sharp, Some(Fallback::ReadLate), None),

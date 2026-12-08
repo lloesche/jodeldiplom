@@ -50,7 +50,7 @@ fn the_backdrop_key_cycles_every_maker_then_the_picture() {
     let mut state = State::new("/m".into(), crate::config::Config::default());
     state.gpu = crate::core::Gpu::Present("a GPU".into());
     state.screen = Screen::Karaoke;
-    assert_eq!(state.karaoke.backdrop, Backdrop::Gaussians(Maker::Flash3d));
+    assert_eq!(state.karaoke.backdrop, Backdrop::Gaussians(Maker::Sharp));
     assert_eq!(
         lookup(&state, Key::ch('b')),
         Some(Meaning::Op(Op::BackdropSource))
@@ -63,10 +63,10 @@ fn the_backdrop_key_cycles_every_maker_then_the_picture() {
     let mut owed: Vec<_> = (Maker::ALL[1..].iter())
         .map(|&m| Backdrop::Gaussians(m))
         .collect();
-    owed.extend([Backdrop::Picture, Backdrop::Gaussians(Maker::Flash3d)]);
+    owed.extend([Backdrop::Picture, Backdrop::Gaussians(Maker::Sharp)]);
     assert_eq!(seen, owed);
     let labels: Vec<_> = seen.iter().map(|b| b.label()).collect();
-    assert_eq!(labels[labels.len() - 2..], ["picture", "Flash3D"]);
+    assert_eq!(labels[labels.len() - 2..], ["picture", "SHARP"]);
     let row = (KEYMAP.iter())
         .find(|b| b.op == Op::BackdropSource)
         .expect("its row");

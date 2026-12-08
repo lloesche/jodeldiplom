@@ -145,7 +145,8 @@ pub enum Written {
 }
 
 /// What the mode's backdrop draws its story scenes from: a maker's
-/// Gaussians (Flash3D's at first) or the picture alone, chosen in turn
+/// Gaussians (the first maker's at first: SHARP's, the reference) or the
+/// picture alone, chosen in turn
 /// with [`Op::BackdropSource`] to compare them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Backdrop {
@@ -156,9 +157,9 @@ pub enum Backdrop {
 }
 
 impl Default for Backdrop {
-    /// Flash3D's Gaussians.
+    /// The first maker's Gaussians ([`Maker::ALL`]).
     fn default() -> Backdrop {
-        Backdrop::Gaussians(Maker::Flash3d)
+        Backdrop::Gaussians(Maker::ALL[0])
     }
 }
 

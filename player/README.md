@@ -82,10 +82,11 @@ depth), the player's first, and Apple's SHARP:
   grid and camera in it), made after Flash3D's in a model turn of their
   own (some 7 GB on the card) right after them in the same round, in
   the queue's order like every other model, quietly: a
-  story is never held back for them, and one without them shows
-  Flash3D's or the picture.
+  story is never held back for them, and a scene without them shows its
+  picture.
 - in Karaoke mode, `b` turns the backdrop through every maker's Gaussians
-  in turn (Flash3D's first), then the picture alone, and back, at once; a
+  in turn (SHARP's first: the reference the others are held to), then
+  the picture alone, and back, at once; a
   caption in the top left corner says which shows, and why a scene is its
   picture instead (still being read, none made for it, read too late, or
   not covering the frame), for two seconds after each press, then fades

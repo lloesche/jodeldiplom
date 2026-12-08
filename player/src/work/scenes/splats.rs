@@ -54,9 +54,9 @@ pub enum Maker {
 }
 
 impl Maker {
-    /// Every maker, Flash3D's first: each one's Gaussians made, swept and
-    /// purged always.
-    pub const ALL: [Maker; 2] = [Maker::Flash3d, Maker::Sharp];
+    /// Every maker, SHARP's first (the reference the others are held to):
+    /// each one's Gaussians made, swept and purged always.
+    pub const ALL: [Maker; 2] = [Maker::Sharp, Maker::Flash3d];
 
     /// The next maker in [`Maker::ALL`] (none after the last).
     pub fn next(self) -> Option<Maker> {

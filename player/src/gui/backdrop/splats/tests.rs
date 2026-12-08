@@ -777,7 +777,7 @@ fn the_next_scene_s_gaussians_are_asked_for_or_a_late_one_s() {
     };
     let hashes: Vec<String> = ["a", "b", "c"].map(String::from).into();
     let story = Story::new(&hashes, (0..3).map(scene).collect());
-    let story = Arc::new(story.with_clouds(Clouds::of(Vec::new())));
+    let story = Arc::new(story.with_clouds(Clouds::of_maker(Maker::ALL[0], Vec::new())));
     let showing = Showing::new(Arc::clone(&story), None);
     let felt = crate::gui::backdrop::music::Felt::default();
     for (at, wanted) in [
@@ -793,7 +793,7 @@ fn the_next_scene_s_gaussians_are_asked_for_or_a_late_one_s() {
     ] {
         showing.frame(at, &felt, (64, 36), crate::theme::Grade::NONE);
         assert_eq!(
-            story.clouds(Maker::Flash3d).unwrap().wanted(),
+            story.clouds(Maker::ALL[0]).unwrap().wanted(),
             wanted,
             "{at}"
         );
@@ -961,7 +961,7 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
     };
     let hashes: Vec<String> = ["a", "b", "c", "d"].map(String::from).into();
     let story = Story::new(&hashes, (0..4).map(scene).collect());
-    let story = Arc::new(story.with_clouds(Clouds::of(Vec::new())));
+    let story = Arc::new(story.with_clouds(Clouds::of_maker(Maker::ALL[0], Vec::new())));
     let showing = Showing::new(Arc::clone(&story), None);
     let felt = music::Felt {
         tier: 1.0,
@@ -1005,7 +1005,7 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
             "{at}"
         );
         assert_eq!(
-            story.clouds(Maker::Flash3d).unwrap().wanted(),
+            story.clouds(Maker::ALL[0]).unwrap().wanted(),
             wanted,
             "{at}"
         );
@@ -1036,7 +1036,7 @@ fn a_scene_with_gaussians_shows_them_and_one_without_its_picture() {
         }
         if let Some(index) = read {
             story
-                .clouds(Maker::Flash3d)
+                .clouds(Maker::ALL[0])
                 .unwrap()
                 .put(index, Some(Arc::clone(&cloud)));
         }
