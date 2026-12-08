@@ -385,6 +385,7 @@ mod tests {
             near: 1.0,
             made_at: [4, 4],
             splats: Vec::new(),
+            ..Cloud::default()
         });
         // Drawn from the Gaussians before; the next refused: none held.
         held.from_gaussians = true;

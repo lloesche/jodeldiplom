@@ -10,6 +10,9 @@ use jodel_tensors::half::f32_to_f16;
 
 use super::splats::Splats;
 
+/// How many cells across and down a cloud's map of depths has.
+pub const DEPTH_CELLS: usize = 16;
+
 /// One Gaussian as the GPU reads it (`splats.wgsl`'s `Gauss`): its middle,
 /// its covariance (xx, xy, xz, yy, yz, zz), how opaque, its colour as two
 /// pairs of half floats (red and green, blue and nothing).
@@ -48,12 +51,35 @@ pub struct Cloud {
     /// pixels across and down: [`Splats::grid`]): what they are drawn at,
     /// near enough, so none leaves a gap.
     pub made_at: [u32; 2],
-    /// The surface's middle depth: what the camera turns about.
+    /// The surface's middle depth.
     pub middle: f32,
+    /// The surface's middle depth in each of [`DEPTH_CELLS`] by
+    /// [`DEPTH_CELLS`] cells of the picture, row by row (0: none of it
+    /// there): how far its subject is ([`Cloud::depth_about`]).
+    pub depths: Vec<f32>,
     /// How near the surface comes (all but its nearest hundredth).
     pub near: f32,
     /// The Gaussians.
     pub splats: Vec<GpuSplat>,
+}
+
+impl Cloud {
+    /// The middle depth of the surface about `at` (the picture's shares):
+    /// of its cells within `reach` of it (a share of the picture), the
+    /// middle of theirs; the whole surface's where none has any.
+    pub fn depth_about(&self, at: [f32; 2], reach: f32) -> f32 {
+        let n = DEPTH_CELLS as f32;
+        let cells = |i: usize| {
+            let lo = ((at[i] - reach) * n).floor().clamp(0.0, n - 1.0) as usize;
+            let hi = ((at[i] + reach) * n).floor().clamp(0.0, n - 1.0) as usize;
+            lo..=hi
+        };
+        let mut near: Vec<f32> = (cells(1).flat_map(|y| cells(0).map(move |x| (x, y))))
+            .filter_map(|(x, y)| self.depths.get(y * DEPTH_CELLS + x).copied())
+            .filter(|&d| d > 0.0)
+            .collect();
+        quantile(&mut near, 0.5, self.middle)
+    }
 }
 
 impl std::fmt::Debug for Cloud {
@@ -138,13 +164,30 @@ pub fn cloud(s: &Splats) -> Option<Cloud> {
     let middle = quantile(&mut depths, 0.5, 1.0);
     let near = quantile(&mut depths, 0.01, middle).min(middle);
     let focal = [s.focal_x, s.focal_y];
+    let depths = depth_cells(&surface, focal);
     Some(Cloud {
         focal,
         made_at: [s.grid.0, s.grid.1],
         middle,
+        depths,
         near,
         splats,
     })
+}
+
+/// The middle depth of the `surface` (in the camera's space, its focal
+/// lengths `focal` over the picture's sides) in each of [`DEPTH_CELLS`] by
+/// [`DEPTH_CELLS`] cells of the picture, row by row (0: none there).
+fn depth_cells(surface: &[[f32; 3]], focal: [f32; 2]) -> Vec<f32> {
+    let mut cells = vec![Vec::new(); DEPTH_CELLS * DEPTH_CELLS];
+    let n = DEPTH_CELLS as f32;
+    for m in surface {
+        let [x, y] = [0, 1].map(|i| ((0.5 + focal[i] * m[i] / m[2]) * n).floor());
+        if (0.0..n).contains(&x) && (0.0..n).contains(&y) {
+            cells[y as usize * DEPTH_CELLS + x as usize].push(m[2]);
+        }
+    }
+    (cells.iter_mut()).map(|c| quantile(c, 0.5, 0.0)).collect()
 }
 
 #[cfg(test)]
@@ -190,6 +233,19 @@ mod tests {
         };
         let c = cloud(&s).expect("a cloud");
         assert!((c.middle - 5.0).abs() < 0.05 && c.near < 4.1, "{c:?}");
+        // Its depth about a place: the left of the picture nearer, the
+        // right further, as the surface goes; with none mapped, its middle.
+        let left = c.depth_about([0.1, 0.5], 0.05);
+        let right = c.depth_about([0.9, 0.5], 0.05);
+        assert!(
+            (left - 4.4).abs() < 0.15 && (right - 5.6).abs() < 0.15,
+            "{left} {right}"
+        );
+        let unmapped = Cloud {
+            depths: Vec::new(),
+            ..c.clone()
+        };
+        assert_eq!(unmapped.depth_about([0.1, 0.5], 0.05), c.middle);
         assert_eq!(colour(&s, 0), [1.0, 0.0, 0.2]);
         assert_eq!(c.splats.len(), n);
         assert_eq!(c.made_at, [80, 50]);

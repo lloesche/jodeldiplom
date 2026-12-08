@@ -1577,13 +1577,15 @@ on the song's clock (never more than 2° of the camera's yaw either way),
 the camera pushed in a little on the beat and thumped on the kick drum,
 a cut landing with a punch. Until a scene's Gaussians are drawn the
 loading screen shows instead (`gui/backdrop/loading.rs`, see "The 3D
-scene makers"). The camera also swings to the music as a hand would: a shallow U about
-the scene's middle depth, 3.5° either way and sinking 0.9° at the ends,
+scene makers"). The camera turns about the depth of the scene's
+subject (never further than the middle of its surface, so a far sky
+never swings the foreground wide). It also swings to the music as a
+hand would: a shallow U about that depth, 3.5° either way and sinking 0.9° at the ends,
 one way in a bar of four beats (eight over 140 a minute), through the
 middle on the bars' first beats, keeping its own steady count of the
 beats pulled gently towards the grid's, easing into each turn and following on a spring so it
-never jerks; as much of it as the scene's Gaussians cover (all, half or
-none), as surely as the beat grid is sure. The scene shows
+never jerks; as much of it as the scene's Gaussians cover zoomed in no
+more than 1.3× (all, half or none), as surely as the beat grid is sure. The scene shows
 as it was made: only the theme's colour grade changes it (Winter
 icier and a little less colourful, Summer more orange, the contrast
 never lowered), the light a section adds rolls off softly towards white,

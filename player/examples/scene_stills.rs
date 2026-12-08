@@ -336,7 +336,10 @@ fn main() {
             (scene.focus, [fill[0], fill[1]]),
         );
         match plan {
-            Some(p) => println!("planned: zoomed in {:.4}x for their cover", p.cover),
+            Some(p) => println!(
+                "planned: zoomed in {:.4}x for their cover, {} of the swing, turned about {:.2} m (their middle {:.2} m, nearest {:.2} m)",
+                p.cover, p.swing, p.middle, cloud.middle, cloud.near
+            ),
             None => {
                 why = Some(format!(
                     "its Gaussians do not cover the frame within {}x zoom",

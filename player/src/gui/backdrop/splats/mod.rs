@@ -10,8 +10,9 @@
 //! The Ken Burns' push is part a dolly towards the scene's middle depth,
 //! part a zoom ([`DOLLY`]), the dolly never more than a little of the way
 //! to the nearest surface ([`NEAR_DOLLY`]); its pan moves what the camera
-//! frames. The sway and the swing turn the camera about the middle depth,
-//! so the middle stays put and the near and far move against each other. The beat's
+//! frames. The sway and the swing turn the camera about the subject's
+//! depth ([`subject_depth`]), so the subject stays put and the near and
+//! far move against each other. The beat's
 //! push, the kick drum's thump and a cut's punch zoom the final picture as
 //! they always did.
 //!
@@ -49,8 +50,15 @@ pub const DIP: f32 = 0.9 * std::f32::consts::PI / 180.0;
 /// How many steps through a scene's Ken Burns its plan looks at.
 pub const PLAN_STEPS: u32 = 40;
 /// The shares of the swing a scene is planned with, the most first: the
-/// most whose frames its Gaussians cover within the zoom allowed.
+/// most whose frames its Gaussians cover zoomed in no more than
+/// [`SWING_COVER`]; the last however far (up to [`COVER_MOST`]).
 pub const SWING_SHARES: [f32; 3] = [1.0, 0.5, 0.0];
+/// The most a scene is zoomed in to make room for its swing: past it the
+/// swing is cut back, a calmer scene better than one seen up close.
+pub const SWING_COVER: f32 = 1.3;
+/// How far about the scene's subject its depth is looked for, a share of
+/// the picture ([`Cloud::depth_about`]).
+pub const SUBJECT_REACH: f32 = 0.1;
 /// The share of the Ken Burns' push made by moving the camera in (the
 /// rest by zooming).
 pub const DOLLY: f32 = 0.5;
@@ -98,6 +106,8 @@ pub struct SplatCamera {
 pub struct Plan {
     /// The Gaussians.
     pub cloud: Arc<Cloud>,
+    /// The depth the camera turns about ([`subject_depth`]).
+    pub middle: f32,
     /// The zoom in for their cover.
     pub cover: f32,
     /// The share of the swing it swings ([`SWING_SHARES`]).
@@ -166,11 +176,11 @@ struct Framing {
 /// move in makes the middle depth as much larger as the zoom leaves out,
 /// and the frame's middle moves out with it, so the middle depth is framed
 /// as that camera frames the picture.
-fn framing(cloud: &Cloud, cam: &Camera) -> Framing {
+fn framing((cloud, middle): (&Cloud, f32), cam: &Camera) -> Framing {
     let push = (cam.base - MARGIN).max(0.0);
     let wanted = cam.base / (MARGIN + (1.0 - DOLLY) * push);
-    let dolly = (cloud.middle * (1.0 - 1.0 / wanted)).min(NEAR_DOLLY * cloud.near);
-    let grow = cloud.middle / (cloud.middle - dolly);
+    let dolly = (middle * (1.0 - 1.0 / wanted)).min(NEAR_DOLLY * cloud.near);
+    let grow = middle / (middle - dolly);
     Framing {
         zoom: cam.base / grow,
         dolly,
@@ -185,7 +195,7 @@ fn framing(cloud: &Cloud, cam: &Camera) -> Framing {
 /// its frame, at the surface's nearest and far away, inside them (less
 /// [`COVER_ROOM`]).
 pub fn covers(
-    cloud: &Cloud,
+    (cloud, middle): (&Cloud, f32),
     (centre, extent): ([f32; 2], [f32; 2]),
     (zoom, dolly): (f32, f32),
     share: f32,
@@ -198,7 +208,7 @@ pub fn covers(
         .into_iter()
         .flat_map(|y| [(y, 0.0), (y, -share * DIP)]);
     for (yaw, pitch) in turns {
-        let (rows, at) = pose(yaw, pitch, cloud.middle, dolly);
+        let (rows, at) = pose(yaw, pitch, middle, dolly);
         for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
             let (tx, ty) = (tan(0, sx), tan(1, sy));
             // The ray through the corner, in the scene (the turn's rows are
@@ -227,7 +237,7 @@ pub fn covers(
 /// camera of `cloud` [`covers`] at `framing`, `share` of the swing; none
 /// past `most`.
 fn cover(
-    cloud: &Cloud,
+    cloud: (&Cloud, f32),
     framing: &Framing,
     extent: [f32; 2],
     (most, share): (f32, f32),
@@ -269,6 +279,7 @@ pub fn plan(
     (index, speed): (usize, f32),
     (focus, extent): ([f32; 2], [f32; 2]),
 ) -> Option<Plan> {
+    let middle = subject_depth(cloud, focus);
     let planned = |share: f32| {
         let mut most = 1.0f32;
         for step in 0..=PLAN_STEPS {
@@ -276,19 +287,32 @@ pub fn plan(
             // Long after the cut, no beat: the Ken Burns alone.
             let cam = camera((index, e, 60.0), (0.0, 0.0, speed), (focus, extent));
             most = most.max(cover(
-                cloud,
-                &framing(cloud, &cam),
+                (cloud, middle),
+                &framing((cloud, middle), &cam),
                 extent,
                 (COVER_MOST, share),
             )?);
         }
         Some(Plan {
             cloud: Arc::clone(cloud),
+            middle,
             cover: most,
             swing: share,
         })
     };
-    SWING_SHARES.into_iter().find_map(planned)
+    let last = SWING_SHARES.len() - 1;
+    (SWING_SHARES.into_iter().enumerate())
+        .find_map(|(i, share)| planned(share).filter(|p| i == last || p.cover <= SWING_COVER))
+}
+
+/// The depth of `cloud`'s subject at `focus` (the picture's shares): what
+/// the camera turns about, so the subject stays put and the near and far
+/// move against it. Never further than the surface's middle nor nearer
+/// than its nearest: a far sky never swings the foreground wide.
+pub fn subject_depth(cloud: &Cloud, focus: [f32; 2]) -> f32 {
+    (cloud.depth_about(focus, SUBJECT_REACH))
+        .min(cloud.middle)
+        .max(cloud.near)
 }
 
 /// The texture Gaussians made at `made_at` ([`Cloud::made_at`]) are drawn
@@ -316,11 +340,11 @@ pub fn shot(
     (at, swing): (f64, [f32; 2]),
 ) -> Shot {
     let cloud = &plan.cloud;
-    let framing = framing(cloud, cam);
+    let framing = framing((cloud, plan.middle), cam);
     let zoom = framing.zoom * plan.cover;
     let base = cam.base * plan.cover;
     let (yaw, pitch) = turn(at, swing, plan.swing);
-    let pose = pose(yaw, pitch, cloud.middle, framing.dolly);
+    let pose = pose(yaw, pitch, plan.middle, framing.dolly);
     let total = cam.zoom + base - cam.base;
     Shot {
         camera: lens(cloud, pose, (zoom, framing.centre), (extent, window)),

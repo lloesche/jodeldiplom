@@ -29,6 +29,7 @@ fn scene_like(splats: Vec<GpuSplat>) -> Cloud {
         near: 2.5,
         made_at: [768, 448],
         splats,
+        ..Cloud::default()
     }
 }
 
@@ -164,10 +165,15 @@ fn the_frame_never_sees_past_the_gaussians() {
             for step in 0..=40 {
                 let e = step as f32 / 40.0;
                 let cam = camera((index, e, 60.0), (0.0, 0.0, 1.3), (focus, extent));
-                let f = framing(&cloud, &cam);
+                let f = framing((&cloud, plan.middle), &cam);
                 let zoom = f.zoom * plan.cover * 1.0001;
                 assert!(
-                    covers(&cloud, (f.centre, extent), (zoom, f.dolly), plan.swing),
+                    covers(
+                        (&cloud, plan.middle),
+                        (f.centre, extent),
+                        (zoom, f.dolly),
+                        plan.swing
+                    ),
                     "{near} {index} {e}"
                 );
             }
@@ -210,7 +216,7 @@ fn the_camera_moves_in_only_a_little_towards_a_near_foreground() {
     };
     for e in [0.0, 0.5, 1.0] {
         let cam = camera((0, e, 60.0), (0.0, 0.0, 1.3), ([0.5; 2], extent));
-        let f = framing(&cloud, &cam);
+        let f = framing((&cloud, cloud.middle), &cam);
         let grows = cloud.near / (cloud.near - f.dolly);
         assert!((1.0..=1.112).contains(&grows), "{e}: {grows}");
         // The middle depth framed as the Ken Burns' camera frames the picture.
@@ -561,6 +567,7 @@ fn a_sharp_sized_cloud_on_its_own_grid_draws_whole() {
         near: z,
         made_at: [w, h],
         splats,
+        ..Cloud::default()
     });
     let mut stage = SplatStage::new(&gpu.0, &gpu.1);
     let camera = straight((w, h), [fx * w as f32, fy * h as f32], LOW_PASS);
@@ -1069,4 +1076,38 @@ fn the_picture_moves_in_and_across_with_the_free_camera_at_the_middle_depth() {
             );
         }
     }
+}
+
+/// A scene whose surface is mostly far (a sky, 20 m) with its subject near
+/// (5 m, the middle of the picture): the camera turns about the subject,
+/// and its swing is cut back where room for it would zoom in past
+/// [`SWING_COVER`].
+#[test]
+fn the_camera_turns_about_the_subject_and_never_zooms_far_for_its_swing() {
+    use crate::work::scenes::cloud::DEPTH_CELLS;
+    let n = DEPTH_CELLS;
+    let depths = (0..n * n)
+        .map(|i| {
+            let (x, y) = (i % n, i / n);
+            let subject = (n / 4..3 * n / 4).contains(&x) && y >= n / 3;
+            if subject {
+                5.0
+            } else {
+                20.0
+            }
+        })
+        .collect();
+    let cloud = Cloud {
+        middle: 20.0,
+        near: 4.0,
+        depths,
+        ..scene_like(Vec::new())
+    };
+    assert_eq!(subject_depth(&cloud, [0.5, 0.6]), 5.0);
+    // Never further than the middle nor nearer than the nearest.
+    assert_eq!(subject_depth(&cloud, [0.05, 0.05]), 20.0);
+    let plan = planned(cloud, [1.0, 0.9]).expect("covered");
+    assert!(plan.middle <= 20.0 && plan.middle >= 4.0, "{}", plan.middle);
+    let last = *SWING_SHARES.last().expect("shares");
+    assert!(plan.cover <= SWING_COVER || plan.swing == last, "{plan:?}");
 }
