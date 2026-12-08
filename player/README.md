@@ -78,8 +78,8 @@ in the picture's camera (`work/scenes/camera.rs`):
   checkpoint (`infinisplat-rgb.ckpt`, about 3.1 GB) into the models
   folder, before the player starts, where there is a GPU. SHARP's
   licence, the Apple ML Research Model licence, allows research use only;
-  InfiniSplat's is its authors' Project Registration License (PRL) v1.0
-  (ZJU3DV, Zhejiang University). Each is got from its authors' repository
+  InfiniSplat's weights are under the Apache License 2.0 (ZJU3DV,
+  Zhejiang University). Each is got from its authors' repository
   at a fixed revision and checked against its SHA-256, never bundled.
 - each scene picture of a story also gets SHARP's Gaussians and
   InfiniSplat's beside it (`<picture>.sharp`, `<picture>.infinisplat`,

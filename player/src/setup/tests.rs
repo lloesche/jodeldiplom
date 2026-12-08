@@ -345,10 +345,7 @@ fn the_camera_models_come_last_with_a_gpu() {
     assert_eq!(files, ["sharp.pt", "infinisplat-rgb.ckpt"]);
     let credits: Vec<&str> = last.iter().map(|n| n.credit.as_str()).collect();
     assert!(credits[0].contains("research use only"), "{credits:?}");
-    assert!(
-        credits[1].contains("Project Registration License (PRL) v1.0"),
-        "{credits:?}"
-    );
+    assert!(credits[1].contains("Apache License 2.0"), "{credits:?}");
     let urls = [
         "https://huggingface.co/apple/Sharp/resolve/50753d96c1f7ad0bae4184ddfb6aa98bca975f29/sharp_2572gikvuh.pt",
         "https://huggingface.co/PLUS-WAVE/InfiniSplat/resolve/455dc3f21f3b2ddba37df65443112882fc6016d2/checkpoints/infinisplat_rgb.ckpt",

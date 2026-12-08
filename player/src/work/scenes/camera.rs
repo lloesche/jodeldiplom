@@ -84,7 +84,7 @@ pub const INFINISPLAT: CameraModel = CameraModel {
     bytes: 3_142_241_921,
     sha256: "d68a8c99109f06a264567766bd52d8d9ba81e51d044d0a966c3336160ea7007d",
     by: "InfiniSplat by ZJU3DV, Zhejiang University",
-    licence: "Project Registration License (PRL) v1.0",
+    licence: "Apache License 2.0",
     title: "InfiniSplat's 3D scene model",
     extension: "infinisplat",
     version: "infinisplat-v1-rgb splats-1",

@@ -191,9 +191,9 @@ Where there is a GPU, setup also downloads Apple's SHARP (`apple/Sharp`'s
 the Apple ML Research Model licence, allows research use only: it is got
 from Apple's repository for the user, never bundled; and InfiniSplat v1
 (`PLUS-WAVE/InfiniSplat`'s `infinisplat_rgb.ckpt`, at a fixed revision, as
-`infinisplat-rgb.ckpt`) by ZJU3DV (Zhejiang University), whose licence is
-its authors' Project Registration License (PRL) v1.0: it too is got from
-its authors' repository for the user, never bundled. Their Gaussians are
+`infinisplat-rgb.ckpt`) by ZJU3DV (Zhejiang University), its weights under the Apache License
+2.0: it too is got from its authors' repository for the user, never
+bundled. Their Gaussians are
 made for every story, beside Flash3D's, and the game's background shows
 any of them, chosen in turn
 ([player/README.md](player/README.md#the-3d-scene-makers)).
