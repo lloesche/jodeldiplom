@@ -427,6 +427,7 @@ impl Rig<'_> {
                 section: false,
                 phrase,
                 music: steady(now),
+                at: now,
             },
             grade: self.theme.grade,
             shader: self.theme.shader,
