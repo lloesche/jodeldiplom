@@ -47,6 +47,13 @@ impl Rescue {
     pub fn lands(&self) -> f64 {
         self.fired + FLIGHT
     }
+
+    /// When the word it rescues bursts (the singing's time): swept full
+    /// from where the shot lands, as any bubble ([`SWEEP`]); the moment the
+    /// word is seen saved.
+    pub fn bursts(&self) -> f64 {
+        self.lands() + SWEEP
+    }
 }
 
 /// What the moments tell of the bubbles, by line and word: those burst

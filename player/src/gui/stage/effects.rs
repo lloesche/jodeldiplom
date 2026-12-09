@@ -107,7 +107,7 @@ impl Stage {
     /// What the effects draw over everything at `at` in `effects`: their
     /// shapes and their words lettered, and the words' light; their bursts
     /// go with the stage's, the shake they make onto the frame's. With a
-    /// rescue shot's word showing (`saved`: when its shot lands, and the
+    /// rescue shot's word showing (`saved`: when the word it hits bursts, and the
     /// singing's time the frame before, if there was one), "SAVED!"
     /// slammed down too ([`fx::slam::saved`]), unless a tier's slam shows:
     /// that wins.

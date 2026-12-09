@@ -756,9 +756,9 @@ impl Stage {
         self.shake = [0.0; 2];
         // Over everything, lettered before any other text of the frame: the
         // effects' big words and their light.
-        // A word saved by the rescue shot slammed down as it lands.
+        // A word saved by the rescue shot slammed down as it bursts.
         let over_at = self.over_at(area, &lane);
-        let lands = singing.rescues().map(|(_, r)| r.lands() as f32);
+        let lands = singing.rescues().map(|(_, r)| r.bursts() as f32);
         let saved = (game
             .then(|| fx::slam::saved::showing(lands, clock as f32))
             .flatten())

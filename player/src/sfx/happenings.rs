@@ -26,7 +26,7 @@
 use std::path::PathBuf;
 
 use super::conductor::Event;
-use crate::core::bubbles::FLIGHT;
+use crate::core::bubbles::{FLIGHT, SWEEP};
 use crate::core::singing::{Cue, Cursor, Happening, Singing};
 
 /// An event cued: what, and when (the singing's time; `None`: at once).
@@ -126,7 +126,8 @@ fn cue(m: &Happening, clock: f64, out: &mut Vec<Cued>) {
             }
             Cue::Shot { across, .. } => {
                 push(Event::Zap { pan: pan(across) }, at);
-                push(Event::Saved, at + FLIGHT);
+                // As the word it rescues bursts, as "SAVED!" slams down.
+                push(Event::Saved, at + FLIGHT + SWEEP);
             }
             Cue::StreakLost(from) => push(Event::Lost(from), at),
             Cue::Phrase(shone) => {
@@ -192,11 +193,11 @@ mod tests {
             .collect()
     }
 
-    /// A shot fired zaps as it is fired, and sounds the word saved as it
-    /// lands (between the two, apart from both); the word it rescues pops
-    /// as it bursts, as any.
+    /// A shot fired zaps as it is fired; the word it rescues pops as it
+    /// bursts, as any, and sounds saved with it (as "SAVED!" slams down),
+    /// never while the shot flies.
     #[test]
-    fn a_shot_zaps_and_its_word_pops_as_it_lands() {
+    fn a_shot_zaps_and_its_word_pops_saved_as_it_bursts() {
         let shot = Happening {
             at: 2.0,
             decided: 1.9,
@@ -213,11 +214,11 @@ mod tests {
         assert_eq!(c.len(), 3, "no splash: {c:?}");
         assert!(matches!(c[0].event, Event::Zap { pan } if pan > 0.15));
         assert_eq!(c[0].at, Some(2.0));
-        assert_eq!((c[1].event, c[1].at), (Event::Saved, Some(2.0 + FLIGHT)));
+        assert_eq!((c[1].event, c[1].at), (Event::Saved, Some(bursts)));
         assert!(matches!(c[2].event, Event::Word { streak: 3, .. }));
         assert_eq!(c[2].at, Some(bursts));
-        // Apart from the zap and the pop by more than its figure takes.
-        assert!(FLIGHT >= 0.25 && bursts - (2.0 + FLIGHT) >= 0.15);
+        // Apart from the zap by more than its figure takes.
+        assert!(bursts - 2.0 >= 0.25);
     }
 
     #[test]

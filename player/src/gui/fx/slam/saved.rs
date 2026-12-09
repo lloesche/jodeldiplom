@@ -1,5 +1,6 @@
 //! "SAVED!": a word missed and saved by the rescue shot, slammed down as
-//! its shot lands ([`crate::core::singing::Rescue::lands`]) where the word
+//! the word bursts, shot ([`crate::core::singing::Rescue::bursts`]), never
+//! as the shot is decided or still flies, where the word
 //! slam lands, the same way (falling in, squashed as it lands, springing
 //! back, the shine, its dust, rising and fading), in the same letters
 //! ([`super::SLAM`]), a little smaller and softer than a tier's shout (it
@@ -97,7 +98,7 @@ mod tests {
         Stage::default().over_at(AREA, &Lane::new(AREA, 0.0))
     }
 
-    /// It falls in just before its shot lands, lands squashed then (its
+    /// It falls in just before its word bursts, lands squashed then (its
     /// dust thrown on that frame only, the screen shaken less than by a
     /// tier's shout), springs back, rests and is gone as a tier's shout
     /// is; never before.

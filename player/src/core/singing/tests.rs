@@ -377,6 +377,8 @@ fn a_single_word_missed_is_rescued_by_the_next_word_won() {
     assert!((rescue.lands() - lands).abs() < 1e-9);
     let rescued = popped(12).expect("the word rescued bursts");
     assert!((rescued - lands - crate::core::bubbles::SWEEP).abs() < 1e-9);
+    // Seen saved ("SAVED!", its sound) as it bursts, not as the shot flies.
+    assert!((rescue.bursts() - rescued).abs() < 1e-9);
 }
 
 /// A word missed, then the song sought forward past the next word, then

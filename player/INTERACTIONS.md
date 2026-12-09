@@ -1107,12 +1107,12 @@ really found, as its workers tell it: never a progress they did not tell.
   ×32 Diva at 120 (a song has about 250 words, so a perfect singer
   reaches ×32 about halfway); a word is worth 100 points times the multiplier.
   A word missed alone is rescued by the next word won: its shot (the
-  `zap` event) lands 0.32 s later, and as it lands "SAVED!" is slammed
+  `zap` event) lands 0.32 s later, the word fills and bursts 0.2 s on, and as it bursts "SAVED!" is slammed
   down behind the playhead where a tier's word slams ("DIVA!": the same
   big letters, fall, squash, bounce and dust, a little smaller, butter
   yellow rimmed tomato red, shaking the screen less; a tier's slammed
   word showing wins, none under the meter) and the `saved` event plays
-  (a quick pluck up the chord, done before the word saved pops). Each
+  with the word's pop (a quick pluck up the chord). Each
   word scored, the streak up a rung (to which) or broken (from which),
   and each phrase's tier decided are kept as the
   singing's happenings, plain data for what follows them (the game's
@@ -1136,7 +1136,7 @@ really found, as its workers tell it: never a progress they did not tell.
     `saved_is_smaller_and_its_own_colour` (`gui::fx::slam::saved`),
     `saved_slams_down_unless_a_tier_s_word_shows` (`gui::stage::effects`),
     `nothing_shows_under_the_meter_for_a_rescue` (`gui::stage::meter`),
-    `a_shot_zaps_and_its_word_pops_as_it_lands` (`sfx::happenings`)
+    `a_shot_zaps_and_its_word_pops_saved_as_it_bursts` (`sfx::happenings`)
   - `shine_files_are_pinned` (schemas)
   - `the_game_is_heard_where_it_lands`,
     `a_seek_calls_off_what_the_game_planned` (sfx: the events' jingles
