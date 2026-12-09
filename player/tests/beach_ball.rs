@@ -1,7 +1,7 @@
 //! Summer's beach ball as the stage draws it: an inflatable ball of six
 //! clay gores in its six colours, none of the ground showing through it,
 //! lit on its sunny upper left; turning about its pole as it rolls, its
-//! outline staying where it is.
+//! clay's prints turning with it, its outline staying where it is.
 
 use iced::{Point, Rectangle, Size};
 use jodeldiplom::gui::fx::crafts::Kit;
@@ -136,4 +136,129 @@ fn a_beach_ball_s_gores_turn_as_it_rolls() {
             assert_eq!(p, q, "({x}, {y})");
         }
     }
+}
+
+/// Where the ball's pole faces (`bits.rs`'s `BALL_POLE`), not yet of unit
+/// length.
+const POLE: [f32; 3] = [0.22, -0.5, 0.84];
+
+/// Where the clay at `l` (from the ball's middle, in radii) is once the
+/// ball has turned `by` more about its pole, in radii; none where that is
+/// round the side, or by the valve's cap (its own relief).
+fn carried(l: (f32, f32), by: f32) -> Option<(f32, f32)> {
+    let dot = |a: [f32; 3], b: [f32; 3]| (0..3).map(|i| a[i] * b[i]).sum::<f32>();
+    let unit = |a: [f32; 3]| a.map(|v| v / dot(a, a).sqrt());
+    let w = unit(POLE);
+    let u = unit([w[2], 0.0, -w[0]]);
+    let v = [
+        w[1] * u[2] - w[2] * u[1],
+        w[2] * u[0] - w[0] * u[2],
+        w[0] * u[1] - w[1] * u[0],
+    ];
+    let n = [l.0, l.1, (1.0 - l.0 * l.0 - l.1 * l.1).max(0.0).sqrt()];
+    let (a, b, c) = (dot(n, u), dot(n, v), dot(n, w));
+    if c.acos() < 0.35 {
+        return None;
+    }
+    let (sin, cos) = by.sin_cos();
+    let (a, b) = (cos * a - sin * b, sin * a + cos * b);
+    let m: [f32; 3] = std::array::from_fn(|i| a * u[i] + b * v[i] + c * w[i]);
+    (m[2] > 0.4).then_some((m[0], m[1]))
+}
+
+/// Each pixel's fine detail (the clay's prints): its brightness against
+/// the mean round it, the gores' colours and the ball's shading aside.
+fn detail(px: &[u32]) -> Vec<f32> {
+    let (w, h) = (SIZE.0 as i32, SIZE.1 as i32);
+    let lum: Vec<f32> = px
+        .iter()
+        .map(|&p| {
+            let c = rgb(p);
+            c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11
+        })
+        .collect();
+    (0..w * h)
+        .map(|n| {
+            let (x, y) = (n % w, n / w);
+            let (mut sum, mut k) = (0.0, 0.0);
+            for j in (y - 3).max(0)..=(y + 3).min(h - 1) {
+                for i in (x - 3).max(0)..=(x + 3).min(w - 1) {
+                    sum += lum[(j * w + i) as usize];
+                    k += 1.0;
+                }
+            }
+            lum[n as usize] / (sum / k).max(1e-3) - 1.0
+        })
+        .collect()
+}
+
+/// Whether pixel `n` and those round it are all one gore (off its seams).
+fn plain(px: &[u32], n: usize) -> bool {
+    let (w, h) = (SIZE.0 as i32, SIZE.1 as i32);
+    let (x, y) = (n as i32 % w, n as i32 / w);
+    let g = gore_of(rgb(px[n]));
+    (-4..=4).all(|j| {
+        (-4..=4).all(|i| {
+            let (x, y) = ((x + i).clamp(0, w - 1), (y + j).clamp(0, h - 1));
+            gore_of(rgb(px[(y * w + x) as usize])) == g
+        })
+    })
+}
+
+/// How alike two lists of numbers go together (their correlation, -1 to 1).
+fn correlation(pairs: &[(f32, f32)]) -> f32 {
+    let k = pairs.len() as f32;
+    let (ma, mb) = pairs
+        .iter()
+        .fold((0.0, 0.0), |(a, b), p| (a + p.0 / k, b + p.1 / k));
+    let (mut ab, mut aa, mut bb) = (0.0, 0.0, 0.0);
+    for &(a, b) in pairs {
+        ab += (a - ma) * (b - mb);
+        aa += (a - ma) * (a - ma);
+        bb += (b - mb) * (b - mb);
+    }
+    ab / (aa * bb).sqrt().max(1e-12)
+}
+
+/// Rolled a little on, its clay's prints have turned with its gores about
+/// its pole, its light staying where it is: each pixel's fine detail is
+/// found where the turn took its clay (as its gore is), far more than
+/// where it was.
+#[test]
+fn a_beach_ball_s_prints_turn_with_it() {
+    let Some(mut gpu) = gpu() else {
+        return;
+    };
+    let by = 0.35;
+    let (a, b) = (drawn(&mut gpu, 0.4), drawn(&mut gpu, 0.4 + by));
+    let (da, db) = (detail(&a), detail(&b));
+    let (w, _) = SIZE;
+    let (mut turned, mut still, mut same_gore) = (Vec::new(), Vec::new(), 0);
+    for (n, dx, dy) in inside() {
+        if dx * dx + dy * dy > 0.6 {
+            continue;
+        }
+        let Some((x, y)) = carried((dx, dy), by) else {
+            continue;
+        };
+        let (x, y) = ((AT.0 + R * x).floor(), (AT.1 + R * y).floor());
+        let m = (y as u32 * w + x as u32) as usize;
+        if !plain(&a, n) || !plain(&b, m) || !plain(&b, n) {
+            continue;
+        }
+        same_gore += usize::from(gore_of(rgb(a[n])) == gore_of(rgb(b[m])));
+        turned.push((da[n], db[m]));
+        still.push((da[n], db[n]));
+    }
+    let all = turned.len();
+    assert!(all > 3000, "{all} pixels to compare");
+    assert!(
+        same_gore * 100 > all * 98,
+        "{same_gore} of {all} kept their gore"
+    );
+    let (t, s) = (correlation(&turned), correlation(&still));
+    assert!(
+        t > 0.5 && t > s + 0.3,
+        "turned with it {t}, where it was {s}"
+    );
 }

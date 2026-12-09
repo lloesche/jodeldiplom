@@ -733,11 +733,12 @@ fn the_stage_shader_s_bit_reliefs_are_their_reference() {
 }
 
 /// Where a pixel is on the stage's beach ball (how near the eye, which
-/// gore, how far from a seam and from its valve's cap) as the stage's
-/// shader works it out (`bits.wgsl`'s `bit_ball`), as the processor's
-/// ([`crate::gui::stage::shapes::bits::ball`]), over the whole ball and
-/// past its rim, at a few spins; which gore only away from a seam, where
-/// either side's is right.
+/// gore, how far from a seam and from its valve's cap; where its clay's
+/// prints are) as the stage's shader works it out (`bits.wgsl`'s
+/// `bit_ball`, `bit_ball_print`), as the processor's
+/// ([`crate::gui::stage::shapes::bits::ball`], `ball_print`), over the
+/// whole ball and past its rim, at a few spins; which gore only away from
+/// a seam, where either side's is right.
 #[test]
 fn the_stage_shader_s_beach_ball_is_its_reference() {
     use crate::gui::stage::shapes::bits::ball;
@@ -774,6 +775,18 @@ fn the_stage_shader_s_beach_ball_is_its_reference() {
         }
     }
     assert!(gores.iter().all(|&n| n > 100), "{gores:?}");
+    // Where its clay's prints are, turning with it (`bit_ball_print`,
+    // [`crate::gui::stage::shapes::bits::ball_print`]).
+    let body = "
+    let a = ins[i];
+    outs[i] = vec4<f32>(bit_ball_print(a.xy, a.z), 0.0, 0.0);";
+    let outs = run(&gpu, &source, body, &ins, (cases.len(), 1));
+    for ((l, spin), g) in cases.iter().zip(&outs) {
+        let want = crate::gui::stage::shapes::bits::ball_print(*l, *spin);
+        let what = format!("{l:?} {spin}: {g:?} {want:?}");
+        assert!(near(g[0], want.0, 2e-3, 1e-4), "{what}: across");
+        assert!(near(g[1], want.1, 2e-3, 1e-4), "{what}: down");
+    }
 }
 
 /// The story scenes' shader's maths, worked out by the shader as the

@@ -310,6 +310,36 @@ pub fn distance(p: (f32, f32), half: (f32, f32), outline: Outline, radius: f32) 
 pub fn ball(l: (f32, f32), spin: f32) -> [f32; 4] {
     use crate::gui::widgets::plate::shape::angle;
     use std::f32::consts::TAU;
+    let [a, b, c, z] = ball_sphere(l);
+    let ring = (a * a + b * b).sqrt();
+    let g = (angle(b, a) - spin) * 6.0 / TAU;
+    let f = g - g.floor();
+    let gore = g.floor() - 6.0 * (g.floor() / 6.0).floor();
+    let seam = if f < 0.5 { -f } else { 1.0 - f } * (TAU / 6.0) * ring;
+    let cap = angle(ring, c) - BALL_CAP;
+    [z, gore, seam, cap]
+}
+
+/// Where a beach ball's clay at `l` (from its middle, in its half sizes)
+/// was before it turned `spin` about its pole, in radii: round its pole
+/// as far as along the sphere from it, turned back by its spin, so its
+/// prints turn with its gores. `bits.wgsl`'s `bit_ball_print` on the
+/// processor, held to it on the GPU (`crate::gui::shader_check`).
+#[cfg(test)]
+pub fn ball_print(l: (f32, f32), spin: f32) -> (f32, f32) {
+    use crate::gui::widgets::plate::shape::angle;
+    let [a, b, c, _] = ball_sphere(l);
+    let ring = (a * a + b * b).sqrt();
+    let out = angle(ring, c) / ring.max(1e-6);
+    let (sin, cos) = spin.sin_cos();
+    ((cos * a + sin * b) * out, (-sin * a + cos * b) * out)
+}
+
+/// Where `l` (from a beach ball's middle, in its half sizes) is on its
+/// sphere, unturned: across its pole two ways and along it, and how near
+/// the eye. `bits.wgsl`'s `bit_ball_sphere`.
+#[cfg(test)]
+fn ball_sphere(l: (f32, f32)) -> [f32; 4] {
     let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let cross = |a: [f32; 3], b: [f32; 3]| {
         [
@@ -333,14 +363,7 @@ pub fn ball(l: (f32, f32), spin: f32) -> [f32; 4] {
     let w = unit(BALL_POLE);
     let u = unit(cross([0.0, 1.0, 0.0], w));
     let v = cross(w, u);
-    let (a, b) = (dot(n, u), dot(n, v));
-    let ring = (a * a + b * b).sqrt();
-    let g = (angle(b, a) - spin) * 6.0 / TAU;
-    let f = g - g.floor();
-    let gore = g.floor() - 6.0 * (g.floor() / 6.0).floor();
-    let seam = if f < 0.5 { -f } else { 1.0 - f } * (TAU / 6.0) * ring;
-    let cap = angle(ring, dot(n, w)) - BALL_CAP;
-    [z, gore, seam, cap]
+    [dot(n, u), dot(n, v), dot(n, w), z]
 }
 
 /// Number `i` (0 to 1) of a shape fixed by `k`: `bits.wgsl`'s `bit_pick`.

@@ -11,7 +11,8 @@
 // inner corners, a seal's shape, a button's holes, a ball's spin). An
 // outline is shape and relief only (`bit_relief`); the sheen is the
 // piece's material (satin clay: sealing wax). A beach ball alone brings
-// its own colours, dome and gloss (`bit_ball_body`, `bit_ball_fill`).
+// its own colours, dome and gloss (`bit_ball_body`, `bit_ball_fill`), and
+// its clay's prints on its skin, turning with it (`bit_swatch`).
 
 const BIT_BOX: u32 = 0u;
 const BIT_STAR: u32 = 1u;
@@ -242,6 +243,21 @@ fn bit_drop(p: vec2<f32>, half: vec2<f32>, tip: f32) -> f32 {
 // that seam is the gore's first), how far outside its valve's cap (radii
 // along the sphere; under 0 within it).
 fn bit_ball(l: vec2<f32>, spin: f32) -> vec4<f32> {
+    let s = bit_ball_sphere(l);
+    let ring = length(s.xy);
+    let g = (angle(s.y, s.x) - spin) * 6.0 / BIT_TAU;
+    let f = g - floor(g);
+    let gore = floor(g) - 6.0 * floor(floor(g) / 6.0);
+    let seam = select(1.0 - f, -f, f < 0.5) * (BIT_TAU / 6.0) * ring;
+    let cap = angle(ring, s.z) - BIT_BALL_CAP;
+    return vec4<f32>(s.w, gore, seam, cap);
+}
+
+// Where pixel `l` (from a beach ball's middle, in its half sizes) is on
+// its sphere, unturned: across its pole two ways and along it (the gores
+// go round the first two), and how near the eye (0 at its rim, 1 facing
+// it).
+fn bit_ball_sphere(l: vec2<f32>) -> vec4<f32> {
     let e = dot(l, l);
     let z = sqrt(max(1.0 - e, 0.0));
     let k = select(1.0, inverseSqrt(max(e, 1e-12)), e > 1.0);
@@ -249,15 +265,20 @@ fn bit_ball(l: vec2<f32>, spin: f32) -> vec4<f32> {
     let w = normalize(BIT_BALL_POLE);
     let u = normalize(cross(vec3<f32>(0.0, 1.0, 0.0), w));
     let v = cross(w, u);
-    let a = dot(n, u);
-    let b = dot(n, v);
-    let ring = sqrt(a * a + b * b);
-    let g = (angle(b, a) - spin) * 6.0 / BIT_TAU;
-    let f = g - floor(g);
-    let gore = floor(g) - 6.0 * floor(floor(g) / 6.0);
-    let seam = select(1.0 - f, -f, f < 0.5) * (BIT_TAU / 6.0) * ring;
-    let cap = angle(ring, dot(n, w)) - BIT_BALL_CAP;
-    return vec4<f32>(z, gore, seam, cap);
+    return vec4<f32>(dot(n, u), dot(n, v), dot(n, w), z);
+}
+
+// Where a beach ball's clay at `l` (from its middle, in its half sizes) was
+// before it turned `spin` about its pole, in radii: round its pole as far
+// as along the sphere from it, turned back by its spin. Its prints are
+// pressed into its skin there, so they turn with its gores, its light
+// staying where it is.
+fn bit_ball_print(l: vec2<f32>, spin: f32) -> vec2<f32> {
+    let s = bit_ball_sphere(l);
+    let ring = length(s.xy);
+    let out = angle(ring, s.z) / max(ring, 1e-6);
+    let cs = vec2<f32>(cos(spin), sin(spin));
+    return vec2<f32>(cs.x * s.x + cs.y * s.y, -cs.y * s.x + cs.x * s.y) * out;
 }
 
 // How far `p` is outside a beach ball `half` its size (squashed, an
@@ -296,6 +317,18 @@ fn bit_ball_fill(rel: vec2<f32>, half: vec2<f32>, spin: f32, cap: vec3<f32>, sca
     let across = 0.5 * (1.0 - smoothstep(0.0, scale, abs(g.z) * r0));
     let c = mix(gores[i], gores[next], across);
     return mix(c, cap, 1.0 - smoothstep(-0.6 * scale, 0.6 * scale, g.w * r0));
+}
+
+// Where bit `pc`'s felt or clay at `rel` (its own frame) is, its outline
+// `outline` with `form`: points, fixed to the piece (as `surface_made`
+// takes them); a ball's on its skin, turning with it (`bit_ball_print`).
+fn bit_swatch(pc: PieceIn, rel: vec2<f32>, outline: u32, form: f32) -> vec2<f32> {
+    if outline == BIT_BALL {
+        let r0 = min(pc.half.x, pc.half.y);
+        let at = bit_ball_print(rel / max(pc.half, vec2<f32>(1.0)), form);
+        return (at * r0 + pc.half) / pc.scale;
+    }
+    return (rel + pc.half) / pc.scale;
 }
 
 // How far `p` (from its middle, unturned) is outside a bit `half` its
@@ -404,7 +437,7 @@ fn bit_stitch(pc: PieceIn, rel: vec2<f32>, d: f32, outline: u32) -> vec4<f32> {
 // is worked out (no colour, no shade, no glow).
 fn bit_height(pc: PieceIn, rel: vec2<f32>, outline: u32, form: f32) -> f32 {
     let b = bit_body(pc, rel, bit_outline(rel, pc.half, outline, form), outline, form).b;
-    let q = (rel + pc.half) / pc.scale;
+    let q = bit_swatch(pc, rel, outline, form);
     var h = b.y;
     if pc.kind == PLATE_FELT {
         h = h + felt_detail(q, pc.seed).x * 0.55 * pc.scale;
@@ -437,7 +470,7 @@ fn bit_surface(piece: PieceIn, rel: vec2<f32>, d0: f32, drop: vec2<f32>, outline
         let tight = bit_outline(rel - drop * 0.25, pc.half, outline, form);
         shaded = cast_shade(soft, tight, pc.blur, pc.height, pc.shade.a, pc.scale);
     }
-    var s = surface_made(pc, (rel + pc.half) / pc.scale, b, st, shaded);
+    var s = surface_made(pc, bit_swatch(pc, rel, outline, form), b, st, shaded);
     s.albedo = s.albedo * (1.0 - body.dark);
     return s;
 }
