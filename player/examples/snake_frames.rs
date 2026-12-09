@@ -1,16 +1,18 @@
 //! Frames of Karaoke mode's stage on the GPU, to look at its word bubbles
 //! and its rescues: a made-up song of words on one pitch and words
 //! snaking over several (a melisma), a word missed alone then rescued by
-//! the next one's shot (on the lane, and once long gone off it; "Saved!"
-//! popping under the meter as it lands), a line
+//! the next one's shot (on the lane, and once long gone off it; "SAVED!"
+//! slammed down behind the playhead as it lands), a line
 //! in Japanese, and a word held three seconds (its bubble pumping, then
 //! bursting big as it ends); sung as the notes go (the words missed sung well
 //! off), in Karaoke mode's own fonts (as the player embeds them), the
 //! stage drawn offscreen at 60 a second and the frames asked for saved as
-//! PNGs (`OUT` with the frame's time before `.png`).
+//! PNGs (`OUT` with the frame's time before `.png`). With `--diva` the second
+//! line shines Diva instead of Amazing (its word slammed down, to set
+//! beside the word saved).
 //!
 //! ```text
-//! cargo run --release -p jodeldiplom --example snake_frames -- OUT.png [W H] [--wander] [--at SECONDS ...]
+//! cargo run --release -p jodeldiplom --example snake_frames -- OUT.png [W H] [--wander] [--diva] [--at SECONDS ...]
 //! ```
 
 use std::path::Path;
@@ -113,7 +115,7 @@ fn missed(t: f64) -> bool {
 
 /// The frames looked at when none are asked for: a word on one pitch, a
 /// melisma's string pushed full, held full and bursting as it ends, a shot
-/// onto a word missed on the lane ("Saved!" as it lands), one off its
+/// onto a word missed on the lane ("SAVED!" as it lands), one off its
 /// edge, a shout, the Japanese line, a word held three seconds pumping and
 /// bursting big.
 const LOOKS: [f64; 24] = [
@@ -142,6 +144,7 @@ fn main() {
         wanted = LOOKS.to_vec();
     }
     let wanders = args.iter().any(|a| a == "--wander");
+    let diva = args.iter().any(|a| a == "--diva");
     let (lyrics, melody) = song();
     let mut singing = Singing::default();
     singing.prepare(
@@ -149,8 +152,8 @@ fn main() {
         &lyrics,
         &jodeldiplom::core::singing::melodic(&melody),
     );
-    // A reference to sing against: the meter shows, as in a game ("Saved!"
-    // under it as a shot lands, the Amazing shout).
+    // A reference to sing against: the meter shows, as in a game (the
+    // Amazing shout).
     let phrases = vec![None; singing.notes.lines.len()];
     singing.set_reference(Some(Arc::new(Reference { phrases })));
     let sung: Vec<&jodel_lyrics::Line> = lyrics.lines.iter().collect();
@@ -180,9 +183,9 @@ fn main() {
             singing.hear(t, c);
             heard += 1;
             // The second line shines Amazing as it ends (its shout over
-            // the meter).
+            // the meter), or Diva.
             if (t - 9.9).abs() < 1e-6 {
-                singing.decided(t, amazing());
+                singing.decided(t, second_line(diva));
             }
         }
         for m in &singing.happenings()[told..] {
@@ -237,14 +240,14 @@ fn main() {
     }
 }
 
-/// The second line's shine: Amazing.
-fn amazing() -> Shone {
+/// The second line's shine: Amazing, or Diva.
+fn second_line(diva: bool) -> Shone {
     Shone {
         line: 1,
         end: 9.6,
         value: 0.85,
         top: 0.9,
-        tier: Some(Tier::named("Amazing")),
+        tier: Some(Tier::named(if diva { "Diva" } else { "Amazing" })),
     }
 }
 

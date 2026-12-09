@@ -1313,9 +1313,10 @@ a row"; the meter is right of the playhead); the points
 top right have the rung under them ("Amazing ×16"). Two words missed in
 a row end it; a word missed alone is saved by the next one won: that
 bubble shoots it (a glowing bead of clay arcing back onto it, with a
-zap), and as the shot lands "Saved!" pops under the shine meter where a
-phrase's tier shows (the same letters, in the shot's colour; of the two,
-the later shows) with a quick bright pluck up the chord, the word counts
+zap), and as the shot lands "SAVED!" is slammed down behind the
+playhead where "DIVA!" lands (the same big bouncing letters and dust, a
+little smaller, butter yellow rimmed tomato red; a tier's slammed word
+wins) with a quick bright pluck up the chord, the word counts
 as sung and the streak goes on. Your
 line snaps onto the note where it hits; off the notes it is drawn as you
 sing it, smoothed (a median over 50 ms, then a glide half way each

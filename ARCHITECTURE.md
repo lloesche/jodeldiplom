@@ -416,7 +416,7 @@ name means in the standard words, and where it is.
 | scaffold | the line times of synced lyrics used as soft anchors for the word alignment | `lyrics/src/scaffold.rs` |
 | seal | the results screen's sticker and wax-seal shaders | `player/src/gui/stage/shapes/seal.rs` |
 | shine | a phrase's vocal similarity score against the original singer's | `player/src/core/shine` |
-| slam | a big title word hitting the screen ("DIVA!", "×32") | `player/src/gui/fx/slam.rs` |
+| slam | a big title word hitting the screen ("DIVA!", "×32", a rescue's "SAVED!") | `player/src/gui/fx/slam.rs` |
 | snake | a bubble's tube geometry: a capsule following a word's notes | `player/src/gui/stage/shapes/snake.rs` |
 | spread | timing words without a model: line times split by syllables | `lyrics/src/spread.rs` |
 | stage | Karaoke mode's GPU renderer: SDF shapes and text from an atlas, a pipeline per group | `player/src/gui/stage.rs`, `player/src/gui/stage/gpu.rs` |

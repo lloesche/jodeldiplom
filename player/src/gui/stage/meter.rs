@@ -2,9 +2,7 @@
 //! (filling as the phrase is sung, its words hit, then springing to the
 //! shine the phrase reached, its tier's name popping under it, in what the
 //! shouts are in, unless an effect the phrase fired shouts it itself:
-//! [`crate::gui::fx::Frame::shouts_verdict`]; "Saved!" pops there the same
-//! way as a rescuing shot lands, the later of the two showing), in the
-//! HUD's band over the
+//! [`crate::gui::fx::Frame::shouts_verdict`]), in the HUD's band over the
 //! lane right of the multiplier's badge and left of the score's corner
 //! (made smaller where they leave it less room: [`Stage::meter_spot`],
 //! whose box the effects keep clear),
@@ -104,39 +102,6 @@ const PAD: f32 = 1.6;
 /// The verdict a phrase at `tier` shows.
 fn verdict(tier: Tier) -> String {
     format!("{}!", tier.name())
-}
-
-/// What a rescuing shot shows as it lands, as a tier's verdict is shown.
-const SAVED: &str = "Saved!";
-
-/// A word shown under the meter: a phrase's tier, or a word saved.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Said {
-    Tier(Tier),
-    Saved,
-}
-
-impl Said {
-    /// Its letters.
-    fn label(self) -> String {
-        match self {
-            Said::Tier(t) => verdict(t),
-            Said::Saved => SAVED.to_owned(),
-        }
-    }
-
-    /// The colour of its clay in `theme` (sRGB): a tier's own; a word
-    /// saved, the shot's (the accent lightened).
-    fn color(self, theme: &Theme) -> [f32; 3] {
-        let c = match self {
-            Said::Tier(t) => tier_color(theme, Some(t)),
-            Said::Saved => {
-                let c = crate::gui::style::mix(theme.ui.accent, Color::WHITE, 0.35);
-                [c.r, c.g, c.b]
-            }
-        };
-        shout_clay(c)
-    }
 }
 
 impl Meter {
@@ -256,32 +221,11 @@ impl Stage {
         spot
     }
 
-    /// How wide the widest of the words shown under the meter is at `px`
-    /// (the tiers' verdicts, a word saved).
+    /// How wide the widest of the tiers' shouts is at `px`.
     fn widest_shout(&mut self, px: f32) -> f32 {
-        (Tier::ALL.map(Said::Tier).into_iter())
-            .chain([Said::Saved])
-            .map(|s| self.measure(Face::SHOUT, &s.label(), px))
+        (Tier::ALL.into_iter())
+            .map(|t| self.measure(Face::SHOUT, &verdict(t), px))
             .fold(0.0, f32::max)
-    }
-
-    /// What shows under the meter at `clock` (the singing's time), and
-    /// since when: the last phrase's verdict (none where an effect it fired
-    /// shouted it, or it reached no tier) or a word saved as its shot
-    /// lands, whichever came later; for [`VERDICT`] from then.
-    fn said(&self, singing: &Singing, clock: f32) -> Option<(Said, f32)> {
-        let m = &self.run.meter;
-        let phrase = (m.shown).map(|(p, t)| (t, p.tier.filter(|_| !m.shouted).map(Said::Tier)));
-        let saved = (singing.rescues())
-            .map(|(_, r)| r.lands() as f32)
-            .filter(|&at| at <= clock)
-            .max_by(f32::total_cmp)
-            .map(|at| (at, Some(Said::Saved)));
-        let (since, said) = [phrase, saved]
-            .into_iter()
-            .flatten()
-            .max_by(|a, b| a.0.total_cmp(&b.0))?;
-        (clock - since < VERDICT).then_some((said?, since))
     }
 
     /// The shine for `singing` (the game on: `game`) at `at`, its streak's
@@ -405,17 +349,24 @@ impl Stage {
             .piece();
             d.top.push(made::instance(&led, unit));
         }
-        // The tier's name (unless shouted) or a word saved, popping and
-        // fading: plain bold letters in its clay colour, a soft shade under
-        // them, tilted a little (lettering B).
-        let Some((said, t)) = self.said(singing, clock) else {
+        // The tier's name, popping and fading (unless shouted): plain bold
+        // letters in the tier's clay colour, a soft shade under them,
+        // tilted a little (lettering B).
+        let Some((p, t)) = self.run.meter.shown.filter(|_| !self.run.meter.shouted) else {
             return;
         };
-        let label = said.label();
+        let age = clock - t;
+        if age >= VERDICT {
+            return;
+        }
+        let Some(tier) = p.tier else {
+            return;
+        };
+        let label = verdict(tier);
         let tw = self.measure(Face::SHOUT, &label, px);
         // Under the meter's strip, over the lane's top ([`Spot::shout`]).
         let ty = cy - self.cap_middle(Face::SHOUT, px) + super::COVER_PAD as f32;
-        let c = said.color(theme);
+        let c = shout_clay(tier_color(theme, Some(tier)));
         let from = d.top.len();
         let at = ((mx - tw / 2.0, ty), f32::INFINITY);
         self.shade(
@@ -845,65 +796,32 @@ mod tests {
         assert!(!copies.is_empty() && copies.iter().all(|i| i.params[3] != rainbow));
     }
 
-    /// A rescuing shot landing shows "Saved!" under the meter as a tier's
-    /// verdict shows (the same letters, popping from when it lands, for as
-    /// long), in the shot's colour; of it and a phrase's verdict the later
-    /// shows.
+    /// A rescuing shot landing shows nothing under the meter (its word is
+    /// slammed down in the lane: [`crate::gui::fx::slam::saved`]).
     #[test]
-    fn a_word_saved_shows_under_the_meter() {
+    fn nothing_shows_under_the_meter_for_a_rescue() {
         use crate::gui::fx::{Effects, Music};
         let mut s = crate::core::singing::tests::fourteen(&[4]);
         s.finish();
-        let lands = (s.rescues())
-            .map(|(_, r)| r.lands())
-            .next()
-            .expect("a rescue") as f32;
+        let lands = (s.rescues().map(|(_, r)| r.lands()).next()).expect("a rescue");
         let mut stage = Stage::default();
-        assert_eq!(stage.said(&s, lands - 0.01), None, "not before it lands");
-        assert_eq!(stage.said(&s, lands + 0.5), Some((Said::Saved, lands)));
-        assert_eq!(stage.said(&s, lands + VERDICT), None, "gone as a verdict");
-        let good = Tier::ALL[0];
-        let phrase = Shone {
-            line: 0,
-            end: 1.0,
-            value: 1.0,
-            top: 0.7,
-            tier: Some(good),
-        };
-        stage.run.meter.shown = Some((phrase, lands + 0.3));
-        let later = Some((Said::Tier(good), lands + 0.3));
-        assert_eq!(stage.said(&s, lands + 0.5), later, "a verdict after it");
-        stage.run.meter.shown = Some((phrase, lands - 0.3));
-        assert_eq!(stage.said(&s, lands + 0.5), Some((Said::Saved, lands)));
-        // A verdict shouted after it (the slam): none under the meter.
-        stage.run.meter.shown = Some((phrase, lands + 0.3));
-        stage.run.meter.shouted = true;
-        assert_eq!(stage.said(&s, lands + 0.5), None);
-        // Drawn, alone: its letters and their shade popping from when it
-        // lands, the letters in the shot's clay.
-        stage.run.meter.shown = None;
-        let clock = f64::from(lands) + 0.4;
         let step = Step::default();
-        let rows = [(1.0, &Effects::NONE)];
-        let frame = (stage.run.board).frame_of(rows.into_iter(), &step, &Music::NEUTRAL, clock);
         let area = (0.0, 0.0, 1600.0, 900.0);
-        let at = Where {
-            area,
-            lane: Lane::new(area, clock),
-            now: clock,
-            clock,
-            gone: 0.0,
-        };
-        let mut d = StageFrame::default();
-        stage.meter_and_verdict(&mut d, &s, &at, (&step, &frame));
-        let shout: Vec<&Instance> = (d.top.iter())
-            .filter(|i| i.is(Shape::Text) && i.shape[2] == lands && i.shape[3] == VERDICT)
-            .collect();
-        let c = Said::Saved.color(frame.theme);
-        assert!(shout.len() >= 2, "letters and shade");
-        assert!(shout.iter().any(|i| i.color == rgba(c, 1.0)));
-        assert_ne!(c, Said::Tier(good).color(frame.theme));
-        assert_eq!(Said::Saved.label(), "Saved!");
+        for clock in [lands, lands + 0.4, lands + 1.0] {
+            let rows = [(1.0, &Effects::NONE)];
+            let frame = (stage.run.board).frame_of(rows.into_iter(), &step, &Music::NEUTRAL, clock);
+            let at = Where {
+                area,
+                lane: Lane::new(area, clock),
+                now: clock,
+                clock,
+                gone: 0.0,
+            };
+            let mut d = StageFrame::default();
+            stage.meter_and_verdict(&mut d, &s, &at, (&step, &frame));
+            let shout = (d.top.iter()).filter(|i| i.is(Shape::Text) && i.shape[3] == VERDICT);
+            assert_eq!(shout.count(), 0, "at {clock}");
+        }
     }
 
     /// The tier's shout sits under the meter's strip, within the room

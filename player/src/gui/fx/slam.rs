@@ -13,7 +13,9 @@
 //! where it landed ([`dust`]), a shine sweeping over it; it rests, and
 //! rises and fades a second or so on. Fired again while it shows, the new
 //! word takes its place. Fired by a phrase it is the phrase's verdict, and
-//! the meter's stays away ([`super::Spec::shouts`]).
+//! the meter's stays away ([`super::Spec::shouts`]). A word saved by the
+//! rescue shot is slammed down the same way ([`saved`]: "SAVED!", smaller,
+//! in its own colours), unless a tier's word shows.
 //!
 //! It lands where the sound fired with it lands, by the grid's one rule
 //! and the tiers' one rule for a moment ([`crate::tiers::lands`],
@@ -623,5 +625,6 @@ pub const REFERENCE: Reference = Reference {
     least: 1000,
 };
 
+pub mod saved;
 #[cfg(test)]
 mod tests;

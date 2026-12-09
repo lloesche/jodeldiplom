@@ -756,8 +756,19 @@ impl Stage {
         self.shake = [0.0; 2];
         // Over everything, lettered before any other text of the frame: the
         // effects' big words and their light.
+        // A word saved by the rescue shot slammed down as it lands.
         let over_at = self.over_at(area, &lane);
-        let (over, over_light) = self.over(&over_at, &effects);
+        let lands = singing.rescues().map(|(_, r)| r.lands() as f32);
+        let saved = (game
+            .then(|| fx::slam::saved::showing(lands, clock as f32))
+            .flatten())
+        .map(|at| {
+            (
+                at,
+                before.map(|b| crate::core::lag::sung_clock(b, song.late) as f32),
+            )
+        });
+        let (over, over_light) = self.over(&over_at, &effects, saved);
         let under = At::Under {
             head: (lane.head, lane_box.middle.1),
             lane: lane_box,

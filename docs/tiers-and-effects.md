@@ -165,7 +165,7 @@ one or more ways:
 | LyricFire | `lyric_fire.rs` | the line sung on fire (a lyric treatment) |
 | LyricFrost | `lyric_frost.rs` | the line frosted (a lyric treatment; in Winter in the fire's place) |
 | Fountain, Rain, Flick | `coins.rs` | gold clay coins from the playhead, down the whole screen, out of each word hit; in Halloween wrapped candy (`candy.rs`), in Winter clay ornaments under felt caps and felt snowflakes (`ornaments.rs`), in Spring pastel clay eggs and felt blossoms (`eggs.rs`), in Summer clay shells and starfish (`shells.rs`), in Fall acorns, chestnuts and felt leaves (`harvest.rs`) |
-| Slam | `slam.rs` | the tier's name or the multiplier slammed down behind the playhead |
+| Slam | `slam.rs` | the tier's name or the multiplier slammed down behind the playhead; a word saved by the rescue shot slams "SAVED!" down there as the shot lands (`slam/saved.rs`: no row fires it; smaller, butter yellow rimmed tomato red, shaking the screen less; a tier's word showing wins) |
 | Fog | `fog.rs` | felt fog along the bottom, eyes of glowing clay blinking in it, and a haze at the screen's edges (a screen pass, the felt behind the HUD; held by a theme, no row lists it) |
 
 The kinds of shape are numbered in one scheme: an effect's kinds from

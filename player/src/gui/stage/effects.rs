@@ -106,8 +106,17 @@ impl Stage {
 
     /// What the effects draw over everything at `at` in `effects`: their
     /// shapes and their words lettered, and the words' light; their bursts
-    /// go with the stage's, the shake they make onto the frame's.
-    pub(super) fn over(&mut self, at: &At, effects: &fx::Frame) -> (Vec<Instance>, Vec<Instance>) {
+    /// go with the stage's, the shake they make onto the frame's. With a
+    /// rescue shot's word showing (`saved`: when its shot lands, and the
+    /// singing's time the frame before, if there was one), "SAVED!"
+    /// slammed down too ([`fx::slam::saved`]), unless a tier's slam shows:
+    /// that wins.
+    pub(super) fn over(
+        &mut self,
+        at: &At,
+        effects: &fx::Frame,
+        saved: Option<(f32, Option<f32>)>,
+    ) -> (Vec<Instance>, Vec<Instance>) {
         let (mut shapes, mut sprays, mut letters) = (Vec::new(), Vec::new(), Vec::new());
         let mut out = fx::Out {
             shapes: &mut shapes,
@@ -116,6 +125,11 @@ impl Stage {
             shake: &mut self.shake,
         };
         self.run.board.draw(at, effects, &mut out);
+        let slammed = letters.iter().any(|l| l.shape.params[0] == fx::slam::SLAM);
+        if let (false, Some((lands, before))) = (slammed, saved) {
+            let clock = (before, effects.clock as f32);
+            letters.extend(fx::slam::saved::saved(at, lands, clock, &mut self.shake));
+        }
         let mut light = Vec::new();
         sprays.extend(self.letter(&letters, (&mut shapes, &mut light)));
         self.run.sprays.extend(sprays);
@@ -277,6 +291,67 @@ mod tests {
         assert_eq!(out.len(), 1, "no room: not lettered");
         stage.letter(&[word("GOOD!", 60.0, (1.0, 1.0))], (&mut out, &mut light));
         assert_eq!(out[1].uv, kept, "the text before keeps its place");
+    }
+
+    static SLAMS: [Use; 1] = [Use::of(Fx::Slam, 1.0)];
+
+    /// A word saved by the rescue shot is slammed down over everything as
+    /// its shot lands, lettered as a tier's word is, its dust thrown once;
+    /// none before; a tier's slam showing wins: only that one shows.
+    #[test]
+    fn saved_slams_down_unless_a_tier_s_word_shows() {
+        use crate::core::shine::{Shone, Tier};
+        use crate::gui::streak::Step;
+        let area = (0.0, 0.0, 1600.0, 900.0);
+        let at = Stage::default().over_at(area, &Lane::new(area, 0.0));
+        let lands = 10.0;
+        let rows = [(
+            1.0,
+            &Effects {
+                on_phrase: &SLAMS,
+                ..Effects::NONE
+            },
+        )];
+        let over = |stage: &mut Stage, step: &Step, clock: f32, before: f32| {
+            let frame = (stage.run.board).frame_of(
+                rows.into_iter(),
+                step,
+                &Music::NEUTRAL,
+                f64::from(clock),
+            );
+            let showing = fx::slam::saved::showing([lands].into_iter(), clock);
+            let (shapes, _) = stage.over(&at, &frame, showing.map(|l| (l, Some(before))));
+            let sprays = std::mem::take(&mut stage.run.sprays);
+            let slams: Vec<Instance> = (shapes.into_iter())
+                .filter(|i| i.params[0] == fx::slam::SLAM)
+                .collect();
+            (slams, sprays.len())
+        };
+        let saved = fx::slam::saved::saved(&at, lands, (None, lands), &mut [0.0; 2]);
+        let yellow = saved.expect("it shows").shape.color;
+        let mut stage = Stage::default();
+        let (early, _) = over(&mut stage, &Step::default(), lands - 0.5, lands - 0.51);
+        assert!(early.is_empty(), "not before it falls in");
+        let (landing, thrown) = over(&mut stage, &Step::default(), lands, lands - 0.01);
+        assert_eq!(landing.len(), 1);
+        assert_eq!((landing[0].color, thrown), (yellow, 1));
+        let (rest, thrown) = over(&mut stage, &Step::default(), lands + 0.3, lands + 0.29);
+        assert_eq!((rest.len(), thrown), (1, 0));
+        // A phrase's tier slammed down: that alone shows.
+        let good = Step {
+            phrase: Some(Shone {
+                line: 0,
+                end: 1.0,
+                value: 1.0,
+                top: 0.7,
+                tier: Some(Tier::ALL[0]),
+            }),
+            ..Step::default()
+        };
+        let mut stage = Stage::default();
+        let (both, _) = over(&mut stage, &good, lands, lands - 0.01);
+        assert_eq!(both.len(), 1);
+        assert_ne!(both[0].color, yellow, "the tier's word, not SAVED!");
     }
 
     /// The screen passes get the lyric band (from the line sung's top to
