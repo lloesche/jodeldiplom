@@ -110,6 +110,52 @@ picture's camera (`work/scenes/camera.rs`):
   for it: Shift+Start plays at once, Start's countdown runs over it, and
   a seek into a scene not read yet brings it back.
 
+### A song's moods
+
+Every song in the karaoke story's rounds gets a mood profile over time,
+heard by CLAP2-S (`laion/clap2-small-audioxl-s1B` by LAION, 104 million
+parameters, Apache License 2.0, as its model card states), an audio and
+text model trained to put a sound and a sentence about it near each
+other (`work/moods/`):
+
+- setup gets its OpenCLIP checkpoint (`clap2-small.safetensors`, about
+  416 MB) from its authors' repository at a fixed revision, checked
+  against its SHA-256, into the models folder where there is a GPU.
+- its audio tower is our own Rust on the GPU (`jodel_gpu::clap`, the
+  vision networks' kernels, tensor cores where the card has them), held
+  to OpenCLIP's embeddings in `gpu/tests/clap.rs` (cosine 0.99999998 and
+  better on tensor cores, 1.0000000 in f32). It hears the song's kept stems
+  summed (its file where there are none) at 32 kHz, in windows of 10 s
+  every 5 s, the last ending where the song does: 8 windows a turn,
+  about 0.3 s on the card for a four-minute song, a second or two more to
+  make the windows' mel patches on the CPU.
+- each window's embedding is scored against 60 mood words, MTG-Jamendo's
+  56 moods and themes and aggressive, euphoric, mysterious and scary: a
+  word's cosine with the mean of four captions about it ("Calm music.",
+  "This is a calm song.", "A piece of music with a calm mood.", "A
+  recording of calm music."). Two axes are each the cosine with three
+  captions of their high pole less that with three of their low one:
+  energy (intense, aggressive, fast against calm, soft, relaxed) and
+  brightness (happy, uplifting against sad, dark, melancholic). The table
+  of them (`work/moods/words.txt`) is made by our own text tower on the CPU
+  (`cargo run --release -p jodeldiplom --example clap_words -- CLAP_DIR
+  SONG_FOLDER...`), with each word's mean cosine and each axis's mean and
+  spread over the songs given (47, 2,429 windows): a word ranks by how far
+  it lifts over its mean, an axis reads -1 to 1 against music on average.
+- the moods are the first step of a round, before any language model:
+  one turn of the moods model for every song looked at, then it gives the
+  card back. They are kept in the song's folder (`moods.txt`, the
+  `moods` piece: each window's start, its scores and its embedding in
+  half floats), with the model's log beside them (`moods.model.txt`).
+  Kept moods scored by another table are scored again from their
+  embeddings when read; a new version of how they are heard makes them
+  again.
+- the preparation view draws them as they are heard and says the word
+  that fits best ("It feels dreamy"); the Story tab's last view shows the
+  whole song's (below); `cargo run --release -p jodeldiplom --example
+  song_moods -- SONG_FOLDER...` prints each section's energy, brightness
+  and best five words.
+
 ## Folders and setup
 
 The player keeps two folders (`store/dirs.rs`):
@@ -2204,7 +2250,7 @@ the right, above, the scene's span, the lyric lines it covers, the story
 model's prompt for it and the picture's prompt as FLUX.2 klein was given
 it. Below, its views as tabs: the FLUX.2 klein picture, its depth (as the
 scene's job made it), then each maker's Gaussians (SHARP,
-InfiniSplat: a maker added is a tab more). A maker's view is the karaoke
+InfiniSplat: a maker added is a tab more), then the song's moods. A maker's view is the karaoke
 backdrop's own scene drawing with its camera in your hands: drag to turn
 it about the scene's middle depth, right-drag to move it across, the
 wheel to move it in and out, `0` for the picture's own camera, `-` `=`
@@ -2214,11 +2260,17 @@ green within it. `h` shows the Gaussians' holes in magenta; the viewer says how
 many Gaussians there are, how long they took to read and the time
 between frames.
 
+The moods view shows the whole song as CLAP2-S heard it: its energy (in
+the accent) and brightness over time with its sections' starts marked
+and the scene selected lit, each section's best three words, and a wheel
+of the song's eight best words with the best in its middle. A song whose
+story is not made shows its moods alone.
+
 | Key | Story tab |
 |---|---|
 | `↑` `↓`, `home` `end` | the scene above, below; the first, the last |
 | `pgup` `pgdn` | the queued song before, after whose story is made |
-| `[` `]` | the view before, after (picture, depth, each maker's Gaussians) |
+| `[` `]` | the view before, after (picture, depth, each maker's Gaussians, moods) |
 | `0` | the viewer's camera back at the picture's own |
 | `-` `=` | the camera at the game's widest turn, left or right |
 | `h` | the Gaussians' holes shown in magenta |
@@ -2239,6 +2291,7 @@ between frames.
 | `work::rhythm` | the beat analysis in the background (decode, mono, resample to 22.05 kHz, [`jodel-rhythm`](../rhythm)), the waveforms, and their cache |
 | `work::lyrics` | the tracks' lyrics in the background: from the file's tag, an `.lrc` beside it, the cache or LRCLIB, timed word by word, and kept (`lyrics.*` in the song's folder; the edits by hand in `lyric-edits.txt` beside them) |
 | `work::scenes` | a song's story scenes, the game's backdrop: found where the drawing step leaves them (`scenes/` in the song's folder), each picture's depth on the GPU (`work::scenes::GpuNets`, Depth Anything 3 Small, the story's last step in the song's preparation), its heads held flat by the faces found (YuNet, built in), its nearness derived once and kept (`<picture>.parts` beside each picture; those an older player kept with layers read as they are); the song playing's made ready from what is kept on a thread of its own (`work::scenes::PlayingStory`); `gui::backdrop::scenes` draws them |
+| `work::moods` | a song's moods over time by CLAP2-S's audio tower on the GPU (`jodel_gpu::clap`), the first step of the story's rounds: windows of 10 s every 5 s scored against the mood words' table (`words.txt`, made by `examples/clap_words.rs`), kept in the song's folder (`moods.txt`); `work::moods::panel` for the Story tab |
 | `work::picture` | the picture tools the story scenes are taken apart with: float planes, masks, depth as nearness, the palette, and their codecs |
 | `work::art` | cover decoding and fitting |
 | `work::loudness` | each song's loudness as the karaoke plays it (ITU-R BS.1770, `jodel_rhythm::loudness`), measured once on a thread of its own and kept (`loudness.txt` in the song's folder), for the game's sounds to follow (`sfx::conductor::calibration`) |
@@ -2390,7 +2443,8 @@ index of the songs another (`song-index`):
 - lyrics as found, "none found" records, timed lyrics and lyrics as
   edited, timed (`lyrics.*` in the song's folder);
 - lyrics edited by hand (`lyric-edits.txt`, beside them);
-- grids fixed by hand (`grid.txt` in the song's folder).
+- grids fixed by hand (`grid.txt` in the song's folder);
+- a song's moods (`moods.txt` in the song's folder).
 
 A text file starts with a header naming its schema, its version and the
 player that wrote it (`jodeldiplom-cache analysis 1 by jodeldiplom 0.1.0`).

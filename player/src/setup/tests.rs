@@ -247,6 +247,7 @@ fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
             story::STYLE_FILE,
             story::PIPELINE_DIR,
             story::ENCODER_DIR,
+            crate::work::moods::MODEL_FILE,
             crate::work::scenes::camera::SHARP.file,
             crate::work::scenes::camera::INFINISPLAT.file,
         ]
@@ -324,6 +325,7 @@ fn the_models_found_are_known_by_their_paths() {
                 style: store.join("story").join("felt-flux2-klein-4b.safetensors"),
                 pipeline: store.join("story").join("flux2-klein-4b"),
                 encoder: store.join("story").join("qwen3-4b-fp8"),
+                moods: store.join(crate::work::moods::MODEL_FILE),
             })
         );
     }

@@ -25,3 +25,4 @@ differ then. See `player/src/store/pieces/mod.rs`.
 | `scene-infinisplat`: each picture as InfiniSplat's 3D Gaussians | derived, GPU | scene-splats 2 | infinisplat 1 | `pictures` (picture-hashes/1); `model:infinisplat` (weights/1) | `scenes/*.infinisplat` | none |
 | `shine`: the original singer's phrases, the shine's yardstick | derived, processor | shine 2 | shine 4 | `word-timing` (sung-words/1, optional); `edited-timing` (sung-words/1, optional); `waveforms` (melody/1, optional); `stems` (vocal-bytes/1, optional) | `shine.<hash>.txt` | `shine.txt` |
 | `loudness`: the loudness as the karaoke plays it | derived, processor | loudness 1 | loudness 1 | `song` (audio-key/1); `stems` (stems-bytes/1, optional); `setting:karaoke-voice-db` (voice-db/1) | `loudness.<hash>.txt` | `loudness.txt` |
+| `moods`: the moods over time, as CLAP2-S hears them | derived, GPU | moods 1 | moods 1 | `song` (audio-key/1); `model:moods` (weights/1) | `moods.<hash>.txt` | none |

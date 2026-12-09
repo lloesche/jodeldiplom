@@ -30,11 +30,13 @@
 //! The queue with a song being got ready, its preparation in the right
 //! column at each step: the stems being separated (`gui-prep-stems`), the
 //! key found (`gui-prep-key`), the beat found (`gui-prep-beat`), the words
-//! timed (`gui-prep-words`), its story planned, its words typed over the
+//! timed (`gui-prep-words`), its moods being heard (`gui-prep-moods`),
+//! its story planned, its words typed over the
 //! cover (`gui-prep-plan`), its scenes drawn over the cover's tiles
 //! (`gui-prep-story`), and its latest scene's Gaussians as they are made
 //! (`gui-prep-splats`); made-up results, as the workers would tell them.
-//! The Story tab on a real song (`gui-story*`, only where
+//! The Story tab on a made-up song's moods, no story made
+//! (`gui-story-moods`). The Story tab on a real song (`gui-story*`, only where
 //! `JODEL_STORY_SONG` names its folder in a data folder: [`story_shots`]).
 //! The setup screen comes first, on a made-up web: under way
 //! (`gui-setup`) and stopped by a failure (`gui-setup-failed`), each with
@@ -783,9 +785,11 @@ fn main() {
             ("prep-key", prep::preparing(&state, "key")),
             ("prep-beat", prep::preparing(&state, "beat")),
             ("prep-words", prep::preparing(&state, "words")),
+            ("prep-moods", prep::preparing(&state, "moods")),
             ("prep-plan", prep::preparing(&state, "plan")),
             ("prep-story", prep::preparing(&state, "story")),
             ("prep-splats", prep::preparing(&state, "splats")),
+            ("story-moods", prep::moods_tab(&state)),
             ("nowplaying", now),
             ("settings", settings),
             ("settings-rows", settings_rows),

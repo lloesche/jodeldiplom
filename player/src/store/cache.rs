@@ -257,8 +257,14 @@ pub const SCENE_PARTS: Schema = Schema::cache("scene-parts", 2).reads_as_is_from
 /// Version 1 had no grid; its files are not read.
 pub const SCENE_SPLATS: Schema = Schema::cache("scene-splats", 2);
 
+/// A song's moods over time as CLAP2-S hears them ([`crate::work::moods`]):
+/// the mark of the words' table they were scored by, the words and axes,
+/// then a window a line (its start, length, axis values and each word's
+/// cosine) with its embedding on the next, f16s in hex.
+pub const MOODS: Schema = Schema::cache("moods", 1);
+
 /// Every schema.
-pub const ALL: [Schema; 20] = [
+pub const ALL: [Schema; 21] = [
     LAYOUT,
     SONG_INDEX,
     ANALYSIS,
@@ -279,6 +285,7 @@ pub const ALL: [Schema; 20] = [
     STORY_SCENES,
     SCENE_PARTS,
     SCENE_SPLATS,
+    MOODS,
 ];
 
 /// The first word of a header.

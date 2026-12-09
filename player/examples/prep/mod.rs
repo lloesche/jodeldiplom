@@ -8,7 +8,8 @@ use jodeldiplom::core::{Action, Side, State};
 
 /// A made-up song being got ready, queued after `state`'s and selected
 /// on the queue, its work at `step` (`stems`, `key`, `beat`, `words`,
-/// `plan`, `story`, `splats`), each result told as its worker would.
+/// `moods`, `plan`, `story`, `splats`), each result told as its worker
+/// would.
 pub fn preparing(state: &State, step: &str) -> State {
     use jodel_rhythm::key::Key;
     use jodel_rhythm::waveform::Lane;
@@ -173,6 +174,29 @@ pub fn preparing(state: &State, step: &str) -> State {
         return s;
     }
     work(&mut s, Job::Story, true);
+    // Its moods heard, more than half of its windows, then all: the best
+    // word found.
+    let (energy, brightness) = made_up_moods();
+    let heard = jodeldiplom::core::prep::MoodsSoFar {
+        done: 24,
+        of: energy.len(),
+        energy: energy[..24].to_vec(),
+        brightness: brightness[..24].to_vec(),
+        top: [("dreamy", 0.041), ("romantic", 0.033), ("emotional", 0.029)]
+            .map(|(w, l)| (w.to_owned(), l))
+            .into(),
+    };
+    tell(&mut s, Heard::Story(Story::Moods(Arc::new(heard.clone()))));
+    let all = jodeldiplom::core::prep::MoodsSoFar {
+        done: heard.of,
+        energy: energy.clone(),
+        brightness: brightness.clone(),
+        ..heard
+    };
+    tell(&mut s, Heard::Story(Story::Moods(Arc::new(all))));
+    if step == "moods" {
+        return s;
+    }
     tell(&mut s, Heard::Story(Story::Planning));
     for words in [
         "The band packs up at dawn; ",
@@ -240,5 +264,103 @@ pub fn preparing(state: &State, step: &str) -> State {
             latest: Some(latest),
         }),
     );
+    s
+}
+
+/// A made-up song's energy and brightness, window by window (5 s apart,
+/// 42 windows): a quiet verse, a chorus that lifts and brightens, a dark
+/// bridge, the chorus again.
+fn made_up_moods() -> (Vec<f32>, Vec<f32>) {
+    let energy = (0..42)
+        .map(|k| {
+            let t = k as f32;
+            let chorus = if (12..20).contains(&k) || k >= 30 {
+                0.55
+            } else {
+                -0.45
+            };
+            chorus + 0.12 * (t * 0.9).sin()
+        })
+        .collect();
+    let brightness = (0..42)
+        .map(|k| {
+            let t = k as f32;
+            let bridge = if (22..30).contains(&k) { -0.7 } else { 0.15 };
+            bridge + 0.2 * (t * 0.4).cos()
+        })
+        .collect();
+    (energy, brightness)
+}
+
+/// The Story tab on the queue's song with a made-up song's moods and no
+/// story made: its curves, its sections' words and its wheel.
+pub fn moods_tab(state: &State) -> State {
+    use jodeldiplom::work::moods::panel::{Panel, Section};
+    let mut s = state.clone();
+    s.side = Side::Story;
+    let song = jodeldiplom::core::story_tab::song(&s)
+        .expect("a song queued")
+        .to_path_buf();
+    let (energy, brightness) = made_up_moods();
+    let points = (energy.iter().zip(&brightness).enumerate())
+        .map(|(k, (&e, &b))| (5.0 * k as f32 + 5.0, e, b))
+        .collect();
+    let section = |from: f32, to: f32, e: f32, b: f32, top: [(&'static str, f32); 3]| Section {
+        from,
+        to,
+        energy: e,
+        brightness: b,
+        top: top.into(),
+    };
+    let panel = Panel {
+        seconds: 215.0,
+        points,
+        sections: vec![
+            section(
+                0.0,
+                60.0,
+                -0.48,
+                0.21,
+                [("calm", 0.038), ("dreamy", 0.034), ("soft", 0.031)],
+            ),
+            section(
+                60.0,
+                100.0,
+                0.52,
+                0.27,
+                [("uplifting", 0.036), ("happy", 0.030), ("summer", 0.024)],
+            ),
+            section(
+                100.0,
+                150.0,
+                -0.41,
+                -0.63,
+                [("melancholic", 0.044), ("dark", 0.039), ("sad", 0.031)],
+            ),
+            section(
+                150.0,
+                215.0,
+                0.57,
+                0.18,
+                [("energetic", 0.033), ("positive", 0.029), ("party", 0.021)],
+            ),
+        ],
+        song: (0.04, 0.02),
+        wheel: [
+            ("dreamy", 0.041),
+            ("romantic", 0.033),
+            ("emotional", 0.029),
+            ("uplifting", 0.026),
+            ("melancholic", 0.022),
+            ("calm", 0.019),
+            ("summer", 0.012),
+            ("party", 0.008),
+        ]
+        .into(),
+    };
+    s.story_tab.asked = Some((song.clone(), false));
+    s.story_tab.read = Some((song.clone(), Err("no scenes drawn for it".into())));
+    s.story_tab.moods_asked = Some((song.clone(), false));
+    s.story_tab.moods = Some((song, Some(Arc::new(panel))));
     s
 }

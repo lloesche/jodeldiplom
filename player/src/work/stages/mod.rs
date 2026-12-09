@@ -3,10 +3,10 @@
 //! Each model the background work runs has a queue of its own (a
 //! [`Stage`]): the separator of the stems in the background, the beat
 //! network, the speech recogniser, the speech model that times the
-//! words, and the karaoke story's four (its language model, its image
-//! model's text encoder, the image model itself, and the depth model
-//! taking its scenes apart). A job waits in the queues of
-//! the models it needs, first in first out (the song playing next goes
+//! words, and the karaoke story's (the moods' model hearing the song, its
+//! language model, its image model's text encoder, the image model itself,
+//! the depth model taking its scenes apart, and the camera models). A job
+//! waits in the queues of the models it needs, first in first out (the song playing next goes
 //! before no other), one job a model at a time, and runs on the thread
 //! that queued it once its turn comes ([`run`]).
 //!
@@ -99,6 +99,9 @@ pub enum Stage {
     Hearing,
     /// The speech model timing the words against the voice.
     Timing,
+    /// CLAP2-S hearing a song's moods, the story's first step
+    /// ([`crate::work::moods`]).
+    Moods,
     /// The karaoke story's language model writing a song's plan.
     StoryPlan,
     /// The story's image model's text encoder, a song's prompts.
@@ -118,11 +121,12 @@ pub enum Stage {
 
 impl Stage {
     /// Every stage.
-    pub const ALL: [Stage; 10] = [
+    pub const ALL: [Stage; 11] = [
         Stage::Stems,
         Stage::Beats,
         Stage::Hearing,
         Stage::Timing,
+        Stage::Moods,
         Stage::StoryPlan,
         Stage::StoryEncode,
         Stage::StoryDraw,
@@ -131,8 +135,9 @@ impl Stage {
         Stage::SceneInfiniSplat,
     ];
 
-    /// Whether it is one of the story's (its language model, its image
-    /// model's text encoder, the image model, the scenes' models): their
+    /// Whether it is one of the story's (the moods' model, its language
+    /// model, its image model's text encoder, the image model, the scenes'
+    /// models): their
     /// jobs never run while Karaoke mode holds the card, not even for the
     /// song sung (its story cannot show while it is sung: it is made once
     /// the mode lets go, or in a round after). The song's light jobs (its
@@ -140,7 +145,8 @@ impl Stage {
     pub fn story(self) -> bool {
         matches!(
             self,
-            Stage::StoryPlan
+            Stage::Moods
+                | Stage::StoryPlan
                 | Stage::StoryEncode
                 | Stage::StoryDraw
                 | Stage::Scenes

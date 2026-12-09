@@ -15,6 +15,11 @@
 //!    plan kept, its pictures drawn, its scenes taken apart), or that has
 //!    none for good (no lyrics or no timed sung lines, or a plan whose
 //!    tries all failed), is told ready at once ([`StoryFact`]);
+//!    then every song's moods heard where none stand for it, story or
+//!    not, by CLAP2-S ([`Stage::Moods`], [`crate::work::moods`]): kept in
+//!    its folder with its model log, each window's words told as they come
+//!    ([`Story::Moods`]); moods not heard now leave the story as it is (it
+//!    is not made from them yet), and are heard in a round after;
 //! 1. the plans of the songs still to plan, by the language model
 //!    ([`Stage::StoryPlan`], [`crate::work::story::StoryJob`]; a plan kept
 //!    is not asked again), in order, while the drawings planned would hold
@@ -75,13 +80,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use jodel_gpu::clap::{GpuClap, Patches};
 use jodel_gpu::image::{Drawer, TextEncoder};
 use jodel_gpu::{Gemma, Precision, Resident};
 use jodel_lyrics::Lyrics;
 
 use super::draw::{Drawing, Drawn, Encoded, PROMPT_BYTES};
 use super::{Failure, Kept, StoryJob, StoryModel};
-use crate::core::prep::Story;
+use crate::core::prep::{MoodsSoFar, Story};
 use crate::core::story::{Plan, Song};
 use crate::core::{Action, Facts, Heard, Job, StoryFact, StorySong, StoryTold, STORY_THUMB_WIDTH};
 use crate::setup::Unreadable;
@@ -169,6 +175,11 @@ pub trait Models: Send + Sync {
     /// Whether the camera model of `maker` makes its Gaussians now (its
     /// model there, not failed this run).
     fn makes(&self, maker: Maker) -> bool;
+    /// Whether the moods are heard (their model there).
+    fn hears(&self) -> bool;
+    /// The embeddings of a song's windows' `clips` ([`crate::work::moods`]),
+    /// by the moods' model.
+    fn moods(&self, clips: &[Patches]) -> Result<Vec<Vec<f32>>, String>;
     /// The Gaussians of `scenes` made by the camera model of `maker` while
     /// `still` wanted ([`scenes::camera::make_gaussians`]), each scene's
     /// handed to `made`; nothing where it is not made.
@@ -246,6 +257,8 @@ pub struct GpuModels {
     writer: Arc<jodel_gpu::Kept<StoryModel>>,
     encoder: Arc<jodel_gpu::Kept<TextEncoder>>,
     drawer: Arc<jodel_gpu::Kept<Drawer>>,
+    /// The moods' model, CLAP2-S's audio tower.
+    moods: Arc<jodel_gpu::Kept<GpuClap>>,
     nets: GpuNets,
     /// The camera models whose weights setup gets (where there is a GPU).
     cameras: Vec<(Maker, GpuCameraNet)>,
@@ -306,7 +319,23 @@ impl GpuModels {
                 Ok((model, name))
             }),
         ));
+        let (counted, opened) = (files.moods.clone(), files.moods.clone());
+        let told = unreadable.clone();
+        let moods = Arc::new(jodel_gpu::Kept::new(
+            move || {
+                let t = jodel_tensors::SafeTensors::open(&locate(&counted)).ok()?;
+                GpuClap::footprint(&t, Precision::Fast).ok()
+            },
+            Box::new(move || {
+                let loaded = jodel_tensors::SafeTensors::open(&locate(&opened))
+                    .and_then(|t| GpuClap::new(&t, Precision::Fast));
+                let model = told.report(crate::work::moods::MODEL_FILE, loaded)?;
+                let name = model.name();
+                Ok((model, name))
+            }),
+        ));
         let stages = Stages::global();
+        stages.register(Stage::Moods, Arc::clone(&moods) as Arc<dyn Resident>);
         stages.register(Stage::StoryPlan, Arc::clone(&writer) as Arc<dyn Resident>);
         stages.register(
             Stage::StoryEncode,
@@ -324,6 +353,7 @@ impl GpuModels {
             writer,
             encoder,
             drawer,
+            moods,
             nets: GpuNets::new(scenes, unreadable),
             cameras,
             stages,
@@ -390,6 +420,14 @@ impl Models for GpuModels {
 
     fn makes(&self, maker: Maker) -> bool {
         self.camera(maker).is_some_and(GpuCameraNet::usable)
+    }
+
+    fn hears(&self) -> bool {
+        true
+    }
+
+    fn moods(&self, clips: &[Patches]) -> Result<Vec<Vec<f32>>, String> {
+        self.moods.run(|model| model.embed(clips))
     }
 
     fn gaussians(
@@ -543,6 +581,13 @@ pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
             }
             Ok(stand) => stands.push((song, stand)),
             Err(fact) => finish(ask, tried, song, fact),
+        }
+    }
+    if ask.models.hears() {
+        for song in songs.iter().filter(|s| !tried.rests(s, now)) {
+            if (ask.still)(song) {
+                hear(ask, song);
+            }
         }
     }
     let (mut planned, mut held, mut left) = (0, 0, false);
@@ -711,8 +756,52 @@ fn draw(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands) -> Option
     }
 }
 
-/// What the status line says where the graphics driver computes the
-/// pictures' fast attention wrongly.
+/// The moods' turn for `song` where none stand for it in its folder: its
+/// audio read (its kept stems, else its file), then heard window by
+/// window, each batch told ([`Story::Moods`]); kept with its model log.
+/// Moods not heard now are noted in the trace, nothing more: a round after
+/// hears them.
+fn hear(ask: &Ask, song: &StorySong) {
+    let name = song_name(&song.path);
+    let not_now = |why: String| crate::trace::note(format_args!("moods: {name}: none now: {why}"));
+    let Some(folder) = ask.places.songs.folder(&song.path) else {
+        return not_now("its file could not be read".into());
+    };
+    match crate::work::moods::kept(&folder) {
+        Ok(Some(_)) => return,
+        Ok(None) => {}
+        Err(e) => return not_now(format!("its moods could not be read: {e}")),
+    }
+    let started = Instant::now();
+    let source = match crate::store::stems::is_kept(&folder) {
+        true => "its stems",
+        false => "its file",
+    };
+    let audio = match crate::work::moods::audio_of(Some(&folder), &song.path) {
+        Ok(audio) => audio,
+        Err(e) => return not_now(format!("{source} could not be read: {e}")),
+    };
+    let of = crate::work::moods::windows(audio.len()).len();
+    let begun = Story::Moods(Arc::new(MoodsSoFar::of(0, of, &[])));
+    let heard = turn(ask, song, Stage::Moods, Some(begun), |tell| {
+        let mut said = |done, of, so_far: &[crate::work::moods::Summary]| {
+            tell(Story::Moods(Arc::new(MoodsSoFar::of(done, of, so_far))));
+        };
+        let mut model = |clips: &[Patches]| ask.models.moods(clips);
+        crate::work::moods::listen(&audio, &mut model, &mut said)
+    });
+    let moods = match heard {
+        Ok(moods) => moods,
+        Err(e) => return not_now(e),
+    };
+    let log = crate::work::moods::log_text(&moods, source, started.elapsed());
+    crate::work::moods::log(&folder, &log);
+    if let Err(e) = crate::work::moods::store(&folder, &moods) {
+        not_now(format!("not kept: {e}"));
+    }
+}
+
+/// What the status line says where the graphics driver computes the/// pictures' fast attention wrongly.
 const DRIVER_NOTE: &str = "The graphics driver gets part of the fast picture drawing wrong, \
      so pictures are drawn the slower way. Updating the graphics driver fixes it.";
 

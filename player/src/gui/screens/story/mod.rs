@@ -8,7 +8,11 @@
 //! ([`StageView`]) drawing the scene, the main button's drag turning the
 //! camera about the scene's middle, the secondary's moving it across
 //! ([`Grab::Scene`]), the wheel moving it in; what it measured under it
-//! with the game's turn for reference.
+//! with the game's turn for reference. The last view is the song's moods
+//! ([`moods`]): its energy and brightness over time with its sections
+//! marked (the scene selected lit), each section's best words, and the
+//! song's wheel of moods with its best word in the middle; with no story
+//! made, the moods alone fill the tab.
 
 use std::fmt::Write as _;
 
@@ -27,10 +31,16 @@ use crate::gui::pointer::{Grab, WheelOn};
 use crate::gui::stage_view::StageView;
 use crate::gui::widgets;
 use crate::gui::window::Message;
+use crate::work::moods::panel::Panel;
 use crate::work::story::inspect::Inspected;
 
 /// The strip of thumbnails, in points.
 const STRIP_WIDTH: f32 = 200.0;
+
+/// The column of a section's span in the moods' list, in points.
+const MOODS_SPAN: f32 = 84.0;
+/// The column of a section's energy and brightness there.
+const MOODS_AXES: f32 = 110.0;
 
 /// The id of the scrollable the thumbnails are in.
 const STRIP: &str = "story-scenes";
@@ -79,10 +89,20 @@ pub fn view<'a>(state: &State, size: Size, stage: &StageView) -> Element<'a, Mes
         ]
         .spacing(space::L)
         .boxed(),
-        None => text(story_tab::missing(state).unwrap_or_default())
-            .size(size::BODY)
-            .color(look::dim_ink())
+        None => match story_tab::moods(state) {
+            Some(panel) => column![
+                text(story_tab::missing(state).unwrap_or_default())
+                    .size(size::BODY)
+                    .color(look::dim_ink()),
+                moods(panel, None),
+            ]
+            .spacing(space::M)
             .boxed(),
+            None => text(story_tab::missing(state).unwrap_or_default())
+                .size(size::BODY)
+                .color(look::dim_ink())
+                .boxed(),
+        },
     };
     let key = |op| keymap::hint(Context::Story, op);
     let head = row![
@@ -241,6 +261,13 @@ fn main<'a>(state: &State, story: &Inspected, stage: &StageView) -> Element<'a, 
             let p = &story.pictures[k];
             viewer(state, Size::new(p.width() as f32, p.height() as f32), stage)
         }
+        View::Moods => match story_tab::moods(state) {
+            Some(panel) => moods(panel, Some((from as f32, to as f32))),
+            None => text(story_tab::moods_missing(state).unwrap_or_default())
+                .size(size::BODY)
+                .color(look::dim_ink())
+                .boxed(),
+        },
     };
     column![
         words,
@@ -248,6 +275,92 @@ fn main<'a>(state: &State, story: &Inspected, stage: &StageView) -> Element<'a, 
         container(pane).width(Fill).height(FillPortion(2)),
     ]
     .spacing(space::M)
+    .boxed()
+}
+
+/// The song's moods: on the left its energy and brightness over time (its
+/// sections' starts marked, `lit` the scene selected's span, seconds) with
+/// each section's best words under them; on the right its wheel of moods.
+fn moods<'a>(panel: &Panel, lit: Option<(f32, f32)>) -> Element<'a, Message> {
+    let across = |t: f32| t / panel.seconds.max(1e-3);
+    let points = (panel.points.iter())
+        .map(|&(t, e, b)| (across(t), e, b))
+        .collect();
+    let marks = (panel.sections.iter().skip(1))
+        .map(|s| across(s.from))
+        .collect();
+    let span = lit.map(|(from, to)| (across(from), across(to)));
+    let key = |name: String, color| {
+        text(name)
+            .size(size::LABEL)
+            .font(look::font::label())
+            .color(color)
+    };
+    let (energy, brightness) = panel.song;
+    let keys = row![
+        key(format!("— energy {energy:+.2}"), look::accent()),
+        key(
+            format!("— brightness {brightness:+.2}"),
+            widgets::moods::bright()
+        ),
+        Space::new().width(Fill),
+        caption("-1 calm, dark   +1 intense, bright (against music on average)"),
+    ]
+    .spacing(space::L)
+    .align_y(Alignment::Center);
+    let mut sections = Column::<Element<'a, Message>>::new().spacing(space::XS);
+    for s in &panel.sections {
+        let words: Vec<String> = (s.top.iter())
+            .map(|(w, lift)| format!("{w} {lift:+.3}"))
+            .collect();
+        sections = sections.push(
+            row![
+                text(format!("{}–{}", clock(s.from.into()), clock(s.to.into())))
+                    .size(size::LABEL)
+                    .font(look::font::numbers())
+                    .color(look::dim_ink())
+                    .width(MOODS_SPAN),
+                text(format!("E {:+.2}  B {:+.2}", s.energy, s.brightness))
+                    .size(size::LABEL)
+                    .font(look::font::numbers())
+                    .color(look::dim_ink())
+                    .width(MOODS_AXES),
+                text(words.join(", "))
+                    .size(size::LABEL)
+                    .color(look::ink())
+                    .width(Fill),
+            ]
+            .spacing(space::S)
+            .boxed(),
+        );
+    }
+    let left = column![
+        caption("ENERGY AND BRIGHTNESS (CLAP2-S, EVERY 5 S)"),
+        container(widgets::moods::curves(points, marks, span))
+            .width(Fill)
+            .height(FillPortion(2)),
+        keys,
+        caption("SECTIONS AND THEIR WORDS"),
+        scrollable(sections)
+            .id("story-moods")
+            .height(FillPortion(3)),
+    ]
+    .spacing(space::S);
+    let spokes = (panel.wheel.iter())
+        .map(|(w, l)| ((*w).to_owned(), *l))
+        .collect();
+    let right =
+        column![caption("THE SONG'S MOODS"), widgets::moods::wheel(spokes),].spacing(space::S);
+    widgets::panel(
+        row![
+            container(left).width(FillPortion(3)).height(Fill),
+            container(right).width(FillPortion(2)).height(Fill),
+        ]
+        .spacing(space::L)
+        .padding(Padding::from([space::S, space::M])),
+    )
+    .width(Fill)
+    .height(Fill)
     .boxed()
 }
 
@@ -391,6 +504,7 @@ pub fn outline(state: &State) -> String {
     let mut out = String::new();
     let Some(story) = story_tab::inspected(state) else {
         let _ = writeln!(out, "{}", story_tab::missing(state).unwrap_or_default());
+        moods_outline(state, &mut out);
         return out;
     };
     if let Some(p) = story_tab::song(state) {
@@ -426,5 +540,35 @@ pub fn outline(state: &State) -> String {
         .collect();
     let _ = writeln!(out, "views: {}", views.join(" | "));
     let _ = writeln!(out, "camera: {:?}", tab.camera);
+    moods_outline(state, &mut out);
     out
+}
+
+/// The song's moods in the outline: the song's, then each section's.
+fn moods_outline(state: &State, out: &mut String) {
+    let Some(panel) = story_tab::moods(state) else {
+        let why = story_tab::moods_missing(state).unwrap_or("-");
+        let _ = writeln!(out, "moods: {why}");
+        return;
+    };
+    let (e, b) = panel.song;
+    let wheel: Vec<&str> = panel.wheel.iter().map(|(w, _)| *w).collect();
+    let _ = writeln!(
+        out,
+        "moods: energy {e:+.2} brightness {b:+.2}, middle {}, wheel {}",
+        panel.middle(),
+        wheel.join(" ")
+    );
+    for s in &panel.sections {
+        let words: Vec<&str> = s.top.iter().map(|(w, _)| *w).collect();
+        let _ = writeln!(
+            out,
+            "  {}-{} {:+.2} {:+.2} {}",
+            clock(s.from.into()),
+            clock(s.to.into()),
+            s.energy,
+            s.brightness,
+            words.join(", ")
+        );
+    }
 }

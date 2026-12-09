@@ -174,6 +174,82 @@ fn the_songs_story_is_read_once_again_once_made_and_only_its_own_shown() {
     );
 }
 
+/// The song's moods are asked to be read as the tab shows it, again once
+/// they are heard whole this run; a read for another song is not shown;
+/// they are the last view, and said in the tab's outline.
+#[test]
+fn the_songs_moods_are_read_once_again_once_heard_and_only_its_own_shown() {
+    use jodeldiplom::core::prep::{MoodsSoFar, Story};
+    use jodeldiplom::core::Heard;
+    use jodeldiplom::work::moods::{panel::Panel, words, Moods};
+    let mood_reads = |fx: &[Effect]| -> Vec<PathBuf> {
+        (fx.iter())
+            .filter_map(|e| match e {
+                Effect::ReadMoods(p, _) => Some(p.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(View::all().last(), Some(&View::Moods));
+    let mut state = common::playing_state(120, 36);
+    let fx = update(&mut state, Action::ShowSide(Side::Story));
+    let song = story_tab::song(&state).unwrap().to_path_buf();
+    assert_eq!(mood_reads(&fx), std::slice::from_ref(&song));
+    assert!(mood_reads(&update(&mut state, Action::Tick(2))).is_empty());
+    let heard = |done| MoodsSoFar {
+        done,
+        of: 3,
+        ..MoodsSoFar::default()
+    };
+    let mut fx = Vec::new();
+    for done in [1, 3] {
+        fx.extend(update(
+            &mut state,
+            Action::Heard {
+                path: song.clone(),
+                part: Heard::Story(Story::Moods(std::sync::Arc::new(heard(done)))),
+            },
+        ));
+    }
+    fx.extend(update(&mut state, Action::Tick(3)));
+    assert_eq!(
+        mood_reads(&fx),
+        std::slice::from_ref(&song),
+        "once, when all are heard"
+    );
+    let embedding = |k: usize| {
+        let v: Vec<f32> = (0..words::DIM)
+            .map(|i| ((i + 7 * k) as f32).sin())
+            .collect();
+        jodel_gpu::clap::normalised(v)
+    };
+    let spans = [(0.0, 10.0), (5.0, 10.0), (10.0, 10.0)];
+    let moods = Moods::of(words::table(), &spans, (0..3).map(embedding).collect());
+    let panel = std::sync::Arc::new(Panel::of(&moods, &[8.0]).unwrap());
+    assert_eq!(panel.sections.len(), 2);
+    assert_eq!((panel.sections[0].to, panel.sections[1].to), (8.0, 20.0));
+    let other = state.queue.paths[0].clone();
+    assert_ne!(other, song);
+    update(&mut state, Action::MoodsRead(other, Some(panel.clone())));
+    assert!(story_tab::moods(&state).is_none());
+    assert_eq!(
+        story_tab::moods_missing(&state),
+        Some("Reading its moods...")
+    );
+    update(&mut state, Action::MoodsRead(song.clone(), None));
+    assert_eq!(
+        story_tab::moods_missing(&state),
+        Some("Its moods are not heard yet")
+    );
+    update(&mut state, Action::MoodsRead(song, Some(panel.clone())));
+    assert_eq!(story_tab::moods(&state), Some(&panel));
+    let outline = jodeldiplom::gui::story::outline(&state);
+    assert!(
+        outline.contains(&format!("middle {}", panel.middle())),
+        "{outline}"
+    );
+    assert!(outline.contains("  0:00-0:08 "), "{outline}");
+}
 #[test]
 fn page_keys_go_through_the_songs_whose_story_is_made() {
     let mut state = story_tab();

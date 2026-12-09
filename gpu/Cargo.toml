@@ -9,6 +9,8 @@ description = "The player's networks on the GPU, through wgpu: the stem separato
 [dependencies]
 # The packed language model's file: whole or not at all, made durable.
 durable = { path = "../durable" }
+# The mood model's mel spectrogram (its FFT and window).
+jodel-dsp = { path = "../dsp" }
 jodel-rhythm = { path = "../rhythm" }
 jodel-lyrics = { path = "../lyrics" }
 jodel-tensors = { path = "../tensors" }

@@ -220,6 +220,7 @@ impl Found {
                 style: named(story::STYLE_FILE)?,
                 pipeline: named(story::PIPELINE_DIR)?,
                 encoder: named(story::ENCODER_DIR)?,
+                moods: named(crate::work::moods::MODEL_FILE)?,
             })
         })();
         Some(Found {
@@ -378,6 +379,18 @@ fn player_needs(gpu: bool) -> Vec<Need> {
             "Qwen3-4B by Alibaba's Qwen team, at 8 bits",
             "It reads each scene's description for the image model.",
             folder(story::ENCODER_BASE, &story::ENCODER_FILES),
+        ),
+        need(
+            crate::work::moods::MODEL_FILE,
+            "the moods model",
+            "CLAP2-S by LAION (Apache 2.0)",
+            "It listens to a song every five seconds and hears how it feels (calm or intense, \
+             bright or dark, and which mood words fit), so the Story tab can show its moods.",
+            download(
+                crate::work::moods::MODEL_URL,
+                crate::work::moods::MODEL_BYTES,
+                crate::work::moods::MODEL_SHA256,
+            ),
         ),
     ]);
     needs

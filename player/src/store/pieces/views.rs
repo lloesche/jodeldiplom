@@ -133,6 +133,7 @@ fn pins(name: &str) -> Option<Vec<&'static str>> {
             all
         }
         "depth" => vec![scenes::DEPTH_SHA256],
+        "moods" => vec![crate::work::moods::MODEL_SHA256],
         "sharp" => vec![scenes::camera::SHARP.sha256],
         "infinisplat" => vec![scenes::camera::INFINISPLAT.sha256],
         "speech" => vec![speech::MODEL_SHA256],

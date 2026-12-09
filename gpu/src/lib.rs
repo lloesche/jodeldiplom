@@ -9,6 +9,7 @@
 //!   `speech.rs`) and the speech recogniser of [`jodel_lyrics::asr`]
 //!   ([`GpuAsr`], `asr/`);
 //! - the story scenes' depth ([`GpuDepth`], `vision/`);
+//! - the songs' moods, CLAP2-S's audio tower ([`clap::GpuClap`], `clap/`);
 //! - the karaoke story mode's language model, Gemma 4 E4B's text decoder
 //!   ([`Gemma`], `llm/`);
 //! - the karaoke story's pictures, FLUX.2 [klein] 4B ([`image`]: its text
@@ -58,6 +59,7 @@
 
 mod asr;
 mod attention;
+pub mod clap;
 mod device;
 mod diag;
 mod engine;

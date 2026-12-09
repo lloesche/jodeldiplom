@@ -235,6 +235,9 @@ pub(crate) enum Grid {
     /// turned by the row (DINOv3's): the table holds the rows' angles,
     /// then the columns'.
     Prefixed { prefix: usize, rows: usize },
+    /// As [`Grid::Prefixed`], but each pair two neighbouring values of a
+    /// head (timm's axial rotary positions, interleaved).
+    Interleaved { prefix: usize, rows: usize },
 }
 
 /// An attention's operands ([`Plan::attend`]).
@@ -424,6 +427,26 @@ impl Plan {
         self.conv(x, &cw, out, flags);
     }
 
+    /// RMSNorm of each pixel's channels of `x` into `out` (which may be
+    /// `x`: in place), by the weights at `w`.
+    pub(crate) fn rmsnorm(&mut self, x: Img, out: Img, w: usize, eps: f32) {
+        assert_eq!((x.pixels(), x.c), (out.pixels(), out.c));
+        let from = (x.buf, x.off, x.ld, 0, 1);
+        let to = (out.buf, out.off, out.ld, 0);
+        self.norm_flagged(from, to, (x.pixels(), x.c), (w, 0, eps), 2);
+    }
+
+    /// `out` (`rows × h`, its channels side by side) = silu(a)·b of the
+    /// rows `x` (`rows × 2h`, side by side: a, then b; `ops.wgsl`'s
+    /// `glu`).
+    pub(crate) fn glu(&mut self, x: Img, out: Img) {
+        let rows = x.pixels();
+        assert_eq!((out.pixels(), x.c), (rows, 2 * out.c));
+        assert_eq!((x.ld, out.ld), (x.c, out.c), "channels side by side");
+        let p = params(&[rows, out.c, x.off, out.off]);
+        self.push(Kernel::Glu, x.buf, SPARE, out.buf, p, spread(rows * out.c));
+    }
+
     /// LayerNorm of each pixel's channels of `x` into `out` (which may be
     /// `x`: in place), by the weights at `w` and `b`.
     pub(crate) fn layernorm(&mut self, x: Img, out: Img, w: usize, b: usize, eps: f32) {
@@ -459,10 +482,22 @@ impl Plan {
         from: (usize, usize, usize, usize, usize),
         to: (usize, usize, usize, usize),
         (rows, dim): (usize, usize),
+        norm: (usize, usize, f32),
+    ) {
+        self.norm_flagged(from, to, (rows, dim), norm, 0);
+    }
+
+    /// [`Plan::norm_rows`] with `flags` beside its own (`2`: RMSNorm).
+    fn norm_flagged(
+        &mut self,
+        from: (usize, usize, usize, usize, usize),
+        to: (usize, usize, usize, usize),
+        (rows, dim): (usize, usize),
         (w, b, eps): (usize, usize, f32),
+        flags: usize,
     ) {
         let in_place = from.0 == to.0;
-        let flags = usize::from(in_place);
+        let flags = flags | usize::from(in_place);
         let p = params(&[
             rows,
             dim,
@@ -707,15 +742,16 @@ impl Plan {
     }
 
     /// 2-D rotary positions on the queries and keys (heads of 64) of the
-    /// qkv rows `qkv` (`tokens` of 3·C, C = 64·heads), from the table at
-    /// `table`, a grid `cols` wide, each token placed as `grid` says.
+    /// qkv rows `qkv` (`tokens` of 3·C from its offset, C = 64·heads),
+    /// from the table at `table`, a grid `cols` wide, each token placed as
+    /// `grid` says.
     pub(crate) fn rope(&mut self, qkv: Img, heads: usize, cols: usize, grid: Grid, table: usize) {
-        assert_eq!(qkv.off, 0);
         let tokens = qkv.pixels();
         let (mode, prefix, rows) = match grid {
             Grid::AfterClass => (0, 0, 0),
             Grid::Flat => (1, 0, 0),
             Grid::Prefixed { prefix, rows } => (2, prefix, rows),
+            Grid::Interleaved { prefix, rows } => (3, prefix, rows),
         };
         let p = params(&[
             tokens,
@@ -727,6 +763,7 @@ impl Plan {
             table,
             prefix,
             rows,
+            qkv.off,
         ]);
         self.push(
             Kernel::Rope,

@@ -185,6 +185,8 @@ pub struct StoryModels {
     pub pipeline: PathBuf,
     /// Its text encoder's folder ([`ENCODER_DIR`]).
     pub encoder: PathBuf,
+    /// The moods' model's file ([`crate::work::moods::MODEL_FILE`]).
+    pub moods: PathBuf,
 }
 
 #[cfg(test)]

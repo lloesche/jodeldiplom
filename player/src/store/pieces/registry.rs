@@ -44,6 +44,8 @@ pub const SCENE_INFINISPLAT: PieceId = PieceId("scene-infinisplat");
 pub const SHINE: PieceId = PieceId("shine");
 /// The loudness as the karaoke plays it.
 pub const LOUDNESS: PieceId = PieceId("loudness");
+/// The moods over time, as CLAP2-S hears them.
+pub const MOODS: PieceId = PieceId("moods");
 
 /// The piece `id` of the registry.
 pub fn piece(id: PieceId) -> &'static Piece {
@@ -60,6 +62,8 @@ pub const WAVE_FILE: Output = Output::file("beats", "wave");
 pub const SHINE_FILE: Output = Output::file("shine", "txt");
 /// The loudness's file.
 pub const LOUDNESS_FILE: Output = Output::file("loudness", "txt");
+/// The moods' file.
+pub const MOODS_FILE: Output = Output::file("moods", "txt");
 /// The stems' outlines' file.
 pub const OUTLINES_FILE: Output = Output::file("stems.outlines", "txt");
 /// The word timing of a text found.
@@ -119,6 +123,11 @@ fn infinisplat_params() -> Vec<u8> {
         .to_vec()
 }
 
+/// The moods' windows.
+fn moods_params() -> Vec<u8> {
+    crate::work::moods::params().into_bytes()
+}
+
 /// The speech model times are made with.
 fn speech_params() -> Vec<u8> {
     let m = jodel_lyrics::speech::maker();
@@ -126,7 +135,7 @@ fn speech_params() -> Vec<u8> {
 }
 
 /// Every piece, upstream first.
-pub static PIECES: [Piece; 15] = [
+pub static PIECES: [Piece; 16] = [
     Piece {
         id: STEMS,
         format: Format {
@@ -459,5 +468,23 @@ pub static PIECES: [Piece; 15] = [
         before: &["loudness.txt"],
         committed: true,
         about: "the loudness as the karaoke plays it",
+    },
+    Piece {
+        id: MOODS,
+        format: Format::of(cache::MOODS),
+        maker: Maker {
+            name: "moods",
+            version: crate::work::moods::VERSION,
+            params: moods_params,
+        },
+        // The song's audio (its kept stems, where they are, sound the same:
+        // the moods are not heard again for them).
+        inputs: &[input(Source::Song, AUDIO_KEY), model("moods")],
+        outputs: Outputs::Files(&[MOODS_FILE]),
+        kind: Kind::Derived(Cost::Gpu),
+        sides: &[],
+        before: &[],
+        committed: true,
+        about: "the moods over time, as CLAP2-S hears them",
     },
 ];

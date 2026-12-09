@@ -8,7 +8,9 @@
 //! made, it is built on the cover in the card: its words typed out over
 //! the cover darkened, its scenes taking the cover's place tile by tile;
 //! as they are given their depth, the latest scene's Gaussians seen from
-//! above and aside fill the card. The wheel over it scrolls the list.
+//! above and aside fill the card. Before its plan, its moods as they are
+//! heard: the energy and brightness drawn across the card as the windows
+//! come in, the best words so far under them. The wheel over it scrolls the list.
 
 use iced::widget::text::Wrapping;
 use iced::widget::{column, container, rich_text, row, span, stack, text, Column, Space};
@@ -21,7 +23,7 @@ use crate::gui::style::mix;
 use crate::gui::widgets::cover::{shade, Covers};
 use crate::gui::widgets::{self, Icon};
 use crate::gui::window::Message;
-use crate::view::prep::{Hero, Kind, PrepView, Stage, Stand, StoryView};
+use crate::view::prep::{Hero, Kind, MoodsView, PrepView, Stage, Stand, StoryView};
 
 /// A step's icons.
 const ICON: f32 = 14.0;
@@ -251,6 +253,7 @@ fn hero<'a>(view: &PrepView, covers: &'a Covers, place: Rectangle) -> Element<'a
             padded(lines.boxed())
         }
         Hero::Story(story) => padded(story_slot(story, covers, room)),
+        Hero::Moods(m) => padded(moods(m, inner)),
         Hero::Splats(preview) => padded(
             iced::widget::Image::new(widgets::thumbs::handle(&preview.picture))
                 .width(room)
@@ -259,6 +262,42 @@ fn hero<'a>(view: &PrepView, covers: &'a Covers, place: Rectangle) -> Element<'a
                 .boxed(),
         ),
     }
+}
+
+/// The moods heard so far, `side` points across: the energy and brightness
+/// of each window heard at its place among the song's (the rest still to
+/// come), a key to the lines, and the best words so far.
+fn moods<'a>(m: &MoodsView, side: f32) -> Element<'a, Message> {
+    let of = m.of.max(1) as f32;
+    let points = (m.energy.iter().zip(&m.brightness).enumerate())
+        .map(|(k, (&e, &b))| ((k as f32 + 0.5) / of, e, b))
+        .collect();
+    let key = |name: &'static str, color| {
+        text(format!("— {name}"))
+            .size(size::CAPTION)
+            .font(look::font::label())
+            .color(color)
+    };
+    let words = text(m.top.join("  ·  "))
+        .size(size::TITLE)
+        .font(look::font::title())
+        .color(look::ink())
+        .align_x(Alignment::Center)
+        .width(Fill);
+    column![
+        container(widgets::moods::curves(points, Vec::new(), None))
+            .width(Fill)
+            .height(side * 0.45),
+        row![
+            key("energy", look::accent()),
+            key("brightness", widgets::moods::bright())
+        ]
+        .spacing(space::L),
+        words,
+    ]
+    .spacing(space::M)
+    .align_x(Alignment::Center)
+    .boxed()
 }
 
 /// A step's line: its icon, what it says, and its mark (a spinner while

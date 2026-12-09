@@ -519,6 +519,9 @@ pub enum Action {
         PathBuf,
         Result<Arc<crate::work::story::inspect::Inspected>, String>,
     ),
+    /// A song's moods read for the Story tab (none: none kept), for
+    /// [`Effect::ReadMoods`].
+    MoodsRead(PathBuf, Option<Arc<crate::work::moods::panel::Panel>>),
     /// The pointer moved (Karaoke mode shows its pointer, and its controls
     /// while it is near the bottom).
     PointerMoved {
@@ -769,6 +772,10 @@ pub enum Effect {
     /// Read a queued song's story whole for the Story tab, only reading
     /// (answered with [`Action::StoryRead`]).
     ReadStory(PathBuf),
+    /// Read a queued song's moods for the Story tab, its sections found on
+    /// the analysis by this recipe, only reading (answered with
+    /// [`Action::MoodsRead`]).
+    ReadMoods(PathBuf, crate::core::RhythmRecipe),
     /// List the output devices (answered with [`Action::Devices`]).
     ListDevices,
     /// Play on this device from now on (`None`: the system default),

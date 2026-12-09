@@ -687,6 +687,7 @@ fn the_models_register_themselves_where_they_are_made() {
         style: "style.safetensors".into(),
         pipeline: "pipeline".into(),
         encoder: "encoder".into(),
+        moods: "moods".into(),
     };
     let scenes = crate::work::scenes::SceneModels {
         depth: "depth".into(),

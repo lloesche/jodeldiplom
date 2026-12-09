@@ -64,6 +64,8 @@ struct Fakes {
     no_encoder: bool,
     /// The camera models whose Gaussians are made too.
     cameras: &'static [Maker],
+    /// Whether the moods are heard too.
+    moods: bool,
 }
 
 impl Fakes {
@@ -78,6 +80,7 @@ impl Fakes {
             none: false,
             no_encoder: false,
             cameras: &[],
+            moods: false,
         }
     }
 
@@ -275,6 +278,19 @@ impl Models for Fakes {
         self.cameras.contains(&maker)
     }
 
+    fn hears(&self) -> bool {
+        self.moods
+    }
+
+    fn moods(&self, clips: &[jodel_gpu::clap::Patches]) -> Result<Vec<Vec<f32>>, String> {
+        self.up()?;
+        self.did(format!("moods {}", clips.len()));
+        Ok(clips
+            .iter()
+            .map(|c| jodel_gpu::clap::normalised(c.values[..512].to_vec()))
+            .collect())
+    }
+
     fn gaussians(
         &self,
         maker: Maker,
@@ -386,6 +402,7 @@ fn told(rx: &Receiver<Action>) -> Vec<(PathBuf, String)> {
                     Story::Reading => "reading".into(),
                     Story::Thinking => "thinking".into(),
                     Story::Cutting => "cutting".into(),
+                    Story::Moods(m) => format!("moods {} of {}", m.done, m.of),
                 };
                 Some((path, said))
             }
@@ -548,6 +565,43 @@ fn a_round_plans_every_song_then_encodes_then_draws_then_takes_apart() {
     }
 }
 
+/// With the moods' model there, a round hears each song's moods first,
+/// before any plan: a batch of windows at a time, each told as it comes,
+/// kept in its folder with the model's log. A round after hears them no
+/// more; without the model none are heard.
+#[test]
+fn a_round_hears_each_song_s_moods_first_and_once() {
+    let (_dir, places, paths, _) = setting("moods", 1);
+    let fakes = Fakes {
+        moods: true,
+        ..Fakes::new()
+    };
+    let (out, rx) = outbox();
+    let song = [wanted(&paths[0])];
+    round_of(&song, &fakes, &places, &out);
+    let folder = places.songs.folder(&paths[0]).unwrap();
+    let kept = crate::work::moods::load(&folder).expect("kept");
+    let n = kept.windows.len();
+    let batch = jodel_gpu::clap::BATCH;
+    assert!(n > batch, "{n} windows");
+    let took = fakes.took();
+    let heard: Vec<String> = (0..n.div_ceil(batch))
+        .map(|k| format!("moods {}", batch.min(n - k * batch)))
+        .collect();
+    assert_eq!(took[..heard.len()], heard[..]);
+    assert_eq!(took[heard.len()], "plan");
+    let mut want = vec!["on".to_owned(), format!("moods 0 of {n}")];
+    want.extend((1..=n.div_ceil(batch)).map(|k| format!("moods {} of {n}", (k * batch).min(n))));
+    want.extend(["off", "on", "planning"].map(String::from));
+    assert_eq!(of(&told(&rx), &paths[0])[..want.len()], want[..]);
+    assert!(folder.join(crate::work::moods::LOG).is_file());
+    round_of(&song, &fakes, &places, &out);
+    assert!(fakes.took().iter().all(|t| !t.starts_with("moods")));
+    let (_dir, places, paths, _) = setting("no-moods", 1);
+    round_of(&[wanted(&paths[0])], &Fakes::new(), &places, &out);
+    let folder = places.songs.folder(&paths[0]).unwrap();
+    assert!(crate::work::moods::load(&folder).is_none());
+}
 /// `t` as a description keeps it, to the millisecond.
 fn millis(t: f64) -> f64 {
     (t * 1000.0).round() / 1000.0

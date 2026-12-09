@@ -9,6 +9,11 @@
 //! separated; the words lit in time as they will be sung. Only what the
 //! work found is shown, never a progress it did not tell.
 //!
+//! Its moods come first, as CLAP2-S hears them window by window
+//! ([`Hero::Moods`], [`MoodsView`]): its energy and brightness drawn as
+//! they come, the words that fit best so far under them, then for a moment
+//! the one that fits best ("It feels calm").
+//!
 //! The song's story is shown on its cover while it is made
 //! ([`Hero::Story`], [`StoryView`]): typed out over it as a language model
 //! writes it, then its scenes taking the cover's place tile by tile as an
@@ -163,6 +168,23 @@ pub enum Hero {
     /// The latest scene's Gaussians, seen from above and aside, while its
     /// scenes are given their depth.
     Splats(SplatPreview),
+    /// The moods as heard so far.
+    Moods(MoodsView),
+}
+
+/// A song's moods as heard so far ([`crate::core::prep::MoodsSoFar`]):
+/// each heard window's energy and brightness (-1..1, in order), of how
+/// many windows the song has, and the words that fit best so far.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MoodsView {
+    /// Each heard window's energy.
+    pub energy: Vec<f32>,
+    /// Each heard window's brightness.
+    pub brightness: Vec<f32>,
+    /// The windows the song has.
+    pub of: usize,
+    /// The words that fit best so far, the best first.
+    pub top: Vec<String>,
 }
 
 /// The story as written so far, and its scenes as drawn so far, on the
@@ -542,6 +564,10 @@ fn hero(
                 Hero::Story(story_view(song, now)),
                 headline(format!("Scene {n} of {of} drawn")),
             )),
+            Found::Moods(word) => Some((
+                Hero::Moods(moods_view(song)?),
+                headline(format!("It feels {word}")),
+            )),
         }
     };
     if let Some(found) = held.and_then(|(f, _)| shown(f)) {
@@ -556,12 +582,27 @@ fn hero(
     // Built on the cover while it is made (being made now, or to come
     // with some of it told); else the cover.
     match story {
+        StoryStand::Making(Step::Moods(..)) => match moods_view(song) {
+            Some(moods) => (Hero::Moods(moods), None),
+            None => (Hero::Cover, None),
+        },
         StoryStand::Making(_) => (Hero::Story(story_view(song, now)), None),
         StoryStand::Waiting { .. } if song.story.told() => {
             (Hero::Story(story_view(song, now)), None)
         }
         _ => (Hero::Cover, None),
     }
+}
+
+/// The moods of `song` as heard so far, where any are told.
+fn moods_view(song: &SongPrep) -> Option<MoodsView> {
+    let heard = song.story.moods.as_ref()?;
+    Some(MoodsView {
+        energy: heard.energy.clone(),
+        brightness: heard.brightness.clone(),
+        of: heard.of,
+        top: heard.top.iter().map(|(w, _)| w.clone()).collect(),
+    })
 }
 
 /// The story of `song` as written and drawn so far, by `now` (each picture
@@ -672,6 +713,12 @@ impl fmt::Display for PrepView {
                 s.of
             ),
             Hero::Splats(p) => format!("splats: {}", p.caption()),
+            Hero::Moods(m) => format!(
+                "moods: {} of {} windows, {}",
+                m.energy.len(),
+                m.of,
+                m.top.join(", ")
+            ),
         };
         writeln!(f, "[hero] {hero}")?;
         for s in &self.stages {

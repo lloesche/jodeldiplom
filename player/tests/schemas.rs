@@ -762,6 +762,41 @@ fn scene_splats_keep_their_layout() {
     assert_eq!(from_bytes(&one), None);
 }
 
+/// A song's moods, each window's words' and axes' scores and its
+/// embedding: pinned, read back the same (scored by the table they name).
+#[test]
+fn moods_files_are_pinned() {
+    use jodeldiplom::work::moods::{words, Moods, Window};
+    let windows: Vec<Window> = (0..3)
+        .map(|k| Window {
+            start: 5.0 * k as f32,
+            seconds: 10.0,
+            scores: (0..words::WORDS.len())
+                .map(|i| ((i * 7 + k * 3) % 50) as f32 / 1000.0)
+                .collect(),
+            axes: vec![0.01 * k as f32, -0.02],
+            embedding: (0..words::DIM)
+                .map(|i| if i == k { 1.0 } else { 0.0 })
+                .collect(),
+        })
+        .collect();
+    let mark = words::table().mark();
+    let moods = Moods {
+        table: mark,
+        windows,
+    };
+    let text = moods
+        .to_text()
+        .replace(&format!("{mark:016x}"), "0123456789abcdef");
+    let kept = pinned(&cache::MOODS, "txt", text.as_bytes());
+    let kept = String::from_utf8(kept)
+        .unwrap()
+        .replace("0123456789abcdef", &format!("{mark:016x}"));
+    let back = Moods::from_text(&kept).unwrap();
+    assert_eq!(back.windows.len(), 3);
+    assert_eq!(back.windows[2].scores, moods.windows[2].scores);
+    assert_eq!(back.windows[1].embedding, moods.windows[1].embedding);
+}
 /// Every version of every schema keeps its sample.
 #[test]
 fn every_version_keeps_its_sample() {

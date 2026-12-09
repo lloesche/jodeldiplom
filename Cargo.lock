@@ -1562,6 +1562,7 @@ dependencies = [
  "durable",
  "hound",
  "image",
+ "jodel-dsp",
  "jodel-lyrics",
  "jodel-output",
  "jodel-playback",

@@ -16,7 +16,7 @@
 //!   where), heard from the voice, their words being timed, timed (the
 //!   first lines, with their words' times, for a preview);
 //! - the song's story ([`Heard::Story`], from [`crate::work::story`]): its
-//!   plan begun and each try of its two steps as a language model answers
+//!   moods heard window by window ([`Story::Moods`]), its plan begun and each try of its two steps as a language model answers
 //!   it, its pictures' prompts read, each picture begun and each scene as
 //!   the image model draws it, then its scenes taken apart; or why it was
 //!   not made now.
@@ -266,6 +266,8 @@ pub enum Words {
 /// the preparation view show it ([`StoryStand`]).
 #[derive(Clone)]
 pub enum Story {
+    /// Its moods heard so far, by CLAP2-S ([`crate::work::moods`]).
+    Moods(Arc<MoodsSoFar>),
     /// Its plan begun by the language model.
     Planning,
     /// The model thinking before an answer.
@@ -336,6 +338,7 @@ impl Eq for SplatPreview {}
 impl fmt::Debug for Story {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Story::Moods(m) => write!(f, "Moods({} of {})", m.done, m.of),
             Story::Planning => write!(f, "Planning"),
             Story::Thinking => write!(f, "Thinking"),
             Story::Words(words) => write!(f, "Words({words:?})"),
@@ -363,12 +366,55 @@ impl PartialEq for Story {
                 },
             ) => a == b && m == n && Arc::ptr_eq(p, q),
             (Story::Words(a), Story::Words(b)) => a == b,
+            (Story::Moods(a), Story::Moods(b)) => a == b,
             (Story::Drawing(a, m), Story::Drawing(b, n)) => a == b && m == n,
             (Story::Planning, Story::Planning)
             | (Story::Thinking, Story::Thinking)
             | (Story::Reading, Story::Reading)
             | (Story::Cutting, Story::Cutting) => true,
             _ => false,
+        }
+    }
+}
+
+/// A song's moods as heard so far, for the queue's caption and the
+/// preparation view's preview: how many of its windows are heard, of how
+/// many, each heard window's energy and brightness (-1..1, in order), and
+/// the words that lift most over all of them so far (the most first, with
+/// their lifts).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MoodsSoFar {
+    /// The windows heard.
+    pub done: usize,
+    /// Of how many.
+    pub of: usize,
+    /// Each heard window's energy.
+    pub energy: Vec<f32>,
+    /// Each heard window's brightness.
+    pub brightness: Vec<f32>,
+    /// The words that lift most so far.
+    pub top: Vec<(String, f32)>,
+}
+
+/// The words a [`MoodsSoFar`] keeps.
+pub const MOODS_TOP: usize = 3;
+
+impl MoodsSoFar {
+    /// `done` windows of `of` heard, `heard` their summaries in order.
+    pub fn of(done: usize, of: usize, heard: &[crate::work::moods::Summary]) -> MoodsSoFar {
+        let top = crate::work::moods::Summary::mean(heard)
+            .map(|all| {
+                (all.top(MOODS_TOP).into_iter())
+                    .map(|(w, l)| (w.to_owned(), l))
+                    .collect()
+            })
+            .unwrap_or_default();
+        MoodsSoFar {
+            done,
+            of,
+            energy: heard.iter().map(|s| s.energy).collect(),
+            brightness: heard.iter().map(|s| s.brightness).collect(),
+            top,
         }
     }
 }
@@ -391,6 +437,8 @@ pub struct Scene {
 /// anew starts it afresh.
 #[derive(Clone, Debug, Default)]
 pub struct StoryPrep {
+    /// Its moods as heard so far (kept when its plan begins).
+    pub moods: Option<Arc<MoodsSoFar>>,
     /// The step under way last told.
     pub step: Option<Step>,
     /// The words so far (the last [`STORY_CHARS`] bytes).
@@ -410,8 +458,17 @@ impl StoryPrep {
     /// `story` told of at `now`; a scene drawn found (which, of how many).
     fn tell(&mut self, story: &Story, now: u64) -> Option<Found> {
         match story {
+            Story::Moods(heard) => {
+                self.step = Some(Step::Moods(heard.done, heard.of));
+                self.moods = Some(Arc::clone(heard));
+                let top = heard.top.first().map(|(w, _)| w.clone());
+                if let Some(word) = top.filter(|_| heard.done == heard.of) {
+                    return Some(Found::Moods(word));
+                }
+            }
             Story::Planning => {
                 *self = StoryPrep {
+                    moods: self.moods.take(),
                     step: Some(Step::Planning),
                     ..StoryPrep::default()
                 };
@@ -552,6 +609,8 @@ pub enum Found {
     Words(Origin),
     /// The words timed.
     Timed,
+    /// The moods heard: the word that lifts most.
+    Moods(String),
     /// A scene of the story drawn: which (from 1), of how many.
     Scene {
         /// Which.
@@ -572,6 +631,7 @@ impl Found {
             Found::Words(Origin::Heard) => "words heard ✓".into(),
             Found::Words(_) => "words found ✓".into(),
             Found::Timed => "words timed ✓".into(),
+            Found::Moods(word) => format!("feels {word} ✓"),
             Found::Scene { n, of } => format!("scene {n} of {of} ✓"),
         }
     }
@@ -583,7 +643,7 @@ impl Found {
             Found::Tempo(_) => 0,
             Found::Key(_) => 1,
             Found::Stems => 2,
-            Found::Words(_) | Found::Timed => 3,
+            Found::Words(_) | Found::Timed | Found::Moods(_) => 3,
             Found::Scene { .. } => LAST_STEP,
         }
     }
@@ -781,6 +841,8 @@ pub enum Step {
     Hearing,
     /// Timing the words.
     Timing,
+    /// Hearing the song's moods: the windows heard, of how many.
+    Moods(usize, usize),
     /// Planning the story (the language model writing it).
     Planning,
     /// The language model thinking before an answer of the story's plan.
@@ -803,6 +865,7 @@ impl Step {
             Step::Looking => "looking up the words…".into(),
             Step::Hearing => "listening for the words…".into(),
             Step::Timing => "timing the words…".into(),
+            Step::Moods(done, of) => format!("hearing the moods, {done} of {of}…"),
             Step::Planning => "planning the story…".into(),
             Step::Thinking => "thinking…".into(),
             Step::Reading => "reading the scenes' prompts…".into(),

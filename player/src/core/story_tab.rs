@@ -6,7 +6,9 @@
 //! row of views of it ([`View::all`]): the FLUX.2 klein picture, its depth,
 //! and each maker's Gaussians ([`Maker::ALL`]) drawn as the karaoke backdrop
 //! draws them, its camera moved by the pointer instead of the Ken Burns
-//! ([`Orbit`]). The tab only reads the song's files.
+//! ([`Orbit`]); and the song's moods as CLAP2-S heard them
+//! ([`View::Moods`], [`crate::work::moods::panel`]), shown even where its
+//! story is not made. The tab only reads the song's files.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,6 +16,7 @@ use std::sync::Arc;
 use super::keymap::Op;
 use super::{Effect, Side, State, StoryFact};
 use crate::gui::backdrop::scenes::ARC_DEGREES;
+use crate::work::moods::panel::Panel;
 use crate::work::scenes::splats::Maker;
 use crate::work::story::inspect::Inspected;
 
@@ -39,15 +42,19 @@ pub enum View {
     Depth,
     /// A maker's Gaussians, in the viewer.
     Gaussians(Maker),
+    /// The whole song's moods: its energy and brightness over time, its
+    /// sections' words and its wheel of moods.
+    Moods,
 }
 
 impl View {
-    /// The views, in their tabs' order: the picture, its depth, then every
-    /// maker's Gaussians (a maker added is a tab more).
+    /// The views, in their tabs' order: the picture, its depth, every
+    /// maker's Gaussians (a maker added is a tab more), then the moods.
     pub fn all() -> Vec<View> {
         [View::Picture, View::Depth]
             .into_iter()
             .chain(Maker::ALL.map(View::Gaussians))
+            .chain([View::Moods])
             .collect()
     }
 
@@ -57,6 +64,7 @@ impl View {
             View::Picture => "FLUX.2 klein",
             View::Depth => "Depth",
             View::Gaussians(m) => m.label(),
+            View::Moods => "Moods",
         }
     }
 
@@ -64,7 +72,7 @@ impl View {
     pub fn maker(self) -> Option<Maker> {
         match self {
             View::Gaussians(m) => Some(m),
-            View::Picture | View::Depth => None,
+            View::Picture | View::Depth | View::Moods => None,
         }
     }
 }
@@ -158,6 +166,11 @@ pub struct StoryTab {
     pub held: Option<Held>,
     /// What the viewer measured.
     pub readout: Readout,
+    /// The song whose moods were asked to be read, and whether they were
+    /// heard this run then (heard since, they are read again).
+    pub moods_asked: Option<(PathBuf, bool)>,
+    /// Its moods as read (none: none kept).
+    pub moods: Option<(PathBuf, Option<Arc<Panel>>)>,
 }
 
 /// The pointer and the window on the tab.
@@ -223,6 +236,31 @@ pub fn inspected(state: &State) -> Option<&Arc<Inspected>> {
         (Some((p, Ok(i))), Some(s)) if p == s => Some(i),
         _ => None,
     }
+}
+
+/// The song's moods as read (none: not yet, none kept, or another song's).
+pub fn moods(state: &State) -> Option<&Arc<Panel>> {
+    match (&state.story_tab.moods, song(state)) {
+        (Some((p, Some(m))), Some(s)) if p == s => Some(m),
+        _ => None,
+    }
+}
+
+/// Why the song's moods are not shown (none: they are).
+pub fn moods_missing(state: &State) -> Option<&'static str> {
+    let song = song(state)?;
+    match &state.story_tab.moods {
+        Some((p, Some(_))) if p == song => None,
+        Some((p, None)) if p == song => Some("Its moods are not heard yet"),
+        _ => Some("Reading its moods..."),
+    }
+}
+
+/// Whether the moods of `path` were heard whole this run.
+fn moods_heard(state: &State, path: &Path) -> bool {
+    (state.prep.song(path))
+        .and_then(|s| s.story.moods.as_ref())
+        .is_some_and(|m| m.of > 0 && m.done == m.of)
 }
 
 /// Why the song's story is not shown (none: it is).
@@ -364,8 +402,18 @@ pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
             state.story_tab.scene = 0;
         }
         state.story_tab.asked = Some(now);
-        fx.push(Effect::ReadStory(song));
+        fx.push(Effect::ReadStory(song.clone()));
     }
+    let heard = (song.clone(), moods_heard(state, &song));
+    if state.story_tab.moods_asked.as_ref() != Some(&heard) {
+        state.story_tab.moods_asked = Some(heard);
+        fx.push(Effect::ReadMoods(song, state.rhythm_recipe.clone()));
+    }
+}
+
+/// Its moods read (none: none kept): kept for the song they were read for.
+pub(crate) fn moods_read(state: &mut State, song: PathBuf, read: Option<Arc<Panel>>) {
+    state.story_tab.moods = Some((song, read));
 }
 
 /// Its story read, or why not: kept for the song it was read for.

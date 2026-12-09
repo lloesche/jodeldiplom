@@ -99,6 +99,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         Action::Shader(what) => super::shader_tab::act(state, what, &mut fx),
         Action::Story(what) => super::story_tab::act(state, what),
         Action::StoryRead(song, read) => super::story_tab::read(state, song, read),
+        Action::MoodsRead(song, read) => super::story_tab::moods_read(state, song, read),
         Action::PointerMoved { from_bottom } => {
             karaoke::controls::pointer_moved(state, from_bottom);
         }
@@ -317,6 +318,7 @@ fn is_input(action: &Action) -> bool {
         | Action::LibraryChanged(_)
         | Action::LooksChanged(_)
         | Action::StoryRead(..)
+        | Action::MoodsRead(..)
         | Action::Info(_) => false,
     }
 }

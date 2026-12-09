@@ -6,7 +6,8 @@
 // to zero mean and unit variance, times aux[w_off + d] plus aux[b_off + d].
 // f0 rows, f1 dim, f2 src_off, f3 src_outer, f4 src_inner, f5 per, f6
 // dst_off, f7 dst_outer, f8 dst_inner, f9 w_off, f10 b_off, f11 eps (f32
-// bits), f12 flags (1: the rows are read from dst, in place).
+// bits), f12 flags (1: the rows are read from dst, in place; 2: RMSNorm, no
+// mean taken off and no bias added).
 fn ln_read(at: u32) -> f32 {
     if ((p.f12 & 1u) != 0u) {
         return dst[at];
@@ -27,7 +28,8 @@ fn layernorm(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id
     for (var d = t; d < dim; d += 64u) {
         sum += ln_read(row_in + d);
     }
-    let mean = sum64(t, sum) / f32(dim);
+    let rms = (p.f12 & 2u) != 0u;
+    let mean = select(sum64(t, sum) / f32(dim), 0.0, rms);
     var squares = 0.0;
     for (var d = t; d < dim; d += 64u) {
         let v = ln_read(row_in + d) - mean;
@@ -38,7 +40,8 @@ fn layernorm(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id
         return;
     }
     for (var d = t; d < dim; d += 64u) {
-        dst[row_out + d] = (ln_read(row_in + d) - mean) * inv * aux[p.f9 + d] + aux[p.f10 + d];
+        let bias = select(aux[p.f10 + d], 0.0, rms);
+        dst[row_out + d] = (ln_read(row_in + d) - mean) * inv * aux[p.f9 + d] + bias;
     }
 }
 
@@ -117,12 +120,14 @@ fn copy(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 // f6).
 // Token 0 is at (0, 0); token t at its patch's row and column plus one, or
 // with f5 = 1 every patch at (1, 1). f0 tokens, f1 heads, f2 the row stride, f3
-// the grid's columns, f4 C (the keys' offset), f5 mode, f6 the table. The
-// heads are 64 wide.
+// the grid's columns, f4 C (the keys' offset), f5 mode, f6 the table, f9
+// where the first token's queries start. The heads are 64 wide.
 // With f5 = 2 (DINOv3's) the first f7 tokens are not turned, the rest are a
 // grid's f8 rows of f3 patches, and a head's two halves are the pairs:
 // pair j (< 32) is values j and j + 32, turned by the row for j < 16 (the
 // table's entry of the row), by the column after (the entry f8 + column).
+// With f5 = 3 the same, but pair j is values 2j and 2j + 1 (timm's axial
+// rotary positions, interleaved).
 @compute @workgroup_size(256)
 fn rope(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     let i = linear_id(gid, groups);
@@ -130,7 +135,7 @@ fn rope(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
     if (i >= p.f0 * p.f1 * 2u * 2u * 16u) {
         return;
     }
-    if (p.f5 == 2u) {
+    if (p.f5 == 2u || p.f5 == 3u) {
         rope_prefixed(i);
         return;
     }
@@ -149,7 +154,7 @@ fn rope(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
             pos = (t - 1u) % p.f3 + 1u;
         }
     }
-    let at = t * p.f2 + which * p.f4 + head * 64u + half * 32u + j;
+    let at = p.f9 + t * p.f2 + which * p.f4 + head * 64u + half * 32u + j;
     let cs = aux[p.f6 + pos * 32u + 2u * j];
     let sn = aux[p.f6 + pos * 32u + 2u * j + 1u];
     let a = dst[at];
@@ -175,13 +180,18 @@ fn rope_prefixed(i: u32) {
         entry = p.f8 + cell % p.f3;
         k = j - 16u;
     }
-    let at = t * p.f2 + which * p.f4 + head * 64u + j;
+    var at = p.f9 + t * p.f2 + which * p.f4 + head * 64u + j;
+    var apart = 32u;
+    if (p.f5 == 3u) {
+        at = p.f9 + t * p.f2 + which * p.f4 + head * 64u + 2u * j;
+        apart = 1u;
+    }
     let cs = aux[p.f6 + entry * 32u + 2u * k];
     let sn = aux[p.f6 + entry * 32u + 2u * k + 1u];
     let a = dst[at];
-    let b = dst[at + 32u];
+    let b = dst[at + apart];
     dst[at] = a * cs - b * sn;
-    dst[at + 32u] = b * cs + a * sn;
+    dst[at + apart] = b * cs + a * sn;
 }
 
 // ---- A map's bilinear samples at points, as PyTorch's grid_sample with
@@ -239,6 +249,22 @@ fn blend(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups)
     let b = src[p.f2 + r * p.f3 + p.f5 + c];
     let g = src2[p.f4 + i];
     dst[p.f6 + i] = g * a + (1.0 - g) * b;
+}
+
+// ---- A gated linear unit: dst[d_off + r·H + c] = silu(a)·b, a =
+// src[s_off + r·2H + c], b the same H further on (the SiLU's input held, as
+// xp_held). f0 rows, f1 H, f2 s_off, f3 d_off.
+@compute @workgroup_size(256)
+fn glu(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = linear_id(gid, groups);
+    if (i >= p.f0 * p.f1) {
+        return;
+    }
+    let c = i % p.f1;
+    let r = i / p.f1;
+    let a = src[p.f2 + r * 2u * p.f1 + c];
+    let b = src[p.f2 + r * 2u * p.f1 + p.f1 + c];
+    dst[p.f3 + i] = a / (1.0 + exp_held(-a)) * b;
 }
 
 // ---- A table into dst: dst[d_off + i] = (or +=, f3 = 1) aux[a_off + i % period].

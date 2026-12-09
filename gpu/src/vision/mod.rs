@@ -37,8 +37,8 @@ mod depth;
 mod depth_pro;
 pub mod gaussians;
 pub mod infinisplat;
-mod net;
-mod ops;
+pub(crate) mod net;
+pub(crate) mod ops;
 pub mod prep;
 pub mod sharp;
 #[cfg(test)]
@@ -84,6 +84,7 @@ pub(crate) enum Kernel {
     InverseDepth,
     Gather,
     Blend,
+    Glu,
 }
 
 impl Kernels for Kernel {
@@ -106,6 +107,7 @@ impl Kernels for Kernel {
         Kernel::InverseDepth,
         Kernel::Gather,
         Kernel::Blend,
+        Kernel::Glu,
     ];
     const PARAM_BYTES: u64 = 96;
     /// After the parameters: the second buffer read.
@@ -131,6 +133,7 @@ impl Kernels for Kernel {
             Kernel::InverseDepth => "inverse_depth",
             Kernel::Gather => "gather",
             Kernel::Blend => "blend",
+            Kernel::Glu => "glu",
         }
     }
 

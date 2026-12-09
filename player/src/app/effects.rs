@@ -135,6 +135,20 @@ impl App {
                     Action::StoryRead(song, read)
                 });
             }
+            Effect::ReadMoods(song, recipe) => {
+                let store = self.scene_store.clone();
+                self.outbox.spawn(move || {
+                    let folder = (store.as_ref())
+                        .and_then(|s| s.folder(&song))
+                        .and_then(|scenes| scenes.parent().map(Path::to_path_buf));
+                    let panel = folder.and_then(|folder| {
+                        let moods = crate::work::moods::load(&folder)?;
+                        let starts = sections_kept(&folder, &recipe);
+                        crate::work::moods::panel::Panel::of(&moods, &starts)
+                    });
+                    Action::MoodsRead(song, panel.map(Arc::new))
+                });
+            }
             Effect::Search { id, root, query } => {
                 self.cancel_search();
                 let cancel = Arc::new(AtomicBool::new(false));
@@ -327,4 +341,17 @@ impl App {
             engine.apply(change);
         }
     }
+}
+
+/// Where the song in `folder` lifts into a section (seconds), as the
+/// backdrop finds it on its bars, from its analysis kept by `recipe`; none
+/// without one.
+fn sections_kept(folder: &Path, recipe: &core::RhythmRecipe) -> Vec<f64> {
+    let Some((analysis, waveform)) = crate::work::rhythm::load(folder, recipe) else {
+        return Vec::new();
+    };
+    let bars: Vec<f64> = (analysis.downbeats.iter())
+        .filter_map(|&i| analysis.beats.get(i).copied())
+        .collect();
+    crate::gui::backdrop::music::sections(&waveform.mix, &bars)
 }

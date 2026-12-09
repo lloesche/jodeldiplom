@@ -393,6 +393,54 @@ fn the_card_shows_the_latest_scene_s_gaussians_while_they_are_made() {
     ));
 }
 
+/// While the moods are heard, the card draws them as each batch of
+/// windows comes (the energy and brightness at their places among the
+/// song's, the best words so far) and the step says how far it is; once
+/// all are heard the best word is a result found ("It feels ..."), held,
+/// and the moods stay with the song as its plan begins.
+#[test]
+fn the_card_draws_the_moods_as_they_are_heard() {
+    use jodeldiplom::core::prep::{MoodsSoFar, Step};
+    let (mut state, path) = on_the_queue(1_000);
+    working(&mut state, &path, Job::Story, true);
+    let so_far = |done: usize, word: &str| MoodsSoFar {
+        done,
+        of: 12,
+        energy: vec![0.5; done],
+        brightness: vec![-0.25; done],
+        top: vec![(word.to_owned(), 0.04), ("soft".to_owned(), 0.03)],
+    };
+    let found = state.prep.found;
+    heard(
+        &mut state,
+        &path,
+        Heard::Story(Story::Moods(Arc::new(so_far(8, "calm")))),
+    );
+    let view = PrepView::of(&state).unwrap();
+    let Hero::Moods(moods) = &view.hero else {
+        panic!("the moods: {view}");
+    };
+    assert_eq!((moods.energy.len(), moods.of), (8, 12));
+    assert_eq!(moods.top, ["calm", "soft"]);
+    assert_eq!(stage(&view, Kind::Story).1, "Hearing the moods, 8 of 12…");
+    assert_eq!(
+        StoryStand::of(&state, &path),
+        StoryStand::Making(Step::Moods(8, 12))
+    );
+    assert_eq!(state.prep.found, found, "not all heard yet");
+    heard(
+        &mut state,
+        &path,
+        Heard::Story(Story::Moods(Arc::new(so_far(12, "dreamy")))),
+    );
+    assert_eq!(state.prep.found, found + 1);
+    let view = PrepView::of(&state).unwrap();
+    assert_eq!(view.headline, "It feels dreamy");
+    assert!(matches!(view.hero, Hero::Moods(_)));
+    heard(&mut state, &path, Heard::Story(Story::Planning));
+    let kept = state.prep.song(&path).unwrap().story.moods.clone();
+    assert_eq!(kept.map(|m| m.done), Some(12), "kept as the plan begins");
+}
 /// The story's tiles on the cover are its scenes, each at its own place;
 /// the window is given every tile's picture to make ready.
 #[test]

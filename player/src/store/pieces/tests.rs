@@ -236,6 +236,7 @@ fn each_input_rebuilds_what_reads_it() {
         "analysis",
         "edited-timing",
         "loudness",
+        "moods",
         "scene-spans",
         "shine",
         "stem-outlines",
@@ -259,7 +260,7 @@ fn each_input_rebuilds_what_reads_it() {
         "scene-spans",
     ];
     let timed = ["edited-timing", "scene-spans", "shine", "word-timing"];
-    let cases: [(&str, &str, &[&str]); 18] = [
+    let cases: [(&str, &str, &[&str]); 19] = [
         // The edits by hand (their words, or only a word's times set by
         // hand): their timing and what reads it; never the story, the text
         // found's timing nor the pictures.
@@ -316,6 +317,7 @@ fn each_input_rebuilds_what_reads_it() {
         ("model:depth", "weights/1", &["scene-layers"]),
         ("model:sharp", "weights/1", &["scene-sharp"]),
         ("model:infinisplat", "weights/1", &["scene-infinisplat"]),
+        ("model:moods", "weights/1", &["moods"]),
         ("setting:karaoke-voice-db", "voice-db/1", &["loudness"]),
     ];
     for (from, view, rebuilt) in cases {
@@ -341,6 +343,7 @@ fn each_input_rebuilds_what_reads_it() {
         (SCENE_SHARP, &["scene-sharp"][..]),
         (SCENE_INFINISPLAT, &["scene-infinisplat"][..]),
         (LOUDNESS, &["loudness"][..]),
+        (MOODS, &["moods"][..]),
     ] {
         let mut sim = Sim::new();
         sim.bump(id);
