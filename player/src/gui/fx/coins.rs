@@ -33,7 +33,7 @@ use iced::Color;
 
 use super::crafts::{color, toward, Kit};
 use super::{At, Layer, Live, Out, Playing, Slot, Spec};
-use crate::gui::particles::{Kind, Look, Spray, Sprite, ALL};
+use crate::gui::particles::{Kind, Look, Spray, Sprite};
 use crate::gui::sparks::{rand, TAU, WHITE};
 use crate::gui::stage::shapes::bits::Outline;
 use crate::theme::Theme;
@@ -213,8 +213,7 @@ pub fn coin_fountain(at: (f32, f32), size: f32, clock: f64, seed: u32) -> Spray 
         seed,
         rgb: GOLD,
         kind: Kind::CoinFountain,
-        dress: 0,
-        shows: ALL,
+        ..Spray::PLAIN
     }
 }
 
@@ -232,8 +231,7 @@ pub fn coin_rain(width: f32, height: f32, size: f32, clock: f64, seed: u32) -> V
             seed: seed.wrapping_add(k.wrapping_mul(0x9E37)),
             rgb: GOLD,
             kind: Kind::CoinRain,
-            dress: 0,
-            shows: ALL,
+            ..Spray::PLAIN
         })
         .collect()
 }
@@ -251,8 +249,7 @@ pub fn coin_burst(width: f32, height: f32, size: f32, start: f32, seed: u32) -> 
         seed,
         rgb: GOLD,
         kind: Kind::CoinBurst,
-        dress: 0,
-        shows: ALL,
+        ..Spray::PLAIN
     }
 }
 
@@ -268,8 +265,7 @@ pub fn coin_flick(at: (f32, f32), size: f32, clock: f64, seed: u32) -> Spray {
         seed,
         rgb: GOLD,
         kind: Kind::CoinFlick,
-        dress: 0,
-        shows: ALL,
+        ..Spray::PLAIN
     }
 }
 

@@ -41,7 +41,7 @@
 use super::helpers::{mix3, smoothstep};
 use super::{At, By, Fx, Layer, Letters, Live, Out, Playing, Reference, Slot, Spec};
 use crate::gui::big_text::{Face, COVER_PAD, LINE};
-use crate::gui::particles::{Kind, Look, Spray, Sprite, ALL};
+use crate::gui::particles::{Kind, Look, Spray, Sprite};
 use crate::gui::shine::hue;
 use crate::gui::sparks::{rand, TAU, WHITE};
 use crate::gui::stage::gpu::Instance;
@@ -321,8 +321,7 @@ pub fn slam_dust(
         seed,
         rgb,
         kind: Kind::SlamDust,
-        dress: 0,
-        shows: ALL,
+        ..Spray::PLAIN
     }
 }
 

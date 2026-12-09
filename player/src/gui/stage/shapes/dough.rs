@@ -159,6 +159,12 @@ impl DoughWord {
         self.radius
     }
 
+    /// Its middle line's points among the frame's paths
+    /// ([`crate::gui::stage::gpu::StageFrame::paths`]).
+    pub fn line(&self) -> std::ops::Range<usize> {
+        self.first as usize..(self.first + self.count) as usize
+    }
+
     /// Its dough as the kneading left it for this frame (`worked`; none:
     /// drawn all the background dough), the word stirred as `stir`: where
     /// its strip is, and the source's place along it, at the length the
@@ -284,7 +290,7 @@ pub struct Make<'a> {
 /// The farthest a string reaches past its middle line, in half widths:
 /// its swell at most (all of the push pressed its hardest, leaning all
 /// the way, and the most of it kept).
-const SWOLLEN: f32 = 1.0 + SWELL * ((1.0 + THUMB) * (1.0 + LEAN) + 0.4 * 1.4);
+pub const SWOLLEN: f32 = 1.0 + SWELL * ((1.0 + THUMB) * (1.0 + LEAN) + 0.4 * 1.4);
 
 /// `word`'s string: its middle line put into `paths`, its piece (the
 /// record, `at` its place among the frame's), and its instance.

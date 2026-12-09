@@ -975,8 +975,14 @@ really found, as its workers tell it: never a progress they did not tell.
   (under the lane, the bubbles and the lyrics, over the backdrop) or in
   front of it, decided as its flight comes and kept for its life, never
   more than a third of the figures on the screen (every flight's, round
-  down) in front at once, flights of a time sought away from (or another
-  song's) counting no more; their light is added onto the frame tone
+  down) nor more than two in front at once, flights of a time sought
+  away from (or another song's) counting no more; one in front never
+  over a word's pill longer than 0.4 s at a stretch (worked out ahead
+  from its motion and the lane's pills: one that would linger is behind
+  all its life; a disco ball is lifted up its thread out of the pill's
+  way instead, eased over 0.6 s before it comes, down again after, never
+  over a pill, its way worked out again from where it is when the window
+  is resized; one found over a pill too long anyway goes behind at once); their light is added onto the frame tone
   mapped as the bloom's is, the angels and ghosts with a glow of their
   own in place of it; a disco flight's three balls one in front at
   most, the one hanging high over the top words; a beach flight's three
@@ -1437,8 +1443,19 @@ really found, as its workers tell it: never a progress they did not tell.
     `a_flight_is_laid_behind_the_stage_and_in_front_figure_by_figure`,
     `at_most_a_third_of_the_figures_are_in_front_and_each_keeps_its_layer`,
     `flights_of_a_time_sought_away_from_count_no_more`,
-    `what_a_flight_draws_over_the_stage_stays_under_the_cap`
+    `what_a_flight_draws_over_the_stage_stays_under_the_cap`,
+    `a_lifting_motion_moves_its_figures_when_lifted`
     (`gui::fx::flight`)
+  - `a_ball_in_front_lifts_out_of_a_word_s_way_and_never_covers_it`,
+    `the_lift_starts_a_lead_ahead`,
+    `a_figure_that_would_stay_over_a_word_goes_behind_one_crossing_stays`,
+    `a_figure_found_over_a_word_it_did_not_see_coming_goes_behind`,
+    `a_quad_of_a_flight_is_thrown_light_all_its_life_or_never`,
+    `deciding_a_flight_over_a_dense_song_takes_under_two_milliseconds`,
+    `laid_out_anew_a_lifted_ball_finds_its_way_again`
+    (`gui::fx::flight::clear`)
+  - `the_disco_balls_keep_off_the_words_all_song`,
+    `every_flight_crosses_the_words_only_briefly` (flights_clear)
   - `the_balls_come_down_spin_and_go_up_again`,
     `the_ball_that_may_be_in_front_hangs_high_inside_the_others_time`,
     `the_rays_leave_the_surface_and_turn_and_the_spots_spread`

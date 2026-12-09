@@ -159,7 +159,7 @@ one or more ways:
 | Jackpot | `jackpot.rs` | coins and stars from the meter and the phrase's mark |
 | Glow | `glow.rs` | a warm glow round the lane, pulsing on the beat (light) |
 | Flames | `flames.rs` | a soft glow of fire along the lane's edges (light, no flames drawn), round the bulbs |
-| Flight | `flight.rs` | the theme's flight down the screen while at the top, figure by figure (an angel, a ball, with what it throws) behind the stage (under the lane, the bubbles and the lyrics, over the backdrop: the window pass's `flights` step) or in front of it (`flight::Flights`, the same for every theme: decided as the flight comes, kept for the figure's life, at most a third of the figures on the screen in front, round down); over the stage besides only its glitter, at most `flight::GLITTER_SPARKLES` small, faint, short-lived sparkles (the cap the `GLITTER_` constants), falling, light: angels or ghosts (`angels.rs`: felt angels with clay haloes, felt ghosts with sunk felt faces; any of them may be in front), or disco balls (`disco.rs`: three balls of silver clay on felt threads and the spots they cast, their glints and thin rays thrown from their surface light; only the one hanging high over the top words may be in front), or butterflies (`butterflies.rs`: four fluttering across, stitched felt wings, a clay body, felt antennae, their pollen light; only the first may be in front, the last in and the first gone, flying a high band over the top words), or beach balls (`beach.rs`: white clay with felt panels, the sun's light off their surface and the sparkles they kick up landing light; only the first may be in front, bouncing high, its floor over the top words, the others from the middle down), or crows (`crows.rs`: black felt, a clay beak and eye, flapping and gliding across, the sun's glow round them light; any of them may be in front) |
+| Flight | `flight.rs` | the theme's flight down the screen while at the top, figure by figure (an angel, a ball, with what it throws) behind the stage (under the lane, the bubbles and the lyrics, over the backdrop: the window pass's `flights` step) or in front of it (`flight::Flights`, the same for every theme: decided as the flight comes, kept for the figure's life, at most a third of the figures on the screen in front, round down, and never more than `flight::FRONT_MOST` (two); one in front keeps off the words' pills, `flight::clear`: it may cross a pill but never cover one longer than `clear::COVER_MOST` (0.4 s) at a stretch, worked out ahead from its motion and the lane's pills as the flight comes; a figure that would linger is behind the stage all its life, one whose motion lifts (`particles::Motion::lifts`: the disco balls) is drawn back up out of a pill's way instead, eased over `clear::LEAD` (0.6 s) before the pill reaches it and down again after, never over a pill; the pills laid out anew (the window resized), a lifted figure's way is worked out again from where it is, and one found over a pill too long anyway goes behind at once); over the stage besides only its glitter, at most `flight::GLITTER_SPARKLES` small, faint, short-lived sparkles (the cap the `GLITTER_` constants), falling, light: angels or ghosts (`angels.rs`: felt angels with clay haloes, felt ghosts with sunk felt faces; any of them may be in front), or disco balls (`disco.rs`: three balls of silver clay on felt threads and the spots they cast, their glints and thin rays thrown from their surface light; only the one hanging high over the top words may be in front, lifted up its thread out of a word's way), or butterflies (`butterflies.rs`: four fluttering across, stitched felt wings, a clay body, felt antennae, their pollen light; only the first may be in front, the last in and the first gone, flying a high band over the top words), or beach balls (`beach.rs`: white clay with felt panels, the sun's light off their surface and the sparkles they kick up landing light; only the first may be in front, bouncing high, its floor over the top words, the others from the middle down), or crows (`crows.rs`: black felt, a clay beak and eye, flapping and gliding across, the sun's glow round them light; any of them may be in front) |
 | EdgeFire | `edge_fire.rs` | the screen's edges on fire: tongues of flame and embers licking in, in the theme's fire's colours (a screen pass, clear of the lane's felt) |
 | Bulbs | `bulbs.rs` | marquee bulbs round the lane, chasing on the beat (a screen pass of felt and clay bits), each the theme's shape: a clay LED in a gold felt socket, a jack-o'-lantern (`jack.rs`), a Christmas light on its felt wire (`lights.rs`), a felt bud opening into a flower as it is lit (`buds.rs`), a neon line of clay tubes and LEDs (`neon.rs`), a clay lantern under felt caps (`lanterns.rs`) |
 | LyricFire | `lyric_fire.rs` | the line sung on fire (a lyric treatment) |
@@ -335,7 +335,8 @@ turned), in its colours.
   palette's (a bright pop, gold coins, a bell, the cash register, a
   gospel choir's "ahh", a sad trombone's "waaah", a game show's MC
   announcing). Three disco balls come down at the top, one at most in
-  front of the top words (the one hanging high), the others behind the
+  front of the top words (the one hanging high, pulled up out of a
+  word's way as one comes under it), the others behind the
   lane (`fx::disco`: let down on their felt threads, spinning, each a
   ball of silver clay, spots of light cast across the screen;
   its glints and nine thin rays of coloured light, each from a facet
@@ -530,10 +531,14 @@ theme adds lines and modules, never edits another theme's:
   of) and its looks' in `particles::LOOKS` (a `Look` each: light drawn
   in the particles' one pipeline, a figure made in felt and clay,
   `particles::How::Made`). Where its figures are drawn (behind the
-  stage or in front, at most a third in front) is `fx::flight::Flights`'s
-  for every flight: a row says only which figures may be in front, and
-  one that may should stay high (as the disco ball and the first
-  butterfly do), off the lane's middle and the lyrics. New flights: a
+  stage or in front, at most a third and at most two in front, none
+  over a pill long: `fx::flight::clear`) is `fx::flight::Flights`'s
+  for every flight: a row says only which figures may be in front, its
+  motion whether they can be lifted out of a word's way (`Motion::lifts`:
+  it then takes `Spray::lift`), and one that may be in front should
+  stay high (as the disco ball and the first butterfly do), off the
+  lane's middle and the lyrics: one that would linger over a word is
+  behind. New flights: a
   module (as `fx/butterflies.rs`, `fx/crows.rs`), a variant, a `Kind`, its `Look`s and
   the lines.
 - **A theme's shader** over the backdrop (`Theme::shader`, above) and the

@@ -31,7 +31,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::super::particles::{Kind, Spray, ALL};
+use super::super::particles::{Kind, Spray};
 use super::gpu::{Instance, Shape, StageFrame};
 use super::next::{self, Place};
 use super::shapes::made;
@@ -270,8 +270,7 @@ fn burst(at: (f32, f32), start: f64, size: f32, (seed, rgb): (u32, Rgb), kind: K
         seed,
         rgb,
         kind,
-        dress: 0,
-        shows: ALL,
+        ..Spray::PLAIN
     }
 }
 

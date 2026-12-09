@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use super::snake::Snake;
 use crate::core::bubbles;
 use crate::core::singing::Singing;
-use crate::gui::particles::{Kind, Spray, ALL};
+use crate::gui::particles::{Kind, Spray};
 use crate::gui::stage::gpu::Strain;
 use crate::gui::stage::palette::GOLD;
 use crate::view::bubbles::Liquid;
@@ -128,8 +128,7 @@ pub fn scored((x, y): (f32, f32), px: f32, clock: f64, speed: f32, end: f64) -> 
         seed: (end * 1000.0) as u32,
         rgb: GOLD,
         kind: Kind::Scored,
-        dress: 0,
-        shows: ALL,
+        ..Spray::PLAIN
     }
 }
 

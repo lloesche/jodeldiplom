@@ -9,7 +9,7 @@
 //! [`piece`] is the shader's maths on the processor, held to it on the GPU
 //! (`crate::gui::shader_check`).
 
-use crate::gui::particles::{Kind, Look, Spray, Sprite, ALL};
+use crate::gui::particles::{Kind, Look, Spray, Sprite};
 use crate::gui::shine::hue;
 use crate::gui::sparks::{rand, TAU};
 use jodel_looks::math::mix3;
@@ -35,8 +35,7 @@ pub fn shower(
         seed,
         rgb,
         kind: Kind::Confetti,
-        dress: 0,
-        shows: ALL,
+        ..Spray::PLAIN
     }
 }
 

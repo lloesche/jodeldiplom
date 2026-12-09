@@ -5,7 +5,7 @@
 
 use super::confetti;
 use super::shards;
-use super::{burst, scored, Kind, Look, Spray, Sprite, ALL, DRAW_SPARKLE, SCORED_LIFE};
+use super::{burst, scored, Kind, Look, Spray, Sprite, DRAW_SPARKLE, SCORED_LIFE};
 use crate::gui::fx::crafts::Kit;
 use crate::gui::fx::{
     angels, beach, butterflies, coins, crows, disco, flight, jackpot, slam, step_up,
@@ -35,6 +35,12 @@ pub struct Motion {
     /// balls, each with what it throws: none, no figure's, [`super::REST`]),
     /// and the same in WGSL (an expression of `q`); none: it has none.
     pub figure_of: Option<FigureOf>,
+    /// Whether its figures can be drawn back up out of a word's way: its
+    /// maths reads their [`super::Spray::lift`] (and its call in the shader
+    /// passes `lifts` on); a flight of it lifts each in front out of a
+    /// pill's way ([`crate::gui::fx::flight::clear`]), any other one that
+    /// would stay over a pill is behind the stage.
+    pub lifts: bool,
     /// Whether any of its quads is of a look made in felt and clay
     /// ([`super::made`]): a burst of a kind that never makes one is passed
     /// over whole by [`crate::gui::fx::crafts::sprays`].
@@ -182,8 +188,16 @@ const fn probe(kind: Kind, at: (f32, f32), half: (f32, f32), size: f32, seed: u3
         seed,
         rgb: [1.0, 0.75, 0.24],
         kind,
-        dress: 0,
-        shows: ALL,
+        ..Spray::PLAIN
+    }
+}
+
+/// `s` with two of its figures lifted (the first most of the way, the
+/// third a little: [`super::Lift`]).
+const fn lifted(s: Spray) -> Spray {
+    Spray {
+        lift: super::Lift::steps([(0, 47_000), (2, 9_000)]),
+        ..s
     }
 }
 
@@ -197,6 +211,7 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::Burst,
         makes: false,
+        lifts: false,
         figure_of: None,
         life: BURST as f32,
         quad: burst,
@@ -213,6 +228,7 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::Scored,
         makes: false,
+        lifts: false,
         figure_of: None,
         life: SCORED_LIFE,
         quad: scored,
@@ -226,6 +242,7 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::StepUp,
         makes: false,
+        lifts: false,
         figure_of: None,
         life: step_up::STEP_LIFE,
         quad: step_up::step_up,
@@ -242,6 +259,7 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::Angels,
         makes: true,
+        lifts: false,
         figure_of: Some(angels::FIGURE_OF),
         life: angels::ANGELS_LIFE,
         quad: angels::angel,
@@ -258,6 +276,7 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::Jackpot,
         makes: true,
+        lifts: false,
         figure_of: None,
         life: jackpot::JACKPOT_LIFE,
         quad: jackpot::coin,
@@ -268,6 +287,7 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::Confetti,
         makes: false,
+        lifts: false,
         figure_of: None,
         life: confetti::CONFETTI_LIFE,
         quad: confetti::piece,
@@ -284,6 +304,7 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::CoinFountain,
         makes: true,
+        lifts: false,
         figure_of: None,
         life: coins::FOUNTAIN_LIFE,
         quad: coins::fountain,
@@ -300,6 +321,7 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::CoinRain,
         makes: true,
+        lifts: false,
         figure_of: None,
         life: coins::RAIN_LIFE,
         quad: coins::rain,
@@ -319,6 +341,7 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::CoinFlick,
         makes: true,
+        lifts: false,
         figure_of: None,
         life: coins::FLICK_LIFE,
         quad: coins::flick,
@@ -332,6 +355,7 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::CoinBurst,
         makes: true,
+        lifts: false,
         figure_of: None,
         life: coins::BURST_LIFE,
         quad: coins::burst,
@@ -349,6 +373,7 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::SlamDust,
         makes: false,
+        lifts: false,
         figure_of: None,
         life: slam::DUST_LIFE,
         quad: slam::dust,
@@ -362,6 +387,7 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::Ghosts,
         makes: true,
+        lifts: false,
         figure_of: Some(angels::FIGURE_OF),
         life: angels::ANGELS_LIFE,
         quad: angels::ghost,
@@ -378,13 +404,22 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::DiscoBalls,
         makes: false,
+        lifts: true,
         figure_of: Some(disco::LIGHT_FIGURE_OF),
         life: disco::DISCO_LIFE,
         quad: disco::disco,
-        call: "disco(at, rgb, size, seed, q, age)",
+        call: "disco(at, rgb, size, seed, q, age, lifts)",
         wgsl: Some(disco::wgsl),
         probes: &[
             probe(Kind::DiscoBalls, (800.0, -90.0), (720.0, 675.0), 90.0, 4244),
+            // Two of its balls lifted out of a word's way.
+            lifted(probe(
+                Kind::DiscoBalls,
+                (800.0, -90.0),
+                (720.0, 675.0),
+                90.0,
+                4244,
+            )),
             probe(
                 Kind::DiscoBalls,
                 (1512.0, -120.0),
@@ -397,10 +432,11 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::DiscoBodies,
         makes: true,
+        lifts: true,
         figure_of: Some(disco::BODY_FIGURE_OF),
         life: disco::DISCO_LIFE,
         quad: disco::bodies,
-        call: "disco_bodies(at, rgb, size, seed, q, age)",
+        call: "disco_bodies(at, rgb, size, seed, q, age, lifts)",
         // In the light's: the balls are the same.
         wgsl: None,
         probes: &[
@@ -411,6 +447,13 @@ pub const MOTIONS: &[Motion] = &[
                 90.0,
                 4244,
             ),
+            lifted(probe(
+                Kind::DiscoBodies,
+                (800.0, -90.0),
+                (720.0, 675.0),
+                90.0,
+                4244,
+            )),
             probe(
                 Kind::DiscoBodies,
                 (1512.0, -120.0),
@@ -423,6 +466,7 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::Glitter,
         makes: false,
+        lifts: false,
         figure_of: None,
         life: flight::GLITTER_LIFE,
         quad: flight::glitter,
@@ -436,6 +480,7 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::Butterflies,
         makes: true,
+        lifts: false,
         figure_of: Some(butterflies::FIGURE_OF),
         life: butterflies::BUTTERFLIES_LIFE,
         quad: butterflies::butterfly,
@@ -461,6 +506,7 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::BeachBalls,
         makes: false,
+        lifts: false,
         figure_of: Some(beach::LIGHT_FIGURE_OF),
         life: beach::BEACH_LIFE,
         quad: beach::beach,
@@ -480,6 +526,7 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::BeachBodies,
         makes: true,
+        lifts: false,
         figure_of: Some(beach::BODY_FIGURE_OF),
         life: beach::BEACH_LIFE,
         quad: beach::bodies,
@@ -506,6 +553,7 @@ pub const MOTIONS: &[Motion] = &[
     Motion {
         kind: Kind::Crows,
         makes: true,
+        lifts: false,
         figure_of: Some(crows::FIGURE_OF),
         life: crows::CROW_LIFE,
         quad: crows::crows,

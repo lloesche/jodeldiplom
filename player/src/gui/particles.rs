@@ -22,10 +22,12 @@
 pub mod confetti;
 pub mod dresses;
 pub mod flight;
+mod lift;
 mod motions;
 pub mod shards;
 
 pub use dresses::{Dress, Worn, DRESSES};
+pub use lift::Lift;
 pub use motions::{Drawing, FigureOf, How, Make, Motion, LOOKS, MOTIONS};
 
 use super::fx::Music;
@@ -149,6 +151,9 @@ pub struct Spray {
     /// what is no figure's): [`ALL`] but where a flight is drawn in two
     /// layers ([`super::fx::flight::Flights`]).
     pub shows: u32,
+    /// How far each of at most two of its figures is drawn back up out of
+    /// a word's way ([`Lift`]; none but a flight's whose figures can be).
+    pub lift: Lift,
 }
 
 /// Every figure of a burst and the rest: the whole of it.
@@ -165,13 +170,30 @@ pub struct Packed {
     at: [f32; 4],
     motion: [f32; 4],
     color: [f32; 4],
-    /// Whole numbers: `x` what of it shows; `y`, `z` and `w` free (0).
-    /// Its dress stays here: the pass never dresses a quad (a dressed one
-    /// is made, [`made`]).
+    /// Whole numbers: `x` what of it shows, `y` and `z` its figures lifted
+    /// ([`Lift`]); `w` free (0). Its dress stays here: the pass never
+    /// dresses a quad (a dressed one is made, [`made`]).
     whole: [u32; 4],
 }
 
 impl Spray {
+    /// What a burst is made from where it says no more (`..Spray::PLAIN`):
+    /// undressed, every figure of it shown, none lifted (the rest nothing:
+    /// at the corner, now, of no size, white, a bubble's).
+    pub const PLAIN: Spray = Spray {
+        at: (0.0, 0.0),
+        half: (0.0, 0.0),
+        start: 0.0,
+        drift: 0.0,
+        size: 0.0,
+        seed: 0,
+        rgb: [1.0; 3],
+        kind: Kind::Burst,
+        dress: 0,
+        shows: ALL,
+        lift: Lift::NONE,
+    };
+
     /// As the GPU takes it.
     pub fn packed(&self) -> Packed {
         Packed {
@@ -183,7 +205,7 @@ impl Spray {
                 self.rgb[2],
                 self.kind.code() as f32,
             ],
-            whole: [self.shows, 0, 0, 0],
+            whole: [self.shows, self.lift.0[0], self.lift.0[1], 0],
         }
     }
 
@@ -283,6 +305,16 @@ pub enum Look {
 }
 
 impl Look {
+    /// Whether it is light thrown off a figure (a sparkle, a sheen, a ray,
+    /// the glow round a ball or a crow), not the figure itself: what may
+    /// cross a word ([`crate::gui::fx::flight::clear`]).
+    pub fn thrown(self) -> bool {
+        matches!(
+            self,
+            Look::Sparkle | Look::Sheen | Look::Beam | Look::BeachGlow | Look::CrowGlow
+        )
+    }
+
     /// Its line in [`LOOKS`] (a dress's look has none: it is a dress's,
     /// made, [`made`]); held to the table by
     /// `every_kind_moves_and_every_look_is_drawn_by_its_own_line`.
@@ -521,8 +553,9 @@ fn figure_of(k: u32, q: u32) -> u32 {{
 {figures}    return REST;
 }}
 
-// Quad `q` of a burst of kind `k`, `age` seconds on.
-fn motion_of(k: u32, at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age: f32, drift: f32) -> Sp {{
+// Quad `q` of a burst of kind `k`, `age` seconds on, its figures lifted
+// `lifts` (`Lift`: read where its motion can be lifted).
+fn motion_of(k: u32, at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age: f32, drift: f32, lifts: vec2<u32>) -> Sp {{
 {calls}    var o: Sp;
     return o;
 }}
@@ -556,7 +589,7 @@ struct In {
     @location(0) at: vec4<f32>,
     @location(1) motion: vec4<f32>,
     @location(2) color: vec4<f32>,
-    // Whole numbers: `x` what of it shows; the rest free.
+    // Whole numbers: `x` what of it shows, `yz` its figures lifted.
     @location(3) whole: vec4<u32>,
 };
 
@@ -668,16 +701,28 @@ fn scored(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age: f32,
     return o;
 }
 
-// Quad `q` of a burst (as `In`, `shows` what of it shows) at `time`,
-// as it moves (never dressed: a dressed quad is made): `moved`.
-fn sprite_of(at: vec4<f32>, motion: vec4<f32>, color: vec4<f32>, shows: u32, q: u32, time: f32) -> Sp {
+// How far figure `figure` is lifted, of a burst's figures lifted `lifts`
+// (`Lift::of_figure`).
+fn lift_of(lifts: vec2<u32>, figure: u32) -> f32 {
+    for (var i = 0u; i < 2u; i++) {
+        if (lifts[i] >> 16u) == figure + 1u {
+            return f32(lifts[i] & 0xFFFFu) / 65535.0;
+        }
+    }
+    return 0.0;
+}
+
+// Quad `q` of a burst (as `In`: `whole.x` what of it shows, `whole.yz`
+// its figures lifted) at `time`, as it moves (never dressed: a dressed
+// quad is made): `moved`.
+fn sprite_of(at: vec4<f32>, motion: vec4<f32>, color: vec4<f32>, whole: vec4<u32>, q: u32, time: f32) -> Sp {
     var o: Sp;
     let k = u32(color.w);
     let age = time - motion.x;
-    if age < 0.0 || age >= life_of(k) || q >= QUADS || ((shows >> figure_of(k, q)) & 1u) == 0u {
+    if age < 0.0 || age >= life_of(k) || q >= QUADS || ((whole.x >> figure_of(k, q)) & 1u) == 0u {
         return o;
     }
-    return motion_of(k, at, color.rgb, motion.z, u32(motion.w), q, age, motion.y * age);
+    return motion_of(k, at, color.rgb, motion.z, u32(motion.w), q, age, motion.y * age, whole.yz);
 }
 @vertex
 fn vs(@builtin(vertex_index) v: u32, i: In) -> Out {
@@ -688,7 +733,7 @@ fn vs(@builtin(vertex_index) v: u32, i: In) -> Out {
     var corners = array<u32, 6>(0u, 1u, 2u, 2u, 1u, 3u);
     let c = corners[v % 6u];
     let corner = vec2<f32>(f32(c & 1u), f32(c >> 1u)) * 2.0 - vec2<f32>(1.0);
-    let sp = sprite_of(i.at, i.motion, i.color, i.whole.x, q, screen.time);
+    let sp = sprite_of(i.at, i.motion, i.color, i.whole, q, screen.time);
     // Nothing of a quad made in felt and clay on the stage.
     if sp.shows == 0u || made_look(sp.look) {
         return o;
@@ -1030,8 +1075,9 @@ mod tests {
     }
 
     /// What of a spray shows goes to the GPU whole, in a lane of its own,
-    /// the other whole lanes free (0; its dress stays on the processor,
-    /// where a dressed quad is made); its kind where it was.
+    /// its figures lifted in the next two, the last free (0; its dress stays
+    /// on the processor, where a dressed quad is made); its kind where it
+    /// was. A lift is read back as given, never less.
     #[test]
     fn what_of_a_spray_shows_is_packed_whole() {
         let s = Spray {
@@ -1040,6 +1086,11 @@ mod tests {
             ..bubble(Kind::CoinRain)
         };
         assert_eq!(s.packed().whole, [0b101, 0, 0, 0]);
+        let lift = Lift::of([(2, 0.3), (0, 1.0)]);
+        let lifted = Spray { lift, ..s }.packed().whole;
+        assert_eq!(lifted, [0b101, 3 << 16 | 19_661, 1 << 16 | 65_535, 0]);
+        assert!(lift.of_figure(2) >= 0.3 && lift.of_figure(2) < 0.3 + 1e-4);
+        assert_eq!((lift.of_figure(0), lift.of_figure(1)), (1.0, 0.0));
         assert_eq!(s.packed().color[3], Kind::CoinRain.code() as f32);
     }
     fn bubble(kind: Kind) -> Spray {
@@ -1052,8 +1103,7 @@ mod tests {
             seed: 7,
             rgb: [1.0, 0.75, 0.24],
             kind,
-            dress: 0,
-            shows: ALL,
+            ..Spray::PLAIN
         }
     }
 

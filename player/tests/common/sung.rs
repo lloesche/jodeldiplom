@@ -285,7 +285,7 @@ pub fn with_effects(
     let mut flights = fx::flight::Flights::default();
     sky.into_iter().for_each(|s| flights.add(s));
     let laid = (&mut f.under_sprays, &mut f.sprays, &mut f.light_sprays);
-    flights.lay(clock, laid);
+    flights.lay(clock, &fx::flight::Pills::default(), laid);
     // What plays out over the frames after (the rain's bursts on the beat,
     // a word slammed down), frame by frame up to the frame's clock, to the
     // music then, drawn over everything as it is at the frame's clock.

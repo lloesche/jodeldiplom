@@ -780,6 +780,8 @@ impl Stage {
         // song's pair, pushed as it is sung, cut where the lane's felt
         // ends; their bursts; the shots rescuing those missed.
         let words = self.lay_words(&lane);
+        let inside = Stage::lane_inside(&lane, &lane_box);
+        let pills = words.pills(&lane, inside, self.layout.of());
         let mut on_lane = self.lane_words(
             song,
             (&lane, &lane_box, (x, w)),
@@ -935,7 +937,7 @@ impl Stage {
         lane.ride(&mut sprays, clock);
         let (mut under_sprays, mut light_sprays) = (Vec::new(), self.run.lights.clone());
         let laid = (&mut under_sprays, &mut sprays, &mut light_sprays);
-        self.run.flights.lay(clock, laid);
+        self.run.flights.lay(clock, &pills, laid);
         StageFrame {
             uploads: std::mem::take(&mut self.atlas.uploads),
             paths: on_lane.paths,

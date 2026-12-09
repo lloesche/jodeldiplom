@@ -111,7 +111,8 @@ pub const BODY_FIGURE_OF: FigureOf = (
 
 /// Ball `k` of flight `s` `age` seconds on: where it is, how far down it is
 /// let (0 above the screen, 1 at its depth) and its spin (radians); none
-/// before it starts down or after it is up again.
+/// before it starts down or after it is up again. Lifted out of a word's
+/// way ([`Spray::lift`]), it hangs that share of the way back up.
 fn ball(s: &Spray, k: u32, age: f32) -> Option<((f32, f32), f32, f32)> {
     let a = |j: u32| rand(s.seed, k, j);
     let (come, go, deep) = hang(s, k);
@@ -124,7 +125,7 @@ fn ball(s: &Spray, k: u32, age: f32) -> Option<((f32, f32), f32, f32)> {
     let x0 = s.at.0 + (a(1) * 2.0 - 1.0) * s.band();
     let depth = s.screen_height() * deep + s.size;
     let x = x0 + s.size * 0.15 * (age * 1.3 + a(3) * TAU).sin();
-    let y = s.at.1 + depth * down;
+    let y = s.at.1 + depth * down * (1.0 - s.lift.of_figure(k));
     Some(((x, y), down, age * (2.2 + 0.8 * a(4))))
 }
 
@@ -283,8 +284,9 @@ fn disco_body_figure(q: u32) -> u32 {
 }
 
 // Ball `k`: where it is, how far down it is let, its spin; `z` 0 where it
-// does not show.
-fn disco_ball(at: vec4<f32>, size: f32, seed: u32, k: u32, age: f32) -> vec4<f32> {
+// does not show. Lifted (`lifts`: `lift_of`), that share of the way back
+// up.
+fn disco_ball(at: vec4<f32>, size: f32, seed: u32, k: u32, age: f32, lifts: vec2<u32>) -> vec4<f32> {
     let h = disco_hang(seed, k);
     let t = age - h.x;
     let hang = h.y - h.x;
@@ -295,14 +297,14 @@ fn disco_ball(at: vec4<f32>, size: f32, seed: u32, k: u32, age: f32) -> vec4<f32
     let x0 = at.x + (r(seed, k, 1u) * 2.0 - 1.0) * at.z;
     let depth = at.w * h.z + size;
     let x = x0 + size * 0.15 * sin(age * 1.3 + r(seed, k, 3u) * TAU);
-    let y = at.y + depth * down;
+    let y = at.y + depth * down * (1.0 - lift_of(lifts, k));
     return vec4<f32>(x, y, max(down, 1e-6), age * (2.2 + 0.8 * r(seed, k, 4u)));
 }
 
 // Ball `k` drawn as `look`.
-fn disco_ball_sprite(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, k: u32, age: f32, look: u32) -> Sp {
+fn disco_ball_sprite(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, k: u32, age: f32, lifts: vec2<u32>, look: u32) -> Sp {
     var o: Sp;
-    let b = disco_ball(at, size, seed, k, age);
+    let b = disco_ball(at, size, seed, k, age, lifts);
     if b.z <= 0.0 {
         return o;
     }
@@ -316,17 +318,17 @@ fn disco_ball_sprite(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, k: u32
     return o;
 }
 
-fn disco(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age: f32) -> Sp {
+fn disco(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age: f32, lifts: vec2<u32>) -> Sp {
     var o: Sp;
     if q < DISCO_FIRST_RAY {
-        return disco_ball_sprite(at, rgb, size, seed, q, age, LOOK_DISCOGLINT);
+        return disco_ball_sprite(at, rgb, size, seed, q, age, lifts, LOOK_DISCOGLINT);
     }
     if q >= DISCO_FIRST_RAY + DISCO_BALLS * DISCO_RAYS {
         return o;
     }
     let k = (q - DISCO_FIRST_RAY) / DISCO_RAYS;
     let j = (q - DISCO_FIRST_RAY) % DISCO_RAYS;
-    let b = disco_ball(at, size, seed, k, age);
+    let b = disco_ball(at, size, seed, k, age, lifts);
     if b.z <= 0.0 {
         return o;
     }
@@ -371,15 +373,15 @@ fn disco_spot(at: vec4<f32>, size: f32, seed: u32, q: u32, age: f32) -> Sp {
     return o;
 }
 
-fn disco_bodies(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age: f32) -> Sp {
+fn disco_bodies(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age: f32, lifts: vec2<u32>) -> Sp {
     var o: Sp;
     if q < DISCO_BALLS {
-        return disco_ball_sprite(at, rgb, size, seed, q, age, LOOK_DISCOBALL);
+        return disco_ball_sprite(at, rgb, size, seed, q, age, lifts, LOOK_DISCOBALL);
     }
     if q >= DISCO_FIRST_SPOT {
         return disco_spot(at, size, seed, q, age);
     }
-    let b = disco_ball(at, size, seed, q - DISCO_BALLS, age);
+    let b = disco_ball(at, size, seed, q - DISCO_BALLS, age, lifts);
     if b.z <= 0.0 {
         return o;
     }

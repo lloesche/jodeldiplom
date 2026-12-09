@@ -87,6 +87,11 @@ impl Word {
     pub fn centre(&self) -> (f32, f32) {
         self.snake.centre()
     }
+
+    /// Its own number in the song: its line's and its word's.
+    pub fn key(&self) -> u64 {
+        (self.line as u64) << 24 | self.word as u64
+    }
 }
 
 /// The words laid out, by line and word: the song's whole [`Layout`] where
@@ -143,6 +148,11 @@ impl Layout {
     /// Whether its song runs right to left.
     pub(super) fn rtl(&self) -> bool {
         self.rtl
+    }
+
+    /// What it was laid out from ([`fingerprint`]; none: nothing yet).
+    pub(super) fn of(&self) -> Option<u64> {
+        self.of
     }
 
     /// Every pill where `lane` (the song's: [`Stage::song_lane`]) is now,
@@ -212,6 +222,14 @@ fn fingerprint(song: &Song, lane: &Lane) -> u64 {
     h.finish()
 }
 
+/// How far a word's dough reaches from its middle line at most, a share of
+/// its string's radius: swollen its most ([`super::shapes::dough::SWOLLEN`]),
+/// held full, pumped its most ([`crate::view::bubbles::pump`]) and
+/// overfilling, squashed onto the lane ([`super::crumbs::SQUASH`]).
+const SWELLS: f32 = super::shapes::dough::SWOLLEN
+    * (1.0 + (crate::view::bubbles::PUMP + crate::view::bubbles::BREATH) as f32)
+    * (1.0 + super::crumbs::SQUASH.0);
+
 /// How far the singer is drawn towards the note's string when the
 /// voice is right on it.
 const PULL: f32 = 0.5;
@@ -222,6 +240,25 @@ impl Words {
     /// Line `l`'s word `w`, where laid.
     pub fn get(&self, l: usize, w: usize) -> Option<&Word> {
         self.at.get(&(l, w)).map(|&k| &self.laid[k])
+    }
+
+    /// The pills as the flights keep off them ([`crate::gui::fx::flight::Pills`]):
+    /// each word's box (its string's, as thick as it swells at most) where
+    /// `lane` is now, showing from `inside.0` to `inside.1` across, laid
+    /// out from `layout` ([`Layout::of`]).
+    pub fn pills(
+        &self,
+        lane: &Lane,
+        inside: (f32, f32),
+        layout: Option<u64>,
+    ) -> crate::gui::fx::flight::Pills {
+        use crate::gui::fx::flight::{Pills, LONGEST};
+        let each = self.laid.iter().map(|w| {
+            let [x0, y0, x1, y1] = w.snake.bounds();
+            let r = w.snake.radius * SWELLS;
+            (w.key(), [x0 - r, y0 - r, x1 + r, y1 + r])
+        });
+        Pills::new((lane, inside, layout.unwrap_or(0)), LONGEST, each)
     }
 
     /// Where the singer's frame `h` is drawn down the lane: at the voice's
@@ -664,7 +701,7 @@ impl Stage {
             let seed = crate::view::bubbles::seed(word.line, word.word);
             let mut s = Shown {
                 word: k,
-                key: (word.line as u64) << 24 | word.word as u64,
+                key: word.key(),
                 seed,
                 radius: word.snake.radius,
                 dough: Dough::Song,

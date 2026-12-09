@@ -602,7 +602,11 @@ mod tests {
             let mut flights = super::super::flight::Flights::default();
             flights.add(s);
             let (mut under, mut front, mut over) = (Vec::new(), Vec::new(), Vec::new());
-            flights.lay(12.0, (&mut under, &mut front, &mut over));
+            flights.lay(
+                12.0,
+                &Default::default(),
+                (&mut under, &mut front, &mut over),
+            );
             assert!(front.iter().all(|f| f.shows == 1), "{seed}: {front:?}");
             assert!(!front.is_empty(), "{seed}");
         }

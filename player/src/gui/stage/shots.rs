@@ -9,7 +9,7 @@
 
 use iced::Color;
 
-use super::super::particles::{Kind, Spray, ALL};
+use super::super::particles::{Kind, Spray};
 use super::gpu::Instance;
 use super::shapes::made::{self, role};
 use super::words::Words;
@@ -99,8 +99,7 @@ pub(super) fn shots(song: &Song, lane: &Lane, words: &Words, (clock, unit): (f64
                 seed: (r.lands() * 1000.0) as u32,
                 rgb: GOLD,
                 kind: Kind::Scored,
-                dress: 0,
-                shows: ALL,
+                ..Spray::PLAIN
             });
         }
     }

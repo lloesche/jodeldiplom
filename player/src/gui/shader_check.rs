@@ -281,30 +281,44 @@ fn the_particles_shader_draws_what_sprite_says() {
         .flat_map(|(s, q, t)| {
             let p = s.packed();
             let raw: &[f32] = bytemuck::cast_slice(std::slice::from_ref(&p));
+            let whole: &[u32] = &bytemuck::cast_slice(std::slice::from_ref(&p))[12..];
+            let halves = |a: u32, b: u32| {
+                let h = |v: u32| [(v & 0xFFFF) as f32, (v >> 16) as f32];
+                let (a, b) = (h(a), h(b));
+                [a[0], a[1], b[0], b[1]]
+            };
             [
                 [raw[0], raw[1], raw[2], raw[3]],
                 [raw[4], raw[5], raw[6], raw[7]],
                 [raw[8], raw[9], raw[10], raw[11]],
-                // Its quad and the time; what of it shows (in halves: a float
-                // holds each exactly), as the instance's whole numbers carry it.
+                // Its quad and the time; what of it shows and its figures lifted
+                // (in halves: a float holds each exactly), as the instance's whole
+                // numbers carry them.
                 [*q as f32, *t, 0.0, 0.0],
-                [(s.shows & 0xFFFF) as f32, (s.shows >> 16) as f32, 0.0, 0.0],
+                halves(whole[0], whole[1]),
+                halves(whole[2], whole[3]),
             ]
         })
         .collect();
     let body = "
-    let e = ins[i * 5u + 3u];
-    let w = ins[i * 5u + 4u];
-    let shows = u32(w.x) | (u32(w.y) << 16u);
-    let sp = sprite_of(ins[i * 5u], ins[i * 5u + 1u], ins[i * 5u + 2u], shows, u32(e.x), e.y);
+    let e = ins[i * 6u + 3u];
+    let a = ins[i * 6u + 4u];
+    let b = ins[i * 6u + 5u];
+    let whole = vec4<u32>(
+        u32(a.x) | (u32(a.y) << 16u),
+        u32(a.z) | (u32(a.w) << 16u),
+        u32(b.x) | (u32(b.y) << 16u),
+        u32(b.z) | (u32(b.w) << 16u),
+    );
+    let sp = sprite_of(ins[i * 6u], ins[i * 6u + 1u], ins[i * 6u + 2u], whole, u32(e.x), e.y);
     outs[i * 3u] = vec4<f32>(sp.at, sp.half);
     outs[i * 3u + 1u] = vec4<f32>(sp.rgb, sp.alpha);
     outs[i * 3u + 2u] = vec4<f32>(f32(sp.look), sp.turn, f32(sp.shows), 0.0);";
     // In runs of at most a dispatch's workgroups.
     let source = particles::shader();
     let each = 32_768;
-    let outs: Vec<[f32; 4]> = (ins.chunks(each * 5))
-        .flat_map(|ins| run(&gpu, &source, body, ins, (ins.len() / 5, 3)))
+    let outs: Vec<[f32; 4]> = (ins.chunks(each * 6))
+        .flat_map(|ins| run(&gpu, &source, body, ins, (ins.len() / 6, 3)))
         .collect();
     let mut shown = 0;
     for (k, (s, q, t)) in samples.iter().enumerate() {

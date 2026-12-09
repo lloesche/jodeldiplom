@@ -1425,7 +1425,13 @@ count-in's colour, an effect's look. A theme picks what comes down at the top, n
 is drawn: each figure of a flight (an angel, a ghost, a disco ball) flies
 behind the lane (under the lane, the bubbles and the lyrics, over the
 backdrop) or in front of it, kept so for its life, never more than a
-third of those on the screen in front at once; over the words besides
+third of those on the screen in front at once, nor more than two; one
+in front may fly across a word but never stays over one longer than
+four tenths of a second: one that would is behind the lane all its life,
+and a disco ball, which hangs, is pulled up its thread out of a word's
+way before the word reaches it, eased, and let down again once it has
+passed (the window resized, it finds its way again from where it is);
+over the words besides
 fall only a few small, faint sparkles of its glitter. Every theme's
 sprites (its bulbs, coins, flight, fog and what falls over its backdrop)
 are felt and clay like the menus (`docs/felt-plan.md`, stage 4), shaped
@@ -1438,7 +1444,7 @@ over the backdrop, a faint haze drifting in them, brighter on a bar's
 first beat; gold felt sockets hold its bulbs' warm clay LEDs, its coins
 gold clay (a star struck on each); at the top three balls of silver clay
 are let down on felt threads, one hanging high in front of the top words
-at most, the others behind the lane, glinting as they spin, throwing thin rays
+at most (pulled up out of a word's way), the others behind the lane, glinting as they spin, throwing thin rays
 of coloured light out from their surface that turn with them and spots
 across the screen, then pulled up again; a bright pop, gold
 coins, a bell, the cash register's ka-ching, a gospel choir's "ahh", a
