@@ -56,8 +56,9 @@ fn main() {
 fn embed_folder(folder: &str) {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let dir = manifest.join(folder);
-    // A folder: cargo looks at every file under it.
-    println!("cargo:rerun-if-changed={}", dir.display());
+    // A folder: cargo looks at every file under it. Relative, so cargo
+    // reads it against this checkout's package root.
+    println!("cargo:rerun-if-changed={folder}");
     let mut files = Vec::new();
     walk(&dir, "", &mut files);
     assert!(
@@ -67,7 +68,12 @@ fn embed_folder(folder: &str) {
     );
     files.sort();
     let entries: String = (files.iter())
-        .map(|(rel, path)| format!("    ({rel:?}, include_bytes!({:?})),\n", absolute(path)))
+        .map(|(rel, path)| {
+            format!(
+                "    ({rel:?}, include_bytes!({})),\n",
+                embedded(&manifest, path)
+            )
+        })
         .collect();
     let code = format!(
         "/// The built-in {folder}' files (build.rs), by their paths under `{folder}/`.\n\
@@ -112,9 +118,15 @@ fn embed_fonts() {
         .unwrap_or_else(|| manifest.join("fonts"));
     let field = |(name, file): &(&str, &str)| -> String {
         let path = dir.join(file);
-        println!("cargo:rerun-if-changed={}", path.display());
+        match path.strip_prefix(&manifest) {
+            Ok(rel) => println!("cargo:rerun-if-changed={}", forward(rel)),
+            Err(_) => println!("cargo:rerun-if-changed={}", path.display()),
+        }
         if path.is_file() {
-            format!("    {name}: Some(include_bytes!({:?})),\n", absolute(&path))
+            format!(
+                "    {name}: Some(include_bytes!({})),\n",
+                embedded(&manifest, &path)
+            )
         } else {
             format!("    {name}: None,\n")
         }
@@ -128,11 +140,35 @@ fn embed_fonts() {
     std::fs::write(out, code).expect("write fonts.rs");
 }
 
-fn absolute(path: &Path) -> String {
-    std::path::absolute(path)
-        .unwrap_or_else(|_| path.to_path_buf())
-        .display()
-        .to_string()
+/// The path for `include_bytes!` in the generated code. A file in the
+/// package is named from `CARGO_MANIFEST_DIR` as the library sees it when it
+/// compiles, never as an absolute path written down here. A target folder
+/// shared by several checkouts (worktrees) reuses this script's output, and
+/// an absolute path would point at whichever checkout ran it last, perhaps
+/// one since deleted. A file outside the package (`JODELDIPLOM_FONTS`) keeps
+/// its absolute path.
+fn embedded(manifest: &Path, path: &Path) -> String {
+    match path.strip_prefix(manifest) {
+        Ok(rel) => format!(
+            "concat!(env!(\"CARGO_MANIFEST_DIR\"), {:?})",
+            format!("/{}", forward(rel))
+        ),
+        Err(_) => format!(
+            "{:?}",
+            std::path::absolute(path)
+                .unwrap_or_else(|_| path.to_path_buf())
+                .display()
+                .to_string()
+        ),
+    }
+}
+
+/// A relative path with forward slashes.
+fn forward(rel: &Path) -> String {
+    (rel.components())
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 fn windows_icon() {
