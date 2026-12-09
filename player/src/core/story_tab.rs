@@ -119,6 +119,46 @@ impl Orbit {
     }
 }
 
+/// The least and most of [`Move::zoom`], and a step of it.
+pub const MOVE_ZOOM: (f32, f32, f32) = (1.0, 1.3, 0.05);
+/// The least and most of [`Move::strength`], and a step of it.
+pub const MOVE_STRENGTH: (f32, f32, f32) = (1.0, 3.0, 0.25);
+
+/// The viewer playing the scene's 3D Ken Burns over and over, to try how
+/// it could look (the game's is never touched by it): whether it plays,
+/// whether a blurred backdrop of the picture fills where the Gaussians
+/// leave a hole ([`crate::gui::backdrop::skybox`]), the zoom the scene is
+/// drawn at ([`MOVE_ZOOM`]: the game's 1.3 at the most) and how far the
+/// camera travels and turns against the game's ([`MOVE_STRENGTH`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Move {
+    /// Whether the move plays.
+    pub playing: bool,
+    /// Whether the blurred backdrop fills the holes.
+    pub backdrop: bool,
+    /// The zoom.
+    pub zoom: f32,
+    /// The travel and turn, times the game's.
+    pub strength: f32,
+}
+
+impl Default for Move {
+    fn default() -> Move {
+        Move {
+            playing: false,
+            backdrop: false,
+            zoom: MOVE_ZOOM.1,
+            strength: MOVE_STRENGTH.0,
+        }
+    }
+}
+
+/// `v` moved `by` steps of `step` within `least` and `most`, to a
+/// hundredth.
+fn stepped(v: f32, by: i8, (least, most, step): (f32, f32, f32)) -> f32 {
+    ((v + f32::from(by) * step).clamp(least, most) * 100.0).round() / 100.0
+}
+
 /// A drag on the viewer: turning the camera or moving it across, from the
 /// camera at its press.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -162,6 +202,8 @@ pub struct StoryTab {
     pub holes: bool,
     /// The viewer's camera.
     pub camera: Orbit,
+    /// The scene's move played in the viewer (in place of the camera).
+    pub moving: Move,
     /// A drag on the viewer going on.
     pub held: Option<Held>,
     /// What the viewer measured.
@@ -198,6 +240,14 @@ pub enum StoryAction {
     Widest(i8),
     /// The holes shown or not.
     Holes,
+    /// The scene's move played or not ([`Move`]).
+    Play,
+    /// The move's blurred backdrop on or off.
+    Backdrop,
+    /// The move's zoom a step up (1) or down (-1).
+    Zoom(i8),
+    /// The move's strength a step up (1) or down (-1).
+    Strength(i8),
     /// The song `by` songs with a story on (back while negative).
     Song(i32),
     /// What the viewer measured.
@@ -358,6 +408,12 @@ pub fn act(state: &mut State, what: StoryAction) {
             };
         }
         StoryAction::Holes => tab.holes = !tab.holes,
+        StoryAction::Play => tab.moving.playing = !tab.moving.playing,
+        StoryAction::Backdrop => tab.moving.backdrop = !tab.moving.backdrop,
+        StoryAction::Zoom(by) => tab.moving.zoom = stepped(tab.moving.zoom, by, MOVE_ZOOM),
+        StoryAction::Strength(by) => {
+            tab.moving.strength = stepped(tab.moving.strength, by, MOVE_STRENGTH);
+        }
         StoryAction::Song(by) => step_song(state, by),
         StoryAction::Readout(r) => tab.readout = r,
     }

@@ -27,6 +27,10 @@ struct Scene {
     // Drawn from its Gaussians: the share of their texture the window
     // shows; how far their holes show magenta (the Story tab's); unused.
     splat: vec4<f32>,
+    // The picture blurred far away under the Gaussians' holes: the middle
+    // seen, the share of it the window sees (0: none, the picture as it
+    // is under them).
+    sky: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> scene: Scene;
@@ -43,11 +47,34 @@ fn fs(o: Out) -> @location(0) vec4<f32> {
     return vec4<f32>(finish(shaded, scene.tint, scene.curve, o.pos.xy), 1.0);
 }
 
+// The picture blurred round `uv` (its shares): taps on a disc SKY_BLUR of
+// its width across (a sunflower's), read from the level whose texels are
+// about as far apart as the taps; past its edge its edge's colours.
+fn sky_blur(uv: vec2<f32>) -> vec3<f32> {
+    let dims = vec2<f32>(textureDimensions(picture, 0));
+    let lod = max(log2(dims.x * SKY_BLUR / 6.0), 0.0);
+    let shape = vec2<f32>(1.0, dims.x / max(dims.y, 1.0));
+    var sum = vec3<f32>(0.0);
+    for (var i = 0; i < SKY_TAPS; i = i + 1) {
+        let r = SKY_BLUR * sqrt((f32(i) + 0.5) / f32(SKY_TAPS));
+        let a = f32(i) * 2.39996;
+        let at = clamp(uv + r * vec2<f32>(cos(a), sin(a)) * shape, vec2<f32>(0.0), vec2<f32>(1.0));
+        sum = sum + textureSampleLevel(picture, soft, at, lod).rgb;
+    }
+    return sum / f32(SKY_TAPS);
+}
+
 @fragment
 fn fs_splats(o: Out) -> @location(0) vec4<f32> {
     let uv = scene_view(o.uv, scene.view.xy, scene.view.zw, scene.cam.x);
+    let near = encode3(textureSample(picture, soft, uv).rgb) * within(uv);
+    // The Story tab's move may read the picture blurred far away instead.
+    var seen = near;
+    if scene.sky.z > 0.0 {
+        seen = encode3(sky_blur(scene.sky.xy + (o.uv - vec2<f32>(0.5)) * scene.sky.zw));
+    }
     // The Story tab shows where they leave a hole in magenta (splat.y).
-    let under = mix(encode3(textureSample(picture, soft, uv).rgb) * within(uv), vec3<f32>(1.0, 0.0, 1.0), scene.splat.y);
+    let under = mix(seen, vec3<f32>(1.0, 0.0, 1.0), scene.splat.y);
     let s = textureSample(splats, soft, (o.uv - vec2<f32>(0.5)) * scene.splat.x + vec2<f32>(0.5));
     let col = decode3(s.rgb + (1.0 - clamp(s.a, 0.0, 1.0)) * under);
     let shaded = col * vignette(o.uv.x, o.uv.y);

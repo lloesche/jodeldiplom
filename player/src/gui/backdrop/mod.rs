@@ -53,6 +53,7 @@ pub mod petals;
 pub mod preview;
 pub mod pulse;
 pub mod scenes;
+pub mod skybox;
 pub mod snow;
 pub mod song_look;
 pub mod splats;
@@ -350,6 +351,7 @@ impl Visualiser {
             || self.fade.is_some()
             || self.showing.is_some() && !self.feel.settled()
             || self.loading_of.is_some() && self.loading.moving()
+            || self.viewer.moving()
     }
 
     /// What is under the look made small, as its strength is found over it

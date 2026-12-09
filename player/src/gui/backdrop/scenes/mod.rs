@@ -168,6 +168,11 @@ pub struct SceneLook {
     /// shows; how far where they leave a hole shows magenta (0 to 1: the
     /// Story tab's look at them, else 0); unused.
     pub splat: [f32; 4],
+    /// Where the Gaussians leave a hole, the picture blurred far away
+    /// instead ([`super::skybox`]): the middle the window sees of it and
+    /// the share of it the window sees (none: 0, the picture under them as
+    /// it is; the Story tab's move alone sets it).
+    pub sky: [f32; 4],
 }
 
 /// The story's scenes in a frame: of which story, the one drawn and its
@@ -496,6 +501,7 @@ impl Showing {
             tint,
             curve: [curve[0], curve[1], felt.lift(), 0.0],
             splat: [0.0; 4],
+            sky: [0.0; 4],
         };
         // Drawn from its Gaussians once they are read (the GPU draws them
         // once all came over): the picture under them read as they frame

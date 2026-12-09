@@ -435,6 +435,34 @@ fn viewer<'a>(state: &State, picture: Size, stage: &StageView) -> Element<'a, Me
     ]
     .spacing(space::S)
     .align_y(Alignment::Center);
+    let m = tab.moving;
+    let plain = |label: &'static str, a: StoryAction| {
+        Element::from(widgets::ghost(label).small().on_press(act(a)))
+    };
+    let value = |s: String| text(s).size(size::LABEL).font(look::font::numbers());
+    let trial = row![
+        Element::from(
+            widgets::ghost("Play move")
+                .small()
+                .active(m.playing)
+                .on_press(act(StoryAction::Play))
+        ),
+        Element::from(
+            widgets::ghost("Backdrop")
+                .small()
+                .active(m.backdrop)
+                .on_press(act(StoryAction::Backdrop))
+        ),
+        Space::new().width(Fill),
+        plain("Zoom -", StoryAction::Zoom(-1)),
+        value(format!("zoom {:.2}x", m.zoom)),
+        plain("Zoom +", StoryAction::Zoom(1)),
+        plain("Move -", StoryAction::Strength(-1)),
+        value(format!("move x{:.2}", m.strength)),
+        plain("Move +", StoryAction::Strength(1)),
+    ]
+    .spacing(space::S)
+    .align_y(Alignment::Center);
     let numbers = row![
         text(count).size(size::LABEL).color(look::ink()),
         text(read).size(size::LABEL).color(look::dim_ink()),
@@ -453,6 +481,7 @@ fn viewer<'a>(state: &State, picture: Size, stage: &StageView) -> Element<'a, Me
         shown,
         numbers,
         controls,
+        trial,
         caption("drag: turn about the middle depth   right-drag: move across   wheel: in and out"),
     ]
     .spacing(space::S)

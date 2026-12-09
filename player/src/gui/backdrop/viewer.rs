@@ -39,6 +39,9 @@ pub struct Viewer {
     /// The readout to tell, and when it last was.
     told: Option<(Readout, Instant)>,
     pending: Option<Readout>,
+    /// The scene whose move plays ([`super::skybox`]) and for how long it
+    /// has, seconds (none: none plays).
+    played: Option<((usize, Maker), f32)>,
 }
 
 impl Viewer {
@@ -94,8 +97,31 @@ impl Viewer {
             },
             now,
         );
+        let story = &inspected.story;
+        // The scene's move played once its Gaussians are read, from its
+        // start where it is another scene's or begins again.
+        self.played = match (&cloud, tab.moving.playing, self.played) {
+            (Some(_), true, Some((k, t))) if k == key => Some((key, t + dt.max(0.0))),
+            (Some(_), true, _) => Some((key, 0.0)),
+            _ => None,
+        };
+        if let (Some(cloud), Some((_, t))) = (&cloud, self.played) {
+            let scene = &story.scenes[index];
+            let e = super::skybox::through(scene, t);
+            let (picture, splats) =
+                super::skybox::drawn((scene, index), cloud, (e, window), (tab.moving, tab.holes));
+            let mut frame = scene_frame(tab, (story, index), (maker, None, None), window);
+            frame.drawn.1 = picture;
+            frame.splats = Some(splats);
+            return Some(frame);
+        }
         let shown = (maker, cloud.as_ref(), waits);
-        Some(scene_frame(tab, (&inspected.story, index), shown, window))
+        Some(scene_frame(tab, (story, index), shown, window))
+    }
+
+    /// Whether a scene's move plays (its frames change by themselves).
+    pub fn moving(&self) -> bool {
+        self.played.is_some()
     }
 
     /// `r` to tell the tab: at once where its count or note changed, else
@@ -184,6 +210,7 @@ pub fn drawn(
         tint,
         curve: [curve[0], curve[1], 0.0, 0.0],
         splat: [0.0; 4],
+        sky: [0.0; 4],
     };
     let splats = cloud.map(|cloud| SplatFrame {
         cloud: Arc::clone(cloud),
