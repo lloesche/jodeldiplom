@@ -293,7 +293,11 @@ fn dough_string(o: Out, p: vec2<f32>) -> vec4<f32> {
     // Hand-made: the edge wobbles a little along the length.
     let wob = (sin(n.w * 0.021 / unit + f32(w.seed % 97u)) * 0.6 + sin(n.w * 0.047 / unit + f32(w.seed % 89u) * 1.7) * 0.4) * 0.6 * unit;
     let d = n.x - half + wob;
-    let t = clamp(n.z / half, -1.0, 1.0);
+    // Where across the strip it reads its dough: `across`, not the side's
+    // whole distance, which on a round end counts how far past the end too
+    // and would read every cap pixel off the strip's top or bottom edge, a
+    // seam along the cap's middle.
+    let t = clamp(across / half, -1.0, 1.0);
     let dough = dough_at(w, s, t);
     let c = dough.c;
     let bits = dough_bits(w, s, t, along, half);

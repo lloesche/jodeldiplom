@@ -364,9 +364,14 @@ fn nothing_of_the_push_lies_ahead_of_its_front() {
             let Some(a) = *a else { continue };
             let off = (0..3).map(|c| pixels[k][c].abs_diff(twin[k][c])).max();
             let off = off.unwrap_or(0);
-            // Past its last point the round end shows the dough at its
-            // end.
-            if a.min(length) > front + BAND {
+            // A round end shows the strip mirrored back from the end
+            // (`dough_along`): as far inside it as it lies past.
+            let a = if a > length {
+                2.0 * length - a
+            } else {
+                a.abs()
+            };
+            if a > front + BAND {
                 assert!(
                     off <= 2,
                     "front {front:.2}: pixel {k} ({a:.2} along) {:?} against {:?}",
@@ -913,6 +918,62 @@ fn a_bent_string_has_no_seam() {
         "bent: a step of {b:.3}, straight: {s:.3}"
     );
 }
+/// No seam along a round end: as the push nears and reaches a word's end,
+/// each pixel of the end's cap shows the dough of the strip just inside the
+/// end at the same height (the cap reads its dough mirrored back into the
+/// strip at its own place across, not off the strip's top or bottom edge,
+/// which split the cap along its middle as it filled).
+#[test]
+fn a_round_end_fills_like_the_strip_before_it() {
+    let Some(mut gpu) = offscreen() else {
+        return;
+    };
+    // Classic's yellow into cerulean: the two doughs far apart.
+    let pair = jodeldiplom::themes::dough::built_in("classic").pairs[6].clone();
+    let snake = Snake::through(&[(60.0, 500.0, 70.0)], (60.0, 500.0), 19.0);
+    let end = snake.points.last().expect("a point").0;
+    let mid = snake.y_at(end - 1.0);
+    let look = jodeldiplom::themes::dough::built_in("classic");
+    for progress in [0.9, 0.95, 0.98, 1.0] {
+        let make = Make {
+            key: 5,
+            snake: &snake,
+            radius: snake.radius,
+            pair: &pair,
+            progress,
+            quality: 0.9,
+            seek: 0,
+            seed: 23,
+            look,
+            sparkle: 0.0,
+            confetti: 0.0,
+            glow: Color::TRANSPARENT,
+            emit: 0.0,
+            unit: 1.0,
+            press: 0.0,
+            thumb: 0.0,
+            lean: 0.0,
+            label: None,
+        };
+        let mut frame = StageFrame::bare(0.0, &CLASSIC);
+        Stage::default().dough_words(&mut frame, &[(make, "", 22.0)]);
+        let pixels = shown(&mut gpu, &frame);
+        dump(&format!("round-end-{progress}"), &pixels, SIZE);
+        let at =
+            |x: f32, y: f32| srgb(pixels[(y.round() as u32 * SIZE.0 + x.round() as u32) as usize]);
+        for dy in [-9.0, -5.0, 5.0, 9.0] {
+            let (cap, strip) = (at(end + 5.0, mid + dy), at(end - 5.0, mid + dy));
+            let off = (0..3)
+                .map(|c| (cap[c] - strip[c]).abs())
+                .fold(0.0, f32::max);
+            assert!(
+                off < 0.15,
+                "sung {progress}, {dy} across: the cap {cap:?}, the strip {strip:?}"
+            );
+        }
+    }
+}
+
 /// The label reads at every step of the push: each glyph, inked as a
 /// whole by the dough under it, stands out by 3:1 at least (WCAG's large
 /// text) from that dough (the glyph's box of it, as the frame shows it
