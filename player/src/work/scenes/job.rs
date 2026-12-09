@@ -389,8 +389,11 @@ pub(crate) mod tests {
         for ready in &story.scenes {
             let near = |x: usize| ready.shape[(4 * ready.shape_size.0 as usize + x) * 4];
             assert!(near(70) > near(10) + 150, "{} {}", near(70), near(10));
-            // The camera drifts to the head the parts name.
-            assert!((ready.focus[0] - 0.45).abs() < 1e-6 && (ready.focus[1] - 0.4).abs() < 1e-6);
+            // The camera looks at the head the parts name.
+            let [[x, y]] = ready.subjects[..] else {
+                panic!("one subject: {:?}", ready.subjects);
+            };
+            assert!((x - 0.45).abs() < 1e-6 && (y - 0.4).abs() < 1e-6);
         }
     }
 
@@ -427,9 +430,9 @@ pub(crate) mod tests {
         let near = |r: &Ready, x: usize, y: usize| r.shape[(y * r.shape_size.0 as usize + x) * 4];
         assert!(near(disc, 30, 22) > 200 && near(disc, 70, 10) < 60);
         assert!(
-            (disc.focus[0] - 60.0 / 160.0).abs() < 0.05,
+            disc.subjects.len() == 1 && (disc.subjects[0][0] - 60.0 / 160.0).abs() < 0.05,
             "{:?}",
-            disc.focus
+            disc.subjects
         );
         assert!(near(plain, 40, 22).abs_diff(near(plain, 10, 5)) < 3);
         assert_eq!(disc.span, (0.0, 8.0));

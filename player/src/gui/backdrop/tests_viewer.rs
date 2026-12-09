@@ -271,7 +271,7 @@ pub(super) fn story_of(rgb: &[[u8; 3]], size: (u32, u32)) -> Arc<Story> {
         picture: rgb.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
         shape_size: (sw, sh),
         shape: (0..sw * sh).flat_map(|_| [128u8, 0, 0, 255]).collect(),
-        focus: [0.5, 0.5],
+        subjects: vec![[0.5, 0.5]],
         palette: Vec::new(),
     };
     Arc::new(Story::new(&["p".into()], vec![scene]))

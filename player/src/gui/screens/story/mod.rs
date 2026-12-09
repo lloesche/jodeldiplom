@@ -8,7 +8,7 @@
 //! ([`StageView`]) drawing the scene, the main button's drag turning the
 //! camera about the scene's middle, the secondary's moving it across
 //! ([`Grab::Scene`]), the wheel moving it in; what it measured under it
-//! with the sway's range for reference.
+//! with the game's turn for reference.
 
 use std::fmt::Write as _;
 
@@ -19,9 +19,9 @@ use iced::{Alignment, ContentFit, Element, Fill, FillPortion, Padding, Size, Wid
 
 use super::list;
 use crate::core::keymap::{self, Context, Op};
+use crate::core::story_tab::WIDEST;
 use crate::core::story_tab::{self, StoryAction, View};
 use crate::core::{Action, State};
-use crate::gui::backdrop::scenes::SWAY_MOST_DEGREES;
 use crate::gui::look::{self, size, space};
 use crate::gui::pointer::{Grab, WheelOn};
 use crate::gui::stage_view::StageView;
@@ -267,7 +267,7 @@ fn picture<'a>(image: &std::sync::Arc<image::RgbaImage>) -> Element<'a, Message>
 /// shape of its `picture` (its size), as large as it fits, as the picture
 /// itself is shown ([`picture`]: at rest the whole picture, nothing cut
 /// off), the pointer moving its camera; under it what it measured, the
-/// camera in sway units against the sway's range, and its keys.
+/// camera's turn against the game's widest, and its keys.
 fn viewer<'a>(state: &State, picture: Size, stage: &StageView) -> Element<'a, Message> {
     let tab = &state.story_tab;
     let stage = stage.clone();
@@ -290,11 +290,11 @@ fn viewer<'a>(state: &State, picture: Size, stage: &StageView) -> Element<'a, Me
     let read = r
         .read_ms
         .map_or(String::new(), |ms| format!("read in {ms:.0} ms"));
-    // Inside the sway's range: as the game can show it.
-    let within = c.sway().abs() <= 1.0 + 1e-4 && c.pitch == 0.0 && c.pan == [0.0; 2];
+    // Inside the game's turn: as the game can show it.
+    let within = c.turn().abs() <= 1.0 + 1e-4 && c.pitch == 0.0 && c.pan == [0.0; 2];
     let camera = format!(
-        "sway {:+.2} (±1 = ±{SWAY_MOST_DEGREES}°)   tip {:+.1}°   across {:+.2}, {:+.2}   in {:+.2}",
-        c.sway(),
+        "turn {:+.2} (±1 = ±{WIDEST}°)   tip {:+.1}°   across {:+.2}, {:+.2}   in {:+.2}",
+        c.turn(),
         c.pitch,
         c.pan[0],
         c.pan[1],
@@ -314,9 +314,9 @@ fn viewer<'a>(state: &State, picture: Size, stage: &StageView) -> Element<'a, Me
         )
     };
     let controls = row![
-        button("Sway left", Op::StorySway(-1), StoryAction::Sway(-1)),
+        button("Widest left", Op::StoryWidest(-1), StoryAction::Widest(-1)),
         button("Picture's camera", Op::StoryReset, StoryAction::Reset),
-        button("Sway right", Op::StorySway(1), StoryAction::Sway(1)),
+        button("Widest right", Op::StoryWidest(1), StoryAction::Widest(1)),
         Space::new().width(Fill),
         toggle("Holes", tab.holes, Op::StoryHoles, StoryAction::Holes),
     ]

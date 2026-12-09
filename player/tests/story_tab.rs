@@ -2,7 +2,7 @@
 //! are the picture, its depth and each maker's Gaussians; its keys step
 //! the scenes, the views and the songs whose story is made, and set the
 //! viewer's camera; the pointer's drags turn it and move it across, the
-//! wheel moves it in, never held to the sway's range; the song's story is
+//! wheel moves it in, never held to the game's turn; the song's story is
 //! asked to be read once (again once it is made), and a read for another
 //! song is not shown. A real song's story in the player's data folder (or
 //! the song's folder `JODEL_STORY_SONG` names) is read whole as the tab
@@ -71,7 +71,7 @@ fn its_keys_step_scenes_and_views_and_set_the_camera() {
     assert_eq!(key(&state, Key::ch('0')), Some(Meaning::Op(Op::StoryReset)));
     assert_eq!(
         key(&state, Key::ch('=')),
-        Some(Meaning::Op(Op::StorySway(1)))
+        Some(Meaning::Op(Op::StoryWidest(1)))
     );
     assert_eq!(key(&state, Key::ch('h')), Some(Meaning::Op(Op::StoryHoles)));
     // The views go round.
@@ -84,12 +84,12 @@ fn its_keys_step_scenes_and_views_and_set_the_camera() {
     assert_eq!(state.story_tab.view, View::Picture);
     update(&mut state, Action::Op(Op::StoryView(-1)));
     assert_eq!(state.story_tab.view, *View::all().last().unwrap());
-    // The sway's fullest, then back at the picture's camera.
-    update(&mut state, Action::Op(Op::StorySway(1)));
-    assert_eq!(state.story_tab.camera.yaw, 2.0);
-    assert_eq!(state.story_tab.camera.sway(), 1.0);
-    update(&mut state, Action::Op(Op::StorySway(-1)));
-    assert_eq!(state.story_tab.camera.sway(), -1.0);
+    // The game's widest turn, then back at the picture's camera.
+    update(&mut state, Action::Op(Op::StoryWidest(1)));
+    assert_eq!(state.story_tab.camera.yaw, 2.5);
+    assert_eq!(state.story_tab.camera.turn(), 1.0);
+    update(&mut state, Action::Op(Op::StoryWidest(-1)));
+    assert_eq!(state.story_tab.camera.turn(), -1.0);
     update(&mut state, Action::Op(Op::StoryReset));
     assert_eq!(state.story_tab.camera, Orbit::default());
     update(&mut state, Action::Op(Op::StoryHoles));
@@ -106,10 +106,10 @@ fn drags_turn_and_move_the_camera_and_the_wheel_moves_it_in_unheld() {
     act(&mut state, StoryAction::Drag([0.5, 0.25]));
     act(&mut state, StoryAction::Drag([1.0, 0.5]));
     let c = state.story_tab.camera;
-    // Measured from the press, not added up; far past the sway's range.
+    // Measured from the press, not added up; far past the game's turn.
     assert_eq!(c.yaw, -YAW_ACROSS);
     assert_eq!(c.pitch, 0.5 * PITCH_ACROSS);
-    assert!(c.sway().abs() > 1.0);
+    assert!(c.turn().abs() > 1.0);
     act(&mut state, StoryAction::Release);
     act(&mut state, StoryAction::Drag([1.0, 1.0]));
     assert_eq!(

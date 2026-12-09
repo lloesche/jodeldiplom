@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use super::view::SceneCamera;
 use super::*;
-use crate::gui::backdrop::scenes::camera;
+use crate::gui::backdrop::scenes::{camera, way, Camera};
 use crate::work::scenes::cloud::GpuSplat;
 
 /// A cloud like a real scene's: its middle 5 m ahead, its nearest 3 m, a
@@ -28,27 +28,33 @@ fn scene_like(splats: Vec<GpuSplat>) -> Cloud {
 /// A 1440p window.
 const WINDOW: (u32, u32) = (2560, 1440);
 
-/// The frames looked at: seconds into the song, the swing (across, up),
-/// the beat's push and the kick drum's thump. The sway at its fullest one
-/// way and the other, the swing at either end, the beat and the thump
-/// enlarging the texture or not.
-const POSES: [(f64, [f32; 2], f32, f32); 4] = [
-    (10.0, [1.0, 1.0], 0.06, 0.02),
-    (30.0, [-1.0, 1.0], 0.0, 0.0),
-    (5.0, [0.0, 0.0], 0.03, 0.0),
-    (15.0, [-1.0, 0.6], 0.0, 0.03),
+/// The frames looked at: seconds into the song (two scenes of 20 s), the
+/// beat's push and the kick drum's thump. Near either end of a scene's
+/// move and between, the beat and the thump enlarging the texture or not.
+const POSES: [(f64, f32, f32); 4] = [
+    (2.0, 0.06, 0.02),
+    (37.0, 0.0, 0.0),
+    (9.0, 0.03, 0.0),
+    (16.0, 0.0, 0.03),
 ];
 
-/// Through a scene's Ken Burns at each of [`POSES`] (scene 0 before 20 s,
-/// 1 after), `cloud` planned at `extent`: each frame's shot.
-fn shots(plan: &Plan, extent: [f32; 2]) -> Vec<(Shot, crate::gui::backdrop::scenes::Camera)> {
+/// The Ken Burns' camera of scene `index` `e` through its move, the beat's
+/// push `kick`, the kick drum's `thump`, its subject at (0.6, 0.4).
+fn ken_burns(index: usize, e: f32, (kick, thump): (f32, f32), extent: [f32; 2]) -> Camera {
+    let way = way(index, &[[0.6, 0.4]], 1.0);
+    camera((index, e, 5.0), (kick, thump, 1.0), (&way, extent))
+}
+
+/// Through a scene's move at each of [`POSES`] (scene 0 before 20 s, 1
+/// after), `cloud` planned at `extent`: each frame's shot.
+fn shots(plan: &Plan, extent: [f32; 2]) -> Vec<(Shot, Camera)> {
     POSES
         .iter()
-        .map(|&(at, swing, kick, thump)| {
+        .map(|&(at, kick, thump)| {
             let index = usize::from(at >= 20.0);
             let e = ((at % 20.0) / 20.0) as f32;
-            let cam = camera((index, e, 5.0), (kick, thump, 1.0), ([0.6, 0.4], extent));
-            (shot(plan, &cam, (extent, WINDOW), (at, swing)), cam)
+            let cam = ken_burns(index, e, (kick, thump), extent);
+            (shot(plan, &cam, (extent, WINDOW), e), cam)
         })
         .collect()
 }
@@ -61,7 +67,7 @@ fn shots(plan: &Plan, extent: [f32; 2]) -> Vec<(Shot, crate::gui::backdrop::scen
 fn a_point_projected_unprojects_back_onto_itself() {
     let extent = [1.0, 0.964];
     let cloud = Arc::new(scene_like(Vec::new()));
-    let plan = plan(&cloud, (0, 1.0), ([0.6, 0.4], extent)).expect("planned");
+    let plan = plan(&cloud, (0, 1.0, 20.0), (&[[0.6, 0.4]], extent)).expect("planned");
     let mut enlarged = false;
     for (shot, _) in shots(&plan, extent) {
         enlarged |= shot.enlarge > 1.02;
@@ -107,24 +113,26 @@ fn a_point_projected_unprojects_back_onto_itself() {
     assert!(enlarged, "the beat enlarges some");
 }
 
-/// Unswayed and unswung, a point of the middle depth shows on the window
-/// where the picture's point it is in front of shows: the picture read at
-/// the frame's whole zoom (the beat's and all) about the Ken Burns' middle
+/// Unturned (in the middle of the move), a point of the middle depth shows
+/// on the window where the picture's point it is in front of shows: the
+/// picture read at the frame's whole zoom (the beat's and all) about the
+/// Ken Burns' middle
 /// (as `the_camera_frames_the_middle_depth_as_the_picture_s_camera_frames_the_picture`
 /// has it in the texture, here enlarged onto the window).
 #[test]
 fn the_middle_depth_shows_on_the_window_where_the_picture_does() {
     let extent = [1.0, 0.964];
     let cloud = Arc::new(scene_like(Vec::new()));
-    let plan = plan(&cloud, (0, 1.0), ([0.6, 0.4], extent)).expect("planned");
+    let plan = plan(&cloud, (0, 1.0, 20.0), (&[[0.6, 0.4]], extent)).expect("planned");
     for (index, e, kick) in [(0, 0.0, 0.0), (1, 0.3, 0.05), (2, 0.8, 0.1), (3, 1.0, 0.0)] {
-        let cam = camera((index, e, 5.0), (kick, 0.0, 1.0), ([0.6, 0.4], extent));
-        let shot = shot(&plan, &cam, (extent, WINDOW), (0.0, [0.0; 2]));
+        let cam = ken_burns(index, e, (kick, 0.0), extent);
+        let shot = shot(&plan, &cam, (extent, WINDOW), 0.5);
         let view = SceneCamera::of_shot(&shot, WINDOW);
         let window = [WINDOW.0 as f32, WINDOW.1 as f32];
         for share in [[0.3, 0.4], [0.5, 0.5], [0.62, 0.55]] {
-            let p = [0, 1].map(|i| (share[i] - 0.5) / cloud.focal[i] * plan.middle);
-            let seen = view.project([p[0], p[1], plan.middle]).expect("ahead");
+            let middle = plan.orbit.middle[0];
+            let p = [0, 1].map(|i| (share[i] - 0.5) / cloud.focal[i] * middle);
+            let seen = view.project([p[0], p[1], middle]).expect("ahead");
             for i in 0..2 {
                 let want = ((share[i] - cam.centre[i]) * shot.zoom / extent[i] + 0.5) * window[i];
                 assert!(
@@ -134,7 +142,7 @@ fn the_middle_depth_shows_on_the_window_where_the_picture_does() {
                 );
             }
             // Ahead by the middle depth, less the little the camera moved in.
-            let moved_in = plan.middle - seen.depth;
+            let moved_in = middle - seen.depth;
             assert!((-1e-4..=NEAR_DOLLY * cloud.near + 1e-4).contains(&moved_in));
         }
     }
@@ -200,7 +208,7 @@ fn grey_story() -> Arc<crate::work::scenes::Story> {
         picture: vec![[40u8, 40, 40, 255]; (size.0 * size.1) as usize].concat(),
         shape_size: (size.0 / 2, size.1 / 2),
         shape: vec![[128u8, 0, 0, 255]; (size.0 * size.1 / 4) as usize].concat(),
-        focus: [0.5, 0.5],
+        subjects: vec![[0.5, 0.5]],
         palette: Vec::new(),
     };
     let hashes: Vec<String> = (0..2).map(|k| format!("s{k}")).collect();
@@ -263,7 +271,7 @@ fn colour_of(p: u32) -> Option<usize> {
 }
 
 /// The glue: blobs in front of a wall drawn through the whole backdrop as
-/// the window draws it, at frames across the sway and the swing, the camera
+/// the window draws it, at frames across the scenes' moves, the camera
 /// moved in by the Ken Burns and the texture enlarged by the beat. Each
 /// blob's middle, projected by the frame's [`SceneCamera`], lands within a
 /// pixel of the middle of the blob's colour on the window; the depth there
@@ -291,11 +299,10 @@ fn what_is_placed_in_the_scene_lands_where_the_gaussians_show_it() {
     let size = [window.0 as f32, window.1 as f32];
     let base = Visualiser::default().step(&Cue::default(), window, 1.0 / 60.0);
     let mut enlarged = false;
-    for (at, swing, kick, thump) in POSES {
+    for (at, kick, thump) in POSES {
         // The beat at its strongest where the pose has one.
         let strong = if kick + thump > 0.0 { 1.0 } else { 0.0 };
         let felt = music::Felt {
-            swing,
             tier: strong,
             flare: strong,
             beat: pulse::Beat {

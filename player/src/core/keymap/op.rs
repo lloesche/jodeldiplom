@@ -335,9 +335,9 @@ pub enum Op {
     StoryView(i8),
     /// Story: the viewer's camera back at the picture's own.
     StoryReset,
-    /// Story: the viewer's camera at the sway's fullest, to the left (-1)
-    /// or right (1).
-    StorySway(i8),
+    /// Story: the viewer's camera at the game's widest turn, to the left
+    /// (-1) or right (1).
+    StoryWidest(i8),
     /// Story: the Gaussians' holes shown in magenta, or not.
     StoryHoles,
 }
@@ -519,7 +519,7 @@ impl Op {
             Op::ShaderDelete => "Shader: the preset as built, or your own look deleted",
             Op::StoryView(_) => "Story: the next view",
             Op::StoryReset => "Story: the camera back at the picture's own",
-            Op::StorySway(_) => "Story: the camera at the sway's fullest",
+            Op::StoryWidest(_) => "Story: the camera at the game's widest turn",
             Op::StoryHoles => "Story: show the Gaussians' holes",
         }
     }
@@ -673,7 +673,7 @@ impl Op {
                 (Shader, Command)
             }
             Op::StoryView(_) => (Story, Move),
-            Op::StoryReset | Op::StorySway(_) | Op::StoryHoles => (Story, Key),
+            Op::StoryReset | Op::StoryWidest(_) | Op::StoryHoles => (Story, Key),
         }
     }
 

@@ -14,8 +14,8 @@ use jodel_rhythm::stems::Stem;
 use jodel_rhythm::waveform::{Lane, Waveform, FPS};
 use jodel_rhythm::Analysis;
 
+use super::glide::{Glide, Pace};
 use super::pulse::Beat;
-use super::swing::Swing;
 use crate::core::Rhythmed;
 use crate::gui::fx::Music;
 use crate::tiers::held;
@@ -242,9 +242,8 @@ pub struct Felt {
     pub flare: f32,
     /// The beat's pushes now (as the grid has them: not smoothed).
     pub beat: Beat,
-    /// Where the camera's swing has it in its U: across (-1 to 1) and up
-    /// (0 to 1) ([`Swing`]).
-    pub swing: [f32; 2],
+    /// Where the scenes' camera move is ([`Glide`]).
+    pub pace: Pace,
 }
 
 impl Felt {
@@ -296,7 +295,7 @@ pub struct Feel {
     tier: Follower,
     section: Swell,
     flare: Swell,
-    swing: Swing,
+    glide: Glide,
     /// Whether every value is where it is going (nothing moves till the
     /// music does).
     settled: bool,
@@ -309,7 +308,7 @@ impl Default for Feel {
             tier: Follower::new(0.6, 1.5),
             section: Swell::new(SECTION_HOLD, 0.35, 2.2),
             flare: Swell::new(FLARE_HOLD, 0.05, 0.8),
-            swing: Swing::default(),
+            glide: Glide::default(),
             settled: true,
         }
     }
@@ -355,7 +354,7 @@ impl Feel {
             tier: self.tier.step(tier, dt),
             flare,
             beat,
-            swing: self.swing.step(&heard.music, heard.at, dt),
+            pace: self.glide.step(&heard.music, heard.at, dt),
         };
         let aims = [
             (felt.glow, lit),
@@ -364,7 +363,7 @@ impl Feel {
             (flare, flaring),
         ];
         self.settled = !beat.moving()
-            && !self.swing.moving()
+            && !self.glide.moving()
             && aims.iter().all(|(at, aim)| (at - aim).abs() < 0.003);
         felt
     }

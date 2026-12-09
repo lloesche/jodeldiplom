@@ -31,7 +31,7 @@ fn story(colours: [[u8; 3]; 2]) -> Arc<Showing> {
             .collect(),
         shape_size: (w / 2, h / 2),
         shape: vec![128; (w / 2 * h / 2 * 4) as usize],
-        focus: [0.5, 0.5],
+        subjects: vec![[0.5, 0.5]],
         palette: vec![Swatch { rgb, share: 1.0 }],
     };
     let scenes = vec![

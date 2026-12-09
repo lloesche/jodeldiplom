@@ -72,7 +72,7 @@ Work agreed on but not started, roughly in the order it was raised.
   (`coopStoreT`) and `gemm_coop_rows`' overridable constant; and
   klein's picture whole and in bands (`tests/klein_bands.rs`: its
   attention kernels now take their layout as numbers).
-- **InfiniSplat's look.** On a real scene (2026-12-08) its sway shows a
+- **InfiniSplat's look.** On a real scene (2026-12-08) its turn shows a
   faint copy of a near figure on the background just behind it, and the
   figure moves more against the background than in SHARP's (the same
   geometry as its authors' code makes: checked stage by stage). Likely
@@ -87,7 +87,7 @@ Work agreed on but not started, roughly in the order it was raised.
   scenes whether their edges look darker than their own renderers', and keep
   linear colours if they do.
 - **The Gaussians' cover.** They stop at the picture's edge, so a scene is
-  zoomed in up to `COVER_MOST` (4) to keep the sway inside them; the corner label says the zoom. On 198
+  zoomed in up to `COVER_MOST` (4) to keep the camera's move inside them; the corner label says the zoom. On 198
   real scenes at 1920 × 1080 (2026-12-07) 167 of SHARP's fit within 1.5,
   22 would need more than 3: a deep zoom loses detail, so try a ring (the
   picture's edge repeated) or a wider SHARP input.
@@ -103,10 +103,11 @@ Work agreed on but not started, roughly in the order it was raised.
   only in debug builds: a release build rounds the frames' floats
   otherwise and its digest differs (on main as well). Pin a digest that
   both builds share, or compare with a tolerance.
-- **Larger camera moves:** with Gaussians the camera now swings to the
-  beat (±3.5°, a shallow U, `gui/backdrop/swing.rs`) over the ±2° sway;
-  check on real songs how the fill behind people holds at the swing's
-  ends.
+- **The 3D Ken Burns on real songs:** each scene now turns up to 5° about
+  its subjects' depth, its look going from one subject to the next, paced
+  in glides of two bars (`gui/backdrop/glide.rs`); watch on real songs how
+  the fill behind people holds at the move's ends and whether the look
+  between subjects (held to the frame's little room) reads.
 
 ## Data folder
 

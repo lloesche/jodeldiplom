@@ -72,7 +72,7 @@ pub fn picture_hash(bytes: &[u8]) -> String {
 
 /// A scene ready for the backdrop: its span in the song, its picture as
 /// its texture takes it, its shape (the Story tab shows it as the scene's
-/// depth), where its subject is, its palette.
+/// depth), where its subjects are, its palette.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ready {
     /// Its span, in the song's seconds.
@@ -86,9 +86,10 @@ pub struct Ready {
     /// Four bytes a texel: its nearness (its heads held flat, smoothed),
     /// then 0, 0 and 255.
     pub shape: Vec<u8>,
-    /// Where its subject is (the picture's shares): the camera drifts
-    /// towards it.
-    pub focus: [f32; 2],
+    /// Where its subjects are (the picture's shares), one to
+    /// [`SUBJECTS_MOST`], the largest first: the camera's move looks from
+    /// one to the next, or arcs about the one.
+    pub subjects: Vec<[f32; 2]>,
     /// Its main colours, the largest share first.
     pub palette: Vec<Swatch>,
 }
@@ -108,7 +109,7 @@ impl Ready {
             picture: rgba(picture),
             shape_size: (sw as u32, sh as u32),
             shape,
-            focus: focus(parts),
+            subjects: subjects(parts),
             palette: parts.palette.clone(),
         }
     }
@@ -128,27 +129,38 @@ impl Ready {
             picture: rgba(picture),
             shape_size: (sw as u32, sh as u32),
             shape: [128, 0, 0, 255].repeat(sw * sh),
-            focus: [0.5, 0.5],
+            subjects: vec![[0.5, 0.5]],
             palette: Vec::new(),
         }
     }
 }
 
-/// Where a scene's subject is (the picture's shares): the middle of its
-/// faces, the larger counting more; else of its nearest fifth; else its
-/// middle.
-fn focus(parts: &Derived) -> [f32; 2] {
-    if !parts.heads.is_empty() {
-        let (mut x, mut y, mut sum) = (0.0, 0.0, 0.0);
-        for head in &parts.heads {
-            let [fx, fy, fw, fh] = head.face;
-            let k = fw * fh;
-            x += k * (fx + fw / 2.0);
-            y += k * (fy + fh / 2.0);
-            sum += k;
-        }
-        return [x / sum, y / sum];
+/// The most subjects a scene's camera looks between.
+pub const SUBJECTS_MOST: usize = 3;
+/// The least a face counts as a subject, a share of the largest's area:
+/// faces far behind are left out.
+pub const SUBJECT_LEAST: f32 = 0.25;
+
+/// Where a scene's subjects are (the picture's shares), the largest
+/// first: the middles of its largest faces (up to [`SUBJECTS_MOST`], none
+/// less than [`SUBJECT_LEAST`] of the largest); else the middle of its
+/// nearest fifth; else its middle.
+fn subjects(parts: &Derived) -> Vec<[f32; 2]> {
+    let mut faces: Vec<[f32; 4]> = parts.heads.iter().map(|h| h.face).collect();
+    faces.sort_by(|a, b| (b[2] * b[3]).total_cmp(&(a[2] * a[3])));
+    if let Some(largest) = faces.first().map(|f| f[2] * f[3]) {
+        return (faces.iter())
+            .take_while(|f| f[2] * f[3] >= SUBJECT_LEAST * largest)
+            .take(SUBJECTS_MOST)
+            .map(|&[x, y, w, h]| [x + w / 2.0, y + h / 2.0])
+            .collect();
     }
+    vec![nearest(parts)]
+}
+
+/// The middle of a scene's nearest fifth (the picture's shares); else its
+/// middle.
+fn nearest(parts: &Derived) -> [f32; 2] {
     let near = &parts.near;
     let mut sorted = near.near.clone();
     sorted.sort_unstable();

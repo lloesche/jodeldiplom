@@ -1430,15 +1430,15 @@ fn main() {
 /// The Story tab on the real song whose folder in a data folder
 /// `JODEL_STORY_SONG` names (only read; none named: no shots), as the queue's
 /// song: the picture of its third scene (`gui-story`), its depth
-/// (`gui-story-depth`); SHARP's Gaussians at the sway's fullest right
-/// (`gui-story-sharp-sway`), turned, tipped and moved in by hand
+/// (`gui-story-depth`); SHARP's Gaussians at the game's widest turn right
+/// (`gui-story-sharp-widest`), turned, tipped and moved in by hand
 /// (`gui-story-sharp-orbit`), there with the holes shown
 /// (`gui-story-sharp-holes`); each maker's at the picture's camera, the
 /// whole picture (`gui-story-sharp`, `gui-story-infinisplat`) and moved in
 /// by 0.3 (`gui-story-sharp-in`, ...); and in a window of 1920 × 1080, the
 /// picture (`gui-story-wide`) and SHARP's (`gui-story-wide-sharp`).
 fn story_shots(shots: &mut Shots, state: &State, wanted: &dyn Fn(&str) -> bool) {
-    use jodeldiplom::core::story_tab::{Orbit, View};
+    use jodeldiplom::core::story_tab::{Orbit, View, WIDEST};
     use jodeldiplom::work::scenes::splats::Maker;
     let Some(folder) = std::env::var_os("JODEL_STORY_SONG").map(PathBuf::from) else {
         return;
@@ -1461,7 +1461,10 @@ fn story_shots(shots: &mut Shots, state: &State, wanted: &dyn Fn(&str) -> bool) 
     };
     let (size, scale) = (SIZES[0].1, SIZES[0].2);
     let rest = Orbit::default();
-    let sway = Orbit { yaw: 2.0, ..rest };
+    let widest = Orbit {
+        yaw: WIDEST,
+        ..rest
+    };
     let orbit = Orbit {
         yaw: 12.0,
         pitch: 6.0,
@@ -1478,7 +1481,7 @@ fn story_shots(shots: &mut Shots, state: &State, wanted: &dyn Fn(&str) -> bool) 
     }
     let sharp = View::Gaussians(Maker::Sharp);
     for (name, shown) in [
-        ("story-sharp-sway", at(sharp, sway, false)),
+        ("story-sharp-widest", at(sharp, widest, false)),
         ("story-sharp-orbit", at(sharp, orbit, false)),
         ("story-sharp-holes", at(sharp, orbit, true)),
     ] {

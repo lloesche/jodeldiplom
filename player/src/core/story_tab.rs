@@ -5,15 +5,15 @@
 //! of thumbnails, the one selected's span, lyric lines and prompts, and a
 //! row of views of it ([`View::all`]): the FLUX.2 klein picture, its depth,
 //! and each maker's Gaussians ([`Maker::ALL`]) drawn as the karaoke backdrop
-//! draws them, its camera moved by the pointer instead of the Ken Burns and
-//! the sway ([`Orbit`]). The tab only reads the song's files.
+//! draws them, its camera moved by the pointer instead of the Ken Burns
+//! ([`Orbit`]). The tab only reads the song's files.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::keymap::Op;
 use super::{Effect, Side, State, StoryFact};
-use crate::gui::backdrop::scenes::SWAY_MOST_DEGREES;
+use crate::gui::backdrop::scenes::ARC_DEGREES;
 use crate::work::scenes::splats::Maker;
 use crate::work::story::inspect::Inspected;
 
@@ -73,7 +73,7 @@ impl View {
 /// middle depth (degrees: to its right for a positive `yaw`, from above
 /// for a positive `pitch`), moved across (`pan`, shares of the picture the
 /// scene moves on screen) and in (`dolly`, a share of the way to the middle
-/// depth; back while negative). Never held to the sway's range.
+/// depth; back while negative). Never held to the game's turn ([`WIDEST`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Orbit {
     /// The turn, degrees.
@@ -88,23 +88,26 @@ pub struct Orbit {
 
 /// The camera a scene's Gaussians are previewed at in the queue the
 /// moment a maker made them (`crate::gui::backdrop::preview`), the tab's
-/// on a key too: turned ten sways to the right (20°), tipped 15° to look
+/// on a key too: turned 20° to the right, tipped 15° to look
 /// down on the scene, pulled back to twice the middle depth (the picture
 /// behind it at half its size, black past its edges). From there the
 /// scene's layers stand apart in space and the holes behind them show,
 /// all of the picture's middle depth in the frame.
 pub const PREVIEW_CAMERA: Orbit = Orbit {
-    yaw: 10.0 * SWAY_MOST_DEGREES,
+    yaw: 20.0,
     pitch: 15.0,
     pan: [0.0, 0.0],
     dolly: -1.0,
 };
 
+/// The game's camera at its widest turn either side of the picture's own,
+/// degrees: half its turn over a scene at the most ([`ARC_DEGREES`]).
+pub const WIDEST: f32 = ARC_DEGREES / 2.0;
+
 impl Orbit {
-    /// The turn in sway units: 1 at the sway's fullest
-    /// ([`SWAY_MOST_DEGREES`]).
-    pub fn sway(self) -> f32 {
-        self.yaw / SWAY_MOST_DEGREES
+    /// The turn against the game's widest ([`WIDEST`]): 1 there.
+    pub fn turn(self) -> f32 {
+        self.yaw / WIDEST
     }
 }
 
@@ -177,8 +180,9 @@ pub enum StoryAction {
     Dolly(i32),
     /// The camera back at the picture's own.
     Reset,
-    /// The camera at the sway's fullest, to the left (-1) or right (1).
-    Sway(i8),
+    /// The camera at the game's widest turn, to the left (-1) or right
+    /// (1).
+    Widest(i8),
     /// The holes shown or not.
     Holes,
     /// The song `by` songs with a story on (back while negative).
@@ -309,9 +313,9 @@ pub fn act(state: &mut State, what: StoryAction) {
             tab.camera.dolly = to.min(DOLLY_MOST);
         }
         StoryAction::Reset => tab.camera = Orbit::default(),
-        StoryAction::Sway(side) => {
+        StoryAction::Widest(side) => {
             tab.camera = Orbit {
-                yaw: f32::from(side.signum()) * SWAY_MOST_DEGREES,
+                yaw: f32::from(side.signum()) * WIDEST,
                 ..Orbit::default()
             };
         }
@@ -332,7 +336,7 @@ pub(crate) fn apply(state: &mut State, op: Op) -> bool {
         Op::PageDown => step_song(state, 1),
         Op::StoryView(by) => step_view(state, i32::from(by)),
         Op::StoryReset => act(state, StoryAction::Reset),
-        Op::StorySway(side) => act(state, StoryAction::Sway(side)),
+        Op::StoryWidest(side) => act(state, StoryAction::Widest(side)),
         Op::StoryHoles => act(state, StoryAction::Holes),
         _ => return false,
     }

@@ -95,11 +95,10 @@ fn main() {
         let parts = (store().load(&scene.picture, &picture_hash(&bytes))).expect("kept");
         let took = t.map_or("kept".to_owned(), |t| t.to_string());
         println!(
-            "{i:2} {}: {} heads, subject at ({:.2}, {:.2}): {took}",
+            "{i:2} {}: {} heads, subjects at {:.2?}: {took}",
             name(&scene.picture),
             parts.heads.len(),
-            ready.focus[0],
-            ready.focus[1],
+            ready.subjects,
         );
     }
     println!("{} scenes ready in {all:.1} s", story.scenes.len());

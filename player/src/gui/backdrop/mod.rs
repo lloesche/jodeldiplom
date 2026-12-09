@@ -4,8 +4,9 @@
 //! window ([`ground`]); with it the song's story, its scenes
 //! ([`crate::work::scenes`]) each filling the window in turn, cut in on the
 //! song's bars through the whole song ([`scenes`]), moving with the music:
-//! a slow Ken Burns at the song's tempo, the camera kicked by the beat and
-//! thumped by the kick drum, harder as the singer climbs the tiers, a cut
+//! a slow 3D Ken Burns paced by the beat ([`glide`]), the camera kicked
+//! by the beat and thumped by the kick drum, harder as the singer climbs
+//! the tiers, a cut
 //! landing with a punch, a phrase landing flaring it, a
 //! section begun and the singer's glow lifting its light ([`music`],
 //! [`pulse`]). Each scene is drawn from its Gaussians only; until they are
@@ -40,6 +41,7 @@
 //! size. The stage's widget ([`super::stage_view`]) draws it as Karaoke
 //! mode's ground, under the stage.
 
+pub mod glide;
 pub mod gpu;
 pub mod ground;
 pub mod leaves;
@@ -56,7 +58,6 @@ pub mod song_look;
 pub mod splats;
 pub mod spotlights;
 pub mod summer;
-pub mod swing;
 pub mod theme_shader;
 pub mod viewer;
 

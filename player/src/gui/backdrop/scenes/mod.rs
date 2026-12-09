@@ -5,17 +5,20 @@
 //!
 //! Each scene is drawn from its Gaussians ([`crate::work::scenes::cloud`],
 //! [`super::splats`]: a maker's, chosen in the mode, [`Backdrop`]) by a real
-//! camera moving with a slow Ken Burns ([`camera`]): a push in or a pull
-//! out (each scene its own, the same every time it shows) and a pan across
-//! it (each scene its own way), eased, as fast as the song's tempo has it,
-//! drifting a third of the way towards its subject, swaying slowly
-//! sideways on the song's clock ([`sway`], never more than
-//! [`SWAY_MOST_DEGREES`] of yaw). The window never sees past the Gaussians;
-//! the scene's picture shows only under where they leave a hole. The beat
-//! pushes the camera in a little (more on a bar's first), a kick drum
-//! thumps it, a cut lands with a punch ([`Pulse`]); a section begun and the
-//! singer's glow lift it as light ([`Felt::lift`]), the far corners are
-//! shaded a little ([`look::vignette`]), and the theme grades it
+//! camera making one slow move through it, a 3D Ken Burns ([`camera`]): a
+//! push in or a pull out (each scene its own, the same every time it
+//! shows), its look going from one of its subjects to the next (where it
+//! has one, a pan its own way, drifting a third of the way towards it)
+//! while the camera turns a little about their depth, so the near slides
+//! against the far ([`super::splats`]: never more than [`ARC_DEGREES`]
+//! over a scene). The move goes one way all through the scene, as fast as
+//! the song's tempo has it, breathing with the beat in glides of two bars
+//! ([`super::glide`], [`progress`]). The window never sees past the
+//! Gaussians; the scene's picture shows only under where they leave a
+//! hole. The beat pushes the camera in a little (more on a bar's first), a
+//! kick drum thumps it, a cut lands with a punch ([`Pulse`]); a section
+//! begun and the singer's glow lift it as light ([`Felt::lift`]), the far
+//! corners are shaded a little ([`look::vignette`]), and the theme grades it
 //! ([`crate::theme::Grade`]): the scene otherwise shown as it is. A look
 //! draws over it where there is one (the theme's, the Shader tab's).
 //!
@@ -64,17 +67,22 @@ pub const KICK: f32 = 0.6;
 pub const PUNCH: f32 = 0.02;
 /// See [`PUNCH`].
 pub const PUNCH_FALL: f32 = 0.25;
-/// The most the sway may ever turn the camera, in degrees of yaw either
-/// way: the camera orbiting the scene's middle depth, the farthest things
-/// moving against the middle and the nearest the other way. Every degree
-/// of it slides a person's edge over the wall behind and so shows what the
-/// picture never showed behind them; ±2° keeps that to a sliver.
-pub const SWAY_MOST_DEGREES: f32 = 2.0;
-/// How long one whole sway takes, there and back, in seconds: tens of
-/// seconds, on the song's clock, never quick.
-pub const SWAY_PERIOD: f32 = 40.0;
+/// The most the camera turns over a scene, degrees end to end (half
+/// either side of the picture's own camera): the camera turning about its
+/// subjects' depth, the farthest things moving against them and the
+/// nearest the other way. Every degree of it slides a person's edge over
+/// the wall behind and so shows what the picture never showed behind
+/// them; a few keep that to a sliver.
+pub const ARC_DEGREES: f32 = 5.0;
 /// How much of a pan is up or down (the rest across): pictures are wide.
 pub const UPRIGHT: f32 = 0.5;
+/// How much of the way from one subject to the next the look goes, as far
+/// as the frame has room.
+pub const LOOK_BETWEEN: f32 = 0.6;
+/// How far past either end of its move a scene's camera goes at the most,
+/// seconds at its pace: a glide's breath leading or lagging at a cut, the
+/// last scene coming to rest after its end.
+pub const OVERRUN: f32 = 1.5;
 /// The turn from one scene's pan to the next's (the golden angle, in
 /// radians: every scene its own way), and the first scene's.
 pub const TURN: (f32, f32) = (2.399_963, 0.7);
@@ -89,15 +97,30 @@ pub const TEMPO: (f32, f32, f32) = (110.0, 0.7, 1.3);
 /// A tempo over this counts each beat twice: it is halved.
 pub const DOUBLED: f32 = 140.0;
 
-const _: () = assert!(SWAY_PERIOD >= 20.0);
+const _: () = assert!(OVERRUN >= super::glide::LEAD_MOST);
 
-/// The sway at `at` seconds into the song, a share of its fullest either
-/// way (−1 to 1, to the right for positive ones): one slow sine of
-/// [`SWAY_PERIOD`], going on through the cuts, so no scene starts it with
-/// a jerk.
-pub fn sway(at: f64) -> f32 {
-    let turn = (at / f64::from(SWAY_PERIOD)).fract() as f32;
-    (std::f32::consts::TAU * turn).sin()
+/// How far a scene shown `long` seconds goes past either end of its move
+/// at the most, a share of the move ([`OVERRUN`]; never more than half).
+pub fn overrun(long: f64) -> f32 {
+    (OVERRUN / long.max(1e-3) as f32).min(0.5)
+}
+
+/// How far through its move a scene shown over `span` (its cut and end,
+/// seconds) is with its move at the song's time `t`
+/// ([`super::glide::Pace::time`]): 0 at its cut, 1 at its end, going on
+/// at the same pace either side of them, eased to rest within
+/// [`overrun`] of them (the last scene after its end).
+pub fn progress((start, end): (f64, f64), t: f64) -> f32 {
+    let long = (end - start).max(1e-3);
+    let room = overrun(long);
+    let e = ((t - start) / long) as f32;
+    if e > 1.0 {
+        1.0 + room * ((e - 1.0) / room).tanh()
+    } else if e < 0.0 {
+        -room * (-e / room).tanh()
+    } else {
+        e
+    }
 }
 
 /// How `scene` sits in a `window` of pixels: the share of its picture the
@@ -223,30 +246,103 @@ pub fn inward(index: usize) -> bool {
     (index as u32).wrapping_mul(0x9E37_79B9) >> 31 == 0
 }
 
-/// Scene `index`'s camera, eased `e` of the way through it (0 to 1),
-/// `since` seconds after its cut, the beat's push `kick` and the kick
-/// drum's `thump` (held to [`THUMP_MOST`]), at `speed`, its subject at
-/// `focus`, the window seeing `extent` of the picture at zoom 1: the Ken
-/// Burns pushing in or pulling out ([`inward`]) and panning across (each
-/// scene its own way, [`TURN`]), drifting towards the subject; never
-/// nearer the picture's edge than [`EDGE_ROOM`].
+/// A scene's way through its move: the subjects it looks at first and
+/// last (the picture's shares; the same one twice where it has one), the
+/// middle of its frame at the move's start and end (before the frame's
+/// room holds it, [`Way::fitted`]), and which way the camera turns about
+/// the subjects' depth (across and down, the look's way: a whole turn
+/// across, [`UPRIGHT`] of one up or down).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Way {
+    /// The subjects looked at first and last.
+    pub subjects: [[f32; 2]; 2],
+    /// The middle of the frame at the move's start and end.
+    pub look: [[f32; 2]; 2],
+    /// Which way the camera turns.
+    pub turn: [f32; 2],
+}
+
+/// The way `angle` (radians from across, down for positive ones) as the
+/// pans and the turn take it: a whole share across, [`UPRIGHT`] of one up
+/// or down.
+fn upright(angle: f32) -> [f32; 2] {
+    [angle.cos(), UPRIGHT * angle.sin()]
+}
+
+/// Scene `index`'s way through its move, its `subjects` (the largest
+/// first) at `speed`. With two or more, the look goes between the largest
+/// and the one farthest from it, [`LOOK_BETWEEN`] of the way about their
+/// middle drifted towards the picture's ([`TOWARDS`]); which first is
+/// picked by the scene's own way across ([`TURN`]: most scenes the other
+/// way from the one before). With one, it pans its own way, drifting
+/// towards the subject, the camera arcing about it.
+pub fn way(index: usize, subjects: &[[f32; 2]], speed: f32) -> Way {
+    let angle = index as f32 * TURN.0 + TURN.1;
+    let own = upright(angle);
+    if let [largest, ref others @ ..] = *subjects {
+        let apart = |s: &[f32; 2]| (s[0] - largest[0]).hypot(s[1] - largest[1]);
+        if let Some(&other) = others.iter().max_by(|p, q| apart(p).total_cmp(&apart(q))) {
+            let (a, b) = if (other[0] - largest[0]) * own[0] >= 0.0 {
+                (largest, other)
+            } else {
+                (other, largest)
+            };
+            let middle = [0, 1].map(|i| 0.5 + TOWARDS * ((a[i] + b[i]) / 2.0 - 0.5));
+            let half = [0, 1].map(|i| LOOK_BETWEEN * (b[i] - a[i]) / 2.0);
+            return Way {
+                subjects: [a, b],
+                look: [-1.0, 1.0].map(|side| [0, 1].map(|i| middle[i] + side * half[i])),
+                turn: upright((b[1] - a[1]).atan2(b[0] - a[0])),
+            };
+        }
+    }
+    let one = subjects.first().copied().unwrap_or([0.5; 2]);
+    let pan = |side: f32| [0, 1].map(|i| PAN * speed * side / 2.0 * own[i]);
+    let (from, to) = (pan(-1.0), pan(1.0));
+    Way {
+        subjects: [one, one],
+        look: [
+            [0.5 + from[0], 0.5 + from[1]],
+            [0, 1].map(|i| 0.5 + TOWARDS * (one[i] - 0.5) + to[i]),
+        ],
+        turn: own,
+    }
+}
+impl Way {
+    /// Its look's start and end as the frame has room for them, the
+    /// window seeing `extent` of the picture at zoom 1: each held inside
+    /// the room at the Ken Burns' least zoom ([`MARGIN`], the least room),
+    /// so the look between them never stops at the edge partway.
+    pub fn fitted(&self, extent: [f32; 2]) -> [[f32; 2]; 2] {
+        let room = [0, 1].map(|i| (extent[i] / (2.0 * MARGIN) + EDGE_ROOM).min(0.5));
+        self.look
+            .map(|end| [0, 1].map(|i| end[i].clamp(room[i], 1.0 - room[i])))
+    }
+}
+
+/// Scene `index`'s camera `e` of the way through its move (0 to 1, a
+/// little either side at its ends: [`progress`]), `since` seconds after
+/// its cut, the beat's push `kick` and the kick drum's `thump` (held to
+/// [`THUMP_MOST`]), at `speed`, along its `way`, the window seeing
+/// `extent` of the picture at zoom 1: the Ken Burns pushing in or pulling
+/// out ([`inward`]; no further than its ends) and looking along its way
+/// ([`Way::fitted`]); never nearer the picture's edge than [`EDGE_ROOM`].
 pub fn camera(
     (index, e, since): (usize, f32, f32),
     (kick, thump, speed): (f32, f32, f32),
-    (focus, extent): ([f32; 2], [f32; 2]),
+    (way, extent): (&Way, [f32; 2]),
 ) -> Camera {
-    let push = PUSH * speed * if inward(index) { e } else { 1.0 - e };
+    let pushed = e.clamp(0.0, 1.0);
+    let push = PUSH * speed * if inward(index) { pushed } else { 1.0 - pushed };
     let base = MARGIN + push;
     let punch = PUNCH * (-(since.max(0.0) / PUNCH_FALL).min(40.0)).exp();
     let zoom = base + KICK * kick.max(0.0) + thump.clamp(0.0, THUMP_MOST) + punch;
-    let angle = index as f32 * TURN.0 + TURN.1;
-    let way = [angle.cos(), UPRIGHT * angle.sin()];
+    let [from, to] = way.fitted(extent);
     // Clear of the edge by the room, at the Ken Burns' zoom (the others'
     // only show less: no jump as they come and go).
     let centre = [0, 1].map(|i| {
         let half = (extent[i] / (2.0 * base) + EDGE_ROOM).min(0.5);
-        let pan = PAN * speed * (e - 0.5) * way[i];
-        (0.5 + (focus[i] - 0.5) * TOWARDS * e + pan).clamp(half, 1.0 - half)
+        (from[i] + (to[i] - from[i]) * e).clamp(half, 1.0 - half)
     });
     Camera { zoom, base, centre }
 }
@@ -367,13 +463,15 @@ impl Showing {
             .filter(|&n| self.shown[n].start - at <= PRELOAD);
         let shown = self.shown[index];
         let scene = &self.story.scenes[index];
-        let u = ((at - shown.start) / (shown.end - shown.start).max(1e-3)) as f32;
+        let span = (shown.start, shown.end);
+        let e = progress(span, felt.pace.time(at, span));
         let extent = fitted(scene, window);
         let pulse = Pulse::of(felt.beat, felt.tier, felt.flare);
+        let way = way(index, &scene.subjects, self.speed);
         let cam = camera(
-            (index, ease(u), (at - shown.start) as f32),
+            (index, e, (at - shown.start) as f32),
             (pulse.grow, pulse.thump, self.speed),
-            (scene.focus, extent),
+            (&way, extent),
         );
         let [tint, curve] = grade.uniform();
         let look = SceneLook {
@@ -390,7 +488,7 @@ impl Showing {
         // scene's.
         let (plan, waits) = self.plan((index, from), extent);
         let splats = plan.map(|plan| {
-            let shot = super::splats::shot(&plan, &cam, (extent, window), (at, felt.swing));
+            let shot = super::splats::shot(&plan, &cam, (extent, window), e);
             SplatFrame {
                 cloud: plan.cloud,
                 camera: shot.camera,
@@ -477,8 +575,10 @@ impl Showing {
             },
         };
         let scene = &self.story.scenes[index];
+        let shown = self.shown[index];
+        let long = shown.end - shown.start;
         let plan = (cloud.as_ref()).and_then(|cloud| {
-            super::splats::plan(cloud, (index, self.speed), (scene.focus, extent))
+            super::splats::plan(cloud, (index, self.speed, long), (&scene.subjects, extent))
         });
         let p = planned.insert(Planned {
             index,

@@ -1,5 +1,6 @@
 //! The Gaussians' camera and their drawing: the camera framing the middle
-//! depth as the Ken Burns' camera frames the picture, its sway and its cover;
+//! depth as the Ken Burns' camera frames the picture, its turn through a
+//! scene and its cover;
 //! on the GPU, a few Gaussians drawn as the reference's maths draws them,
 //! and the depth sort sorting.
 
@@ -8,7 +9,8 @@ use std::sync::Arc;
 use super::gpu::SplatStage;
 use super::sort::Sorter;
 use super::*;
-use crate::gui::backdrop::scenes::camera;
+use crate::gui::backdrop::glide::QUICKEST;
+use crate::gui::backdrop::scenes::{camera, way, Camera};
 use crate::work::scenes::cloud::{covariance, GpuSplat};
 use crate::work::scenes::clouds::Clouds;
 use crate::work::scenes::splats::Maker;
@@ -43,10 +45,21 @@ fn seen(camera: &SplatCamera, p: [f32; 3]) -> [f32; 2] {
     ]
 }
 
-/// `cloud` planned as scene 0 at the camera's own speed, its subject in
-/// the middle.
+/// `cloud` planned as scene 0, shown 20 s, at the camera's own speed, its
+/// subject in the middle.
 fn planned(cloud: Cloud, extent: [f32; 2]) -> Option<Plan> {
-    plan(&Arc::new(cloud), (0, 1.0), ([0.5; 2], extent))
+    plan(&Arc::new(cloud), (0, 1.0, 20.0), (&[[0.5; 2]], extent))
+}
+
+/// Scene `index`'s Ken Burns' camera `e` through its move at `speed`, its
+/// one subject at `focus`, no beat, `since` seconds after its cut.
+fn ken_burns(
+    (index, e, since): (usize, f32, f32),
+    (focus, speed): ([f32; 2], f32),
+    extent: [f32; 2],
+) -> Camera {
+    let way = way(index, &[focus], speed);
+    camera((index, e, since), (0.0, 0.0, speed), (&way, extent))
 }
 
 /// A 1440p window.
@@ -58,16 +71,16 @@ fn the_camera_frames_the_middle_depth_as_the_picture_s_camera_frames_the_picture
     let plan = planned(scene_like(Vec::new()), extent).expect("planned");
     assert!(
         plan.cover > 1.0 && plan.cover <= COVER_MOST,
-        "covered, swung, by zooming in: {}",
+        "covered, turned, by zooming in: {}",
         plan.cover
     );
     let cloud = &plan.cloud;
     for (index, e) in [(0, 0.0), (1, 0.3), (2, 0.8), (3, 1.0)] {
-        let cam = camera((index, e, 5.0), (0.0, 0.0, 1.0), ([0.6, 0.4], extent));
-        // Unswayed (on the sway's zero), a point of the middle depth shows
-        // where the Ken Burns' camera shows the picture's point it is in front
-        // of.
-        let shot = shot(&plan, &cam, (extent, WINDOW), (0.0, [0.0; 2]));
+        let cam = ken_burns((index, e, 5.0), ([0.6, 0.4], 1.0), extent);
+        // Unturned (in the middle of the move), a point of the middle depth
+        // shows where the Ken Burns' camera shows the picture's point it is
+        // in front of.
+        let shot = shot(&plan, &cam, (extent, WINDOW), 0.5);
         let size = [shot.camera.size[0] as f32, shot.camera.size[1] as f32];
         for share in [[0.3, 0.4], [0.5, 0.5], [0.62, 0.55]] {
             let p = [0, 1].map(|i| (share[i] - 0.5) / cloud.focal[i] * cloud.middle);
@@ -88,69 +101,148 @@ fn the_camera_frames_the_middle_depth_as_the_picture_s_camera_frames_the_picture
     }
 }
 
+/// Over its move the camera turns about the subject's depth, all of
+/// [`ARC`] where there is room (less up or down), one way, the picture's own camera in the
+/// middle: the subject's depth stays put, the near moves one way and the
+/// far the other, each some pixels.
 #[test]
-fn the_camera_sways_about_the_middle_depth_once_in_forty_seconds() {
-    assert_eq!(sway_yaw(0.0), 0.0);
-    assert!((sway_yaw(10.0) - SWAY).abs() < 1e-6 && (sway_yaw(30.0) + SWAY).abs() < 1e-6);
-    assert!((sway_yaw(50.0) - sway_yaw(10.0)).abs() < 1e-6);
+fn the_camera_turns_about_the_subject_s_depth_one_way() {
     let extent = [1.0, 0.964];
     let plan = planned(scene_like(Vec::new()), extent).expect("planned");
-    let cam = camera((0, 0.5, 5.0), (0.0, 0.0, 1.0), ([0.5, 0.5], extent));
-    let still = shot(&plan, &cam, (extent, WINDOW), (0.0, [0.0; 2])).camera;
-    let swayed = shot(&plan, &cam, (extent, WINDOW), (10.0, [0.0; 2])).camera;
-    // The middle depth's middle stays put, the near moves one way, the far
-    // the other, each a few pixels.
-    let mid = [0.0, 0.0, plan.cloud.middle];
-    let (a, b) = (seen(&still, mid), seen(&swayed, mid));
-    assert!((a[0] - b[0]).abs() < 1e-3, "{a:?} {b:?}");
-    let near = seen(&swayed, [0.0, 0.0, 2.5])[0] - seen(&still, [0.0, 0.0, 2.5])[0];
-    let far = seen(&swayed, [0.0, 0.0, 20.0])[0] - seen(&still, [0.0, 0.0, 20.0])[0];
-    assert!(
-        near * far < 0.0 && near.abs() > 2.0 && far.abs() > 2.0,
-        "{near} {far}"
-    );
-}
-
-/// Swung to one end, the camera turns about the middle depth by the
-/// swing's fullest more than the sway alone, and sinks to look up at
-/// it: the middle stays put, the far moves against the near across, and
-/// the far shows lower than the near (seen from below).
-#[test]
-fn the_swing_turns_and_tips_the_camera_about_the_middle_depth() {
-    let extent = [1.0, 0.964];
-    let plan = planned(scene_like(Vec::new()), extent).expect("planned");
-    assert_eq!(plan.swing, 1.0, "room for all of it");
-    assert_eq!(turn(0.0, [1.0, 1.0], 1.0), (SWING, -DIP));
-    assert_eq!(turn(0.0, [1.0, 1.0], 0.5), (SWING / 2.0, -DIP / 2.0));
-    let cam = camera((0, 0.5, 5.0), (0.0, 0.0, 1.0), ([0.5, 0.5], extent));
-    let still = shot(&plan, &cam, (extent, WINDOW), (0.0, [0.0; 2])).camera;
-    let swung = shot(&plan, &cam, (extent, WINDOW), (0.0, [1.0, 1.0])).camera;
-    let mid = [0.0, 0.0, plan.cloud.middle];
-    let (a, b) = (seen(&still, mid), seen(&swung, mid));
+    assert_eq!(plan.share, 1.0, "room for all of it");
+    let way = way(0, &[[0.5; 2]], 1.0).turn;
+    let turn = plan.orbit.turn[0].hypot(plan.orbit.turn[1]);
+    assert!((turn - ARC * way[0].hypot(way[1])).abs() < 1e-5, "{turn}");
+    assert_eq!(plan.orbit.at(0.5).0, 0.0);
+    let cam = ken_burns((0, 0.5, 5.0), ([0.5; 2], 1.0), extent);
+    let at = |e: f32| shot(&plan, &cam, (extent, WINDOW), e).camera;
+    let (start, end) = (at(0.0), at(1.0));
+    let mid = [0.0, 0.0, plan.orbit.middle[0]];
+    let (a, b) = (seen(&start, mid), seen(&end, mid));
     assert!(
         (a[0] - b[0]).abs() < 1e-2 && (a[1] - b[1]).abs() < 1e-2,
         "{a:?} {b:?}"
     );
     let moved = |p: [f32; 3]| {
-        let (s, w) = (seen(&still, p), seen(&swung, p));
-        [w[0] - s[0], w[1] - s[1]]
+        let (s, e) = (seen(&start, p), seen(&end, p));
+        [e[0] - s[0], e[1] - s[1]]
     };
     let (near, far) = (moved([0.0, 0.0, 2.5]), moved([0.0, 0.0, 20.0]));
     assert!(
-        near[0] * far[0] < 0.0 && near[0].abs() > 10.0,
+        near[0] * far[0] < 0.0 && near[0].abs() > 5.0 && far[0].abs() > 5.0,
         "{near:?} {far:?}"
     );
-    assert!(far[1] > 0.0 && near[1] < 0.0, "{near:?} {far:?}");
 }
 
-/// Every frame of a planned scene, its camera as drawn (moved in, swayed
-/// either way), sees only what the Gaussians cover; the zoom in for it is
-/// the same all through the scene; a scene whose Gaussians cannot cover it
-/// within [`COVER_MOST`] is not drawn from them.
+/// The camera's yaw at each of `times` (the song's seconds, played at 60
+/// frames a second) through scene 0 of `plan` shown over `span`, its one
+/// subject in the middle, the grid at `bpm` counting `beats` at a time.
+fn yaws(
+    plan: &Plan,
+    (span, bpm): ((f64, f64), f32),
+    times: &[f64],
+    beats: &dyn Fn(f64) -> f64,
+) -> Vec<f32> {
+    use crate::gui::backdrop::glide::Glide;
+    use crate::gui::backdrop::scenes::progress;
+    use crate::gui::fx::Music;
+    let extent = [1.0, 0.964];
+    let mut glide = Glide::default();
+    (times.iter())
+        .map(|&at| {
+            let music = Music {
+                beats: beats(at) as f32,
+                tempo: bpm,
+                sure: 0.9,
+                ..Music::NEUTRAL
+            };
+            let pace = glide.step(&music, at, 1.0 / 60.0);
+            let e = progress(span, pace.time(at, span));
+            let cam = ken_burns((0, e, 5.0), ([0.5; 2], 1.0), extent);
+            let r = shot(plan, &cam, (extent, WINDOW), e).camera.rows[0];
+            r[2].atan2(r[0])
+        })
+        .collect()
+}
+
+/// Played through a short scene at 60 frames a second, its grid sure,
+/// steady or jumpy (each beat 8 % late or early in turn, a beat missed,
+/// then found twice): the camera turns one way all through it, never
+/// stopping or turning back, a short scene less than a long one rather
+/// than faster, never faster than [`TURN_FASTEST`] at the song's tempo,
+/// as smoothly under the jumpy grid as under the steady one. A seek back
+/// into the scene eases the camera over on the spring: no frame moves it
+/// more than a tenth of the way, the first hardly at all.
+#[test]
+fn the_camera_turns_one_way_never_faster_than_its_most_and_never_jerks() {
+    let extent = [1.0, 0.964];
+    let (span, bpm) = ((0.0, 5.0), 110.0);
+    let cloud = Arc::new(scene_like(Vec::new()));
+    let plan = plan(&cloud, (0, 1.0, span.1), (&[[0.5; 2]], extent)).expect("planned");
+    let beats = span.1 as f32 * bpm / 60.0;
+    let way = way(0, &[[0.5; 2]], 1.0).turn;
+    let turn = plan.orbit.turn[0].hypot(plan.orbit.turn[1]) / way[0].hypot(way[1]);
+    assert!(
+        turn < ARC && (turn - TURN_FASTEST / QUICKEST * beats).abs() < 1e-5,
+        "{turn}"
+    );
+    let times: Vec<f64> = (0..300).map(|k| f64::from(k) / 60.0).collect();
+    let steady = yaws(&plan, (span, bpm), &times, &|t| t * f64::from(bpm) / 60.0);
+    let jumpy = yaws(&plan, (span, bpm), &times, &|t| {
+        let b = t * f64::from(bpm) / 60.0;
+        let uneven = if b.floor() as i64 % 2 == 0 {
+            0.08
+        } else {
+            -0.08
+        };
+        b + uneven + if (1.5..3.0).contains(&t) { -1.0 } else { 0.0 }
+    });
+    let fastest = TURN_FASTEST * bpm / 60.0;
+    let way = plan.orbit.turn[0].signum();
+    let mut shakes = [0.0f32; 2];
+    for (k, yaws) in [&steady, &jumpy].into_iter().enumerate() {
+        let steps: Vec<f32> = yaws.windows(2).map(|w| w[1] - w[0]).collect();
+        for (i, s) in steps.iter().enumerate() {
+            assert!(s * way > 0.0, "{k} {i}: one way, never stopping: {s}");
+            assert!(
+                s.abs() * 60.0 <= fastest * 1.05,
+                "{k} {i}: {}",
+                s.abs() * 60.0
+            );
+        }
+        shakes[k] = (steps.windows(2))
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
+    }
+    assert!(shakes[1] < 1.3 * shakes[0] + 1e-7, "{shakes:?}");
+    // Played to 4 s, then sought back to 1 s.
+    let sought: Vec<f64> = (0..240)
+        .chain(60..150)
+        .map(|k| f64::from(k) / 60.0)
+        .collect();
+    let eased = yaws(&plan, (span, bpm), &sought, &|t| t * f64::from(bpm) / 60.0);
+    let jump = (steady[239] - steady[60]).abs();
+    assert!(jump > 0.01, "{jump}");
+    let after = &eased[239..];
+    for w in after.windows(2) {
+        assert!((w[1] - w[0]).abs() < 0.1 * jump, "{w:?} {jump}");
+    }
+    assert!((after[1] - after[0]).abs() < 0.03 * jump);
+    // Landed where the song is.
+    assert!((eased.last().unwrap() - steady[149]).abs() < 0.02 * jump);
+}
+
+/// Every frame of a planned scene, its camera as drawn (moved in, turned
+/// all through its move and a little past its ends), sees only what the
+/// Gaussians cover; the zoom in for it is the same all through the scene;
+/// a scene whose Gaussians cannot cover it within [`COVER_MOST`] is not
+/// drawn from them.
 #[test]
 fn the_frame_never_sees_past_the_gaussians() {
     let extent = [1.0, 0.964];
     let (mut zoomed, mut shares) = (Vec::new(), Vec::new());
+    let long = 20.0;
+    let room = crate::gui::backdrop::scenes::overrun(long);
     for near in [2.5, 1.0, 0.6] {
         let cloud = Arc::new(Cloud {
             near,
@@ -158,29 +250,30 @@ fn the_frame_never_sees_past_the_gaussians() {
         });
         for index in 0..6 {
             let focus = [[0.0, 0.0], [1.0, 1.0], [0.5, 0.5]][index % 3];
-            let Some(plan) = plan(&cloud, (index, 1.3), (focus, extent)) else {
+            let Some(plan) = plan(&cloud, (index, 1.3, long), (&[focus], extent)) else {
                 continue;
             };
             zoomed.push(plan.cover);
-            for step in 0..=40 {
-                let e = step as f32 / 40.0;
-                let cam = camera((index, e, 60.0), (0.0, 0.0, 1.3), (focus, extent));
-                let f = framing((&cloud, plan.middle), &cam);
+            for step in 0..=80 {
+                let e = -room + (1.0 + 2.0 * room) * step as f32 / 80.0;
+                let cam = ken_burns((index, e, 60.0), (focus, 1.3), extent);
+                let (yaw, pitch, middle) = plan.orbit.at(e);
+                let f = framing((&cloud, middle), &cam);
                 let zoom = f.zoom * plan.cover * 1.0001;
                 assert!(
                     covers(
-                        (&cloud, plan.middle),
+                        (&cloud, middle),
                         (f.centre, extent),
                         (zoom, f.dolly),
-                        plan.swing
+                        (yaw, pitch)
                     ),
                     "{near} {index} {e}"
                 );
             }
-            shares.push((near, plan.swing));
+            shares.push((near, plan.share));
         }
     }
-    // A far foreground swings all of it; a nearer less.
+    // A far foreground turns all of it; a nearer less.
     assert!(
         shares.iter().any(|s| s.1 == 1.0) && shares.iter().any(|s| s.1 < 1.0),
         "{shares:?}"
@@ -190,20 +283,19 @@ fn the_frame_never_sees_past_the_gaussians() {
             && zoomed.iter().any(|&z| z != zoomed[0]),
         "{zoomed:?}"
     );
-    // The zoom in covers it while the sway turns little in front of it,
-    // not where a foreground is near.
-    let at = |near| Cloud {
-        near,
+    // All at one depth: the whole turn, zoomed in little if at all.
+    let far = Cloud {
+        near: 5.0,
         ..scene_like(Vec::new())
     };
-    let far = planned(at(5.0), extent).expect("covered by zooming in");
-    assert!(far.cover > 1.0 && far.cover <= COVER_MOST, "{}", far.cover);
+    let far = planned(far, extent).expect("covered by zooming in");
+    assert!(far.share == 1.0 && far.cover <= MOVE_COVER, "{far:?}");
+    // A window seeing five times the picture at zoom 1: no room in them.
     assert!(
-        planned(at(0.3), extent).is_none(),
+        planned(scene_like(Vec::new()), [5.0, 5.0]).is_none(),
         "no room past the picture"
     );
 }
-
 /// A foreground far nearer than the middle depth grows by no more than a
 /// ninth as the camera moves in; the zoom makes up the rest of the push.
 #[test]
@@ -215,7 +307,7 @@ fn the_camera_moves_in_only_a_little_towards_a_near_foreground() {
         ..scene_like(Vec::new())
     };
     for e in [0.0, 0.5, 1.0] {
-        let cam = camera((0, e, 60.0), (0.0, 0.0, 1.3), ([0.5; 2], extent));
+        let cam = ken_burns((0, e, 60.0), ([0.5; 2], 1.3), extent);
         let f = framing((&cloud, cloud.middle), &cam);
         let grows = cloud.near / (cloud.near - f.dolly);
         assert!((1.0..=1.112).contains(&grows), "{e}: {grows}");
@@ -538,7 +630,7 @@ fn the_depth_sort_sorts_stably() {
 /// A cloud as large as SHARP's (some 1.2 M Gaussians) on a grid of its
 /// own (1536 × 800): drawn by the picture's camera at its grid, every
 /// pixel covered in its colour; then a 1440p window's frames through a
-/// scene planned within [`COVER_MOST`], moving and swaying, every pixel of
+/// scene planned within [`COVER_MOST`], moving and turning, every pixel of
 /// the texture covered too. The texture follows the cloud's own grid.
 #[test]
 fn a_sharp_sized_cloud_on_its_own_grid_draws_whole() {
@@ -580,23 +672,17 @@ fn a_sharp_sized_cloud_on_its_own_grid_draws_whole() {
         middle[0] > 0.9 && (middle[1] - 0.5).abs() < 0.05 && middle[2] < 0.01,
         "{middle:?}"
     );
-    // A 1440p window's frames, the camera moving and swaying.
+    // A 1440p window's frames, the camera moving and turning.
     let fill = crate::gui::backdrop::scenes::look::fill(
         (WINDOW.0 as f32, WINDOW.1 as f32),
         (w as f32, h as f32),
     );
     let extent = [fill[0], fill[1]];
-    let planned = plan(&cloud, (0, 1.0), ([0.5; 2], extent)).expect("covered");
+    let planned = plan(&cloud, (0, 1.0, 20.0), (&[[0.5; 2]], extent)).expect("covered");
     assert!((1.0..=COVER_MOST).contains(&planned.cover));
     for k in [0u32, 7, 13, 20] {
         let cam = camera_at(k, extent);
-        let swing = [[1.0, 1.0], [-1.0, 1.0], [0.0, 0.0], [0.6, 0.36]][k as usize % 4];
-        let shot = shot(
-            &planned,
-            &cam,
-            (extent, WINDOW),
-            (f64::from(k) * 2.0, swing),
-        );
+        let shot = shot(&planned, &cam, (extent, WINDOW), k as f32 / 20.0);
         let got = draw_into(&gpu, &mut stage, &cloud, &shot.camera);
         let size = texture_size(extent, WINDOW, cloud.made_at).0;
         assert_eq!(got.len(), (size.0 * size.1) as usize);
@@ -607,12 +693,8 @@ fn a_sharp_sized_cloud_on_its_own_grid_draws_whole() {
 
 /// The Ken Burns' camera `k` twentieths through scene 0, its subject in the
 /// middle.
-fn camera_at(k: u32, extent: [f32; 2]) -> crate::gui::backdrop::scenes::Camera {
-    camera(
-        (0, k as f32 / 20.0, 1.0),
-        (0.0, 0.0, 1.0),
-        ([0.5; 2], extent),
-    )
+fn camera_at(k: u32, extent: [f32; 2]) -> Camera {
+    ken_burns((0, k as f32 / 20.0, 1.0), ([0.5; 2], 1.0), extent)
 }
 
 /// The scene showing's Gaussians are asked for until they are read (a
@@ -630,7 +712,7 @@ fn the_scene_showing_s_gaussians_are_asked_for_then_the_next_s() {
         picture: vec![0; (size.0 * size.1 * 4) as usize],
         shape_size: (8, 8),
         shape: vec![0; 8 * 8 * 4],
-        focus: [0.5, 0.5],
+        subjects: vec![[0.5, 0.5]],
         palette: Vec::new(),
     };
     let hashes: Vec<String> = ["a", "b", "c"].map(String::from).into();
@@ -678,7 +760,7 @@ fn the_backdrop_changes_over_between_its_sources_at_once() {
         picture: vec![0; (size.0 * size.1 * 4) as usize],
         shape_size: (8, 8),
         shape: vec![0; 8 * 8 * 4],
-        focus: [0.5, 0.5],
+        subjects: vec![[0.5, 0.5]],
         palette: Vec::new(),
     };
     let hashes: Vec<String> = ["a", "b"].map(String::from).into();
@@ -796,7 +878,7 @@ fn grey_story(n: usize) -> Arc<crate::work::scenes::Story> {
         picture: vec![[40u8, 40, 40, 255]; (size.0 * size.1) as usize].concat(),
         shape_size: (size.0 / 2, size.1 / 2),
         shape: vec![[128u8, 0, 0, 255]; (size.0 * size.1 / 4) as usize].concat(),
-        focus: [0.5, 0.5],
+        subjects: vec![[0.5, 0.5]],
         palette: Vec::new(),
     };
     let hashes: Vec<String> = (0..n).map(|k| format!("s{k}")).collect();
@@ -869,7 +951,7 @@ fn the_loading_screen_fades_from_the_cover_into_the_scene_on_the_gpu() {
 }
 /// Through the whole backdrop, as the window draws it: Gaussians read ahead
 /// of a scene's cut show from the cut on (orange, over a grey picture), all
-/// over the window at every point of the scene, the sway at both ends and
+/// over the window at every point of the scene, its move at both ends and
 /// the beat at its most; a scene whose Gaussians are not read yet is not
 /// drawn at all (the ground shows, never its picture), and shows them
 /// from the frame they are read on, however late into it.
@@ -1078,36 +1160,84 @@ fn the_picture_moves_in_and_across_with_the_free_camera_at_the_middle_depth() {
     }
 }
 
-/// A scene whose surface is mostly far (a sky, 20 m) with its subject near
-/// (5 m, the middle of the picture): the camera turns about the subject,
-/// and its swing is cut back where room for it would zoom in past
-/// [`SWING_COVER`].
-#[test]
-fn the_camera_turns_about_the_subject_and_never_zooms_far_for_its_swing() {
+/// The depths of a scene's surface on its depth map: `far` but where
+/// `near_at` says (by its cell's column and row), `near` there.
+fn depths(near: f32, far: f32, near_at: impl Fn(usize, usize) -> bool) -> Vec<f32> {
     use crate::work::scenes::cloud::DEPTH_CELLS;
     let n = DEPTH_CELLS;
-    let depths = (0..n * n)
-        .map(|i| {
-            let (x, y) = (i % n, i / n);
-            let subject = (n / 4..3 * n / 4).contains(&x) && y >= n / 3;
-            if subject {
-                5.0
-            } else {
-                20.0
-            }
-        })
-        .collect();
-    let cloud = Cloud {
+    (0..n * n)
+        .map(|i| if near_at(i % n, i / n) { near } else { far })
+        .collect()
+}
+
+/// A scene whose surface is mostly far (a sky, 20 m) with its subject near
+/// (5 m, the middle of the picture): the camera turns about the subject,
+/// and its turn is made smaller, by as little as it takes (not in steps),
+/// where room for all of it would zoom in past [`MOVE_COVER`]; where even
+/// the camera not turning needs more, it does not turn, zoomed in by the
+/// least that covers.
+#[test]
+fn the_camera_turns_about_the_subject_and_never_zooms_far_for_its_turn() {
+    use crate::work::scenes::cloud::DEPTH_CELLS;
+    let n = DEPTH_CELLS;
+    let sky = |near: f32| Cloud {
         middle: 20.0,
-        near: 4.0,
-        depths,
+        near,
+        depths: depths(5.0, 20.0, |x, y| {
+            (n / 4..3 * n / 4).contains(&x) && y >= n / 3
+        }),
         ..scene_like(Vec::new())
     };
+    let cloud = sky(4.0);
     assert_eq!(subject_depth(&cloud, [0.5, 0.6]), 5.0);
     // Never further than the middle nor nearer than the nearest.
     assert_eq!(subject_depth(&cloud, [0.05, 0.05]), 20.0);
-    let plan = planned(cloud, [1.0, 0.9]).expect("covered");
-    assert!(plan.middle <= 20.0 && plan.middle >= 4.0, "{}", plan.middle);
-    let last = *SWING_SHARES.last().expect("shares");
-    assert!(plan.cover <= SWING_COVER || plan.swing == last, "{plan:?}");
+    let mut seen = Vec::new();
+    for near in [4.0, 3.0, 2.0, 1.0, 0.5, 0.3] {
+        let plan = planned(sky(near), [1.0, 0.9]).expect("covered");
+        assert!(plan.orbit.middle.iter().all(|m| (near..=20.0).contains(m)));
+        assert!(
+            plan.cover <= MOVE_COVER + 1e-4 || plan.share == 0.0,
+            "{near}: {plan:?}"
+        );
+        if plan.share > 0.0 && plan.share < 1.0 {
+            // Made smaller only as far as it takes: the cover at its most.
+            assert!(plan.cover > MOVE_COVER - 0.01, "{near}: {plan:?}");
+        }
+        seen.push((plan.share, plan.cover));
+    }
+    // All of it where there is room; nearer, less and less.
+    assert_eq!(seen[0].0, 1.0, "{seen:?}");
+    assert!(seen.windows(2).all(|w| w[1].0 <= w[0].0), "{seen:?}");
+    assert!(seen.iter().any(|s| s.0 > 0.0 && s.0 < 0.5), "{seen:?}");
+    // A window seeing more than the picture at zoom 1 (as none does): even
+    // the camera standing needs more, so it stands, zoomed in by the least.
+    let still = planned(sky(4.0), [1.6, 1.6]).expect("covered");
+    assert!(
+        still.share == 0.0 && still.cover > MOVE_COVER && still.cover <= COVER_MOST,
+        "{still:?}"
+    );
+}
+
+/// With two subjects at different depths (one 5 m away on the left, one
+/// 10 m away on the right), the camera turns about the first's depth at
+/// the start of the move and the next's at its end, towards the next.
+#[test]
+fn between_two_subjects_the_camera_turns_about_each_in_turn() {
+    use crate::work::scenes::cloud::DEPTH_CELLS;
+    let n = DEPTH_CELLS;
+    let cloud = Arc::new(Cloud {
+        middle: 10.0,
+        near: 4.0,
+        depths: depths(5.0, 10.0, |x, _| x < n / 2),
+        ..scene_like(Vec::new())
+    });
+    let subjects = [[0.25, 0.5], [0.75, 0.5]];
+    for index in 0..4 {
+        let way = way(index, &subjects, 1.0);
+        let plan = plan(&cloud, (index, 1.0, 20.0), (&subjects, [1.0, 0.9])).expect("planned");
+        let first = if way.subjects[0][0] < 0.5 { 5.0 } else { 10.0 };
+        assert_eq!(plan.orbit.middle, [first, 15.0 - first], "{index}");
+        assert!(plan.orbit.turn[0] * (way.subjects[1][0] - way.subjects[0][0]) > 0.0);
+    }
 }

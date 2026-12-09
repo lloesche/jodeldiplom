@@ -2234,14 +2234,14 @@ really found, as its workers tell it: never a progress they did not tell.
     `JODEL_STORY_SONG`'s)
 - **ST2.** A maker's view is the karaoke backdrop's scene drawing (the
   same passes, the Gaussians read as the backdrop reads them, the picture
-  until they are on the GPU), its camera the tab's instead of the Ken
-  Burns and the sway: at rest the picture's own, the picture filling the
+  until they are on the GPU), its camera the tab's instead of the 3D Ken
+  Burns: at rest the picture's own, the picture filling the
   viewer. The main button's drag turns it about the scene's middle depth
   (across the viewer 30°, down it 20°), the secondary's moves it across,
   the wheel moves it in and out; `0` puts it back, `-` `=` set it at the
-  sway's fullest (±2°). It is never held to the sway's range: under the
-  viewer it says the turn in sway units (±1 the sway's fullest), green
-  within what the game shows. `h` shows where the Gaussians leave a hole
+  game's widest turn (±2.5°). It is never held to it: under the viewer it
+  says the turn against it (±1 the widest), green within what the game
+  shows. `h` shows where the Gaussians leave a hole
   in magenta. It says how many Gaussians, how long they took to read and
   the time between frames.
   - `drags_turn_and_move_the_camera_and_the_wheel_moves_it_in_unheld`

@@ -437,8 +437,8 @@ pub const KEYMAP: &[Binding] = &[
     b(Story, &[ch('[')], Op::StoryView(-1), "the view before (the picture, its depth, each maker's Gaussians)"),
     b(Story, &[ch(']')], Op::StoryView(1), "the next view"),
     b(Story, &[ch('0')], Op::StoryReset, "the viewer's camera back at the picture's own"),
-    b(Story, &[ch('-')], Op::StorySway(-1), "the camera at the sway's fullest to the left"),
-    b(Story, &[ch('=')], Op::StorySway(1), "the camera at the sway's fullest to the right"),
+    b(Story, &[ch('-')], Op::StoryWidest(-1), "the camera at the game's widest turn to the left"),
+    b(Story, &[ch('=')], Op::StoryWidest(1), "the camera at the game's widest turn to the right"),
     b(Story, &[ch('h')], Op::StoryHoles, "show where the Gaussians leave a hole, in magenta"),
     // Now playing.
     b(NowPlaying, &[ESC], Op::Back, "back"),

@@ -1,7 +1,7 @@
 //! The Story tab's viewer ([`crate::core::story_tab`]): the scene selected
 //! drawn from a maker's Gaussians exactly as the karaoke backdrop draws a
 //! scene ([`SceneFrame`], through the same passes), its camera the tab's
-//! ([`free_shot`]) instead of the Ken Burns and the sway; no grade, look
+//! ([`free_shot`]) instead of the 3D Ken Burns; no grade, look
 //! or theme over it. While its Gaussians are read (on the story's thread,
 //! [`crate::work::scenes::clouds`]) its picture shows alone (the game shows
 //! its loading screen instead), and under them where they leave a hole: moved in and across with the camera

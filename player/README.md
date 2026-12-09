@@ -99,7 +99,7 @@ picture's camera (`work/scenes/camera.rs`):
   which shows (and how far the scene is zoomed in), for two seconds after
   each press, then fades out (clear of the score top right). SHARP's and
   InfiniSplat's Gaussians stop at the picture's edge, so a scene is
-  zoomed in as far as it takes (up to 4×) to keep the sway and the swing
+  zoomed in as far as it takes (up to 4×) to keep the camera's move
   inside them: the frame never sees past them.
 - while the scene showing has no Gaussians drawn yet (the story not
   ready, none made for the scene, still being read, or the card not
@@ -1570,22 +1570,31 @@ quarter second down, a quarter second up, eased.
 The game's backdrop is the song's story (`work::scenes`), drawn from
 each scene's Gaussians: a scene each with its span in the song, cut in
 on the bars, each filling the window, the first from the song's start
-and each held until the next one's cut: a slow Ken Burns, a push in or a
-pull out and a pan across (each scene its own way, eased, at the song's
-tempo, never showing the scene's edge), one slow sideways sway of 40 s
-on the song's clock (never more than 2° of the camera's yaw either way),
-the camera pushed in a little on the beat and thumped on the kick drum,
-a cut landing with a punch. Until a scene's Gaussians are drawn the
-loading screen shows instead (`gui/backdrop/loading.rs`, see "The 3D
-scene makers"). The camera turns about the depth of the scene's
-subject (never further than the middle of its surface, so a far sky
-never swings the foreground wide). It also swings to the music as a
-hand would: a shallow U about that depth, 3.5° either way and sinking 0.9° at the ends,
-one way in a bar of four beats (eight over 140 a minute), through the
-middle on the bars' first beats, keeping its own steady count of the
-beats pulled gently towards the grid's, easing into each turn and following on a spring so it
-never jerks; as much of it as the scene's Gaussians cover zoomed in no
-more than 1.3× (all, half or none), as surely as the beat grid is sure. The scene shows
+and each held until the next one's cut. The camera makes one slow move
+through each scene, a 3D Ken Burns, one way from the cut to the end: a
+push in or a pull out, its look going from one of the scene's subjects
+to the next (the largest faces found, up to three, else the middle of
+what is nearest; with one subject, a pan its own way drifting towards
+it), never showing the scene's edge, while the camera turns about the
+subjects' depth (from the first's to the next's) so the near slides
+against the far: up to 5° over a scene, half either side of the
+picture's own camera, never faster than 0.44° a beat (half the old
+swing), so a short scene turns less rather than faster. The depth it
+turns about is never further than the middle of the surface, so a far
+sky never swings the foreground wide. Which way it goes turns from scene
+to scene. The move
+goes at the song's time, breathing with the beat in glides of eight
+beats (sixteen over 140 a minute), each slower on the bar and quickest
+between but never stopping (half steady, half smootherstep), keeping
+its own steady count of the beats pulled gently towards the grid's and
+following on a spring, so a jumpy grid never jerks it and a seek eases
+it over; where the grid is unsure it goes steadily. Each scene makes as
+much of the turn as its Gaussians cover zoomed in no more than 1.3×,
+the turn made smaller by as little as it takes. On top, the camera is
+pushed in a little on the beat and thumped on the kick drum, and a cut
+lands with a punch. Until a scene's Gaussians are drawn the loading
+screen shows instead (`gui/backdrop/loading.rs`, see "The 3D scene
+makers"). The scene shows
 as it was made: only the theme's colour grade changes it (Winter
 icier and a little less colourful, Summer more orange, the contrast
 never lowered), the light a section adds rolls off softly towards white,
@@ -1602,7 +1611,7 @@ What is placed in the scene (later: coloured lights behind the people in
 it, the theme's things landing on its ground) goes by the scene's camera
 as the window sees it (`gui/backdrop/splats/view.rs`, `SceneCamera`): a
 point of the scene projected through it lands on the very pixel where
-the Gaussians show that point, the camera's move, sway and swing and the
+the Gaussians show that point, the camera's move and the
 beat's enlargement of their texture all in it; a pixel and a depth give
 the scene's point back. Each frame's camera reaches the stage and its
 effects with the frame (`Song::scene`, `StageView::scene_camera`; none
@@ -2199,9 +2208,9 @@ InfiniSplat: a maker added is a tab more). A maker's view is the karaoke
 backdrop's own scene drawing with its camera in your hands: drag to turn
 it about the scene's middle depth, right-drag to move it across, the
 wheel to move it in and out, `0` for the picture's own camera, `-` `=`
-for the sway's fullest (±2°, the most the game turns). It is never held
-to the sway's range; under the viewer the turn shows in sway units, green
-within it. `h` shows the Gaussians' holes in magenta; the viewer says how
+for the game's widest turn (±2.5°, the most the game turns either side).
+It is never held to it; under the viewer the turn shows against it,
+green within it. `h` shows the Gaussians' holes in magenta; the viewer says how
 many Gaussians there are, how long they took to read and the time
 between frames.
 
@@ -2211,7 +2220,7 @@ between frames.
 | `pgup` `pgdn` | the queued song before, after whose story is made |
 | `[` `]` | the view before, after (picture, depth, each maker's Gaussians) |
 | `0` | the viewer's camera back at the picture's own |
-| `-` `=` | the camera at the sway's fullest, left or right |
+| `-` `=` | the camera at the game's widest turn, left or right |
 | `h` | the Gaussians' holes shown in magenta |
 
 ## Code

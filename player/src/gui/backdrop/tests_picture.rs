@@ -72,7 +72,7 @@ fn story_of(rgb: &[[u8; 3]], size: (u32, u32)) -> Arc<Showing> {
         picture: rgb.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
         shape_size: (sw, sh),
         shape: vec![128; (sw * sh * 4) as usize],
-        focus: [0.5, 0.5],
+        subjects: vec![[0.5, 0.5]],
         palette: vec![Swatch {
             rgb: [60, 60, 64],
             share: 1.0,
@@ -361,7 +361,14 @@ fn the_picture_s_edge_never_shows() {
                 picture: rgb.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
                 shape_size: (w / 2, h / 2),
                 shape: vec![128; (w / 2 * h / 2 * 4) as usize],
-                focus: [[0.0, 0.0], [1.0, 1.0], [0.5, 0.5], [1.0, 0.0], [0.0, 1.0]][k],
+                subjects: [
+                    vec![[0.0, 0.0]],
+                    vec![[1.0, 1.0], [0.0, 0.0]],
+                    vec![[0.5, 0.5]],
+                    vec![[1.0, 0.0], [0.0, 1.0]],
+                    vec![[0.0, 1.0]],
+                ][k]
+                    .clone(),
                 palette: Vec::new(),
             })
             .collect();

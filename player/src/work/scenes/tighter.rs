@@ -7,7 +7,7 @@
 //! blurred (1.3 pixels of spread on a song's 11 scenes, 1.4 dB nearer the
 //! picture), turned about it as the Story tab's preview turns it as few
 //! holes as SHARP's leave there. Narrower still lets the picture through
-//! at rest (and more holes at the sway); a cap on the widest leaves the
+//! at rest (and more holes as the camera turns); a cap on the widest leaves the
 //! sky and plain walls, where its points are sparse, full of holes.
 //! Nothing kept changes: the file stays the network's, tightened each
 //! time it is read.

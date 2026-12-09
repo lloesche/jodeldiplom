@@ -8,10 +8,9 @@
 //! at 1600 × 900 by default. The scene is cut on the song's bars and its
 //! camera moves at the song's tempo where the song's beats are kept.
 //!
-//! Five moments of the scene: the sway at its fullest to the left (-2°),
-//! at rest (0°) and to the right (+2°), each at a song time where the sway
-//! is there, and the Ken Burns at the scene's cut and just before its end.
-//! Each moment is drawn from the Gaussians and again as the picture alone
+//! Three moments of the scene's move, its 3D Ken Burns: at the scene's cut,
+//! in its middle and just before its end, each labelled with the camera's
+//! turn there (the picture's own camera in the middle). Each moment is drawn from the Gaussians and again as the picture alone
 //! (as the Story tab's viewer shows it while they are read), each into
 //! `OUT_DIR/<gaussians|picture>-<moment>.png`, all of them labelled on one
 //! sheet, `OUT_DIR/sheet.png`.
@@ -37,9 +36,7 @@ use image::{Rgb, RgbImage};
 use jodeldiplom::core::karaoke::Backdrop;
 use jodeldiplom::core::Rhythmed;
 use jodeldiplom::gui::backdrop::music::{Felt, Song};
-use jodeldiplom::gui::backdrop::scenes::{
-    look, sway, SceneFrame, Showing, SWAY_MOST_DEGREES, SWAY_PERIOD,
-};
+use jodeldiplom::gui::backdrop::scenes::{look, progress, SceneFrame, Showing};
 use jodeldiplom::gui::backdrop::splats::{self, gpu::SHARE};
 use jodeldiplom::gui::backdrop::{BackdropFrame, Cue, Visualiser};
 use jodeldiplom::gui::present::Offscreen;
@@ -74,57 +71,27 @@ fn song_of(folder: &Path) -> Option<Song> {
     Some(Song::of(&Rhythmed::new(analysis, None)))
 }
 
-/// The song time in `shown` (a scene's cut and end) nearest its middle
-/// that is `phase` seconds on from a whole number of `every`.
-fn time_at(shown: (f64, f64), phase: f64, every: f64) -> Option<f64> {
+/// The scene's moments, its cut and end `shown`: its move's start, middle
+/// and end, each labelled with how far through its move it is and the
+/// camera's turn there (`turn`, degrees, from how far through).
+fn moments(shown: (f64, f64), turn: &dyn Fn(f32) -> f32) -> Vec<Moment> {
     let (start, end) = shown;
-    let middle = (start + end) / 2.0;
-    let first = ((start - phase) / every).ceil() as i64;
-    (first..)
-        .map(|k| phase + k as f64 * every)
-        .take_while(|&t| t < end - 0.05)
-        .filter(|&t| t >= start)
-        .min_by(|a, b| (a - middle).abs().total_cmp(&(b - middle).abs()))
-}
-
-/// The sway at `at` in degrees of yaw.
-fn sway_degrees(at: f64) -> f32 {
-    sway(at) * SWAY_MOST_DEGREES
-}
-
-/// The scene's moments, its cut and end `shown`: the sway's ends and
-/// middle where the scene has them, the Ken Burns' start and end.
-fn moments(shown: (f64, f64)) -> Vec<Moment> {
-    let period = f64::from(SWAY_PERIOD);
-    let mut all = Vec::new();
-    for (name, phase, every) in [
-        ("sway-minus", 0.75 * period, period),
-        ("sway-zero", 0.0, period / 2.0),
-        ("sway-plus", 0.25 * period, period),
-    ] {
-        match time_at(shown, phase, every) {
-            Some(at) => all.push(Moment {
-                name,
-                label: format!("sway {:+.1} deg, {at:.2} s", sway_degrees(at)),
-                at,
-            }),
-            None => println!("{name}: the scene is too short to have it, left out"),
-        }
-    }
-    let end = shown.1 - 0.05;
-    for (name, what, at) in [("start", "start", shown.0), ("end", "end", end)] {
-        all.push(Moment {
+    [
+        ("start", start),
+        ("middle", (start + end) / 2.0),
+        ("end", end - 0.05),
+    ]
+    .into_iter()
+    .map(|(name, at)| {
+        let e = progress(shown, at);
+        Moment {
             name,
-            label: format!(
-                "Ken Burns {what}, sway {:+.1} deg, {at:.2} s",
-                sway_degrees(at)
-            ),
+            label: format!("move {name} ({e:.2}), turn {:+.2} deg, {at:.2} s", turn(e)),
             at,
-        });
-    }
-    all
+        }
+    })
+    .collect()
 }
-
 /// `pixels` (`0x00RRGGBB`, `w` × `h`) as an image.
 fn image_of(pixels: &[u32], (w, h): (u32, u32)) -> RgbImage {
     RgbImage::from_fn(w, h, |x, y| {
@@ -314,7 +281,43 @@ fn main() {
     let window = (w, h);
     let grade = Theme::PLAIN.grade;
     let felt = Felt::default();
-    let moments = moments((shown.start, shown.end));
+    // The camera's whole turn over the move, degrees (none: not planned).
+    let mut turned = 0.0f32;
+    if let Some(cloud) = &cloud {
+        let fill = look::fill(
+            (w as f32, h as f32),
+            (scene.size.0 as f32, scene.size.1 as f32),
+        );
+        let plan = splats::plan(
+            cloud,
+            (index, showing.speed, shown.end - shown.start),
+            (&scene.subjects, [fill[0], fill[1]]),
+        );
+        match plan {
+            Some(p) => {
+                turned = p.orbit.turn[0].hypot(p.orbit.turn[1]).to_degrees();
+                println!(
+                    "planned: zoomed in {:.4}x for their cover, {:.3} of the move, turned {turned:.2} deg (yaw {:+.2}, tip {:+.2}) about {:.2} m to {:.2} m (their middle {:.2} m, nearest {:.2} m); subjects at {:.2?}",
+                    p.cover,
+                    p.share,
+                    p.orbit.turn[0].to_degrees(),
+                    p.orbit.turn[1].to_degrees(),
+                    p.orbit.middle[0],
+                    p.orbit.middle[1],
+                    cloud.middle,
+                    cloud.near,
+                    scene.subjects
+                );
+            }
+            None => {
+                why = Some(format!(
+                    "its Gaussians do not cover the frame within {}x zoom",
+                    splats::COVER_MOST
+                ));
+            }
+        }
+    }
+    let moments = moments((shown.start, shown.end), &|e| (e - 0.5) * turned);
     // Every moment's frame now: the scene's plan is made from the
     // Gaussians read by its first and kept while it shows.
     let frames: Vec<SceneFrame> = (moments.iter())
@@ -325,29 +328,6 @@ fn main() {
         .filter(|f| f.drawn.0 == index)
         .collect();
     assert_eq!(frames.len(), moments.len(), "every moment in the scene");
-    if let Some(cloud) = &cloud {
-        let fill = look::fill(
-            (w as f32, h as f32),
-            (scene.size.0 as f32, scene.size.1 as f32),
-        );
-        let plan = splats::plan(
-            cloud,
-            (index, showing.speed),
-            (scene.focus, [fill[0], fill[1]]),
-        );
-        match plan {
-            Some(p) => println!(
-                "planned: zoomed in {:.4}x for their cover, {} of the swing, turned about {:.2} m (their middle {:.2} m, nearest {:.2} m)",
-                p.cover, p.swing, p.middle, cloud.middle, cloud.near
-            ),
-            None => {
-                why = Some(format!(
-                    "its Gaussians do not cover the frame within {}x zoom",
-                    splats::COVER_MOST
-                ));
-            }
-        }
-    }
 
     let mut gpu = Offscreen::new(false).expect("a GPU");
     println!("drawn by {}, {w}x{h}", gpu.name);
