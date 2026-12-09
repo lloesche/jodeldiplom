@@ -269,7 +269,7 @@ pub enum Look {
     /// A butterfly, its wings as open as its quad is wide: over, a soft
     /// halo light.
     Butterfly,
-    /// A striped beach ball rolling, squashed as it lands: over.
+    /// A beach ball of six gores rolling, squashed as it lands: over.
     BeachBall,
     /// The sun's light off a beach ball, from its surface out: light.
     BeachGlow,

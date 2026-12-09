@@ -1,10 +1,10 @@
 //! Beach balls, the flight Summer sends in while the singing is at the top
 //! ([`crate::theme::Flight::BeachBalls`], [`super::flight`]): each flight
-//! [`BALLS`] striped beach balls dropped in from above the screen, each a
-//! moment after the last, bouncing along to its own floor (each bounce
+//! [`BALLS`] inflatable beach balls dropped in from above the screen, each
+//! a moment after the last, bouncing along to its own floor (each bounce
 //! [`KEEP`] as fast as the one before, [`BOUNCES`] of them, then rolling),
 //! squashing as it lands and springing back, spinning as it rolls along
-//! (its stripes turning with it), fading out at the end.
+//! (its gores turning about its pole), fading out at the end.
 //!
 //! Each ball, with what it throws, is a figure of the flight ([`figures`],
 //! [`LIGHT_FIGURE_OF`], [`BODY_FIGURE_OF`]), drawn behind the stage or in
@@ -15,10 +15,10 @@
 //! A flight is two bursts of one record each, worked out in the particles'
 //! vertex shader, its bodies drawn first. Its bodies
 //! ([`crate::gui::particles::Kind::BeachBodies`], [`bodies`], the flight's
-//! body: [`super::flight::Row::body`]), made in felt and clay, over what is
-//! under them: each ball of white clay, three felt panels across it from
-//! pole to pole (its own colour, sun-yellow and turquoise) turning as it
-//! rolls ([`made_ball`]).
+//! body: [`super::flight::Row::body`]), made in clay, over what is under
+//! them: each ball six glossy gores of clay in the classic beach ball's
+//! colours, seen from a little above, a cap of its own colour over its
+//! valve where they meet, turning about it as it rolls ([`made_ball`]).
 //! Its light ([`crate::gui::particles::Kind::BeachBalls`], [`beach`], into
 //! the light that blooms: [`crate::gui::bloom`]): the sun's warm light off
 //! each ball, starting at its surface and going out, strongest on its
@@ -32,7 +32,7 @@ use super::crafts::{color, Kit};
 use super::flight::Figure;
 use crate::gui::particles::{FigureOf, Look, Spray, Sprite};
 use crate::gui::sparks::{rand, TAU, WHITE};
-use crate::gui::stage::shapes::bits::Outline;
+use crate::gui::stage::shapes::bits::{Outline, BALL_GORES};
 use jodel_looks::math::mix3;
 
 /// How long a flight of beach balls lasts, in seconds.
@@ -69,11 +69,9 @@ const SPARK_LIFE: f32 = 0.4;
 const SHINE: f32 = 0.5;
 /// The sun's warm light (sRGB): the flight's glow.
 pub const SUN: [f32; 3] = [1.0, 0.85, 0.55];
-/// The balls' own colours (sRGB), one a ball: coral red, hot pink, orange.
-const KEYS: [[f32; 3]; 3] = [[1.0, 0.3, 0.25], [1.0, 0.32, 0.68], [1.0, 0.55, 0.1]];
-/// Every ball's other two colours: sun-yellow and turquoise.
-const YELLOW: [f32; 3] = [1.0, 0.86, 0.2];
-const TEAL: [f32; 3] = [0.1, 0.78, 0.8];
+/// The balls' own colours (sRGB), one a ball, its valve's cap's: three of
+/// its gores' ([`BALL_GORES`]), coral red, turquoise, sun-yellow.
+const KEYS: [[f32; 3]; 3] = [BALL_GORES[0], BALL_GORES[2], BALL_GORES[1]];
 
 /// The light's first sparkle.
 const FIRST_SPARK: u32 = BALLS;
@@ -463,26 +461,20 @@ fn beach_bodies(at: vec4<f32>, rgb: vec3<f32>, size: f32, seed: u32, q: u32, age
 ";
 
 /// A beach ball at quad `p` (`half` its half size, squashed as it lands,
-/// `turn` how far it has rolled), made in felt and clay
-/// ([`super::crafts`]): a ball of white clay, three felt panels across it
-/// from pole to pole (its own colour, sun-yellow and turquoise) turning as
-/// it rolls, a button of clay in its own colour where they meet.
+/// `turn` how far it has rolled), made in clay ([`super::crafts`]): one
+/// inflated ball of six glossy clay gores ([`BALL_GORES`]: coral red,
+/// sun-yellow, turquoise, white, orange, lime) seen from a little above,
+/// their seams pressed in, curving from its pole up and a little right
+/// round to the far side, a cap of its own colour over its valve at the
+/// pole; the gores turning about the pole as it rolls
+/// ([`Outline::Ball`]).
 pub fn made_ball(p: &Sprite, kit: &mut Kit) {
     let (hx, hy) = (p.half.0.max(1.0), p.half.1.max(1.0));
-    let r = hx.min(hy);
     let Some(kit) = kit.sprite(p, 1.0, 0.0) else {
         return;
     };
-    let ball = kit.clay((0.0, 0.0), (hx, hy), color([1.0, 0.98, 0.93]));
-    kit.put_clay(ball, Outline::Box, 0.0);
-    for (k, rgb) in [p.rgb, YELLOW, TEAL].into_iter().enumerate() {
-        let panel = kit
-            .felt((0.0, 0.0), (0.27 * r, 0.9 * r), color(rgb))
-            .height(0.6);
-        kit.put_felt(panel, Outline::Leaf, p.turn + k as f32 * TAU / 6.0);
-    }
-    let button = kit.clay((0.0, 0.0), (0.16 * r, 0.16 * r), color(p.rgb));
-    kit.put_clay(button, Outline::Box, 0.0);
+    let ball = kit.clay((0.0, 0.0), (hx, hy), color(p.rgb));
+    kit.put_clay(ball, Outline::Ball { spin: p.turn }, 0.0);
 }
 /// How the sun's light off a beach ball is drawn, in WGSL (its look's
 /// line, [`crate::gui::particles::LOOKS`]): `half` the ball's half size.

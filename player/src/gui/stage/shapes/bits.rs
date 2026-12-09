@@ -13,9 +13,13 @@
 //! cap), a star (a snowflake, a starfish, a flower's petals), a leaf (a
 //! leaf, a wing, a petal), a teardrop (a flame, a crow's body, a drop of
 //! candle light) and a sewing button (a raised rim, a dished middle, its
-//! holes pressed into its height). One is not general: [`Outline::Seal`]
+//! holes pressed into its height). Two are not general: [`Outline::Seal`]
 //! is the certificate's stamped-wax mark, a blob of wax with the diploma's
-//! edelweiss stamped into it. An outline is shape and relief only; what
+//! edelweiss stamped into it, and [`Outline::Ball`] Summer's beach ball,
+//! six gores of glossy clay in [`BALL_GORES`] joined at a valve's cap,
+//! domed as a sphere, turning about its pole as it rolls (its colours,
+//! dome and gloss its own, `bits.wgsl`'s `bit_ball_body` and
+//! `bit_ball_fill`). An outline is shape and relief only; what
 //! a bit's relief adds (its height, how its bevel goes, how much darker
 //! it is where it sinks) is the outline's own (`bits.wgsl`'s
 //! `bit_relief`), the sheen is the piece's material (a satin clay,
@@ -58,7 +62,37 @@ pub enum Outline {
         /// How many holes.
         holes: Holes,
     },
+    /// A beach ball (squashed: an ellipse) seen from a little above: six
+    /// gores of clay ([`BALL_GORES`]) from its pole, up and a little right
+    /// towards the eye ([`ball`]), round to the far side, its seams pressed
+    /// in, a cap of the piece's own colour over its valve at the pole, a
+    /// sphere's dome and a glossy skin; turned `spin` (radians) about its
+    /// pole.
+    Ball {
+        /// How far it has turned about its pole.
+        spin: f32,
+    },
 }
+
+/// A beach ball's gores' colours (sRGB), round from its first: coral red,
+/// sun-yellow, turquoise, white, orange, lime ([`Outline::Ball`];
+/// `bits.wgsl`'s `BIT_BALL_GORES`, linear light, made from these).
+pub const BALL_GORES: [[f32; 3]; 6] = [
+    [1.0, 0.3, 0.25],
+    [1.0, 0.84, 0.18],
+    [0.1, 0.72, 0.82],
+    [1.0, 0.97, 0.92],
+    [1.0, 0.55, 0.1],
+    [0.45, 0.8, 0.22],
+];
+
+/// Where a beach ball's pole faces (up and a little right, towards the
+/// eye; not yet of unit length), and its valve's cap's radius on the
+/// sphere (radii): `bits.wgsl`'s `BIT_BALL_POLE`, `BIT_BALL_CAP`.
+#[cfg(test)]
+const BALL_POLE: [f32; 3] = [0.22, -0.5, 0.84];
+#[cfg(test)]
+const BALL_CAP: f32 = 0.17;
 
 /// How many holes a sewing button has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,12 +123,14 @@ impl Outline {
             Outline::Drop => 3,
             Outline::Seal { .. } => 4,
             Outline::Button { .. } => 5,
+            Outline::Ball { .. } => 6,
         }
     }
 
     /// Its own number as the shader reads it: a box's corners (`radius`,
     /// pixels), a star's points and inner corners (the whole number and
-    /// the share), a seal's shape, a button's holes.
+    /// the share), a seal's shape, a button's holes, a ball's spin (within
+    /// a turn).
     fn form(self, radius: f32) -> f32 {
         match self {
             Outline::Box => radius,
@@ -102,6 +138,7 @@ impl Outline {
             Outline::Leaf | Outline::Drop => 0.0,
             Outline::Seal { shape } => f32::from(shape),
             Outline::Button { holes } => holes.count() as f32,
+            Outline::Ball { spin } => spin.rem_euclid(std::f32::consts::TAU),
         }
     }
 }
@@ -148,9 +185,18 @@ pub fn holes(r: f32, holes: Holes) -> [(f32, f32); 4] {
 const SEEDS: u32 = 65_536;
 const SATIN: u32 = 8;
 
-/// The shader: the stage's bits.
-pub fn wgsl() -> &'static str {
-    include_str!("bits.wgsl")
+/// The shader: the stage's bits, a beach ball's gores' colours
+/// ([`BALL_GORES`], in linear light) with it.
+pub fn wgsl() -> String {
+    let gores = BALL_GORES.map(|c| {
+        let l = crate::gui::stage::palette::rgb_color(c, 1.0).into_linear();
+        format!("vec3<f32>({:?}, {:?}, {:?})", l[0], l[1], l[2])
+    });
+    format!(
+        "const BIT_BALL_GORES = array<vec3<f32>, 6>({});\n{}",
+        gores.join(", "),
+        include_str!("bits.wgsl")
+    )
 }
 
 /// `piece` (as the menus' builders make it, in points) cut to `outline`,
@@ -246,7 +292,55 @@ pub fn distance(p: (f32, f32), half: (f32, f32), outline: Outline, radius: f32) 
         }
         Outline::Seal { .. } => seal(p, half.0.min(half.1) * SEAL_CORE, outline.form(radius)),
         Outline::Button { .. } => len(p.0, p.1) - half.0.min(half.1),
+        Outline::Ball { .. } => {
+            let (hx, hy) = (half.0.max(1e-3), half.1.max(1e-3));
+            (len(p.0 / hx, p.1 / hy) - 1.0) * hx.min(hy)
+        }
     }
+}
+
+/// Where `l` (from a beach ball's middle, in its half sizes) is on it,
+/// turned `spin` about its pole: how near the eye the sphere is there (0
+/// at its rim), which gore (0 to 5, [`BALL_GORES`]), how far from the
+/// nearest seam (radii along the sphere; under 0 where that seam is the
+/// gore's first), how far outside its valve's cap (radii along the
+/// sphere; under 0 within it). `bits.wgsl`'s `bit_ball` on the processor,
+/// held to it on the GPU (`crate::gui::shader_check`).
+#[cfg(test)]
+pub fn ball(l: (f32, f32), spin: f32) -> [f32; 4] {
+    use crate::gui::widgets::plate::shape::angle;
+    use std::f32::consts::TAU;
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let cross = |a: [f32; 3], b: [f32; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let unit = |a: [f32; 3]| {
+        let k = 1.0 / dot(a, a).sqrt();
+        a.map(|v| v * k)
+    };
+    let e = l.0 * l.0 + l.1 * l.1;
+    let z = (1.0 - e).max(0.0).sqrt();
+    let k = if e > 1.0 {
+        1.0 / e.max(1e-12).sqrt()
+    } else {
+        1.0
+    };
+    let n = [l.0 * k, l.1 * k, z];
+    let w = unit(BALL_POLE);
+    let u = unit(cross([0.0, 1.0, 0.0], w));
+    let v = cross(w, u);
+    let (a, b) = (dot(n, u), dot(n, v));
+    let ring = (a * a + b * b).sqrt();
+    let g = (angle(b, a) - spin) * 6.0 / TAU;
+    let f = g - g.floor();
+    let gore = g.floor() - 6.0 * (g.floor() / 6.0).floor();
+    let seam = if f < 0.5 { -f } else { 1.0 - f } * (TAU / 6.0) * ring;
+    let cap = angle(ring, dot(n, w)) - BALL_CAP;
+    [z, gore, seam, cap]
 }
 
 /// Number `i` (0 to 1) of a shape fixed by `k`: `bits.wgsl`'s `bit_pick`.
@@ -432,5 +526,75 @@ mod tests {
         assert!(distance((17.0, 12.0), half, Outline::Drop, 0.0) < 0.0);
         assert!(distance((10.0, -26.0), half, Outline::Drop, 0.0) > 0.0);
         assert!(distance((0.0, -28.0), half, Outline::Drop, 0.0) < 0.0);
+        // The ball: an ellipse, round when not squashed.
+        let ball = Outline::Ball { spin: 0.4 };
+        assert!(distance((0.0, 0.0), half, ball, 0.0) < -15.0);
+        assert!(distance((19.0, 0.0), half, ball, 0.0) < 0.0);
+        assert!(distance((0.0, 29.0), half, ball, 0.0) < 0.0);
+        assert!(distance((17.0, 20.0), half, ball, 0.0) > 0.0);
+        assert!(distance((0.0, 0.0), half, ball, 0.0).abs() < 21.0);
+        assert!((distance((25.0, 0.0), (20.0, 20.0), ball, 0.0) - 5.0).abs() < 1e-4);
+    }
+
+    /// A beach ball seen from a little above: its pole (its valve's cap)
+    /// in its upper part, off its middle; all six gores showing round it,
+    /// narrow by the pole and wide away from it; turning about the pole
+    /// as it spins, each gore coming round into the next's place.
+    #[test]
+    fn a_beach_ball_shows_six_gores_round_its_pole() {
+        let at = |x: f32, y: f32, spin: f32| ball((x, y), spin);
+        // The pole: within the cap, up from the middle.
+        let pole = (0..40 * 40)
+            .map(|i| (i % 40, i / 40))
+            .map(|(i, j)| (i as f32 / 20.0 - 1.0, j as f32 / 20.0 - 1.0))
+            .filter(|&(x, y)| x * x + y * y < 1.0)
+            .min_by(|a, b| at(a.0, a.1, 0.0)[3].total_cmp(&at(b.0, b.1, 0.0)[3]))
+            .unwrap();
+        assert!(pole.1 < -0.35 && pole.0.abs() < 0.4, "{pole:?}");
+        assert!(at(pole.0, pole.1, 0.0)[3] < 0.0);
+        assert!(at(0.0, 0.0, 0.0)[3] > 0.0, "the middle is clear of the cap");
+        // Every gore shows, and round a ring near the pole the gores are
+        // narrower than round one far from it.
+        let mut seen = [0usize; 6];
+        for i in 0..80 * 80 {
+            let (x, y) = ((i % 80) as f32 / 40.0 - 1.0, (i / 80) as f32 / 40.0 - 1.0);
+            if x * x + y * y < 0.98 {
+                let g = at(x, y, 0.0);
+                assert!((0.0..6.0).contains(&g[1]) && g[1].fract() == 0.0, "{g:?}");
+                assert!(g[2].abs() <= std::f32::consts::TAU / 12.0 + 1e-4);
+                seen[g[1] as usize] += 1;
+            }
+        }
+        assert!(seen.iter().all(|&n| n > 200), "{seen:?}");
+        let changes = |r: f32| {
+            (0..720)
+                .map(|k| {
+                    let a = (k as f32).to_radians() / 2.0;
+                    at(pole.0 + r * a.cos(), pole.1 + r * a.sin(), 0.0)[1]
+                })
+                .collect::<Vec<f32>>()
+        };
+        let near = changes(0.25);
+        let swaps = near.windows(2).filter(|w| w[0] != w[1]).count();
+        assert!((5..=7).contains(&swaps), "{swaps}");
+        // Down at the bottom, a gore spans more of the rim than by the
+        // pole: fewer seams cross the lower rim than the ring round the
+        // pole.
+        let rim: Vec<f32> = (0..181)
+            .map(|k| {
+                let a = (k as f32).to_radians();
+                at(0.97 * a.cos(), 0.97 * a.sin(), 0.0)[1]
+            })
+            .collect();
+        let rim_swaps = rim.windows(2).filter(|w| w[0] != w[1]).count();
+        assert!(rim_swaps < swaps, "{rim_swaps} {swaps}");
+        // Spun a sixth of a turn, each gore is where the one before was.
+        for (x, y) in [(0.3, 0.2), (-0.5, 0.4), (0.1, -0.2), (0.6, -0.1)] {
+            let g = at(x, y, 0.0);
+            if g[2].abs() > 0.05 {
+                let spun = at(x, y, std::f32::consts::TAU / 6.0);
+                assert_eq!((spun[1] + 1.0) % 6.0, g[1], "{x} {y}");
+            }
+        }
     }
 }

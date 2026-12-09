@@ -1438,9 +1438,9 @@ its bottom; the tiers in coral, turquoise, sun-yellow, lime and hot
 pink; the fire from a sunset's orange into hot pink; the marquee a neon
 line of clay LEDs, pink and teal in turn, joined by thin clay tubes along
 the row that light up as the chase runs; the coins clay shells and
-starfish with paler clay beads, tumbling; clay beach balls with felt
-panels bouncing in at the top, spinning as they roll
-along, squashing as they land and kicking up sparkles, the sun's light
+starfish with paler clay beads, tumbling; inflatable beach balls of six
+glossy clay gores bouncing in at the top, their gores turning about the
+valve as they roll along, squashing as they land and kicking up sparkles, the sun's light
 coming off them, one at most in front, bouncing high over the top
 words; on the diploma a sun in sunglasses stamped on the seal and palm
 leaves growing in at the sheet's corners. The pops are a

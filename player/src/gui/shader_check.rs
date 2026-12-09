@@ -647,6 +647,7 @@ fn the_stage_shader_s_bit_outlines_are_their_reference() {
         (Outline::Seal { shape: 5 }, 4.0, 5.0),
         (Outline::Seal { shape: 23 }, 4.0, 23.0),
         (Outline::Button { holes: Holes::Four }, 5.0, 4.0),
+        (Outline::Ball { spin: 1.3 }, 6.0, 1.3),
     ];
     let halves = [(20.0, 30.0), (12.0, 12.0), (40.0, 18.0)];
     let mut cases = Vec::new();
@@ -729,6 +730,50 @@ fn the_stage_shader_s_bit_reliefs_are_their_reference() {
         deep[n % 3] += usize::from(sunk > 0.5);
     }
     assert!(deep.iter().all(|&d| d > 10), "{deep:?}");
+}
+
+/// Where a pixel is on the stage's beach ball (how near the eye, which
+/// gore, how far from a seam and from its valve's cap) as the stage's
+/// shader works it out (`bits.wgsl`'s `bit_ball`), as the processor's
+/// ([`crate::gui::stage::shapes::bits::ball`]), over the whole ball and
+/// past its rim, at a few spins; which gore only away from a seam, where
+/// either side's is right.
+#[test]
+fn the_stage_shader_s_beach_ball_is_its_reference() {
+    use crate::gui::stage::shapes::bits::ball;
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let mut cases = Vec::new();
+    let mut ins = Vec::new();
+    for k in 0..3000 {
+        let f = k as f32;
+        let l = (
+            ((f * 0.613).fract() - 0.5) * 2.4,
+            ((f * 0.377).fract() - 0.5) * 2.4,
+        );
+        let spin = [0.0, 1.3, 4.1, 6.2][k % 4];
+        ins.push([l.0, l.1, spin, 0.0]);
+        cases.push((l, spin));
+    }
+    let body = "
+    let a = ins[i];
+    outs[i] = bit_ball(a.xy, a.z);";
+    let source = crate::gui::stage::gpu::every_effect_shader();
+    let outs = run(&gpu, &source, body, &ins, (cases.len(), 1));
+    let mut gores = [0; 6];
+    for ((l, spin), g) in cases.iter().zip(&outs) {
+        let want = ball(*l, *spin);
+        let what = format!("{l:?} {spin}: {g:?} {want:?}");
+        assert!(near(g[0], want[0], 2e-3, 1e-4), "{what}: near the eye");
+        assert!(near(g[3], want[3], 2e-3, 1e-4), "{what}: the cap");
+        if want[2].abs() > 1e-3 {
+            assert_eq!(g[1], want[1], "{what}: the gore");
+            assert!(near(g[2], want[2], 2e-3, 1e-4), "{what}: the seam");
+            gores[want[1] as usize] += 1;
+        }
+    }
+    assert!(gores.iter().all(|&n| n > 100), "{gores:?}");
 }
 
 /// The story scenes' shader's maths, worked out by the shader as the

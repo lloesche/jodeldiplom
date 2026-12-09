@@ -3,10 +3,12 @@
 //! theme's ground felt, its coins in its dress (each look at a few spins),
 //! its flight's figures (each at a few moments of its motion), its bulbs
 //! round a lane (unlit, lit, flashing) and what falls over its backdrop.
-//! Saved as `OUT/sprites-<theme>.png`.
+//! Saved as `OUT/sprites-<theme>.png`. With `--spins`, its flight's first
+//! figure large instead of what falls, at eight turns and squashed as it
+//! lands, light where it is lit: `OUT/spins-<theme>.png`.
 //!
 //! ```text
-//! cargo run --release -p jodeldiplom --example theme_sprites -- OUT [--theme NAME] [--scale S]
+//! cargo run --release -p jodeldiplom --example theme_sprites -- OUT [--theme NAME] [--scale S] [--spins]
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -41,6 +43,7 @@ fn main() {
     };
     let scale: f32 = value("--scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
     let only = value("--theme");
+    let spun = args.iter().any(|a| a == "--spins");
     std::fs::create_dir_all(&out).expect("the output folder");
     let mut gpu = Offscreen::new(false).expect("a GPU");
     println!("on {}", gpu.name);
@@ -49,15 +52,17 @@ fn main() {
         if only.as_deref().is_some_and(|o| o != theme.name) {
             continue;
         }
-        let frame = sheet(theme, scale);
-        let path = out.join(format!("sprites-{}.png", theme.name));
+        let frame = sheet(theme, scale, spun);
+        let name = if spun { "spins" } else { "sprites" };
+        let path = out.join(format!("{name}-{}.png", theme.name));
         save(&mut gpu, &frame, (w, h), &path);
         println!("{}", path.display());
     }
 }
 
-/// `theme`'s sprites at `scale`.
-fn sheet(theme: &'static Theme, scale: f32) -> StageFrame {
+/// `theme`'s sprites at `scale`, its flight's first figure large at a few
+/// turns over the lower part (`spun`) or what falls there.
+fn sheet(theme: &'static Theme, scale: f32, spun: bool) -> StageFrame {
     jodeldiplom::gui::look::wear(theme);
     let mut frame = StageFrame::bare(1.0, theme);
     let unit = scale;
@@ -67,7 +72,9 @@ fn sheet(theme: &'static Theme, scale: f32) -> StageFrame {
     frame.instances.push(made::instance(&ground, unit));
     // What the theme's shader over the backdrop leaves to felt and clay,
     // over the lower part, behind the rest.
-    if let Some(felt) = theme.felt {
+    if spun {
+        spins(&mut Kit::new(unit, &mut frame.instances), theme, scale);
+    } else if let Some(felt) = theme.felt {
         let mut falling = Vec::new();
         felt(&mut Kit::new(unit, &mut falling), size, 3.0);
         let low = |i: &Instance| i.shape[1] > 420.0 * scale;
@@ -174,6 +181,55 @@ fn figures(kit: &mut Kit, theme: &'static Theme, scale: f32) {
         }
     }
 }
+/// The theme's flight's first made figure large over the lower part: a row
+/// at eight turns (an eighth of a turn apart), then one squashed as it
+/// lands, as wide again and lower, at a few turns.
+fn spins(kit: &mut Kit, theme: &'static Theme, scale: f32) {
+    let row = Row::of(theme.flight);
+    let s = flight::flight(
+        theme.flight,
+        (SIZE.0 * scale, SIZE.1 * scale * 0.6),
+        70.0 * scale,
+        0.0,
+        4245,
+    );
+    let first = [Some(row.kind), row.body]
+        .into_iter()
+        .flatten()
+        .flat_map(|kind| {
+            let spray = particles::Spray { kind, ..s };
+            (0..particles::QUADS).filter_map(move |q| particles::sprite(&spray, q, 3.1))
+        })
+        .find(|p| p.look != Look::Wire && particles::made(p.look).is_some());
+    let Some(p) = first else {
+        return;
+    };
+    let make = particles::made(p.look).expect("a made look");
+    let r = 58.0 * scale;
+    for k in 0..8 {
+        let turned = Sprite {
+            at: ((90.0 + k as f32 * 150.0) * scale, 500.0 * scale),
+            half: (r, r),
+            alpha: 1.0,
+            turn: k as f32 * std::f32::consts::TAU / 8.0,
+            ..p
+        };
+        kit.seed(700 + k);
+        make(&turned, kit);
+    }
+    for k in 0..4 {
+        let squashed = Sprite {
+            at: ((150.0 + k as f32 * 300.0) * scale, 700.0 * scale),
+            half: (r * 1.17, r * 0.76),
+            alpha: 1.0,
+            turn: k as f32 * 1.1,
+            ..p
+        };
+        kit.seed(800 + k);
+        make(&squashed, kit);
+    }
+}
+
 /// `frame` drawn `size` and saved as a PNG at `path`.
 fn save(gpu: &mut Offscreen, frame: &StageFrame, (w, h): (u32, u32), path: &Path) {
     gpu.set_backdrop(None, w, h);

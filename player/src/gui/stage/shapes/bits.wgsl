@@ -1,15 +1,17 @@
 // The stage's bits (`stage/shapes/bits.rs`): pieces of the menus' felt and
 // matte clay cut to a shape of their own (a rounded box, a star, a leaf, a
-// teardrop) and turned, for the themes' sprites. The material is the
+// teardrop; a seal, a button, a beach ball) and turned, for the themes'
+// sprites. The material is the
 // plates' own (`surface_made`, `plate/surface.wgsl`); only the outline,
 // where its stitches run and the shade it casts come from the shape. A
 // bit's instance is a felt or clay piece's (`made_piece`) with its turn in
 // `uv.z` (no thumb's dent) and its outline's code over its seed, its
 // finish over that (`params.w`: seed + 65536 × (code + 8 × satin)), its
 // outline's own number in `params.y` (a box's corners, a star's points and
-// inner corners, a seal's shape, a button's holes). An outline is shape
-// and relief only (`bit_relief`); the sheen is the piece's material (satin
-// clay: sealing wax).
+// inner corners, a seal's shape, a button's holes, a ball's spin). An
+// outline is shape and relief only (`bit_relief`); the sheen is the
+// piece's material (satin clay: sealing wax). A beach ball alone brings
+// its own colours, dome and gloss (`bit_ball_body`, `bit_ball_fill`).
 
 const BIT_BOX: u32 = 0u;
 const BIT_STAR: u32 = 1u;
@@ -17,6 +19,7 @@ const BIT_LEAF: u32 = 2u;
 const BIT_DROP: u32 = 3u;
 const BIT_SEAL: u32 = 4u;
 const BIT_BUTTON: u32 = 5u;
+const BIT_BALL: u32 = 6u;
 const BIT_PI: f32 = 3.14159265;
 const BIT_TAU: f32 = 6.2831853;
 // A seal's round of wax out of its half size (its drips reach the rest),
@@ -33,6 +36,23 @@ const BUTTON_HOLE_SOFT: f32 = 0.015;
 // Satin clay's light (sealing wax): soft, a touch more than matte clay's.
 const SATIN_SPEC: f32 = 0.07;
 const SATIN_SHIN: f32 = 9.0;
+// A beach ball (`bits.rs`'s `BALL_POLE`, `BALL_CAP`): where its pole (its
+// valve, where its gores meet) faces, up and a little right, towards the
+// eye; its valve's cap's radius on the sphere (radii). How its clay is
+// shaped, in its own pixels: how high its dome stands (a share of its
+// radius), how wide a seam's groove is and how deep, how proud the cap
+// stands (points), how much darker a seam is. Its gloss: an inflated
+// skin's, much more than matte clay's. Its gores' colours
+// (`BIT_BALL_GORES`) come with the shader (`bits.rs`'s `BALL_GORES`).
+const BIT_BALL_POLE: vec3<f32> = vec3<f32>(0.22, -0.5, 0.84);
+const BIT_BALL_CAP: f32 = 0.17;
+const BIT_BALL_DOME: f32 = 0.8;
+const BIT_BALL_SEAM: f32 = 1.6;
+const BIT_BALL_DIP: f32 = 1.4;
+const BIT_BALL_RISE: f32 = 1.2;
+const BIT_BALL_DARK: f32 = 0.3;
+const BIT_BALL_SPEC: f32 = 0.7;
+const BIT_BALL_SHIN: f32 = 20.0;
 
 // What an outline presses into a piece at a point: how high it stands
 // there (a share of the piece's height), how deep in its design it is (0
@@ -215,9 +235,75 @@ fn bit_drop(p: vec2<f32>, half: vec2<f32>, tip: f32) -> f32 {
     return dot(q, vec2<f32>(a, b)) - r1;
 }
 
+// Where pixel `l` (from a beach ball's middle, in its half sizes) is on
+// it, the ball turned `spin` about its pole: how near the eye the sphere
+// is there (0 at its rim, 1 facing it), which of its six gores (0 to 5),
+// how far from the nearest seam (radii along the sphere; under 0 where
+// that seam is the gore's first), how far outside its valve's cap (radii
+// along the sphere; under 0 within it).
+fn bit_ball(l: vec2<f32>, spin: f32) -> vec4<f32> {
+    let e = dot(l, l);
+    let z = sqrt(max(1.0 - e, 0.0));
+    let k = select(1.0, inverseSqrt(max(e, 1e-12)), e > 1.0);
+    let n = vec3<f32>(l * k, z);
+    let w = normalize(BIT_BALL_POLE);
+    let u = normalize(cross(vec3<f32>(0.0, 1.0, 0.0), w));
+    let v = cross(w, u);
+    let a = dot(n, u);
+    let b = dot(n, v);
+    let ring = sqrt(a * a + b * b);
+    let g = (angle(b, a) - spin) * 6.0 / BIT_TAU;
+    let f = g - floor(g);
+    let gore = floor(g) - 6.0 * floor(floor(g) / 6.0);
+    let seam = select(1.0 - f, -f, f < 0.5) * (BIT_TAU / 6.0) * ring;
+    let cap = angle(ring, dot(n, w)) - BIT_BALL_CAP;
+    return vec4<f32>(z, gore, seam, cap);
+}
+
+// How far `p` is outside a beach ball `half` its size (squashed, an
+// ellipse): near enough its distance for its edge and its shade.
+fn bit_ball_edge(p: vec2<f32>, half: vec2<f32>) -> f32 {
+    let hm = max(half, vec2<f32>(1e-3));
+    return (length(p / hm) - 1.0) * min(hm.x, hm.y);
+}
+
+// A beach ball's body at `rel` (its own frame, `half` its size), `spin`
+// how far it has turned, `scale` pixels a point: how high it stands
+// (pixels: a sphere's dome, its seams pressed in where two gores of clay
+// were joined, its valve's cap standing a little proud) and how much
+// darker it is there (down in a seam).
+fn bit_ball_body(rel: vec2<f32>, half: vec2<f32>, spin: f32, scale: f32) -> vec2<f32> {
+    let r0 = min(half.x, half.y);
+    let g = bit_ball(rel / max(half, vec2<f32>(1.0)), spin);
+    let cap = g.w * r0;
+    let open = smoothstep(0.0, scale, cap);
+    let groove = (1.0 - smoothstep(0.0, BIT_BALL_SEAM * scale, abs(g.z) * r0)) * open;
+    let capped = 1.0 - smoothstep(-scale, 0.0, cap);
+    let h = r0 * BIT_BALL_DOME * g.x - groove * BIT_BALL_DIP * scale + capped * BIT_BALL_RISE * scale;
+    return vec2<f32>(h, groove * BIT_BALL_DARK);
+}
+
+// A beach ball's colour at `rel` (its own frame, `half` its size), `spin`
+// how far it has turned, `scale` pixels a point: its gore's
+// (`BIT_BALL_GORES`), half its neighbour's along a seam, its valve's cap
+// in `cap` (its fill).
+fn bit_ball_fill(rel: vec2<f32>, half: vec2<f32>, spin: f32, cap: vec3<f32>, scale: f32) -> vec3<f32> {
+    let r0 = min(half.x, half.y);
+    let g = bit_ball(rel / max(half, vec2<f32>(1.0)), spin);
+    let i = u32(g.y + 0.5) % 6u;
+    let next = select(i + 1u, i + 5u, g.z < 0.0) % 6u;
+    var gores = BIT_BALL_GORES;
+    let across = 0.5 * (1.0 - smoothstep(0.0, scale, abs(g.z) * r0));
+    let c = mix(gores[i], gores[next], across);
+    return mix(c, cap, 1.0 - smoothstep(-0.6 * scale, 0.6 * scale, g.w * r0));
+}
+
 // How far `p` (from its middle, unturned) is outside a bit `half` its
 // size, its outline `outline` with its own number `form`.
 fn bit_outline(p: vec2<f32>, half: vec2<f32>, outline: u32, form: f32) -> f32 {
+    if outline == BIT_BALL {
+        return bit_ball_edge(p, half);
+    }
     if outline == BIT_STAR {
         let n = max(floor(form), 3.0);
         let inner = clamp(form - n, 0.1, 0.95);
@@ -265,6 +351,11 @@ fn bit_body(pc: PieceIn, rel: vec2<f32>, d0: f32, outline: u32, form: f32) -> Bi
         wob = wobble(rel / max(pc.half, vec2<f32>(1.0)), pc.seed, pc.hand.x);
     }
     let d = d0 + wob;
+    if outline == BIT_BALL {
+        // A ball's dome is its own (its sphere), its edge where it is.
+        let ball = bit_ball_body(rel, pc.half, form, scale);
+        return BitBody(vec3<f32>(d, ball.x, wob), ball.y);
+    }
     // Its bevel within what its outline holds (a star's arms, a leaf's
     // width).
     var room = min(pc.half.x, pc.half.y);
@@ -329,7 +420,14 @@ fn bit_height(pc: PieceIn, rel: vec2<f32>, outline: u32, form: f32) -> f32 {
 
 // Bit `pc` at `rel` (its own frame), `d0` outside its outline, the shade's
 // drop `drop` turned into its frame: darker where its relief sinks.
-fn bit_surface(pc: PieceIn, rel: vec2<f32>, d0: f32, drop: vec2<f32>, outline: u32, form: f32) -> Surf {
+fn bit_surface(piece: PieceIn, rel: vec2<f32>, d0: f32, drop: vec2<f32>, outline: u32, form: f32) -> Surf {
+    var pc = piece;
+    if outline == BIT_BALL {
+        // A ball's colour is its gore's (the whole vector set, as Metal
+        // wants it).
+        let c = bit_ball_fill(rel, pc.half, form, pc.fill.rgb, pc.scale);
+        pc.fill = vec4<f32>(c, pc.fill.a);
+    }
     let body = bit_body(pc, rel, d0, outline, form);
     let b = body.b;
     let st = bit_stitch(pc, rel, b.x, outline);
@@ -369,6 +467,10 @@ fn made_bit(o: Out, p: vec2<f32>, felt: bool) -> vec4<f32> {
     if satin {
         s0.spec = SATIN_SPEC;
         s0.shin = SATIN_SHIN;
+    }
+    if outline == BIT_BALL {
+        s0.spec = BIT_BALL_SPEC;
+        s0.shin = BIT_BALL_SHIN;
     }
     if s0.alpha <= 0.0 {
         // Its shade and glow alone: no face to light.
