@@ -86,11 +86,11 @@ Work agreed on but not started, roughly in the order it was raised.
   blended so; their own renderers blend in linear light. Compare on real
   scenes whether their edges look darker than their own renderers', and keep
   linear colours if they do.
-- **The Gaussians' cover.** They stop at the picture's edge, so a scene is
-  zoomed in up to `COVER_MOST` (4) to keep the camera's move inside them; the corner label says the zoom. On 198
-  real scenes at 1920 × 1080 (2026-12-07) 167 of SHARP's fit within 1.5,
-  22 would need more than 3: a deep zoom loses detail, so try a ring (the
-  picture's edge repeated) or a wider SHARP input.
+- **The Gaussians' cover.** They stop at the picture's edge. Since
+  2026-12-09 a scene's move shrinks rather than zoom in past 1.3×, and only
+  a scene whose still camera already needs more is zoomed in further (up
+  to `COVER_MOST`, 4). A wider SHARP input or a ring (the picture's edge
+  repeated) would leave more room for the move.
 - **The framed cover still builds on the window thread:**
   `ground::framed` takes 65 ms at 1440p and 148 ms at 4K (RTX 5080,
   2026-12-08) on plain Start's wait and a song's end. Make it on a
@@ -108,6 +108,28 @@ Work agreed on but not started, roughly in the order it was raised.
   in glides of two bars (`gui/backdrop/glide.rs`); watch on real songs how
   the fill behind people holds at the move's ends and whether the look
   between subjects (held to the frame's little room) reads.
+- **The moods steer the backdrop** (agreed 2026-12-09): a per-bar
+  intensity curve from what the analysis keeps (loudness against the
+  song, the drums' hits, density, brightness), with CLAP2-S's energy and
+  brightness per section (`work/moods`), sets the camera move's size and
+  pace, the beat's push and the kick's thump, and later the lights' pace
+  and colour.
+- **The moods to the story's language model** (agreed 2026-12-09, after the
+  above): a few lines per section (energy, brightness, top words) beside
+  the lyrics in the story plan's prompt, so its scenes and a per-section
+  direction fit the sound; the numbers still drive the frames.
+- **Lights behind the foreground** (agreed 2026-12-08): placed in the scene
+  through `SceneCamera` (`gui/backdrop/splats/view.rs`), lighting what is
+  behind people by the splats' depth (`splats/depth.rs`). Faint Gaussian
+  fringes pull the depth forward: leave very faint ones out if the light's
+  edges look soft.
+- **Theme items in the scene** (agreed 2026-12-08): beach balls and the
+  like as billboards landing on surfaces read through the depth probe,
+  hidden behind what is nearer.
+- **CLAP2-S's brightness and upbeat pop:** brightness stays near 0 for some
+  happy songs and "aggressive" tops loud happy pop (2026-12-09, 47 songs).
+  Try other prompts or priors from more songs. Moods are heard only for
+  songs that reach the story rounds.
 
 ## Data folder
 
