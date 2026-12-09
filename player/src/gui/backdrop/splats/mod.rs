@@ -15,8 +15,12 @@
 //! frames. The turn keeps what is at the subjects' depth put while the
 //! near and far move against each other; with two subjects at different
 //! depths, the depth turned about goes from the first's to the next's.
-//! The beat's push, the kick drum's thump and a cut's punch zoom the final
-//! picture as they always did.
+//! The beat's push and the kick drum's thump move the camera in on from
+//! there ([`Camera::beat`]): what is at the depth turned about grows as the
+//! picture would, the near more and the far less, so every kick shows the
+//! scene's depth; never more than [`BEAT_NEAR`] of the way on to the
+//! nearest surface, the rest of it zoomed. A cut's punch zooms the final
+//! picture. [`parallax`] tells how much of the depth a move shows.
 //!
 //! The window never sees past the Gaussians, which stop at the picture's
 //! edges. Whether they do is worked out once a scene ([`plan`]), over its
@@ -46,6 +50,7 @@ pub mod view;
 use std::sync::Arc;
 
 use super::glide::QUICKEST;
+use super::pulse::{GROW_MOST, THUMP_MOST};
 use super::scenes::{camera, overrun, way, Camera, ARC_DEGREES, MARGIN, TEMPO};
 use crate::work::scenes::cloud::Cloud;
 
@@ -73,6 +78,10 @@ pub const DOLLY: f32 = 0.5;
 /// The most the camera moves in, a share of the way to the nearest
 /// surface: that grows by a ninth at the most.
 pub const NEAR_DOLLY: f32 = 0.1;
+/// The most the beat moves the camera in on from the Ken Burns', a share
+/// of the way on to the nearest surface: that grows by a twelfth at the
+/// most with a kick.
+pub const BEAT_NEAR: f32 = 0.08;
 /// How far inside the Gaussians' outer edge the frame stays at the least,
 /// a share of the picture: their last ones are half there.
 pub const COVER_ROOM: f32 = 0.02;
@@ -152,8 +161,8 @@ pub struct Plan {
 
 /// A frame of a scene drawn from its Gaussians: their camera, the zoom the
 /// picture under them is read at (as the Gaussians frame it), and how much
-/// larger than their texture the window shows it (1 and up: the beat's
-/// push, the thump, the punch).
+/// larger than their texture the window shows it (1 and up: the punch, and
+/// what of the beat the camera's move in leaves, [`BEAT_NEAR`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shot {
     /// The Gaussians' camera.
@@ -183,28 +192,36 @@ fn pose(yaw: f32, pitch: f32, middle: f32, dolly: f32) -> ([[f32; 3]; 3], [f32; 
 
 /// How the Gaussians' camera frames what the Ken Burns' camera at `cam`
 /// does on the picture:
-/// its zoom, how far it moves in, and the middle of its frame (shares of
-/// the picture as the move enlarges it about its middle).
+/// its zoom, how far it moves in, how much the beat's part of that grows
+/// the middle depth, and the middle of its frame (shares of the picture as
+/// the moves enlarge it about its middle).
 #[derive(Clone, Copy, Debug)]
 struct Framing {
     zoom: f32,
     dolly: f32,
+    beat: f32,
     centre: [f32; 2],
 }
 
 /// The Gaussians' framing of `cloud` for the Ken Burns' camera `cam`: the
 /// move in makes the middle depth as much larger as the zoom leaves out,
-/// and the frame's middle moves out with it, so the middle depth is framed
-/// as that camera frames the picture.
+/// then the beat's ([`Camera::beat`]) as much larger again as the beat
+/// zooms (no further than [`BEAT_NEAR`] has it), and the frame's middle
+/// moves out with them, so the middle depth is framed as that camera
+/// frames the picture.
 fn framing((cloud, middle): (&Cloud, f32), cam: &Camera) -> Framing {
     let push = (cam.base - MARGIN).max(0.0);
     let wanted = cam.base / (MARGIN + (1.0 - DOLLY) * push);
     let dolly = (middle * (1.0 - 1.0 / wanted)).min(NEAR_DOLLY * cloud.near);
     let grow = middle / (middle - dolly);
+    let ahead = middle - dolly;
+    let on = (ahead * cam.beat / (cam.base + cam.beat)).min(BEAT_NEAR * (cloud.near - dolly));
+    let beat = ahead / (ahead - on);
     Framing {
         zoom: cam.base / grow,
-        dolly,
-        centre: [0, 1].map(|i| 0.5 + (cam.centre[i] - 0.5) * grow),
+        dolly: dolly + on,
+        beat,
+        centre: [0, 1].map(|i| 0.5 + (cam.centre[i] - 0.5) * grow * beat),
     }
 }
 
@@ -299,8 +316,9 @@ fn cover(cloud: &Cloud, steps: &[Step], orbit: &Orbit, extent: [f32; 2], most: f
 /// move and a little past either end ([`overrun`]), its Gaussians cover
 /// zoomed in no more than [`MOVE_COVER`]; where none does, it does not
 /// turn, zoomed in as far as that takes. None where that is more than
-/// [`COVER_MOST`] (it cannot be drawn). The beat is left out: it only zooms
-/// in further, which only covers more.
+/// [`COVER_MOST`] (it cannot be drawn). Each step is looked at with the
+/// beat at its most too ([`super::scenes::BEAT_MOST`]): the camera moved
+/// in as far as it ever is, its frame's middle moved out with it.
 pub fn plan(
     cloud: &Arc<Cloud>,
     (index, speed, long): (usize, f32, f64),
@@ -312,11 +330,14 @@ pub fn plan(
     let arc = ARC.min(TURN_FASTEST / QUICKEST * beats);
     let room = overrun(long);
     let steps: Vec<Step> = (0..=PLAN_STEPS)
-        .map(|k| {
+        .flat_map(|k| {
             let e = -room + (1.0 + 2.0 * room) * k as f32 / PLAN_STEPS as f32;
-            // Long after the cut, no beat: the Ken Burns alone.
-            let cam = camera((index, e, 60.0), (0.0, 0.0, speed), (&way, extent));
-            Step { e, cam }
+            // Long after the cut: the Ken Burns alone, and the beat at its
+            // most on top.
+            [(0.0, 0.0), (GROW_MOST, THUMP_MOST)].map(|(kick, thump)| {
+                let cam = camera((index, e, 60.0), (kick, thump, speed), (&way, extent));
+                Step { e, cam }
+            })
         })
         .collect();
     let orbit = |share: f32| Orbit {
@@ -383,15 +404,67 @@ pub fn shot(plan: &Plan, cam: &Camera, (extent, window): ([f32; 2], (u32, u32)),
     let (yaw, pitch, middle) = plan.orbit.at(e);
     let framing = framing((cloud, middle), cam);
     let zoom = framing.zoom * plan.cover;
-    let base = cam.base * plan.cover;
     let pose = pose(yaw, pitch, middle, framing.dolly);
-    let total = cam.zoom + base - cam.base;
+    // What the beat and the punch add, a growth over the Ken Burns'.
+    let grows = cam.zoom / cam.base;
     Shot {
         camera: lens(cloud, pose, (zoom, framing.centre), (extent, window)),
-        zoom: total,
-        enlarge: (total / base).max(1.0),
+        zoom: cam.base * plan.cover * grows,
+        enlarge: (grows / framing.beat).max(1.0),
     }
 }
+
+/// How much of the scene's depth a change of its camera shows: how far,
+/// from one frame to the other, the far moves against the subject and
+/// against the nearest, shares of the window's width.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Parallax {
+    /// The far against the subject (the background sliding behind it).
+    pub behind: f32,
+    /// The far against the nearest.
+    pub across: f32,
+}
+
+/// The [`Parallax`] from the frame of `plan` at `from` to the one at `to`
+/// (each the Ken Burns' camera there and how far through the move), the
+/// window of `window` pixels seeing `extent` of the picture at zoom 1: of
+/// points on the picture's own camera's line of sight through its point
+/// `at` (its shares), at the depth turned about at the move's start, at
+/// the surface's farthest ([`Cloud::far`]) and at its nearest. The move's
+/// is from its start to its end through the picture's middle; a kick's,
+/// from before it to its height, off the middle (straight ahead the camera
+/// moving in moves nothing across). A point behind either camera counts as
+/// not moved.
+pub fn parallax(
+    plan: &Plan,
+    [from, to]: [(&Camera, f32); 2],
+    (extent, window): ([f32; 2], (u32, u32)),
+    at: [f32; 2],
+) -> Parallax {
+    let cloud = &plan.cloud;
+    let views = [from, to].map(|(cam, e)| {
+        let shot = shot(plan, cam, (extent, window), e);
+        view::SceneCamera::of_shot(&shot, window)
+    });
+    let width = window.0.max(1) as f32;
+    let moved = |z: f32| {
+        let p = [0, 1].map(|i| (at[i] - 0.5) / cloud.focal[i] * z);
+        let seen = views
+            .each_ref()
+            .map(|v| v.project([p[0], p[1], z]).map(|q| q.at));
+        match seen {
+            [Some(a), Some(b)] => [b[0] - a[0], b[1] - a[1]],
+            _ => [0.0; 2],
+        }
+    };
+    let [subject, far, near] = [plan.orbit.middle[0], cloud.far(), cloud.near].map(moved);
+    let against = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) / width;
+    Parallax {
+        behind: against(far, subject),
+        across: against(far, near),
+    }
+}
+
 /// `cloud`'s camera at `(rows, eye)` (the scene to camera turn, where it
 /// is) drawing into its texture for a window of `window` pixels that sees
 /// `extent` of the picture at zoom 1, here at `zoom` about `centre` (the

@@ -103,11 +103,17 @@ Work agreed on but not started, roughly in the order it was raised.
   only in debug builds: a release build rounds the frames' floats
   otherwise and its digest differs (on main as well). Pin a digest that
   both builds share, or compare with a tolerance.
-- **The 3D Ken Burns on real songs:** each scene now turns up to 5° about
-  its subjects' depth, its look going from one subject to the next, paced
-  in glides of two bars (`gui/backdrop/glide.rs`); watch on real songs how
-  the fill behind people holds at the move's ends and whether the look
-  between subjects (held to the frame's little room) reads.
+- **The 3D Ken Burns on real songs:** each scene now turns up to 10° about
+  its subjects' depth (a far sky slides a median 13 % of the width behind
+  the subject over a move, 2026-12-09, was 7 % at 5°), its look going from
+  one subject to the next, paced in glides of two bars
+  (`gui/backdrop/glide.rs`), and the beat and the kick's thump move the
+  camera in rather than zoom, so the near pops against a still far. Watch
+  on real songs whether that reads in bass-heavy songs, how the fill
+  behind people holds at the move's ends (a soft smear at ±5°), and
+  whether the deeper cover (median 1.155×, was 1.08×) costs detail. Long
+  scenes still drift slowly (a median third of a per cent of the width a
+  second); if that stays unseen, the turn could follow the scene's length.
 - **The moods steer the backdrop** (agreed 2026-12-09): a per-bar
   intensity curve from what the analysis keeps (loudness against the
   song, the drums' hits, density, brightness), with CLAP2-S's energy and

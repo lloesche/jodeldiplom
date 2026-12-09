@@ -86,7 +86,7 @@ fn its_keys_step_scenes_and_views_and_set_the_camera() {
     assert_eq!(state.story_tab.view, *View::all().last().unwrap());
     // The game's widest turn, then back at the picture's camera.
     update(&mut state, Action::Op(Op::StoryWidest(1)));
-    assert_eq!(state.story_tab.camera.yaw, 2.5);
+    assert_eq!(state.story_tab.camera.yaw, 5.0);
     assert_eq!(state.story_tab.camera.turn(), 1.0);
     update(&mut state, Action::Op(Op::StoryWidest(-1)));
     assert_eq!(state.story_tab.camera.turn(), -1.0);

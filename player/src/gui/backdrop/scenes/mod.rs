@@ -16,8 +16,9 @@
 //! ([`super::glide`], [`progress`]). The window never sees past the
 //! Gaussians; the scene's picture shows only under where they leave a
 //! hole. The beat pushes the camera in a little (more on a bar's first), a
-//! kick drum thumps it, a cut lands with a punch ([`Pulse`]); a section
-//! begun and the singer's glow lift it as light ([`Felt::lift`]), the far
+//! kick drum thumps it, each moving it in so the near grows more than the
+//! far ([`Camera::beat`]), and a cut lands with a punch ([`Pulse`]); a
+//! section begun and the singer's glow lift it as light ([`Felt::lift`]), the far
 //! corners are shaded a little ([`look::vignette`]), and the theme grades it
 //! ([`crate::theme::Grade`]): the scene otherwise shown as it is. A look
 //! draws over it where there is one (the theme's, the Shader tab's).
@@ -40,7 +41,7 @@ use jodel_rhythm::Analysis;
 
 use self::cuts::{cuts, showing, Shown};
 use super::music::{Felt, Song};
-use super::pulse::{Pulse, THUMP_MOST};
+use super::pulse::{Pulse, GROW_MOST, THUMP_MOST};
 use crate::core::karaoke::Backdrop;
 use crate::theme::Grade;
 use crate::work::picture::Swatch;
@@ -62,6 +63,9 @@ pub const PAN: f32 = 0.05;
 pub const TOWARDS: f32 = 0.35;
 /// How much of the beat's push ([`Pulse::grow`]) the camera takes.
 pub const KICK: f32 = 0.6;
+/// The most the beat moves the camera in, its push and the kick drum's
+/// thump together ([`Camera::beat`]).
+pub const BEAT_MOST: f32 = KICK * GROW_MOST + THUMP_MOST;
 /// A cut's punch: zoomed in by this, falling to a third over
 /// [`PUNCH_FALL`] seconds.
 pub const PUNCH: f32 = 0.02;
@@ -70,10 +74,11 @@ pub const PUNCH_FALL: f32 = 0.25;
 /// The most the camera turns over a scene, degrees end to end (half
 /// either side of the picture's own camera): the camera turning about its
 /// subjects' depth, the farthest things moving against them and the
-/// nearest the other way. Every degree of it slides a person's edge over
-/// the wall behind and so shows what the picture never showed behind
-/// them; a few keep that to a sliver.
-pub const ARC_DEGREES: f32 = 5.0;
+/// nearest the other way, a far sky about a fifth of the window's width
+/// over the move. Every degree of it slides a person's edge over the wall
+/// behind and so shows what the picture never showed behind them; five
+/// either side keep that narrow (a soft smear at the move's ends).
+pub const ARC_DEGREES: f32 = 10.0;
 /// How much of a pan is up or down (the rest across): pictures are wide.
 pub const UPRIGHT: f32 = 0.5;
 /// How much of the way from one subject to the next the look goes, as far
@@ -236,6 +241,11 @@ pub struct Camera {
     /// The zoom of the Ken Burns alone (the beat's, the thump's and the
     /// cut's on top of it only ever show less).
     pub base: f32,
+    /// How much the beat's push and the kick drum's thump add to the zoom
+    /// (never more than [`BEAT_MOST`]): drawn from the Gaussians, the
+    /// camera moving in ([`super::splats`]), so the near grows more than
+    /// the far.
+    pub beat: f32,
     /// The middle seen (the picture's shares).
     pub centre: [f32; 2],
 }
@@ -323,8 +333,8 @@ impl Way {
 /// Scene `index`'s camera `e` of the way through its move (0 to 1, a
 /// little either side at its ends: [`progress`]), `since` seconds after
 /// its cut, the beat's push `kick` and the kick drum's `thump` (held to
-/// [`THUMP_MOST`]), at `speed`, along its `way`, the window seeing
-/// `extent` of the picture at zoom 1: the Ken Burns pushing in or pulling
+/// [`GROW_MOST`] and [`THUMP_MOST`]), at `speed`, along its `way`, the
+/// window seeing `extent` of the picture at zoom 1: the Ken Burns pushing in or pulling
 /// out ([`inward`]; no further than its ends) and looking along its way
 /// ([`Way::fitted`]); never nearer the picture's edge than [`EDGE_ROOM`].
 pub fn camera(
@@ -336,7 +346,8 @@ pub fn camera(
     let push = PUSH * speed * if inward(index) { pushed } else { 1.0 - pushed };
     let base = MARGIN + push;
     let punch = PUNCH * (-(since.max(0.0) / PUNCH_FALL).min(40.0)).exp();
-    let zoom = base + KICK * kick.max(0.0) + thump.clamp(0.0, THUMP_MOST) + punch;
+    let beat = KICK * kick.clamp(0.0, GROW_MOST) + thump.clamp(0.0, THUMP_MOST);
+    let zoom = base + beat + punch;
     let [from, to] = way.fitted(extent);
     // Clear of the edge by the room, at the Ken Burns' zoom (the others'
     // only show less: no jump as they come and go).
@@ -344,7 +355,12 @@ pub fn camera(
         let half = (extent[i] / (2.0 * base) + EDGE_ROOM).min(0.5);
         (from[i] + (to[i] - from[i]) * e).clamp(half, 1.0 - half)
     });
-    Camera { zoom, base, centre }
+    Camera {
+        zoom,
+        base,
+        beat,
+        centre,
+    }
 }
 
 /// A song's story as the backdrop shows it: its scenes ready, when each

@@ -27,6 +27,9 @@ pub const TIER: f32 = 1.0;
 /// A phrase landing: how far the camera pushes in more at the flare's
 /// height.
 pub const FLARE: f32 = 0.012;
+/// The most the camera ever pushes in with the beat: a bar's first at the
+/// top tier with a phrase landing.
+pub const GROW_MOST: f32 = (BEAT + DOWNBEAT) * (1.0 + TIER) + FLARE;
 /// How far a kick drum's thump pushes the camera in, a share of the
 /// picture, on a bar's first beat at its height (another beat's a share of
 /// it, [`THUMP_BEAT`]).
@@ -102,7 +105,7 @@ pub fn cone(since: f32, fall: f32) -> f32 {
 
 /// What the beat does to a scene in a frame: how far the camera pushes in
 /// with the beat, and how far the kick drum thumps it in (each a share of
-/// the picture; the thump never past [`THUMP_MOST`]).
+/// the picture; never past [`GROW_MOST`] and [`THUMP_MOST`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pulse {
     /// How far the camera pushes in.
@@ -118,7 +121,8 @@ impl Pulse {
         let k = 1.0 + TIER * tier;
         let flare = flare * (0.35 + 0.65 * tier);
         Pulse {
-            grow: (BEAT * beat.beat + DOWNBEAT * beat.downbeat) * k + FLARE * flare,
+            grow: ((BEAT * beat.beat + DOWNBEAT * beat.downbeat) * k + FLARE * flare)
+                .clamp(0.0, GROW_MOST),
             thump: (THUMP * beat.thump * k).clamp(0.0, THUMP_MOST),
         }
     }
@@ -202,7 +206,8 @@ mod tests {
 
     /// The kick drum thumps on every beat, hardest on a bar's first, gone
     /// fast; as loud as the drums where the song has its stems; never past
-    /// its most, at the top tier on the hardest beat with the loudest drums.
+    /// its most, at the top tier on the hardest beat with the loudest drums;
+    /// nor the beat's push past its most.
     #[test]
     fn the_kick_drum_thumps_quickly_and_never_past_its_most() {
         let music = |beats: f64, drums: f32| {
@@ -222,11 +227,13 @@ mod tests {
         assert!((quiet - THUMP_QUIET * one).abs() < 0.02, "{quiet} {one}");
         let plain = Beat::of(&Music::steady(8.04, 120.0, 4, 0.9, 0.0)).thump;
         assert!((plain - one).abs() < 1e-5);
-        let mut most = 0.0f32;
+        let (mut most, mut grown) = (0.0f32, 0.0f32);
         for k in 0..400 {
             let beat = Beat::of(&music(8.0 + f64::from(k) * 0.01, 1.0));
-            most = most.max(Pulse::of(beat, 1.0, 1.0).thump);
+            let pulse = Pulse::of(beat, 1.0, 1.0);
+            (most, grown) = (most.max(pulse.thump), grown.max(pulse.grow));
         }
         assert!(most <= THUMP_MOST && most > 0.5 * THUMP_MOST, "{most}");
+        assert!(grown <= GROW_MOST && grown > 0.8 * GROW_MOST, "{grown}");
     }
 }

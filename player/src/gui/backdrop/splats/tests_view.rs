@@ -30,19 +30,26 @@ const WINDOW: (u32, u32) = (2560, 1440);
 
 /// The frames looked at: seconds into the song (two scenes of 20 s), the
 /// beat's push and the kick drum's thump. Near either end of a scene's
-/// move and between, the beat and the thump enlarging the texture or not.
-const POSES: [(f64, f32, f32); 4] = [
+/// move and between, the beat and the thump moving the camera in or not,
+/// and just after a cut, its punch enlarging the texture.
+const POSES: [(f64, f32, f32); 5] = [
     (2.0, 0.06, 0.02),
     (37.0, 0.0, 0.0),
     (9.0, 0.03, 0.0),
     (16.0, 0.0, 0.03),
+    (20.02, 0.0, 0.0),
 ];
 
-/// The Ken Burns' camera of scene `index` `e` through its move, the beat's
-/// push `kick`, the kick drum's `thump`, its subject at (0.6, 0.4).
-fn ken_burns(index: usize, e: f32, (kick, thump): (f32, f32), extent: [f32; 2]) -> Camera {
+/// The Ken Burns' camera of scene `index` `e` through its move, `since`
+/// seconds after its cut, the beat's push `kick`, the kick drum's
+/// `thump`, its subject at (0.6, 0.4).
+fn ken_burns(
+    (index, e, since): (usize, f32, f32),
+    (kick, thump): (f32, f32),
+    extent: [f32; 2],
+) -> Camera {
     let way = way(index, &[[0.6, 0.4]], 1.0);
-    camera((index, e, 5.0), (kick, thump, 1.0), (&way, extent))
+    camera((index, e, since), (kick, thump, 1.0), (&way, extent))
 }
 
 /// Through a scene's move at each of [`POSES`] (scene 0 before 20 s, 1
@@ -52,8 +59,9 @@ fn shots(plan: &Plan, extent: [f32; 2]) -> Vec<(Shot, Camera)> {
         .iter()
         .map(|&(at, kick, thump)| {
             let index = usize::from(at >= 20.0);
-            let e = ((at % 20.0) / 20.0) as f32;
-            let cam = ken_burns(index, e, (kick, thump), extent);
+            let since = (at % 20.0) as f32;
+            let e = since / 20.0;
+            let cam = ken_burns((index, e, since), (kick, thump), extent);
             (shot(plan, &cam, (extent, WINDOW), e), cam)
         })
         .collect()
@@ -70,7 +78,7 @@ fn a_point_projected_unprojects_back_onto_itself() {
     let plan = plan(&cloud, (0, 1.0, 20.0), (&[[0.6, 0.4]], extent)).expect("planned");
     let mut enlarged = false;
     for (shot, _) in shots(&plan, extent) {
-        enlarged |= shot.enlarge > 1.02;
+        enlarged |= shot.enlarge > 1.01;
         let view = SceneCamera::of_shot(&shot, WINDOW);
         for p in [
             [0.0, 0.0, 5.0],
@@ -110,7 +118,7 @@ fn a_point_projected_unprojects_back_onto_itself() {
             "{from:?} {eye:?}"
         );
     }
-    assert!(enlarged, "the beat enlarges some");
+    assert!(enlarged, "the punch enlarges some");
 }
 
 /// Unturned (in the middle of the move), a point of the middle depth shows
@@ -125,7 +133,7 @@ fn the_middle_depth_shows_on_the_window_where_the_picture_does() {
     let cloud = Arc::new(scene_like(Vec::new()));
     let plan = plan(&cloud, (0, 1.0, 20.0), (&[[0.6, 0.4]], extent)).expect("planned");
     for (index, e, kick) in [(0, 0.0, 0.0), (1, 0.3, 0.05), (2, 0.8, 0.1), (3, 1.0, 0.0)] {
-        let cam = ken_burns(index, e, (kick, 0.0), extent);
+        let cam = ken_burns((index, e, 5.0), (kick, 0.0), extent);
         let shot = shot(&plan, &cam, (extent, WINDOW), 0.5);
         let view = SceneCamera::of_shot(&shot, WINDOW);
         let window = [WINDOW.0 as f32, WINDOW.1 as f32];
@@ -141,9 +149,11 @@ fn the_middle_depth_shows_on_the_window_where_the_picture_does() {
                     seen.at
                 );
             }
-            // Ahead by the middle depth, less the little the camera moved in.
+            // Ahead by the middle depth, less the little the camera moved
+            // in, the beat's move on from there with it.
             let moved_in = middle - seen.depth;
-            assert!((-1e-4..=NEAR_DOLLY * cloud.near + 1e-4).contains(&moved_in));
+            let most = (NEAR_DOLLY + BEAT_NEAR) * cloud.near;
+            assert!((-1e-4..=most + 1e-4).contains(&moved_in), "{moved_in}");
         }
     }
 }
@@ -335,7 +345,7 @@ fn what_is_placed_in_the_scene_lands_where_the_gaussians_show_it() {
             .splats
             .as_ref()
             .expect("planned");
-        enlarged |= shown_share.look.splat[0] < 0.98;
+        enlarged |= shown_share.look.splat[0] < 0.99;
         gpu.set_backdrop(Some(&frame), window.0, window.1);
         let shown = gpu.show_frame(window.0, window.1).expect("a frame");
         let depth = {
@@ -429,7 +439,7 @@ fn what_is_placed_in_the_scene_lands_where_the_gaussians_show_it() {
         let want: Vec<f32> = asked.iter().map(|&p| depth_at(p)).collect();
         assert_eq!(back.depth, want, "{at}");
     }
-    assert!(enlarged, "the beat enlarges some frames");
+    assert!(enlarged, "the punch enlarges some frames");
     // No scene: nothing read.
     gpu.probe_depths(None, &[[10.0, 10.0]]);
     assert!(gpu.depths().is_none());

@@ -1628,9 +1628,11 @@ to the next (the largest faces found, up to three, else the middle of
 what is nearest; with one subject, a pan its own way drifting towards
 it), never showing the scene's edge, while the camera turns about the
 subjects' depth (from the first's to the next's) so the near slides
-against the far: up to 5° over a scene, half either side of the
+against the far: up to 10° over a scene, half either side of the
 picture's own camera, never faster than 0.44° a beat (half the old
-swing), so a short scene turns less rather than faster. The depth it
+swing), so a short scene turns less rather than faster; a far sky
+slides about a fifth of the window's width behind the subject over a
+whole move. The depth it
 turns about is never further than the middle of the surface, so a far
 sky never swings the foreground wide. Which way it goes turns from scene
 to scene. The move
@@ -1642,8 +1644,11 @@ following on a spring, so a jumpy grid never jerks it and a seek eases
 it over; where the grid is unsure it goes steadily. Each scene makes as
 much of the turn as its Gaussians cover zoomed in no more than 1.3×,
 the turn made smaller by as little as it takes. On top, the camera is
-pushed in a little on the beat and thumped on the kick drum, and a cut
-lands with a punch. Until a scene's Gaussians are drawn the loading
+pushed in a little on the beat and thumped on the kick drum, each
+moving it in towards the subjects' depth so the near grows more than
+the far and every kick shows the scene's depth (never more than 8 % of
+the way on to the nearest surface; past that the rest is zoomed), and a
+cut lands with a punch. Until a scene's Gaussians are drawn the loading
 screen shows instead (`gui/backdrop/loading.rs`, see "The 3D scene
 makers"). The scene shows
 as it was made: only the theme's colour grade changes it (Winter
@@ -2259,7 +2264,7 @@ InfiniSplat: a maker added is a tab more), then the song's moods. A maker's view
 backdrop's own scene drawing with its camera in your hands: drag to turn
 it about the scene's middle depth, right-drag to move it across, the
 wheel to move it in and out, `0` for the picture's own camera, `-` `=`
-for the game's widest turn (±2.5°, the most the game turns either side).
+for the game's widest turn (±5°, the most the game turns either side).
 It is never held to it; under the viewer the turn shows against it,
 green within it. `h` shows the Gaussians' holes in magenta; the viewer says how
 many Gaussians there are, how long they took to read and the time

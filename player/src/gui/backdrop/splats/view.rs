@@ -6,8 +6,9 @@
 //! of the scene; the lyrics, the lane and the rest of the stage stay where
 //! they are on the window.
 //!
-//! The window shows the texture whole, about its middle, enlarged by the
-//! beat's push, the kick drum's thump and a cut's punch ([`Shot::enlarge`]):
+//! The window shows the texture whole, about its middle, enlarged by a
+//! cut's punch and what of the beat the camera's move in leaves
+//! ([`Shot::enlarge`]):
 //! `scenes.wgsl`'s `fs_splats` reads the texture at
 //! `(uv - 0.5) * shown + 0.5` for the window's `uv` (`shown` the share of
 //! the texture the window shows, one over the enlargement). The backdrop's

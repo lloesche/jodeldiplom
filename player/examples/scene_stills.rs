@@ -10,7 +10,9 @@
 //!
 //! Three moments of the scene's move, its 3D Ken Burns: at the scene's cut,
 //! in its middle and just before its end, each labelled with the camera's
-//! turn there (the picture's own camera in the middle). Each moment is drawn from the Gaussians and again as the picture alone
+//! turn there (the picture's own camera in the middle); and the middle
+//! again with a kick at its hardest, the camera moved in by the beat.
+//! Each moment is drawn from the Gaussians and again as the picture alone
 //! (as the Story tab's viewer shows it while they are read), each into
 //! `OUT_DIR/<gaussians|picture>-<moment>.png`, all of them labelled on one
 //! sheet, `OUT_DIR/sheet.png`.
@@ -22,9 +24,12 @@
 //! or as the picture (and why: none kept, none that cover the frame, or the
 //! GPU refused them, from the trace written to `OUT_DIR/trace.txt`), how
 //! many there are, and how long each frame took to draw and read back.
+//! With each scene's plan it prints how much depth its move shows
+//! ([`splats::parallax`]); `all` for `SCENE_INDEX` prints that for every
+//! scene of the song and draws nothing (no GPU).
 //!
 //! ```text
-//! cargo run --release -p jodeldiplom --example scene_stills -- SONG_FOLDER SCENE_INDEX OUT_DIR [--size WxH] [--maker sharp|infinisplat]
+//! cargo run --release -p jodeldiplom --example scene_stills -- SONG_FOLDER SCENE_INDEX|all OUT_DIR [--size WxH] [--maker sharp|infinisplat]
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -36,24 +41,27 @@ use image::{Rgb, RgbImage};
 use jodeldiplom::core::karaoke::Backdrop;
 use jodeldiplom::core::Rhythmed;
 use jodeldiplom::gui::backdrop::music::{Felt, Song};
-use jodeldiplom::gui::backdrop::scenes::{look, progress, SceneFrame, Showing};
+use jodeldiplom::gui::backdrop::pulse::{self, Beat};
+use jodeldiplom::gui::backdrop::scenes::{camera, look, progress, way, SceneFrame, Showing};
 use jodeldiplom::gui::backdrop::splats::{self, gpu::SHARE};
 use jodeldiplom::gui::backdrop::{BackdropFrame, Cue, Visualiser};
 use jodeldiplom::gui::present::Offscreen;
 use jodeldiplom::store::song::{Songs, SCENES};
 use jodeldiplom::theme::Theme;
-use jodeldiplom::work::scenes::cloud::{cloud as make_cloud, GpuSplat};
+use jodeldiplom::work::scenes::cloud::{cloud as make_cloud, Cloud, GpuSplat};
 use jodeldiplom::work::scenes::splats::Maker;
 use jodeldiplom::work::scenes::{picture_hash, prepare, SceneStore, Scenes};
 
 /// How long the scene's Gaussians may take to be read.
 const READ_WAIT: Duration = Duration::from_secs(60);
 
-/// A moment of the scene: its file name's part, its label, its song time.
+/// A moment of the scene: its file name's part, its label, its song time,
+/// the music felt then.
 struct Moment {
     name: &'static str,
     label: String,
     at: f64,
+    felt: Felt,
 }
 
 /// The song in `folder` as the backdrop hears it, from its beats kept
@@ -72,22 +80,37 @@ fn song_of(folder: &Path) -> Option<Song> {
 }
 
 /// The scene's moments, its cut and end `shown`: its move's start, middle
-/// and end, each labelled with how far through its move it is and the
-/// camera's turn there (`turn`, degrees, from how far through).
+/// and end, and its middle again with a kick at its hardest (a bar's first
+/// at the top tier, a phrase landing), each labelled with how far through
+/// its move it is and the camera's turn there (`turn`, degrees, from how
+/// far through).
 fn moments(shown: (f64, f64), turn: &dyn Fn(f32) -> f32) -> Vec<Moment> {
     let (start, end) = shown;
+    let middle = (start + end) / 2.0;
+    let kick = Felt {
+        tier: 1.0,
+        flare: 1.0,
+        beat: Beat {
+            beat: 1.0,
+            downbeat: 1.0,
+            thump: 1.0,
+        },
+        ..Felt::default()
+    };
     [
-        ("start", start),
-        ("middle", (start + end) / 2.0),
-        ("end", end - 0.05),
+        ("start", start, Felt::default()),
+        ("middle", middle, Felt::default()),
+        ("end", end - 0.05, Felt::default()),
+        ("kick", middle, kick),
     ]
     .into_iter()
-    .map(|(name, at)| {
+    .map(|(name, at, felt)| {
         let e = progress(shown, at);
         Moment {
             name,
             label: format!("move {name} ({e:.2}), turn {:+.2} deg, {at:.2} s", turn(e)),
             at,
+            felt,
         }
     })
     .collect()
@@ -201,10 +224,89 @@ fn refused(trace: &Path) -> String {
     }
 }
 
+/// Scene `index` of `showing` planned from its Gaussians `cloud` for a
+/// `window` of pixels (none: they cannot cover it), with a line telling
+/// its plan and the depth its move shows ([`splats::parallax`]).
+fn planned(
+    showing: &Showing,
+    index: usize,
+    cloud: &Arc<Cloud>,
+    window: (u32, u32),
+) -> Option<(splats::Plan, String)> {
+    let scene = &showing.story.scenes[index];
+    let shown = showing.shown[index];
+    let fill = look::fill(
+        (window.0 as f32, window.1 as f32),
+        (scene.size.0 as f32, scene.size.1 as f32),
+    );
+    let extent = [fill[0], fill[1]];
+    let speed = showing.speed;
+    let p = splats::plan(
+        cloud,
+        (index, speed, shown.end - shown.start),
+        (&scene.subjects, extent),
+    )?;
+    let way = way(index, &scene.subjects, speed);
+    let cam = |e: f32, (kick, thump): (f32, f32)| {
+        camera((index, e, 60.0), (kick, thump, speed), (&way, extent))
+    };
+    let [start, end] = [0.0, 1.0].map(|e| cam(e, (0.0, 0.0)));
+    let seen = splats::parallax(&p, [(&start, 0.0), (&end, 1.0)], (extent, window), [0.5; 2]);
+    // A bar's first's kick at its height in the middle of the move, the
+    // lowest tier's, a third of the window's width off its middle.
+    let calm = cam(0.5, (0.0, 0.0));
+    let kick = cam(0.5, (pulse::BEAT + pulse::DOWNBEAT, pulse::THUMP));
+    let off = [
+        calm.centre[0] + extent[0] / (3.0 * calm.base),
+        calm.centre[1],
+    ];
+    let kicked = splats::parallax(&p, [(&calm, 0.5), (&kick, 0.5)], (extent, window), off);
+    let line = format!(
+        "zoomed in {:.4}x for their cover, {:.3} of the move, turned {:.2} deg (yaw {:+.2}, tip {:+.2}) about {:.2} m to {:.2} m (their middle {:.2} m, nearest {:.2} m, farthest {:.2} m); the far moves {:.2} % of the width against the subject ({:.3} % a second), {:.2} % against the nearest; a kick: {:.2} % and {:.2} %; subjects at {:.2?}",
+        p.cover,
+        p.share,
+        p.orbit.turn[0].hypot(p.orbit.turn[1]).to_degrees(),
+        p.orbit.turn[0].to_degrees(),
+        p.orbit.turn[1].to_degrees(),
+        p.orbit.middle[0],
+        p.orbit.middle[1],
+        cloud.middle,
+        cloud.near,
+        cloud.far(),
+        100.0 * seen.behind,
+        100.0 * seen.behind / (shown.end - shown.start) as f32,
+        100.0 * seen.across,
+        100.0 * kicked.behind,
+        100.0 * kicked.across,
+        scene.subjects
+    );
+    Some((p, line))
+}
+
+/// Every scene of `showing` (its pictures `scenes`) planned from `maker`'s
+/// Gaussians for a `window` of pixels, a line each.
+fn survey(showing: &Showing, scenes: &Scenes, maker: Maker, window: (u32, u32)) {
+    for (index, scene) in scenes.scenes.iter().enumerate() {
+        let shown = showing.shown[index];
+        let bytes = std::fs::read(&scene.picture).expect("the picture");
+        let cloud = (maker.kept(&scene.picture, &picture_hash(&bytes)).as_ref())
+            .and_then(make_cloud)
+            .map(Arc::new);
+        let line = match cloud {
+            None => "no Gaussians kept".to_owned(),
+            Some(cloud) => planned(showing, index, &cloud, window)
+                .map_or("not covered".to_owned(), |(_, line)| line),
+        };
+        println!("scene {index:2}, {:5.1} s: {line}", shown.end - shown.start);
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let folder = PathBuf::from(args.first().expect("SONG_FOLDER"));
-    let index: usize = args.get(1).expect("SCENE_INDEX").parse().expect("a number");
+    // `all`: every scene's plan, nothing drawn.
+    let index = args.get(1).expect("SCENE_INDEX");
+    let index: Option<usize> = (index != "all").then(|| index.parse().expect("a number or all"));
     let out = PathBuf::from(args.get(2).expect("OUT_DIR"));
     let after = |flag: &str| args.iter().skip_while(|a| *a != flag).nth(1);
     let (w, h): (u32, u32) = after("--size").map_or((1600, 900), |s| {
@@ -228,13 +330,17 @@ fn main() {
     let scenes = Scenes::read(&folder.join(SCENES)).expect("the song's scenes");
     let store = SceneStore::new(Songs::open(&out));
     let story = prepare(&scenes, &store).expect("the scenes made ready");
+    let song = song_of(&folder);
+    let showing = Showing::new(Arc::clone(&story), song.as_ref());
+    let Some(index) = index else {
+        survey(&showing, &scenes, maker, (w, h));
+        return;
+    };
     assert!(
         index < story.scenes.len(),
         "scene {index} of {}",
         story.scenes.len()
     );
-    let song = song_of(&folder);
-    let showing = Showing::new(Arc::clone(&story), song.as_ref());
     let shown = showing.shown[index];
     let scene = &story.scenes[index];
     let picture = &scenes.scenes[index].picture;
@@ -280,34 +386,14 @@ fn main() {
 
     let window = (w, h);
     let grade = Theme::PLAIN.grade;
-    let felt = Felt::default();
+
     // The camera's whole turn over the move, degrees (none: not planned).
     let mut turned = 0.0f32;
     if let Some(cloud) = &cloud {
-        let fill = look::fill(
-            (w as f32, h as f32),
-            (scene.size.0 as f32, scene.size.1 as f32),
-        );
-        let plan = splats::plan(
-            cloud,
-            (index, showing.speed, shown.end - shown.start),
-            (&scene.subjects, [fill[0], fill[1]]),
-        );
-        match plan {
-            Some(p) => {
+        match planned(&showing, index, cloud, window) {
+            Some((p, line)) => {
                 turned = p.orbit.turn[0].hypot(p.orbit.turn[1]).to_degrees();
-                println!(
-                    "planned: zoomed in {:.4}x for their cover, {:.3} of the move, turned {turned:.2} deg (yaw {:+.2}, tip {:+.2}) about {:.2} m to {:.2} m (their middle {:.2} m, nearest {:.2} m); subjects at {:.2?}",
-                    p.cover,
-                    p.share,
-                    p.orbit.turn[0].to_degrees(),
-                    p.orbit.turn[1].to_degrees(),
-                    p.orbit.middle[0],
-                    p.orbit.middle[1],
-                    cloud.middle,
-                    cloud.near,
-                    scene.subjects
-                );
+                println!("planned: {line}");
             }
             None => {
                 why = Some(format!(
@@ -323,7 +409,7 @@ fn main() {
     let frames: Vec<SceneFrame> = (moments.iter())
         .map(|m| {
             let from = Backdrop(maker);
-            (showing.frame_from(from, m.at, &felt, (window, grade))).expect("the scene's frame")
+            (showing.frame_from(from, m.at, &m.felt, (window, grade))).expect("the scene's frame")
         })
         .filter(|f| f.drawn.0 == index)
         .collect();

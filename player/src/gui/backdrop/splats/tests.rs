@@ -10,6 +10,7 @@ use super::gpu::SplatStage;
 use super::sort::Sorter;
 use super::*;
 use crate::gui::backdrop::glide::QUICKEST;
+use crate::gui::backdrop::pulse::{GROW_MOST, THUMP_MOST};
 use crate::gui::backdrop::scenes::{camera, way, Camera};
 use crate::work::scenes::cloud::{covariance, GpuSplat};
 use crate::work::scenes::clouds::Clouds;
@@ -233,8 +234,9 @@ fn the_camera_turns_one_way_never_faster_than_its_most_and_never_jerks() {
 }
 
 /// Every frame of a planned scene, its camera as drawn (moved in, turned
-/// all through its move and a little past its ends), sees only what the
-/// Gaussians cover; the zoom in for it is the same all through the scene;
+/// all through its move and a little past its ends, moved in further by
+/// the beat up to its most), sees only what the Gaussians cover; the zoom
+/// in for it is the same all through the scene;
 /// a scene whose Gaussians cannot cover it within [`COVER_MOST`] is not
 /// drawn from them.
 #[test]
@@ -254,21 +256,26 @@ fn the_frame_never_sees_past_the_gaussians() {
                 continue;
             };
             zoomed.push(plan.cover);
+            let way = way(index, &[focus], 1.3);
             for step in 0..=80 {
                 let e = -room + (1.0 + 2.0 * room) * step as f32 / 80.0;
-                let cam = ken_burns((index, e, 60.0), (focus, 1.3), extent);
-                let (yaw, pitch, middle) = plan.orbit.at(e);
-                let f = framing((&cloud, middle), &cam);
-                let zoom = f.zoom * plan.cover * 1.0001;
-                assert!(
-                    covers(
-                        (&cloud, middle),
-                        (f.centre, extent),
-                        (zoom, f.dolly),
-                        (yaw, pitch)
-                    ),
-                    "{near} {index} {e}"
-                );
+                // No beat, some, all of it, and past it (held to it).
+                for k in [0.0, 0.3, 0.7, 1.0, 3.0] {
+                    let beat = (k * GROW_MOST, k * THUMP_MOST);
+                    let cam = camera((index, e, 60.0), (beat.0, beat.1, 1.3), (&way, extent));
+                    let (yaw, pitch, middle) = plan.orbit.at(e);
+                    let f = framing((&cloud, middle), &cam);
+                    let zoom = f.zoom * plan.cover * 1.0001;
+                    assert!(
+                        covers(
+                            (&cloud, middle),
+                            (f.centre, extent),
+                            (zoom, f.dolly),
+                            (yaw, pitch)
+                        ),
+                        "{near} {index} {e} {k}"
+                    );
+                }
             }
             shares.push((near, plan.share));
         }
@@ -1239,5 +1246,129 @@ fn between_two_subjects_the_camera_turns_about_each_in_turn() {
         let first = if way.subjects[0][0] < 0.5 { 5.0 } else { 10.0 };
         assert_eq!(plan.orbit.middle, [first, 15.0 - first], "{index}");
         assert!(plan.orbit.turn[0] * (way.subjects[1][0] - way.subjects[0][0]) > 0.0);
+    }
+}
+
+/// The least the far slides against the subject over a whole move, a
+/// share of the window's width: at the median scene (about 30 s) a third
+/// of a per cent a second, a drift that reads as motion against a still
+/// subject once the beat no longer moves the whole frame; twice the old
+/// 5° turn's.
+const MOVE_SHOWS: f32 = 0.12;
+/// The least a bar's first kick at the lowest tier moves the near against
+/// the far a third of the window's width off its middle, a share of the
+/// width: half a per cent within the thump's rise, where a flat zoom moved
+/// them alike.
+const KICK_SHOWS: f32 = 0.005;
+
+/// A scene like a real one with its depth: a subject 5 m away in the
+/// middle of the picture, a far 20 m behind it, the nearest 2.5 m.
+fn deep() -> Cloud {
+    use crate::work::scenes::cloud::DEPTH_CELLS;
+    let n = DEPTH_CELLS;
+    Cloud {
+        middle: 5.0,
+        near: 2.5,
+        depths: depths(5.0, 20.0, |x, y| {
+            (n / 4..3 * n / 4).contains(&x) && (n / 4..3 * n / 4).contains(&y)
+        }),
+        ..scene_like(Vec::new())
+    }
+}
+
+/// The move shows the scene's depth: over a whole scene the far slides at
+/// least [`MOVE_SHOWS`] of the window's width against the subject where
+/// it turns across (and more against the nearest); a kick moves the near against the far at
+/// least [`KICK_SHOWS`], the far hardly at all, the subject between.
+#[test]
+fn the_move_and_the_kick_show_the_scene_s_depth() {
+    let extent = [1.0, 0.9];
+    let window = (1600, 900);
+    for index in 0..4 {
+        let way = way(index, &[[0.5; 2]], 1.0);
+        let plan =
+            plan(&Arc::new(deep()), (index, 1.0, 30.0), (&[[0.5; 2]], extent)).expect("planned");
+        assert_eq!(plan.share, 1.0, "{index}: room for all of it");
+        let cam = |e: f32, (kick, thump): (f32, f32)| {
+            camera((index, e, 60.0), (kick, thump, 1.0), (&way, extent))
+        };
+        let [start, end] = [0.0, 1.0].map(|e| cam(e, (0.0, 0.0)));
+        let moved = parallax(
+            &plan,
+            [(&start, 0.0), (&end, 1.0)],
+            (extent, window),
+            [0.5; 2],
+        );
+        // A move mostly up or down turns less ([`super::super::scenes::UPRIGHT`]).
+        let whole = way.turn[0].hypot(way.turn[1]);
+        assert!(
+            moved.behind >= MOVE_SHOWS * whole && moved.across > moved.behind,
+            "{index}: {moved:?} {whole}"
+        );
+        // A bar's first's kick at its height, the lowest tier's.
+        use crate::gui::backdrop::pulse::{BEAT, DOWNBEAT, THUMP};
+        let calm = cam(0.5, (0.0, 0.0));
+        let kick = cam(0.5, (BEAT + DOWNBEAT, THUMP));
+        let off = [
+            calm.centre[0] + extent[0] / (3.0 * calm.base),
+            calm.centre[1],
+        ];
+        let kicked = parallax(&plan, [(&calm, 0.5), (&kick, 0.5)], (extent, window), off);
+        assert!(
+            kicked.across >= KICK_SHOWS && kicked.behind > 0.3 * kicked.across,
+            "{index}: {kicked:?}"
+        );
+    }
+}
+
+/// The beat moves the camera in: what is at the depth turned about grows
+/// as the picture does (the frame's whole zoom over the Ken Burns'), the
+/// nearest surface by no more than [`BEAT_NEAR`] lets it however hard the
+/// beat, the rest zoomed; the window never shows less than the texture.
+#[test]
+fn the_beat_moves_the_camera_in_no_further_than_the_near_lets_it() {
+    let extent = [1.0, 0.9];
+    for near in [2.5, 0.5] {
+        let cloud = Arc::new(Cloud { near, ..deep() });
+        let plan = plan(&cloud, (0, 1.0, 30.0), (&[[0.5; 2]], extent)).expect("planned");
+        let way = way(0, &[[0.5; 2]], 1.0);
+        let middle = plan.orbit.middle[0];
+        let mut capped = false;
+        for k in [0.0, 0.5, 1.0, 4.0] {
+            let cam = camera(
+                (0, 0.5, 60.0),
+                (k * GROW_MOST, k * THUMP_MOST, 1.0),
+                (&way, extent),
+            );
+            let calm = camera((0, 0.5, 60.0), (0.0, 0.0, 1.0), (&way, extent));
+            let (f, still) = (
+                framing((&cloud, middle), &cam),
+                framing((&cloud, middle), &calm),
+            );
+            let on = f.dolly - still.dolly;
+            let grows = (near - still.dolly) / (near - f.dolly);
+            assert!(
+                (0.0..=BEAT_NEAR * (near - still.dolly) + 1e-5).contains(&on),
+                "{near} {k}: {on}"
+            );
+            assert!(
+                grows <= 1.0 / (1.0 - BEAT_NEAR) + 1e-5,
+                "{near} {k}: {grows}"
+            );
+            let s = shot(&plan, &cam, (extent, WINDOW), 0.5);
+            let flat = shot(&plan, &calm, (extent, WINDOW), 0.5);
+            // The subject's growth: the camera's move in, times the zoom.
+            assert!(s.enlarge >= 1.0, "{near} {k}");
+            let whole = f.beat * s.enlarge;
+            assert!(
+                (whole - cam.zoom / cam.base).abs() < 1e-4
+                    && (s.zoom / flat.zoom - cam.zoom / cam.base).abs() < 1e-4,
+                "{near} {k}: {whole} {}",
+                cam.zoom / cam.base
+            );
+            capped |= s.enlarge > 1.001;
+        }
+        // A near foreground holds the move in back; a far one never.
+        assert_eq!(capped, near < 1.0, "{near}");
     }
 }

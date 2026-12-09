@@ -2247,7 +2247,7 @@ really found, as its workers tell it: never a progress they did not tell.
   viewer. The main button's drag turns it about the scene's middle depth
   (across the viewer 30°, down it 20°), the secondary's moves it across,
   the wheel moves it in and out; `0` puts it back, `-` `=` set it at the
-  game's widest turn (±2.5°). It is never held to it: under the viewer it
+  game's widest turn (±5°). It is never held to it: under the viewer it
   says the turn against it (±1 the widest), green within what the game
   shows. `h` shows where the Gaussians leave a hole
   in magenta. It says how many Gaussians, how long they took to read and

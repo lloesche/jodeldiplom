@@ -80,6 +80,14 @@ impl Cloud {
             .collect();
         quantile(&mut near, 0.5, self.middle)
     }
+
+    /// How far the surface goes: the farthest of its cells' middle depths
+    /// (its middle where none has any).
+    pub fn far(&self) -> f32 {
+        (self.depths.iter().copied())
+            .filter(|&d| d > 0.0)
+            .fold(self.middle, f32::max)
+    }
 }
 
 impl std::fmt::Debug for Cloud {
