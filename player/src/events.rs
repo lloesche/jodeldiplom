@@ -79,6 +79,7 @@ kinds! {
     Trail: "trail", Some(By::Rung), true, "Glitter after a word";
     Shimmer: "shimmer", Some(By::Rung), true, "A rung held";
     Zap: "zap", None, true, "The rescue shot";
+    Saved: "saved", None, true, "A word saved";
     Lost: "lost", Some(By::Rung), false, "A streak lost";
     Phrase: "phrase", Some(By::Tier), false, "A phrase rated";
     Jackpot: "jackpot", None, true, "The jackpot";
@@ -235,6 +236,9 @@ impl EventId {
     /// The rescue shot fired.
     pub const ZAP: EventId = EventId::of(Kind::Zap, None);
 
+    /// The rescue shot landed: the word missed saved.
+    pub const SAVED: EventId = EventId::of(Kind::Saved, None);
+
     /// The streak lost from the rung of `tier`.
     pub fn lost(tier: Tier) -> EventId {
         EventId::of(Kind::Lost, Some(tier))
@@ -301,6 +305,7 @@ mod tests {
             (first(EventId::trail(None)), "trail"),
             (first(EventId::shimmer(None)), "shimmer"),
             (first(EventId::ZAP), "zap"),
+            (first(EventId::SAVED), "saved"),
             (first(EventId::lost(low)), "lost-x2"),
             (first(EventId::phrase(low)), "phrase-good"),
             (first(EventId::JACKPOT), "jackpot"),

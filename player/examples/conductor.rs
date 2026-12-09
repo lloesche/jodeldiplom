@@ -1,7 +1,8 @@
 //! The sound conductor playing a scripted game, to listen to: a minute of
 //! a song's beat analysis (112 beats a minute in 4/4, E minor, lines of
 //! two bars and a bar's gap, a stretch where the grid is unsure) with
-//! words hit in a row up the rungs, a rescue shot, the streak lost at ×16,
+//! words hit in a row up the rungs, a rescue shot (the word saved as it
+//! lands), the streak lost at ×16,
 //! built up again to ×32 (the payout), phrases rated up to the top (the
 //! jackpot) and the diploma's count-up. Rendered in 10 ms periods as the
 //! effects path would, the clock made from the analysis every period, the
@@ -12,7 +13,9 @@
 //! lines, made on a synth of its own, so the beat and the key can be
 //! heard), and in `sounds/` each sound alone: the ladder up to the top,
 //! the five stingers, the five tier chimes, the jackpot, the streak lost
-//! from each rung, clinks, the zap, a pop, the count-up and the shimmer;
+//! from each rung, clinks, the zap, the word saved, a whole rescue (the
+//! zap, the word saved as the shot lands, the pops), a pop, the count-up
+//! and the shimmer;
 //! in `diploma/` each of the sheet's own sounds alone, and whole diplomas
 //! revealed as the screen plays them (frame by frame at 60 a second) for
 //! each kind of verdict: a Gold one with a new best, a Silver one short of
@@ -34,6 +37,7 @@ use jodel_rhythm::{Analysis, Region};
 use jodel_synth::engines::{analog, drum, formant, supersaw};
 use jodel_synth::patch::{Adsr, Lfo, LfoRate};
 use jodel_synth::{Bank, NoteOn, Patch, PatchId, Synth};
+use jodeldiplom::core::bubbles::{FLIGHT, SWEEP};
 use jodeldiplom::core::karaoke::result::{Medal, Shown, SongResult};
 use jodeldiplom::core::shine::Shone;
 use jodeldiplom::core::singing::rung;
@@ -75,6 +79,10 @@ fn seconds_a_beat() -> f64 {
 
 fn frame(beats: f64) -> u64 {
     (beats * seconds_a_beat() * f64::from(RATE)).round() as u64
+}
+
+fn secs(s: f64) -> u64 {
+    (s * f64::from(RATE)).round() as u64
 }
 
 /// The song's beat analysis: steady beats, a bar every four, sure but in
@@ -136,7 +144,9 @@ fn script() -> Vec<(u64, Event)> {
             let f = frame(start + at);
             let pan = -0.6 + 1.2 * w as f32 / (WORDS.len() - 1) as f32;
             if word == RESCUED {
-                events.push((f.saturating_sub(frame(0.25)), Event::Zap { pan }));
+                let fired = f.saturating_sub(frame(0.25));
+                events.push((fired, Event::Zap { pan }));
+                events.push((fired + secs(FLIGHT), Event::Saved));
             }
             if word == MISSED {
                 if let Some(from) = rung(streak) {
@@ -424,6 +434,18 @@ fn sounds(dir: &Path, key: &jodel_rhythm::key::Key, a: &Analysis) {
         .collect();
     one("words_with_clinks", clinks, 9.0);
     one("zap", vec![(at, Event::Zap { pan: 0.3 })], 1.5);
+    one("saved", vec![(at, Event::Saved)], 1.5);
+    // A rescue as the game sounds it: the shot fired (its zap), the word
+    // saved as it lands, the word popping as it bursts, the bubble that
+    // fired it popping after.
+    let landed = at + secs(FLIGHT);
+    let rescue = vec![
+        (at, Event::Zap { pan: 0.3 }),
+        (landed, Event::Saved),
+        (landed + secs(SWEEP), word(2, -0.3)),
+        (landed + secs(SWEEP + 0.15), word(3, 0.3)),
+    ];
+    one("rescue", rescue, 2.5);
     one("pop", vec![(at, word(1, 0.0))], 1.0);
     let mut count = count_up(at, 24);
     let points = Diploma::Points(Some(Tier::TOP));

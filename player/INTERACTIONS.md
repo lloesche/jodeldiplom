@@ -1105,7 +1105,13 @@ really found, as its workers tell it: never a progress they did not tell.
   multiplier's rungs, a rung a tier (its row's), named after it: ×2 Good
   at 8 in a row, ×4 Great at 20, ×8 Awesome at 40, ×16 Amazing at 75,
   ×32 Diva at 120 (a song has about 250 words, so a perfect singer
-  reaches ×32 about halfway); a word is worth 100 points times the multiplier. Each
+  reaches ×32 about halfway); a word is worth 100 points times the multiplier.
+  A word missed alone is rescued by the next word won: its shot (the
+  `zap` event) lands 0.32 s later, and as it lands "Saved!" pops where a
+  tier's name pops under the meter (the same letters, popping and fading
+  as long, in the shot's colour; of a tier's name and "Saved!" the later
+  shows, a slammed tier showing none there) and the `saved` event plays
+  (a quick pluck up the chord, done before the word saved pops). Each
   word scored, the streak up a rung (to which) or broken (from which),
   and each phrase's tier decided are kept as the
   singing's happenings, plain data for what follows them (the game's
@@ -1125,6 +1131,8 @@ really found, as its workers tell it: never a progress they did not tell.
     `a_streak_multiplies_the_points_and_two_misses_end_it`,
     `a_single_word_missed_is_rescued_by_the_next_word_won`
     (`core::singing`: the rungs and their points)
+  - `a_word_saved_shows_under_the_meter` (`gui::stage::meter`),
+    `a_shot_zaps_and_its_word_pops_as_it_lands` (`sfx::happenings`)
   - `shine_files_are_pinned` (schemas)
   - `the_game_is_heard_where_it_lands`,
     `a_seek_calls_off_what_the_game_planned` (sfx: the events' jingles

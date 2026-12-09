@@ -1,7 +1,8 @@
 //! The game's moments sound as pinned, note for note and sample for
 //! sample: every event the
 //! conductor is told (every tier's rung, chime, phrase and streak lost,
-//! a run of words up past the top, the payout, the jackpot, the
+//! a run of words up past the top, the payout, the jackpot, the rescue
+//! shot and the word it saves, the
 //! announcer's calls, the diploma's moments and a preparation's results)
 //! and every sound of the Synth tab, in a few keys (and none), at a few
 //! tempos and grids (one in three, one with sung lines in the way, the
@@ -235,6 +236,12 @@ fn pieces(rate: u32) -> Vec<Piece> {
         "zap".into(),
         Box::new(|c, out| {
             c.event(out, AT, Event::Zap { pan: -0.7 });
+        }),
+    );
+    add(
+        "saved".into(),
+        Box::new(|c, out| {
+            c.event(out, AT, Event::Saved);
         }),
     );
     add(

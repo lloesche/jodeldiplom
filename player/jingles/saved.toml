@@ -1,0 +1,28 @@
+# A word saved, as the rescue shot lands: a quick "phew" up the chord,
+# plucks on the third, the fifth and the octave, a glint over the last;
+# done before the word it saved pops.
+lands = "now"
+
+[[track]]
+kind = "notes"
+instrument = "Pluck"
+time = "secs"
+scale = "chord"
+register = 72
+keyless = "chord"
+notes = [
+  { secs = 0.0, degree = 2, vel = 0.5, pan = -0.15 },
+  { secs = 0.055, degree = 3, vel = 0.55 },
+  { secs = 0.11, degree = 4, vel = 0.65, pan = 0.15 },
+]
+
+[[track]]
+kind = "notes"
+instrument = "Glint"
+time = "secs"
+scale = "chord"
+register = 84
+keyless = "chord"
+notes = [
+  { secs = 0.11, degree = 4, vel = 0.3, pan = 0.15 },
+]

@@ -1,7 +1,8 @@
 //! Frames of Karaoke mode's stage on the GPU, to look at its word bubbles
 //! and its rescues: a made-up song of words on one pitch and words
 //! snaking over several (a melisma), a word missed alone then rescued by
-//! the next one's shot (on the lane, and once long gone off it), a line
+//! the next one's shot (on the lane, and once long gone off it; "Saved!"
+//! popping under the meter as it lands), a line
 //! in Japanese, and a word held three seconds (its bubble pumping, then
 //! bursting big as it ends); sung as the notes go (the words missed sung well
 //! off), in Karaoke mode's own fonts (as the player embeds them), the
@@ -15,7 +16,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use jodeldiplom::core::shine::{Shone, Tier};
+use jodeldiplom::core::shine::{Reference, Shone, Tier};
 use jodeldiplom::core::singing::{Cue, Singing};
 use jodeldiplom::gui::present::Offscreen;
 use jodeldiplom::gui::stage::{Song, Stage, Tint};
@@ -112,11 +113,12 @@ fn missed(t: f64) -> bool {
 
 /// The frames looked at when none are asked for: a word on one pitch, a
 /// melisma's string pushed full, held full and bursting as it ends, a shot
-/// onto a word missed on the lane, one off its edge, a shout, the
-/// Japanese line, a word held three seconds pumping and bursting big.
-const LOOKS: [f64; 23] = [
-    2.15, 2.85, 2.95, 3.6, 4.5, 4.55, 4.62, 7.95, 8.05, 8.15, 8.3, 8.42, 10.3, 15.3, 15.72, 15.8,
-    18.0, 21.3, 22.5, 23.6, 24.1, 24.15, 24.25,
+/// onto a word missed on the lane ("Saved!" as it lands), one off its
+/// edge, a shout, the Japanese line, a word held three seconds pumping and
+/// bursting big.
+const LOOKS: [f64; 24] = [
+    2.15, 2.85, 2.95, 3.6, 4.5, 4.55, 4.62, 7.95, 8.05, 8.15, 8.3, 8.42, 8.5, 10.3, 15.3, 15.72,
+    15.8, 18.0, 21.3, 22.5, 23.6, 24.1, 24.15, 24.25,
 ];
 
 fn main() {
@@ -147,6 +149,10 @@ fn main() {
         &lyrics,
         &jodeldiplom::core::singing::melodic(&melody),
     );
+    // A reference to sing against: the meter shows, as in a game ("Saved!"
+    // under it as a shot lands, the Amazing shout).
+    let phrases = vec![None; singing.notes.lines.len()];
+    singing.set_reference(Some(Arc::new(Reference { phrases })));
     let sung: Vec<&jodel_lyrics::Line> = lyrics.lines.iter().collect();
     let mut gpu = Offscreen::new(false).expect("a GPU");
     let mut stage = Stage::default();

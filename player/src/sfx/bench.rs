@@ -163,6 +163,13 @@ fn catalogue() -> Vec<Sound> {
         None,
         Vec::new(),
     );
+    add(
+        Group::Words,
+        "A word saved".into(),
+        What::Event(Event::Saved),
+        None,
+        Vec::new(),
+    );
     for tier in [Tier::ALL[0], Tier::TOP] {
         add(
             Group::Words,

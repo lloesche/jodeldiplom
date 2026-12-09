@@ -207,6 +207,8 @@ pub enum Event {
         /// Its pan.
         pan: f32,
     },
+    /// The rescue shot landed: the word missed saved.
+    Saved,
     /// The streak lost from the rung of a tier.
     Lost(Tier),
     /// A phrase rated, its tier.
@@ -429,6 +431,10 @@ impl Conductor {
             Event::Word { streak, pan, size } => self.word(out, at, streak, (pan, size)),
             Event::Zap { pan } => {
                 self.fire(out, EventId::ZAP, Cue { pan, ..once });
+                at
+            }
+            Event::Saved => {
+                self.fire(out, EventId::SAVED, once);
                 at
             }
             Event::Lost(from) => {

@@ -226,8 +226,9 @@ period it falls in.
 ### What plays, and when
 
 - **At once:** a word's pop on the pitch ladder, its coin's clink at the
-  rungs that have one, the rescue shot's zap, the wind-down of a streak
-  lost.
+  rungs that have one, the rescue shot's zap (and as it lands, the word
+  saved: a quick pluck up the chord, done before the word pops), the
+  wind-down of a streak lost.
 - **On the next beat**, a pickup at once: a rung's stinger, a phrase's
   chime, the diploma's points and its best streak's rung.
 - **On a downbeat with room before the next sung line:** the top rung's

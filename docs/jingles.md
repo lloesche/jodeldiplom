@@ -1,7 +1,8 @@
 # Jingles
 
 What the karaoke game plays at each **event** (a word's pop, a rung
-reached, a phrase rated, the payout, a streak lost, the rescue shot, the
+reached, a phrase rated, the payout, a streak lost, the rescue shot and
+the word it saves, the
 diploma's count-up) is a **jingle**: a short tune of **tracks**, each an
 **instrument**'s part (an instrument of the Synth tab's library). A theme
 says which jingle each event plays and which instruments it swaps for
@@ -195,7 +196,8 @@ into the next, the glitter after it, the shimmer).
 | `riser-x2` … | rising into a rung |
 | `trail`, `trail-x2` … | glitter after a word that reaches no new rung |
 | `shimmer`, `shimmer-x2` … | a rung held |
-| `zap` | the rescue shot |
+| `zap` | the rescue shot fired |
+| `saved` | the rescue shot landed: the word missed saved (between the zap and the word's pop) |
 | `lost-x2` … | the streak lost |
 | `phrase-good` … `phrase-diva` | a phrase rated |
 | `jackpot` | the top tier's jackpot |

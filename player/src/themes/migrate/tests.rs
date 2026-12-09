@@ -489,7 +489,7 @@ fn an_interrupted_layout_migration_ends_the_same() {
 
 /// Plain's moments as the player before had them built in (layout 6),
 /// kept unchanged as the user's edits, are taken into exactly the built-in
-/// jingles: one written for every built-in one and none other, each the
+/// jingles: one written for every built-in one of then and none other, each the
 /// built-in one of its name, its
 /// tracks and seed alike (so the game sounds as it did), and Plain's events
 /// need no line of the user's.
@@ -514,8 +514,14 @@ fn plain_s_unchanged_moments_are_the_built_in_jingles() {
         .map(|e| e.name)
         .collect();
     let built = Jingles::built_in();
-    let every: Vec<String> = built.list().into_iter().map(|e| e.name).collect();
-    assert_eq!(mine, every, "every built-in jingle, and none other");
+    // The built-in jingles of events that came after layout 6 (no moment of
+    // then plays them).
+    let since = ["saved"];
+    let every: Vec<String> = (built.list().into_iter())
+        .map(|e| e.name)
+        .filter(|n| !since.contains(&n.as_str()))
+        .collect();
+    assert_eq!(mine, every, "every built-in jingle of then, and none other");
     for name in &mine {
         let (want, got) = (built.get(name), jingles.get(name));
         let (want, got) = (

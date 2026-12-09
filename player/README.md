@@ -1310,8 +1310,13 @@ named after a tier: 8 make it ×2 (Good), 20 ×4 (Great), 40 ×8 (Awesome),
 rung, and left of it a patch of dark felt stitched in the tier's colour
 with the rung's name in its tier's colour over the streak ("Amazing" over "82 in
 a row"; the meter is right of the playhead); the points
-top right have the rung under them ("Amazing ×16"). A word missed ends
-it. Your
+top right have the rung under them ("Amazing ×16"). Two words missed in
+a row end it; a word missed alone is saved by the next one won: that
+bubble shoots it (a glowing bead of clay arcing back onto it, with a
+zap), and as the shot lands "Saved!" pops under the shine meter where a
+phrase's tier shows (the same letters, in the shot's colour; of the two,
+the later shows) with a quick bright pluck up the chord, the word counts
+as sung and the streak goes on. Your
 line snaps onto the note where it hits; off the notes it is drawn as you
 sing it, smoothed (a median over 50 ms, then a glide half way each
 frame).
@@ -1820,7 +1825,7 @@ The arrow keys go through the strips drawn.
 
 - **EFFECTS**: the karaoke game's sounds (a bubble's pop climbing a
   ladder in the song's key, the streak up a rung or lost, the rescue
-  shot, a phrase's tier and the top's jackpot), played live by the
+  shot and the word it saves, a phrase's tier and the top's jackpot), played live by the
   player's own synth in the song's tempo and key, each started on the
   frame of the song its event is seen on (a rung's, a phrase's on the
   next beat, the jackpot on a downbeat clear of the singing); and the

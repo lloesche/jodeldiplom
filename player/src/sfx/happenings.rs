@@ -3,7 +3,9 @@
 //! made the conductor's event it goes with ([`Cued`], [`Event`]) at the
 //! singing's time it happens (or at once, for one happening now: the
 //! streak lost, a phrase's tier). A bubble bursting is a word's pop up the
-//! ladder, a shot fired its zap, the streak lost from a rung its wind-down,
+//! ladder, a shot fired its zap and, as it lands, the word saved (a
+//! bright figure up, done before the word it saved pops), the streak lost
+//! from a rung its wind-down,
 //! a phrase rated its chime (and the jackpot where its tier's row hits
 //! one, [`crate::tiers::TierSpec::jackpot`]).
 //!
@@ -24,6 +26,7 @@
 use std::path::PathBuf;
 
 use super::conductor::Event;
+use crate::core::bubbles::FLIGHT;
 use crate::core::singing::{Cue, Cursor, Happening, Singing};
 
 /// An event cued: what, and when (the singing's time; `None`: at once).
@@ -121,7 +124,10 @@ fn cue(m: &Happening, clock: f64, out: &mut Vec<Cued>) {
                 let streak = b.run;
                 push(Event::Word { streak, pan, size }, at);
             }
-            Cue::Shot { across, .. } => push(Event::Zap { pan: pan(across) }, at),
+            Cue::Shot { across, .. } => {
+                push(Event::Zap { pan: pan(across) }, at);
+                push(Event::Saved, at + FLIGHT);
+            }
             Cue::StreakLost(from) => push(Event::Lost(from), at),
             Cue::Phrase(shone) => {
                 let Some(tier) = shone.tier else {
@@ -186,8 +192,9 @@ mod tests {
             .collect()
     }
 
-    /// A shot fired zaps as it is fired; the word it rescues pops as it
-    /// lands, as any.
+    /// A shot fired zaps as it is fired, and sounds the word saved as it
+    /// lands (between the two, apart from both); the word it rescues pops
+    /// as it bursts, as any.
     #[test]
     fn a_shot_zaps_and_its_word_pops_as_it_lands() {
         let shot = Happening {
@@ -199,15 +206,18 @@ mod tests {
                 across: 0.9,
             },
         };
-        let lands = 2.0 + crate::core::bubbles::FLIGHT + crate::core::bubbles::SWEEP;
+        let bursts = 2.0 + FLIGHT + crate::core::bubbles::SWEEP;
         let mut m = vec![shot];
-        m.extend(pop(lands, 2, (0, 1)));
+        m.extend(pop(bursts, 2, (0, 1)));
         let c = cues(&m, 1.9);
-        assert_eq!(c.len(), 2, "no splash: {c:?}");
+        assert_eq!(c.len(), 3, "no splash: {c:?}");
         assert!(matches!(c[0].event, Event::Zap { pan } if pan > 0.15));
         assert_eq!(c[0].at, Some(2.0));
-        assert!(matches!(c[1].event, Event::Word { streak: 3, .. }));
-        assert_eq!(c[1].at, Some(lands));
+        assert_eq!((c[1].event, c[1].at), (Event::Saved, Some(2.0 + FLIGHT)));
+        assert!(matches!(c[2].event, Event::Word { streak: 3, .. }));
+        assert_eq!(c[2].at, Some(bursts));
+        // Apart from the zap and the pop by more than its figure takes.
+        assert!(FLIGHT >= 0.25 && bursts - (2.0 + FLIGHT) >= 0.15);
     }
 
     #[test]
@@ -246,6 +256,8 @@ mod tests {
             c.iter().any(|c| matches!(c.event, Event::Zap { .. })),
             "a rescue"
         );
+        let saved = (c.iter()).filter(|c| c.event == Event::Saved).count();
+        assert_eq!(saved, 1, "the word saved, once");
         // Up a step a word, the rescued one too, through the first rung, in
         // the order they are heard (each word held full to its end, the
         // one rescued bursting as its shot lands, before its shooter).
