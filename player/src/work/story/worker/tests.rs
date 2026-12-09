@@ -602,6 +602,29 @@ fn a_round_hears_each_song_s_moods_first_and_once() {
     let folder = places.songs.folder(&paths[0]).unwrap();
     assert!(crate::work::moods::load(&folder).is_none());
 }
+
+/// A song whose story was made before the moods' model came (a round
+/// without it) has its moods heard by the next round with it, though its
+/// story is not made again.
+#[test]
+fn a_song_with_its_story_made_has_its_moods_heard() {
+    let (_dir, places, paths, _) = setting("moods-made", 1);
+    let (out, _rx) = outbox();
+    let song = [wanted(&paths[0])];
+    round_of(&song, &Fakes::new(), &places, &out);
+    let folder = places.songs.folder(&paths[0]).unwrap();
+    assert!(crate::work::moods::load(&folder).is_none());
+    let fakes = Fakes {
+        moods: true,
+        ..Fakes::new()
+    };
+    round_of(&song, &fakes, &places, &out);
+    assert!(crate::work::moods::load(&folder).is_some());
+    let took = fakes.took();
+    assert!(took.iter().any(|t| t.starts_with("moods")), "{took:?}");
+    assert!(!took.iter().any(|t| t == "plan"), "{took:?}");
+}
+
 /// `t` as a description keeps it, to the millisecond.
 fn millis(t: f64) -> f64 {
     (t * 1000.0).round() / 1000.0

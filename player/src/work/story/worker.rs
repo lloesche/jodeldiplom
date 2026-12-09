@@ -571,6 +571,15 @@ pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
     let looked: Vec<&StorySong> = (songs.iter())
         .filter(|s| !tried.rests(s, now) && (ask.still)(s))
         .collect();
+    // The moods first, before the look below marks the songs whose story is
+    // already made as finished: theirs are heard too.
+    if ask.models.hears() {
+        for &song in &looked {
+            if (ask.still)(song) {
+                hear(ask, song);
+            }
+        }
+    }
     let mut stands = Songs::new();
     for song in looked {
         match stands_of(song, ask) {
@@ -581,13 +590,6 @@ pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
             }
             Ok(stand) => stands.push((song, stand)),
             Err(fact) => finish(ask, tried, song, fact),
-        }
-    }
-    if ask.models.hears() {
-        for song in songs.iter().filter(|s| !tried.rests(s, now)) {
-            if (ask.still)(song) {
-                hear(ask, song);
-            }
         }
     }
     let (mut planned, mut held, mut left) = (0, 0, false);
