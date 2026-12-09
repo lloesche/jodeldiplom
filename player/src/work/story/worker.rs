@@ -574,11 +574,7 @@ pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
     // The moods first, before the look below marks the songs whose story is
     // already made as finished: theirs are heard too.
     if ask.models.hears() {
-        for &song in &looked {
-            if (ask.still)(song) {
-                hear(ask, song);
-            }
-        }
+        hear_all(ask, &looked);
     }
     let mut stands = Songs::new();
     for song in looked {
@@ -758,19 +754,60 @@ fn draw(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands) -> Option
     }
 }
 
-/// The moods' turn for `song` where none stand for it in its folder: its
-/// audio read (its kept stems, else its file), then heard window by
-/// window, each batch told ([`Story::Moods`]); kept with its model log.
-/// Moods not heard now are noted in the trace, nothing more: a round after
-/// hears them.
-fn hear(ask: &Ask, song: &StorySong) {
-    let name = song_name(&song.path);
-    let not_now = |why: String| crate::trace::note(format_args!("moods: {name}: none now: {why}"));
-    let Some(folder) = ask.places.songs.folder(&song.path) else {
+/// The moods of `songs` heard, each still wanted when its turn comes
+/// ([`hear`]): the next song's audio read on a thread of its own while this
+/// one's is heard on the GPU, so the reading (most of a song's time) does
+/// not stand between the songs.
+fn hear_all(ask: &Ask, songs: &[&StorySong]) {
+    let places = ask.places;
+    std::thread::scope(|scope| {
+        let read = |song: &StorySong| {
+            let path = song.path.clone();
+            std::thread::Builder::new()
+                .name("moods reader".into())
+                .spawn_scoped(scope, move || to_hear(places, &path))
+                .expect("a thread")
+        };
+        let mut next = songs.first().map(|&song| read(song));
+        for (i, &song) in songs.iter().enumerate() {
+            let audio = next.take().and_then(|r| r.join().unwrap_or(None));
+            next = songs.get(i + 1).map(|&song| read(song));
+            if let Some(audio) = audio {
+                if (ask.still)(song) {
+                    hear(ask, song, audio);
+                }
+            }
+        }
+    });
+}
+
+/// A song's audio read for its moods ([`to_hear`]).
+struct ToHear {
+    /// The song's folder.
+    folder: PathBuf,
+    /// Where the audio came from, for the model log.
+    source: &'static str,
+    /// The song mono at the model's rate.
+    audio: Vec<f32>,
+    /// When its reading began.
+    started: Instant,
+}
+
+/// The audio of the song at `path` for its moods where none stand for it
+/// in its folder: its kept stems, else its file. None where its moods are
+/// kept, or it cannot be read now (noted in the trace, nothing more: a
+/// round after hears it).
+fn to_hear(places: &Places, path: &Path) -> Option<ToHear> {
+    let name = song_name(path);
+    let not_now = |why: String| {
+        crate::trace::note(format_args!("moods: {name}: none now: {why}"));
+        None
+    };
+    let Some(folder) = places.songs.folder(path) else {
         return not_now("its file could not be read".into());
     };
     match crate::work::moods::kept(&folder) {
-        Ok(Some(_)) => return,
+        Ok(Some(_)) => return None,
         Ok(None) => {}
         Err(e) => return not_now(format!("its moods could not be read: {e}")),
     }
@@ -779,10 +816,35 @@ fn hear(ask: &Ask, song: &StorySong) {
         true => "its stems",
         false => "its file",
     };
-    let audio = match crate::work::moods::audio_of(Some(&folder), &song.path) {
-        Ok(audio) => audio,
-        Err(e) => return not_now(format!("{source} could not be read: {e}")),
-    };
+    match crate::work::moods::audio_of(Some(&folder), path) {
+        Ok(audio) => Some(ToHear {
+            folder,
+            source,
+            audio,
+            started,
+        }),
+        Err(e) => not_now(format!("{source} could not be read: {e}")),
+    }
+}
+
+/// The moods' turn for `song`, its audio read ([`to_hear`]): heard window
+/// by window, each batch told ([`Story::Moods`]); kept with its model log.
+/// Moods not heard now are noted in the trace, nothing more: a round after
+/// hears them.
+fn hear(ask: &Ask, song: &StorySong, read: ToHear) {
+    let name = song_name(&song.path);
+    let not_now = |why: String| crate::trace::note(format_args!("moods: {name}: none now: {why}"));
+    let ToHear {
+        folder,
+        source,
+        audio,
+        started,
+    } = read;
+    // Read while the song before was heard: that may have been this same
+    // song, queued twice.
+    if matches!(crate::work::moods::kept(&folder), Ok(Some(_))) {
+        return;
+    }
     let of = crate::work::moods::windows(audio.len()).len();
     let begun = Story::Moods(Arc::new(MoodsSoFar::of(0, of, &[])));
     let heard = turn(ask, song, Stage::Moods, Some(begun), |tell| {

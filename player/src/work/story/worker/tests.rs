@@ -603,6 +603,29 @@ fn a_round_hears_each_song_s_moods_first_and_once() {
     assert!(crate::work::moods::load(&folder).is_none());
 }
 
+/// One song queued three times (three files of the same audio: one song's
+/// folder) is heard once in a round, though the next one's audio is read
+/// while the one before is heard.
+#[test]
+fn a_song_queued_again_is_heard_once() {
+    let (_dir, places, paths, _) = setting("moods-again", 3);
+    let folder = places.songs.folder(&paths[0]).unwrap();
+    assert!((paths.iter()).all(|p| places.songs.folder(p).as_ref() == Some(&folder)));
+    let fakes = Fakes {
+        moods: true,
+        ..Fakes::new()
+    };
+    let (out, rx) = outbox();
+    let songs: Vec<StorySong> = paths.iter().map(|p| wanted(p)).collect();
+    round_of(&songs, &fakes, &places, &out);
+    assert!(crate::work::moods::load(&folder).is_some());
+    let heard: Vec<PathBuf> = (told(&rx).into_iter())
+        .filter(|(_, said)| said.starts_with("moods 0 of"))
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(heard, paths[..1]);
+}
+
 /// A song whose story was made before the moods' model came (a round
 /// without it) has its moods heard by the next round with it, though its
 /// story is not made again.
