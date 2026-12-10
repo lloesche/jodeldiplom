@@ -320,7 +320,9 @@ impl Models for Fakes {
         Ok(crate::core::story_limits::Limits {
             least: crate::core::story_limits::LEAST,
             most: crate::core::story_limits::MOST,
+            dolly: scenes::limits::DOLLY,
             rest: 0.0,
+            from: 0.0,
         })
     }
 }
@@ -1625,13 +1627,13 @@ fn each_scene_s_limits_are_measured_with_its_gaussians_and_again_alone() {
     }
     assert!(round_of(&song, &fakes, &places, &out).is_empty());
     assert_eq!(fakes.took(), Vec::<String>::new(), "then nothing more");
-    // Measured by another measure: each file as an older one kept it.
+    // Measured by another measure: each file as the one before kept it.
     let gaussians: Vec<Vec<u8>> = (pictures.iter())
         .map(|p| std::fs::read(Maker::Sharp.file(p)).unwrap())
         .collect();
     for (picture, hash) in pictures.iter().zip(&hashes) {
         let older = scenes::limits::Kept {
-            measure: "quality-0".into(),
+            measure: "quality-1".into(),
             made: Maker::Sharp.version().into(),
             picture: hash.clone(),
             limits: scenes::limits::kept(Maker::Sharp, picture, hash).unwrap(),

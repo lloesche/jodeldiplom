@@ -5,8 +5,10 @@
 //! the frame's bad share rises past [`THRESHOLD`] over the picture's own
 //! camera's ([`sweep`]). What makes a frame bad is measured by the
 //! Gaussians' stage on the GPU (`crate::gui::backdrop::splats::quality`);
-//! here is only the stepping, so it is the same for any measure. No way
-//! goes past the owner's hand-checked most ([`LEAST`], [`MOST`]).
+//! here is only the stepping, so it is the same for any measure. The
+//! limits hold at one zoom: every move but the move in is stepped from the
+//! camera moved in as far as asked ([`Limits::dolly`]), the move in from
+//! the picture's own. [`LEAST`] and [`MOST`] only bound the search.
 
 use super::story_tab::Orbit;
 
@@ -14,7 +16,7 @@ use super::story_tab::Orbit;
 /// camera, a weighted share of it, before the camera has gone too far.
 pub const THRESHOLD: f32 = 0.1;
 /// The steps each way is first looked at in, out to its most.
-pub const STEPS: u32 = 6;
+pub const STEPS: u32 = 8;
 /// How many times the step that went too far is halved after.
 pub const HALVINGS: u32 = 4;
 
@@ -70,23 +72,30 @@ impl Axis {
     }
 }
 
-/// The least of each move the owner found fine by hand ([`Axis::ALL`]'s
-/// order): the turn ±10° (±2 of the game's widest), the tip as much, across
-/// ±0.1, down −0.05, out half the way.
-pub const LEAST: [f32; 5] = [-10.0, -10.0, -0.1, -0.05, -0.5];
-/// The most of each move (see [`LEAST`]): up +0.1, in half the way.
-pub const MOST: [f32; 5] = [10.0, 10.0, 0.1, 0.1, 0.5];
+/// The least of each move looked at ([`Axis::ALL`]'s order): the turn
+/// −20° (−4 of the game's widest), the tip as much, across and down a
+/// quarter of the picture, out half the way. Only the search's bounds: the
+/// measure decides.
+pub const LEAST: [f32; 5] = [-20.0, -20.0, -0.25, -0.25, -0.5];
+/// The most of each move looked at (see [`LEAST`]).
+pub const MOST: [f32; 5] = [20.0, 20.0, 0.25, 0.25, 0.5];
 
 /// How far each move may go each way ([`Axis::ALL`]'s order, [`Orbit`]'s
-/// units), and the frame's bad share at the picture's own camera.
+/// units), the move in they hold at, and the frame's bad share at the
+/// picture's own camera.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Limits {
     /// The least of each (0 or below).
     pub least: [f32; 5],
     /// The most of each (0 or above).
     pub most: [f32; 5],
+    /// The move in every move but the move in was stepped from.
+    pub dolly: f32,
     /// The bad share at rest.
     pub rest: f32,
+    /// The bad share moved in by [`Limits::dolly`] alone (at rest's
+    /// where not moved in): what the other moves rise over.
+    pub from: f32,
 }
 
 impl Limits {
@@ -113,25 +122,40 @@ impl Limits {
     }
 }
 
-/// The limits of a camera whose frame's bad share `score` tells for each
-/// camera: from the picture's own, each move each way on its own stepped
-/// out in [`STEPS`] to its most ([`LEAST`], [`MOST`]) until the share rises
-/// more than [`THRESHOLD`] over the one at rest; the step that did,
-/// halved [`HALVINGS`] times between it and the last that did not. A way
-/// never too far is its most.
-pub fn sweep(score: &mut dyn FnMut(Orbit) -> f32) -> Limits {
+/// The limits at the move in `dolly` of a camera whose frame's bad share
+/// `score` tells for each camera: from the picture's own (moved in by
+/// `dolly`, but for the move in), each move each way on its own stepped
+/// out in [`STEPS`] to its bound ([`LEAST`], [`MOST`]) until the share
+/// rises more than [`THRESHOLD`] over the camera it was stepped from (the
+/// move in's over the picture's own camera; the others' over it moved in
+/// by `dolly`: zoomed out to where the frame's edges break, they still
+/// move as far as they make it no worse); the step that did, halved
+/// [`HALVINGS`] times between it and the last that did not. A way never
+/// too far is its bound.
+pub fn sweep(score: &mut dyn FnMut(Orbit) -> f32, dolly: f32) -> Limits {
     let rest = score(Orbit::default());
+    let moved = Orbit {
+        dolly,
+        ..Orbit::default()
+    };
+    let from = if dolly == 0.0 { rest } else { score(moved) };
     let mut limits = Limits {
         least: [0.0; 5],
         most: [0.0; 5],
+        dolly,
         rest,
+        from,
     };
     for axis in Axis::ALL {
         for (end, out) in [
             (LEAST[axis.at()], &mut limits.least),
             (MOST[axis.at()], &mut limits.most),
         ] {
-            let mut bad = |v: f32| score(axis.set(Orbit::default(), v)) - rest > THRESHOLD;
+            let (base, over) = match axis {
+                Axis::In => (Orbit::default(), rest),
+                _ => (moved, from),
+            };
+            let mut bad = |v: f32| score(axis.set(base, v)) - over > THRESHOLD;
             let (mut good, mut over) = (0.0f32, None);
             for k in 1..=STEPS {
                 let v = end * k as f32 / STEPS as f32;
@@ -178,8 +202,8 @@ mod tests {
     #[test]
     fn a_better_scene_may_move_further() {
         let (worse, better) = (4.0 * THRESHOLD, 2.0 * THRESHOLD);
-        let bad = sweep(&mut scene(worse));
-        let good = sweep(&mut scene(better));
+        let bad = sweep(&mut scene(worse), 0.0);
+        let good = sweep(&mut scene(better), 0.0);
         for a in Axis::ALL {
             let (bl, bh) = bad.of(a);
             let (gl, gh) = good.of(a);
@@ -194,14 +218,30 @@ mod tests {
         assert!((bad.rest - 0.01).abs() < 1e-6);
     }
 
-    /// A scene never bad goes to the owner's most each way; one bad at
+    /// A scene never bad goes to the search's bounds each way; one bad at
     /// the least move stays at the picture's own.
     #[test]
-    fn the_limits_stay_within_the_owner_s_most() {
-        let free = sweep(&mut |_| 0.0);
+    fn the_limits_stay_within_the_search_s_bounds() {
+        let free = sweep(&mut |_| 0.0, 0.0);
         assert_eq!((free.least, free.most), (LEAST, MOST));
-        let stuck = sweep(&mut |o: Orbit| if o == Orbit::default() { 0.0 } else { 1.0 });
+        let stuck = sweep(
+            &mut |o: Orbit| if o == Orbit::default() { 0.0 } else { 1.0 },
+            0.0,
+        );
         assert_eq!((stuck.least, stuck.most), ([0.0; 5], [0.0; 5]));
+    }
+
+    /// Moved in, the other moves are stepped from there: a scene whose
+    /// turn grows bad faster moved in turns less, and the move in's own
+    /// limits stay the picture's own camera's.
+    #[test]
+    fn the_limits_hold_at_the_zoom_they_were_measured_at() {
+        let mut scene = |o: Orbit| 0.01 * o.yaw.abs() * (1.0 + 4.0 * o.dolly.max(0.0));
+        let out = sweep(&mut scene, 0.0);
+        let moved = sweep(&mut scene, 0.3);
+        assert_eq!(moved.dolly, 0.3);
+        assert!(moved.most[0] < out.most[0], "{moved:?} {out:?}");
+        assert_eq!((moved.least[4], moved.most[4]), (out.least[4], out.most[4]));
     }
 
     /// Clamping holds each move on its own and tells which is held.
@@ -210,7 +250,9 @@ mod tests {
         let limits = Limits {
             least: [-5.0, -2.0, -0.1, -0.05, -0.2],
             most: [8.0, 3.0, 0.1, 0.1, 0.3],
+            dolly: 0.0,
             rest: 0.0,
+            from: 0.0,
         };
         let o = Orbit {
             yaw: 9.0,

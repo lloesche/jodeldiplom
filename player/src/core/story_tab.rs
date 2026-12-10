@@ -227,6 +227,9 @@ pub struct StoryTab {
     pub limits: Option<(SceneKey, Limits, f32)>,
     /// The scene whose limits are asked to be measured.
     pub measuring: Option<SceneKey>,
+    /// The last camera Safe let through whole: the frame measured no worse
+    /// than the limits allow (all moves together).
+    pub fine: Option<Orbit>,
     /// The song whose moods were asked to be read, and whether they were
     /// heard this run then (heard since, they are read again).
     pub moods_asked: Option<(PathBuf, bool)>,
@@ -277,6 +280,8 @@ pub enum StoryAction {
     Measure,
     /// A scene's limits measured, in so many milliseconds.
     Limits(SceneKey, Limits, f32),
+    /// The frame's bad share measured at a camera.
+    Scored(Orbit, f32),
 }
 
 /// Whether the tab shows.
@@ -311,13 +316,44 @@ pub fn measured(state: &State) -> Option<&Limits> {
     }
 }
 
+/// How far the camera may move in from where the limits were measured
+/// before they are measured again (the other moves' limits hold at one
+/// zoom).
+pub const DOLLY_AGAIN: f32 = 0.02;
+
 /// The camera held to the scene's limits where it is to be and they are
-/// measured.
+/// measured, each move on its own; measured again once it moved in or out
+/// past [`DOLLY_AGAIN`] from where they were (held to these till then).
 fn hold_safe(state: &mut State) {
-    if state.story_tab.safe {
-        if let Some(l) = limits(state).copied() {
-            state.story_tab.camera = l.clamp(state.story_tab.camera);
+    if !state.story_tab.safe {
+        return;
+    }
+    if let Some(l) = limits(state).copied() {
+        let key = scene_key(state);
+        let tab = &mut state.story_tab;
+        tab.camera = l.clamp(tab.camera);
+        if (tab.camera.dolly - l.dolly).abs() > DOLLY_AGAIN && tab.measuring.is_none() {
+            tab.measuring = key;
         }
+    }
+}
+
+/// The frame's bad share `s` measured at the camera `at`: while Safe holds
+/// the camera and it is still there, one whose share rose past the
+/// threshold over the limits' own camera's (all its moves together, though each
+/// is within its limit) goes back to the last one that did not.
+fn judge(state: &mut State, at: Orbit, s: f32) {
+    let Some(l) = limits(state).copied() else {
+        return;
+    };
+    let tab = &mut state.story_tab;
+    if !tab.safe || tab.camera != at {
+        return;
+    }
+    if s - l.from > super::story_limits::THRESHOLD {
+        tab.camera = tab.fine.map_or(Orbit::default(), |f| l.clamp(f));
+    } else {
+        tab.fine = Some(at);
     }
 }
 
@@ -423,9 +459,13 @@ fn step_view(state: &mut State, by: i32) {
 
 /// What the pointer and the window do on the tab.
 pub fn act(state: &mut State, what: StoryAction) {
-    if matches!(what, StoryAction::Measure) {
-        state.story_tab.measuring = scene_key(state);
-        return;
+    match what {
+        StoryAction::Measure => {
+            state.story_tab.measuring = scene_key(state);
+            return;
+        }
+        StoryAction::Scored(at, s) => return judge(state, at, s),
+        _ => {}
     }
     let tab = &mut state.story_tab;
     match what {
@@ -474,7 +514,7 @@ pub fn act(state: &mut State, what: StoryAction) {
             tab.moving.strength = stepped(tab.moving.strength, by, MOVE_STRENGTH);
         }
         StoryAction::Song(by) => step_song(state, by),
-        StoryAction::Measure => {}
+        StoryAction::Measure | StoryAction::Scored(..) => {}
         StoryAction::Readout(r) => tab.readout = r,
         StoryAction::Quality => tab.quality = !tab.quality,
         StoryAction::Safe => tab.safe = !tab.safe,
@@ -483,6 +523,7 @@ pub fn act(state: &mut State, what: StoryAction) {
                 tab.measuring = None;
             }
             tab.limits = Some((key, limits, ms));
+            tab.fine = None;
         }
     }
     hold_safe(state);

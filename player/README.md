@@ -1654,10 +1654,14 @@ it over; where the grid is unsure it goes steadily. Each scene makes as
 much of the turn as its Gaussians cover zoomed in no more than 1.3×,
 the turn made smaller by as little as it takes. Where the scene's
 limits were measured as its story was prepared (how far the camera may
-turn, tip, move across, up or down and in before the frame shows too
-much of what the Gaussians get wrong, as the Story tab's Measure finds
-them, kept beside the Gaussians and measured again only when the
-measure changes), the scene is framed as the Story tab's drag view
+turn, tip, move across, up or down and in from the picture's own camera
+before the frame shows too much of what the Gaussians get wrong: holes
+where the blurred picture behind them misses detail, more at the
+frame's edges, Gaussians seen edge on, surfaces the picture never
+showed, colours changed and near things sweeping across; as the Story
+tab's Measure finds them with its camera not moved in, kept beside the
+Gaussians and measured again only when the measure changes), the scene
+is framed as the Story tab's drag view
 frames it instead, never zoomed in for cover, the holes at its edges
 showing the picture blurred far away (the sky), and the whole move,
 the beat's push and the kick's thump at their most included, is held

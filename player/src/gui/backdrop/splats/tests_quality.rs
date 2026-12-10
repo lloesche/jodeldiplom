@@ -14,11 +14,16 @@ use crate::work::scenes::cloud::{covariance, GpuSplat};
 /// much wider and taller than the frame, facing the camera: like a real
 /// scene's surface, a 768 × 448 picture seen 55 degrees across.
 fn wall() -> Arc<Cloud> {
+    wall_of(270)
+}
+
+/// A wall as [`wall`], `across` discs each side of its middle.
+fn wall_of(across: i32) -> Arc<Cloud> {
     let fx = 0.5 / (27.5f32.to_radians()).tan();
     let gap = 0.03;
     let mut splats = Vec::new();
     for j in -100..=100 {
-        for i in -270..=270 {
+        for i in -across..=across {
             let at = [i as f32 * gap, j as f32 * gap, 5.0];
             let cov = covariance([0.02, 0.02, 0.0005], [1.0, 0.0, 0.0, 0.0]);
             splats.push(GpuSplat::new(at, cov, 0.9, [0.6, 0.5, 0.4]));
@@ -143,6 +148,50 @@ fn a_wall_facing_scores_good_and_edge_on_bad() {
     let (flat, grazed) = (slivered(&sums(0.0)), slivered(&sums(80.0)));
     assert!(flat < 0.01, "facing: {flat}");
     assert!(grazed > 0.05, "edge on: {grazed}");
+}
+
+/// What the Story tab's viewer shows of its holes is what the measure
+/// counts: a wall a little wider than the frame, turned so the frame runs
+/// past its edge, drawn by the viewer's camera for that turn (a window of
+/// another size, the whole picture) and by the measure's; how much of the
+/// frame the holes show through (the magenta's share) is the same in both.
+#[test]
+fn the_viewer_and_the_measure_see_the_same_holes() {
+    let Some((device, queue)) = jodel_testkit::gpu::gpu() else {
+        return;
+    };
+    let cloud = wall_of(90);
+    let mut stage = SplatStage::new(&device, &queue);
+    let mut scene = stage.hold(&device, None, &cloud).expect("held");
+    while !scene.ready() {
+        scene.send(&queue);
+    }
+    let gpu = (&device, &queue);
+    let o = Orbit {
+        yaw: 20.0,
+        pitch: -3.0,
+        ..Orbit::default()
+    };
+    let shown = |t: &[[f32; 4]]| -> f32 {
+        t.iter().map(|s| 1.0 - s[3].clamp(0.0, 1.0)).sum::<f32>() / t.len() as f32
+    };
+    let mut viewer = SplatStage::new(&device, &queue);
+    viewer.fit(&device, &scene);
+    let mut encoder = device.create_command_encoder(&Default::default());
+    let camera = free_shot(&cloud, quality::free_of(o), ([1.0; 2], (900, 525)));
+    viewer.render(gpu, &mut encoder, &scene, &camera);
+    queue.submit([encoder.finish()]);
+    let seen = shown(&read(&device, &queue, viewer.texture().expect("drawn")));
+    let mut measurer = Measurer::new(&device, &queue);
+    let bad = measurer.score(gpu, (&scene, &cloud), &[], o);
+    let [_, sums, _] = measurer.drawn().expect("drawn");
+    let measured = shown(&read(&device, &queue, sums));
+    assert!(seen > 0.05, "the turn shows holes: {seen}");
+    assert!(
+        (seen - measured).abs() < 0.02,
+        "viewer {seen}, measure {measured}"
+    );
+    assert!(bad > 0.5 * measured, "the holes count: {bad} of {measured}");
 }
 
 /// The game's cameras never measure slivers (their sums' second channel

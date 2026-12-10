@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::scenes::{fitted, SceneFrame, SceneLook, Source, SplatFrame, Wait};
-use super::splats::{free_shot, Free};
+use super::splats::free_shot;
 use crate::core::karaoke::Backdrop;
 use crate::core::story_tab::{self, Readout, StoryTab};
 use crate::core::State;
@@ -142,6 +142,11 @@ impl Viewer {
         self.quality.answered(answer);
     }
 
+    /// The bad share measured and its camera, to tell the tab (once).
+    pub fn take_scored(&mut self) -> Option<(story_tab::Orbit, f32)> {
+        self.quality.take_scored()
+    }
+
     /// The scene's limits measured, to tell the tab (once).
     pub fn take_limits(
         &mut self,
@@ -222,12 +227,7 @@ pub fn drawn(
 ) -> (SceneLook, Option<SplatFrame>) {
     let extent = fitted(scene, window);
     let orbit = tab.camera;
-    let free = Free {
-        yaw: orbit.yaw.to_radians(),
-        pitch: orbit.pitch.to_radians(),
-        pan: orbit.pan,
-        dolly: orbit.dolly,
-    };
+    let free = super::splats::quality::free_of(orbit);
     let flat = free.flat();
     let [tint, curve] = crate::theme::Grade::default().uniform();
     let picture = SceneLook {

@@ -140,6 +140,54 @@ fn drags_turn_and_move_the_camera_and_the_wheel_moves_it_in_unheld() {
     assert!(state.story_tab.held.is_none());
 }
 
+/// Safe asks for the scene's limits where none are measured, then holds
+/// each move within them; a camera whose frame measured too bad as a
+/// whole goes back to the last that did not; moved in or out, the limits
+/// are measured again.
+#[test]
+fn safe_holds_the_camera_to_the_scene_s_limits() {
+    use jodeldiplom::core::story_limits::{Limits, THRESHOLD};
+    let mut state = story_tab();
+    state.story_tab.view = View::Gaussians(Maker::Sharp);
+    let key = story_tab::scene_key(&state).expect("a scene shown");
+    act(&mut state, StoryAction::Safe);
+    update(&mut state, Action::Tick(1));
+    assert_eq!(state.story_tab.measuring, Some(key.clone()));
+    let limits = Limits {
+        least: [-5.0, -2.0, -0.1, -0.05, -0.2],
+        most: [8.0, 3.0, 0.1, 0.1, 0.3],
+        dolly: 0.0,
+        rest: 0.01,
+        from: 0.01,
+    };
+    act(&mut state, StoryAction::Limits(key.clone(), limits, 200.0));
+    assert!(state.story_tab.measuring.is_none());
+    act(&mut state, StoryAction::Hold { pan: false });
+    act(&mut state, StoryAction::Drag([-10.0, -10.0]));
+    let held = state.story_tab.camera;
+    assert_eq!((held.yaw, held.pitch), (8.0, -2.0), "each move on its own");
+    act(
+        &mut state,
+        StoryAction::Scored(held, 0.01 + 0.5 * THRESHOLD),
+    );
+    assert_eq!(state.story_tab.fine, Some(held));
+    act(&mut state, StoryAction::Drag([-0.01, 0.0]));
+    let worse = state.story_tab.camera;
+    assert_ne!(worse, held);
+    act(
+        &mut state,
+        StoryAction::Scored(worse, 0.01 + 2.0 * THRESHOLD),
+    );
+    assert_eq!(state.story_tab.camera, held, "back to the last fine");
+    act(&mut state, StoryAction::Release);
+    act(&mut state, StoryAction::Dolly(1));
+    assert_eq!(
+        state.story_tab.measuring,
+        Some(key),
+        "moved in: measured again"
+    );
+}
+
 #[test]
 fn the_songs_story_is_read_once_again_once_made_and_only_its_own_shown() {
     let mut state = common::playing_state(120, 36);

@@ -1,7 +1,7 @@
 //! What the Story tab's viewer asks the GPU to measure of the scene it
 //! shows ([`super::splats::quality`]), one ask at a time ([`Asking`]): the
 //! scene's limits where the tab asks for them ([`StoryTab::measuring`]),
-//! else, while its Quality is on, the frame's bad share at its camera
+//! else, while its Quality or Safe is on, the frame's bad share at its camera
 //! whenever that or the scene changed (each pixel's marked for the tint).
 //! The answers come a frame later ([`crate::gui::stage_view::StageView`]
 //! carries both ways); the score goes into the readout, the limits to the
@@ -26,6 +26,7 @@ pub struct Asking {
     score: Option<f32>,
     swept: Option<SceneKey>,
     limits: Option<(SceneKey, Limits, f32)>,
+    fresh: Option<(Orbit, f32)>,
 }
 
 impl Asking {
@@ -40,7 +41,8 @@ impl Asking {
         if tab.measuring.is_none() {
             self.swept = None;
         }
-        if !tab.quality {
+        let scoring = tab.quality || tab.safe;
+        if !scoring {
             self.score = None;
             self.scored = None;
         }
@@ -59,8 +61,8 @@ impl Asking {
         let what = if tab.measuring.is_some() && tab.measuring != self.swept && tab.measuring == key
         {
             self.swept.clone_from(&key);
-            Asked::Sweep
-        } else if tab.quality && self.scored != Some((of, tab.camera)) {
+            Asked::Sweep(tab.camera.dolly)
+        } else if scoring && self.scored != Some((of, tab.camera)) {
             Asked::Score(tab.camera)
         } else {
             return;
@@ -96,6 +98,7 @@ impl Asking {
             (Measured::Score(s), Asked::Score(at)) => {
                 self.score = Some(s);
                 self.scored = Some((Arc::as_ptr(&ask.cloud) as usize, at));
+                self.fresh = Some((at, s));
             }
             (Measured::Limits(limits, took), _) => {
                 self.scored = None;
@@ -110,6 +113,11 @@ impl Asking {
     /// The frame's bad share measured last (none: Quality is off).
     pub fn score(&self) -> Option<f32> {
         self.score
+    }
+
+    /// The bad share measured last and its camera, to tell the tab (once).
+    pub fn take_scored(&mut self) -> Option<(Orbit, f32)> {
+        self.fresh.take()
     }
 
     /// The limits measured, to tell the tab (once).

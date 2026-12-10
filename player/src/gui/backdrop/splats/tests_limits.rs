@@ -131,30 +131,47 @@ fn rng(seed: &mut u64) -> f32 {
     (*seed >> 40) as f32 / (1u64 << 24) as f32
 }
 
-/// Limits a scene may have: the owner's widest, some that hold one way
-/// more than the other, very tight ones, none at all.
-fn limits_like() -> [Limits; 4] {
+/// Limits a scene may have: the widest the measure looks at, some that
+/// hold one way more than the other, very tight ones, none at all (each
+/// measured from the picture's own camera, as karaoke's are), and some
+/// measured moved in.
+fn limits_like() -> [Limits; 5] {
     use crate::core::story_limits::{LEAST, MOST};
     [
         Limits {
             least: LEAST,
             most: MOST,
+            dolly: 0.0,
             rest: 0.0,
+            from: 0.0,
         },
         Limits {
             least: [-2.0, -0.5, -0.02, -0.01, -0.1],
             most: [4.0, 1.5, 0.01, 0.03, 0.02],
+            dolly: 0.0,
             rest: 0.01,
+            from: 0.01,
         },
         Limits {
             least: [-0.3, -0.1, -0.002, -0.001, -0.05],
             most: [0.2, 0.1, 0.001, 0.002, 0.001],
+            dolly: 0.0,
             rest: 0.05,
+            from: 0.05,
         },
         Limits {
             least: [0.0; 5],
             most: [0.0; 5],
+            dolly: 0.0,
             rest: 0.2,
+            from: 0.2,
+        },
+        Limits {
+            least: [-3.0, -1.0, -0.03, -0.02, -0.05],
+            most: [3.0, 1.0, 0.02, 0.03, 0.3],
+            dolly: 0.2,
+            rest: 0.02,
+            from: 0.03,
         },
     ]
 }
@@ -167,6 +184,8 @@ fn limits_like() -> [Limits; 4] {
 /// and up or down (turning about the subjects' depth is that too), its move
 /// in. The scene is framed as the drag view frames it (no zoom in to cover
 /// holes); with the widest limits a far scene makes all of its move.
+/// Limits measured moved in hold it as any do: each move's least and most
+/// are where the camera may be, whatever camera they were stepped from.
 #[test]
 fn karaoke_s_camera_never_leaves_the_scene_s_limits() {
     use crate::gui::backdrop::scenes::progress;

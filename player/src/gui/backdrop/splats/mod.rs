@@ -33,8 +33,9 @@
 //!
 //! That is where a scene's limits were not measured. Where they were
 //! ([`crate::work::scenes::limits`], as its story was prepared: how far
-//! the camera may turn, tip, move across, up or down and in before the
-//! frame shows too much of what the Gaussians get wrong), the scene is
+//! the camera may turn, tip, move across, up or down and in from the
+//! picture's own camera before the frame shows too much of what the
+//! Gaussians get wrong), the scene is
 //! framed as the Story tab's drag view framed it, never zoomed in for
 //! cover (what the window sees past them is the picture far away,
 //! [`super::skybox`]), and the move is held within them each way instead

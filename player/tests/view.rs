@@ -1623,7 +1623,9 @@ fn the_3d_icon_lights_once_the_limits_are_measured_and_says_them() {
     let l = Limits {
         least: LEAST,
         most: MOST,
+        dolly: 0.0,
         rest: 0.0,
+        from: 0.0,
     };
     let mut told = GaussiansTold {
         scenes: 2,

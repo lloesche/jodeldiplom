@@ -1,10 +1,11 @@
 //! How far karaoke's camera may move in a scene's Gaussians, each way of
 //! each of its moves ([`Limits`]): measured once as the song is prepared,
-//! right after a maker's Gaussians of the scene are made (or, for those
-//! made before, in a turn of their own that loads no model), on the story
-//! worker's own device (`crate::gui::backdrop::splats::quality`, through
-//! [`Measure`]); kept beside the picture, a file a maker
-//! (`<picture>.sharp-limits`, `<picture>.infinisplat-limits`: [`file`]).
+//! from the picture's own camera ([`DOLLY`]), right after a maker's
+//! Gaussians of the scene are made (or, for those made before, in a turn
+//! of their own that loads no model), on the story worker's own device
+//! (`crate::gui::backdrop::splats::quality`, through [`Measure`]); kept
+//! beside the picture, a file a maker (`<picture>.sharp-limits`,
+//! `<picture>.infinisplat-limits`: [`file`]).
 //!
 //! What a file holds stands for the Gaussians of one maker's version made
 //! of one picture, measured by one measure: [`MEASURE`], what made the
@@ -26,10 +27,15 @@ use crate::store::mover;
 /// What measures the limits: the quality's measure of a frame and the
 /// sweep that steps the camera out each way
 /// (`crate::gui::backdrop::splats::quality`,
-/// [`crate::core::story_limits::sweep`]). Raised whenever either changes
-/// what it finds: every scene's limits are measured again, nothing else
-/// is made again.
-pub const MEASURE: &str = "quality-1";
+/// [`crate::core::story_limits::sweep`]), from the move in [`DOLLY`].
+/// Raised whenever any of them changes what it finds: every scene's limits
+/// are measured again, nothing else is made again.
+pub const MEASURE: &str = "quality-2";
+
+/// The move in karaoke's limits are measured at ([`Limits::dolly`]): none,
+/// the picture's own camera's, each move stepped from there on its own.
+/// Part of the measure ([`MEASURE`]).
+pub const DOLLY: f32 = 0.0;
 
 /// A scene to measure: whose Gaussians, them (as kept), the scene's
 /// subjects (the picture's shares, the largest first).
@@ -90,19 +96,22 @@ pub fn to_text(kept: &Kept) -> String {
     let numbers = |v: &[f32]| (v.iter().map(f32::to_string)).collect::<Vec<_>>().join(" ");
     let l = &kept.limits;
     SCENE_LIMITS.wrap(&format!(
-        "measure {}\nmade {}\npicture {}\nleast {}\nmost {}\nrest {}\n",
+        "measure {}\nmade {}\npicture {}\nleast {}\nmost {}\ndolly {}\nrest {}\nfrom {}\n",
         kept.measure,
         kept.made,
         kept.picture,
         numbers(&l.least),
         numbers(&l.most),
-        l.rest
+        l.dolly,
+        l.rest,
+        l.from
     ))
 }
 
 /// What [`to_text`]'s `text` holds; none where it is not of this schema,
-/// a line is missing, or a limit is not a finite number on its side of the
-/// picture's own camera (the least none above it, the most none below).
+/// a line is missing, a number is not finite, or a limit is not on its
+/// side of the picture's own camera (the least none above it, the most
+/// none below).
 pub fn from_text(text: &str) -> Option<Kept> {
     let body = SCENE_LIMITS.body(text)?;
     let field = |name: &str| {
@@ -115,13 +124,16 @@ pub fn from_text(text: &str) -> Option<Kept> {
             .collect::<Option<_>>()?;
         v.try_into().ok()
     };
+    let one = |name: &str| -> Option<f32> { field(name)?.parse().ok() };
     let limits = Limits {
         least: five("least")?,
         most: five("most")?,
-        rest: field("rest")?.parse().ok()?,
+        dolly: one("dolly")?,
+        rest: one("rest")?,
+        from: one("from")?,
     };
     let finite = (limits.least.iter().chain(&limits.most))
-        .chain([&limits.rest])
+        .chain([&limits.dolly, &limits.rest, &limits.from])
         .all(|v| v.is_finite());
     let sided = limits.least.iter().all(|&v| v <= 0.0) && limits.most.iter().all(|&v| v >= 0.0);
     (finite && sided).then(|| Kept {
@@ -252,13 +264,25 @@ pub fn measure_owed(
 mod tests {
     use super::*;
 
-    /// Limits of a scene that may move some way each way.
+    /// Limits of a scene that may move some way each way, measured moved
+    /// in a little.
     fn sample() -> Limits {
         Limits {
             least: [-4.25, -2.5, -0.062_5, -0.031_25, -0.25],
             most: [6.5, 3.75, 0.1, 0.05, 0.312_5],
+            dolly: 0.125,
             rest: 0.012_345_678,
+            from: 0.025,
         }
+    }
+
+    /// A file of `made`'s Gaussians of the picture of `hash` as the
+    /// schema's version 1 kept it, by the measure before (`quality-1`): no
+    /// move in, nor the bad share there.
+    fn first_version(made: &str, hash: &str) -> String {
+        crate::store::cache::Schema::cache(SCENE_LIMITS.name, 1).wrap(&format!(
+            "measure quality-1\nmade {made}\npicture {hash}\nleast -4.25 -2.5 -0.0625 -0.03125 -0.25\nmost 6.5 3.75 0.1 0.05 0.3125\nrest 0.012345678\n"
+        ))
     }
 
     /// One Gaussian of the picture of `hash`.
@@ -294,10 +318,10 @@ mod tests {
         assert_eq!(kept(Maker::Sharp, &picture, "abc"), Some(limits));
         assert_eq!(kept(Maker::Sharp, &picture, "another"), None);
         assert_eq!(kept(Maker::InfiniSplat, &picture, "abc"), None);
-        // Another measure's, or of the Gaussians another version made: not
-        // read.
+        // Another measure's (the one before), or of the Gaussians another
+        // version made: not read.
         for (measure, made) in [
-            ("quality-0", Maker::Sharp.version()),
+            ("quality-1", Maker::Sharp.version()),
             (MEASURE, "sharp-older splats-1"),
         ] {
             let other = Kept {
@@ -315,7 +339,12 @@ mod tests {
                 "{measure} {made}"
             );
         }
-        // Damaged, or a limit on the wrong side: not read.
+        // As the schema's version 1 kept them: not read.
+        let first = first_version(Maker::Sharp.version(), "abc");
+        assert!(from_text(&first).is_none());
+        durable::write_atomic(&file(Maker::Sharp, &picture), first.as_bytes()).unwrap();
+        assert_eq!(kept(Maker::Sharp, &picture, "abc"), None);
+        // Damaged, a line missing, or a limit on the wrong side: not read.
         let text = to_text(&Kept {
             measure: MEASURE.into(),
             made: Maker::Sharp.version().into(),
@@ -323,14 +352,19 @@ mod tests {
             limits,
         });
         assert!(from_text(&text.replace("least -4.25", "least x")).is_none());
+        assert!(from_text(&text.replace("dolly 0.125\n", "")).is_none());
+        assert!(from_text(&text.replace("from 0.025", "from x")).is_none());
         assert!(from_text(&text.replace("most 6.5", "most -6.5")).is_none());
-        assert!(from_text(&text.replace("scene-limits 1", "scene-limits 2")).is_none());
+        let newer = format!("{} {}", SCENE_LIMITS.name, SCENE_LIMITS.version + 1);
+        let ours = format!("{} {}", SCENE_LIMITS.name, SCENE_LIMITS.version);
+        assert!(from_text(&text.replace(&ours, &newer)).is_none());
     }
 
     /// A scene is owed its limits once its Gaussians are kept, until they
     /// are measured; measuring reads the Gaussians as kept (never makes
-    /// them) and keeps the limits; a measure changed owes them all again,
-    /// the Gaussians' file left as it was.
+    /// them) and keeps the limits; a measure changed (their files kept by
+    /// the one before, in this schema or its version 1) owes them all
+    /// again, the Gaussians' file left as it was.
     #[test]
     fn a_measure_changed_measures_again_and_leaves_the_gaussians() {
         let dir = jodel_testkit::TempDir::new("scene-limits-owed");
@@ -370,15 +404,19 @@ mod tests {
         // Measured again, nothing owed: nothing done.
         measure_owed((maker, &scenes, &store), &measure, &|| true, &mut |_| {}).unwrap();
         assert_eq!(calls.get(), 2);
-        // Kept by an older measure: owed again, measured again; the
-        // Gaussians' files not written.
-        for (p, h) in paths.iter().zip(&hashes) {
-            let older = to_text(&Kept {
-                measure: "quality-0".into(),
-                made: maker.version().into(),
-                picture: h.clone(),
-                limits: sample(),
-            });
+        // Kept by the measure before (the first scene's as kept now, the
+        // second's as the schema's version 1 kept it): owed again,
+        // measured again; the Gaussians' files not written.
+        for (k, (p, h)) in paths.iter().zip(&hashes).enumerate() {
+            let older = match k {
+                0 => to_text(&Kept {
+                    measure: "quality-1".into(),
+                    made: maker.version().into(),
+                    picture: h.clone(),
+                    limits: sample(),
+                }),
+                _ => first_version(maker.version(), h),
+            };
             durable::write_atomic(&file(maker, p), older.as_bytes()).unwrap();
         }
         assert_eq!(owed(maker, &scenes), Ok(vec![0, 1]));

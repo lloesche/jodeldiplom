@@ -24,7 +24,7 @@ use crate::core::prep::SPLAT_PREVIEW_WIDTH;
 use crate::core::story_limits::Limits;
 use crate::core::story_tab::{StoryTab, PREVIEW_CAMERA};
 use crate::gui::present::Offscreen;
-use crate::work::scenes::limits::Measuring;
+use crate::work::scenes::limits::{self, Measuring};
 use crate::work::scenes::{cloud, clouds, Ready, Splatted, Story};
 
 /// The size a preview of a picture of `size` is drawn at: the picture's
@@ -99,7 +99,8 @@ impl SplatPreviews {
     }
 
     /// `what`'s limits, measured on the device as the Story tab's Measure
-    /// measures them ([`Measurer::sweep`]): its Gaussians as the backdrop
+    /// measures them ([`Measurer::sweep`]) with the camera at karaoke's
+    /// move in ([`limits::DOLLY`]): its Gaussians as the backdrop
     /// draws them sent over, measured, and let go with what measured them
     /// (nothing is held on the card between two scenes, the model's turn
     /// going on beside it). An error where they cannot be (no device, none
@@ -115,10 +116,15 @@ impl SplatPreviews {
             held.send(queue);
         }
         let mut measurer = Measurer::new(device, queue);
-        let (limits, _) = measurer.sweep((device, queue), (&held, &cloud), what.subjects);
+        let (measured, _) = measurer.sweep(
+            (device, queue),
+            (&held, &cloud),
+            what.subjects,
+            limits::DOLLY,
+        );
         drop((measurer, held, stage));
         let _ = device.poll(wgpu::PollType::wait_indefinitely());
-        Ok(limits)
+        Ok(measured)
     }
 
     /// `made`'s preview ([`draw`]); none where it cannot be drawn (why

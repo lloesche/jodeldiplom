@@ -513,6 +513,11 @@ impl Paint {
         // What the Story tab's viewer asks the GPU to measure, and the
         // limits it had measured.
         stage.ask_quality(self.backdrop.viewer_ask());
+        if let Some((at, s)) = self.backdrop.viewer_scored() {
+            app.dispatch(Action::Story(crate::core::story_tab::StoryAction::Scored(
+                at, s,
+            )));
+        }
         if let Some((key, limits, ms)) = self.backdrop.viewer_limits() {
             app.dispatch(Action::Story(crate::core::story_tab::StoryAction::Limits(
                 key, limits, ms,

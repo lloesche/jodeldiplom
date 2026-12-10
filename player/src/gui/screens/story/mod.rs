@@ -540,7 +540,7 @@ fn score_line(state: &State) -> String {
         (true, None) => "bad: measuring...".to_owned(),
         (true, Some(s)) => {
             let rest = story_tab::limits(state).map_or(String::new(), |l| {
-                format!(" (rest {:.1} %)", 100.0 * l.rest)
+                format!(" (limits' own {:.1} %)", 100.0 * l.from)
             });
             format!("bad {:.1} %{rest}", 100.0 * s)
         }
@@ -548,9 +548,11 @@ fn score_line(state: &State) -> String {
 }
 
 /// The scene's limits as the tab tells them, each way of each move (the
-/// turn against the game's widest): as Measure measured them here (or that
-/// they are not yet), and beside them as they were measured and kept as
-/// its story was prepared ([`story_tab::Readout::stored`]: karaoke's).
+/// turn against the game's widest) and the move in they hold at: as
+/// Measure measured them here (or that they are not yet), with how far the
+/// bad share may rise and how long that took, and beside them as they were
+/// measured and kept as its story was prepared
+/// ([`story_tab::Readout::stored`]: karaoke's).
 fn limits_line(state: &State) -> String {
     let tab = &state.story_tab;
     let measured = match &tab.limits {
@@ -570,14 +572,15 @@ fn limits_line(state: &State) -> String {
         return format!("{here}\n{kept}");
     };
     format!(
-        "limits: {}   (bad +{:.0} % over the picture's own; {ms:.0} ms)\n{kept}",
+        "limits: {}   (bad +{:.0} %; {ms:.0} ms)\n{kept}",
         limits_said(l),
         100.0 * THRESHOLD,
     )
 }
 
 /// `l` as the tab says it, each way of each move (the turn against the
-/// game's widest).
+/// game's widest), then the move in they were measured at
+/// ([`crate::core::story_limits::Limits::dolly`]).
 fn limits_said(l: &crate::core::story_limits::Limits) -> String {
     let (turn, tip, across, upright, dolly) = (
         l.of(Axis::Turn),
@@ -587,7 +590,7 @@ fn limits_said(l: &crate::core::story_limits::Limits) -> String {
         l.of(Axis::In),
     );
     format!(
-        "turn {:+.2} / {:+.2}   tip {:+.1}° / {:+.1}°   across {:+.3} / {:+.3}   down {:+.3} / up {:+.3}   out {:+.2} / in {:+.2}",
+        "turn {:+.2} / {:+.2}   tip {:+.1}° / {:+.1}°   across {:+.3} / {:+.3}   down {:+.3} / up {:+.3}   out {:+.2} / in {:+.2}   at in {:+.2}",
         turn.0 / WIDEST,
         turn.1 / WIDEST,
         tip.0,
@@ -598,6 +601,7 @@ fn limits_said(l: &crate::core::story_limits::Limits) -> String {
         upright.1,
         dolly.0,
         dolly.1,
+        l.dolly,
     )
 }
 

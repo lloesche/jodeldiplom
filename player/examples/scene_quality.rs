@@ -5,7 +5,9 @@
 //! default, or `infinisplat`), the frame's bad share at the picture's own
 //! camera and turned and tipped a few ways, then the ten limits the Story
 //! tab's Measure finds and how long that took. `--scenes 0,2` measures only
-//! those; --stills also draws each as the measure does, turned and tipped a
+//! those; `--shot 1.9,-2.4,0` (turn in the game's units, tip in degrees,
+//! move in; any number of them) draws those shots; `--dolly 0.2` finds the
+//! limits moved in that far; --stills also draws each as the measure does, turned and tipped a
 //! few ways, its bad pixels tinted orange, into OUT_DIR. The story's parts are made ready in `OUT_DIR` (nothing written
 //! beside the song). --keep (on a copy of a song's folder: it writes
 //! beside its pictures) measures each scene as story preparation does
@@ -15,7 +17,7 @@
 //! checking every frame's camera stays within them.
 //!
 //! ```text
-//! cargo run --release -p jodeldiplom --example scene_quality -- SONG_FOLDER OUT_DIR [--maker sharp|infinisplat] [--scenes 0,2] [--stills] [--keep]
+//! cargo run --release -p jodeldiplom --example scene_quality -- SONG_FOLDER OUT_DIR [--maker sharp|infinisplat] [--scenes 0,2] [--stills] [--shot TURN,TIP,IN]... [--dolly IN] [--keep]
 //! ```
 
 use std::path::PathBuf;
@@ -90,21 +92,37 @@ fn write_stills(
     (device, queue): (&wgpu::Device, &wgpu::Queue),
     (measurer, subjects): (&mut Measurer, &[[f32; 2]]),
     (held, cloud): (&SplatScene, &Cloud),
-    shots: &[(f32, f32)],
+    shots: &[(f32, f32, f32)],
     file: &std::path::Path,
 ) {
     let mut tiles = Vec::new();
-    for &(yaw, pitch) in shots {
+    for &(yaw, pitch, dolly) in shots {
         let o = Orbit {
             yaw,
             pitch,
-            ..Orbit::default()
+            pan: [0.0; 2],
+            dolly,
         };
         let score = measurer.score((device, queue), (held, cloud), subjects, o);
-        let (colour, marks) = measurer.drawn().expect("drawn");
+        let [colour, sums, marks] = measurer.drawn().expect("drawn");
         let (w, h) = (colour.width(), colour.height());
         let colour = read(device, queue, colour, 8);
+        let sums = read(device, queue, sums, 8);
         let marks = read(device, queue, marks, 4);
+        let holes = (sums.iter())
+            .filter(|s| half(u16::from_le_bytes([s[6], s[7]])) < 0.95)
+            .count() as f32
+            / sums.len() as f32;
+        let mean = |k: usize| {
+            marks.iter().map(|m| f32::from(m[k]) / 255.0).sum::<f32>() / marks.len() as f32
+        };
+        let marked = mean(0);
+        let parts = format!(
+            "hole {:.3} exposed+parallax {:.3} change {:.3}",
+            mean(1),
+            mean(2),
+            mean(3)
+        );
         let mut img = RgbImage::new(w, h * 2);
         for (i, (c, m)) in colour.iter().zip(&marks).enumerate() {
             let (x, y) = (i as u32 % w, i as u32 / w);
@@ -118,8 +136,11 @@ fn write_stills(
             img.put_pixel(x, y + h, Rgb(t.map(byte)));
         }
         let stem = file.file_stem().unwrap_or_default().to_string_lossy();
-        let one = file.with_file_name(format!("{stem}-{yaw:+}-{pitch:+}.png"));
-        println!("  {}: bad {score:.3}", one.display());
+        let one = file.with_file_name(format!("{stem}-{yaw:+}-{pitch:+}-{dolly:+}.png"));
+        println!(
+            "  {}: bad {score:.3} (unweighed {marked:.3}: {parts}), holes {holes:.3} of {w}x{h}",
+            one.display()
+        );
         write_png(&one, &img);
         tiles.push(image::imageops::resize(
             &img,
@@ -162,6 +183,22 @@ fn main() {
     if args.iter().any(|a| a == "--keep") {
         return keep(&folder, &out, maker, only.as_deref());
     }
+    let dolly: f32 = after("--dolly").map_or(0.0, |d| d.parse().expect("--dolly: a number"));
+    // Shots asked for: turn (game units), tip (degrees), move in.
+    let asked: Vec<(f32, f32, f32)> = (args.iter().enumerate())
+        .filter(|(_, a)| *a == "--shot")
+        .filter_map(|(k, _)| args.get(k + 1))
+        .map(|s| {
+            let v: Vec<f32> = (s.split(','))
+                .map(|x| x.trim().parse().expect("a number"))
+                .collect();
+            (
+                v[0] * WIDEST,
+                v.get(1).copied().unwrap_or(0.0),
+                v.get(2).copied().unwrap_or(0.0),
+            )
+        })
+        .collect();
     std::fs::create_dir_all(&out).expect("the output folder");
     let scenes = Scenes::read(&folder.join(SCENES)).expect("the song's scenes");
     let store = SceneStore::new(Songs::open(&out));
@@ -171,7 +208,7 @@ fn main() {
     let mut stage = SplatStage::new(&device, &queue);
     let mut measurer = Measurer::new(&device, &queue);
     println!(
-        "{}: {} scenes, {}'s Gaussians; a limit where the bad share rises {THRESHOLD} over the picture's own camera's",
+        "{}: {} scenes, {}'s Gaussians; a limit where the bad share rises {THRESHOLD} over the picture's own camera's (moved in {dolly:+.2} for every move but the move in)",
         folder.display(),
         scenes.scenes.len(),
         maker.label()
@@ -217,12 +254,16 @@ fn main() {
             cloud.made_at,
             turns.join(", ")
         );
-        if stills {
-            let shots: Vec<(f32, f32)> = [-8.45, -5.0, 0.0, 5.0, 8.45]
-                .into_iter()
-                .map(|yaw| (yaw, 0.0))
-                .chain([(0.0, -5.0), (0.0, 5.0)])
-                .collect();
+        if stills || !asked.is_empty() {
+            let shots: Vec<(f32, f32, f32)> = if asked.is_empty() {
+                [-8.45, -5.0, 0.0, 5.0, 8.45]
+                    .into_iter()
+                    .map(|yaw| (yaw, 0.0, 0.0))
+                    .chain([(0.0, -5.0, 0.0), (0.0, 5.0, 0.0)])
+                    .collect()
+            } else {
+                asked.clone()
+            };
             let file = out.join(format!(
                 "{}-scene-{index}.png",
                 maker.label().to_lowercase()
@@ -236,7 +277,7 @@ fn main() {
             );
             println!("  stills: {}", file.display());
         }
-        let (limits, took) = measurer.sweep(gpu, (&held, &cloud), subjects);
+        let (limits, took) = measurer.sweep(gpu, (&held, &cloud), subjects, dolly);
         let line: Vec<String> = (Axis::ALL.into_iter())
             .map(|a| {
                 let (lo, hi) = limits.of(a);

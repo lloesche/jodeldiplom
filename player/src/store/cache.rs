@@ -263,9 +263,11 @@ pub const SCENE_SPLATS: Schema = Schema::cache("scene-splats", 2);
 /// How far the camera may move in a story scene's Gaussians, each way of
 /// each of its moves, as the quality's measure found it
 /// (`work::scenes::limits`): what measured them, what made the Gaussians,
-/// the picture's hash, then the least and most of each move and the bad
-/// share at rest.
-pub const SCENE_LIMITS: Schema = Schema::cache("scene-limits", 1);
+/// the picture's hash, then the least and most of each move, the move in
+/// they were measured at, the bad share at rest and moved in so. Version 1
+/// had neither the move in nor the bad share there (and an older measure's
+/// limits: its files are not read, the limits measured again).
+pub const SCENE_LIMITS: Schema = Schema::cache("scene-limits", 2);
 
 /// A song's moods over time as CLAP2-S hears them ([`crate::work::moods`]):
 /// the mark of the words' table they were scored by, the words and axes,

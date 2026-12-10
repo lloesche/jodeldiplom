@@ -1,14 +1,18 @@
 //! How good a scene's Gaussians look to a camera: the share of its frame
-//! that is bad, weighed toward the frame's middle and the scene's subjects
-//! ([`Measurer::score`]), and how far the Story tab's camera may move each
-//! way before that share rises too far
+//! that is bad, weighed a little toward the frame's middle and the
+//! scene's subjects ([`Measurer::score`]), and how far the Story tab's
+//! camera may move each way before that share rises too far
 //! ([`crate::core::story_limits::sweep`], [`Measurer::sweep`]).
 //!
 //! A pixel is bad as far as (`quality_bad`, at most wholly):
 //!
-//! - its cover is thin: what the Gaussians over it add up to falls short of
-//!   [`FULL_COVER`] (where they leave a hole, or a few faint ones show what
-//!   is behind them), [`THIN_WEIGHT`] of the shortfall's share;
+//! - it is a hole: what the Gaussians over it add up to falls short of
+//!   [`FULL_COVER`] (wholly a hole at [`HOLLOW`]), costing [`HOLE_WEIGHT`]
+//!   as far as the blurred picture the backdrop shows there misses its
+//!   detail (`quality_detail`: the picture against its blur over
+//!   [`HOLE_BLUR`], from [`DETAIL_FROM`] to [`DETAIL_TO`]; smooth sky or
+//!   mist costs only [`HOLE_FLOOR`] of it), more toward the frame's edge
+//!   ([`EDGE_WEIGHT`] within [`EDGE_REACH`]: the scene running out);
 //! - slivers draw it: Gaussians seen edge on are long and thin on the
 //!   screen. A Gaussian's projected spread's long axis over its short (less
 //!   the widening every Gaussian is drawn with, against that widening:
@@ -16,10 +20,16 @@
 //!   [`SLIVER_FROM`] to [`SLIVER_TO`] (`sliver_of`); the share of what the
 //!   pixel shows that slivers draw counts [`SLIVER_WEIGHT`];
 //! - it shows what the picture never showed: the surface there, looked up
-//!   in the picture's own camera's depth, was off its frame or more than
-//!   [`EXPOSED_DEPTH`] behind what it saw there (the smear or the hole the
-//!   makers leave behind a subject that moved aside), [`EXPOSED_WEIGHT`]
-//!   times what covers the pixel.
+//!   in the picture's own camera's depth, was more than [`EXPOSED_DEPTH`]
+//!   behind what it saw there. That counts [`EXPOSED_WEIGHT`] where its
+//!   colour is like what the picture showed of that surface about it
+//!   ([`GHOST_REACH`]), up to [`GHOST_WEIGHT`] where it is unlike it (the
+//!   ghost of a subject the makers smear behind it);
+//! - else its colour changed: [`CHANGE_FROM`] to [`CHANGE_TO`] from the
+//!   nearest the picture showed of that surface, [`CHANGE_WEIGHT`];
+//! - it is near and swept across: nearer than the middle depth the camera
+//!   turns about, it moved [`PARALLAX_FROM`] to [`PARALLAX_TO`] of the
+//!   frame's width from where the picture showed it, [`PARALLAX_WEIGHT`].
 //!
 //! The pixels' weights: one, [`MIDDLE_WEIGHT`] more at the frame's middle
 //! (falling off over [`MIDDLE_SPREAD`]), [`SUBJECT_WEIGHT`] more at each of
@@ -46,6 +56,9 @@ use crate::work::scenes::cloud::Cloud;
 
 /// The cover a pixel needs to be whole: less is thin.
 pub const FULL_COVER: f32 = 0.95;
+/// The cover at and below which a pixel is wholly a hole (what is
+/// behind shows through as much as they do).
+pub const HOLLOW: f32 = 0.6;
 /// A Gaussian's long axis over its short on the screen where it starts to
 /// count as a sliver.
 pub const SLIVER_FROM: f32 = 2.5;
@@ -54,18 +67,62 @@ pub const SLIVER_TO: f32 = 5.0;
 /// How much further than what the picture's own camera saw about there a
 /// surface must be to have been hidden from it, a share of that depth.
 pub const EXPOSED_DEPTH: f32 = 0.05;
-/// How much a pixel's thin cover counts (its shortfall's share).
-pub const THIN_WEIGHT: f32 = 1.0;
 /// How much the share a pixel's slivers draw counts.
 pub const SLIVER_WEIGHT: f32 = 1.0;
 /// How much a pixel the picture never showed counts.
-pub const EXPOSED_WEIGHT: f32 = 0.5;
+pub const EXPOSED_WEIGHT: f32 = 0.25;
+/// How much a pixel the picture never showed counts where it is coloured
+/// as what hid it from the picture (a ghost of it smeared behind).
+pub const GHOST_WEIGHT: f32 = 1.0;
+/// How far about a surface the picture never showed its colour is looked
+/// for in what the picture did show of the surface around it, a share of
+/// the picture's width.
+pub const GHOST_REACH: f32 = 0.06;
+/// How many taps that look reads.
+const GHOST_TAPS: i32 = 24;
+/// How far in from the frame's edge a hole counts more, a share of the
+/// frame: holes growing in from the edges are the scene running out.
+pub const EDGE_REACH: f32 = 0.1;
+/// How much more a hole counts at the very edge.
+pub const EDGE_WEIGHT: f32 = 1.0;
+/// How far a pixel's colour must be from the nearest the picture's own
+/// camera saw of that surface (any channel's, 0 to 1) to start to count as
+/// changed.
+pub const CHANGE_FROM: f32 = 0.08;
+/// Where it is wholly changed.
+pub const CHANGE_TO: f32 = 0.25;
+/// How much a changed pixel counts.
+pub const CHANGE_WEIGHT: f32 = 1.0;
+/// How much a hole costs where the blurred picture behind it misses
+/// nothing (smooth sky, mist): a share of [`HOLE_WEIGHT`].
+pub const HOLE_FLOOR: f32 = 0.2;
+/// How much a hole costs where the blurred picture misses the most.
+pub const HOLE_WEIGHT: f32 = 3.0;
+/// How far across the blur a hole is judged against reaches, a share of
+/// the picture's width (as the backdrop's,
+/// [`super::super::skybox::BLUR`]).
+pub const HOLE_BLUR: f32 = super::super::skybox::BLUR;
+/// How many taps that blur reads.
+const HOLE_TAPS: i32 = 24;
+/// How far the picture's colour about a hole must be from its blur (any
+/// channel's) to start to count as detail the backdrop misses.
+pub const DETAIL_FROM: f32 = 0.02;
+/// Where a hole costs wholly [`HOLE_WEIGHT`].
+pub const DETAIL_TO: f32 = 0.08;
+/// How far the camera's move may shift a surface nearer than the middle
+/// depth on the screen (a share of the frame's width) before it starts to
+/// count: near things sweeping across show the scene is only a shell.
+pub const PARALLAX_FROM: f32 = 0.12;
+/// Where it counts wholly.
+pub const PARALLAX_TO: f32 = 0.35;
+/// How much a surface's parallax counts.
+pub const PARALLAX_WEIGHT: f32 = 0.5;
 /// How much more than the frame's edge its middle weighs.
-pub const MIDDLE_WEIGHT: f32 = 1.0;
+pub const MIDDLE_WEIGHT: f32 = 0.5;
 /// How far the middle's weight reaches, a share of the frame.
 pub const MIDDLE_SPREAD: f32 = 0.25;
 /// How much more a subject weighs (each, where it shows).
-pub const SUBJECT_WEIGHT: f32 = 2.0;
+pub const SUBJECT_WEIGHT: f32 = 1.0;
 /// How far a subject's weight reaches, a share of the frame.
 pub const SUBJECT_SPREAD: f32 = 0.1;
 /// How far the Story tab tints a wholly bad pixel orange.
@@ -82,12 +139,27 @@ const MARKS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub fn wgsl() -> String {
     let consts = [
         ("FULL_COVER", FULL_COVER),
+        ("HOLLOW", HOLLOW),
         ("SLIVER_FROM", SLIVER_FROM),
         ("SLIVER_TO", SLIVER_TO),
         ("EXPOSED_DEPTH", EXPOSED_DEPTH),
-        ("THIN_WEIGHT", THIN_WEIGHT),
         ("SLIVER_WEIGHT", SLIVER_WEIGHT),
         ("EXPOSED_WEIGHT", EXPOSED_WEIGHT),
+        ("CHANGE_FROM", CHANGE_FROM),
+        ("CHANGE_TO", CHANGE_TO),
+        ("CHANGE_WEIGHT", CHANGE_WEIGHT),
+        ("EDGE_REACH", EDGE_REACH),
+        ("EDGE_WEIGHT", EDGE_WEIGHT),
+        ("GHOST_WEIGHT", GHOST_WEIGHT),
+        ("GHOST_REACH", GHOST_REACH),
+        ("HOLE_FLOOR", HOLE_FLOOR),
+        ("HOLE_WEIGHT", HOLE_WEIGHT),
+        ("PARALLAX_FROM", PARALLAX_FROM),
+        ("PARALLAX_TO", PARALLAX_TO),
+        ("PARALLAX_WEIGHT", PARALLAX_WEIGHT),
+        ("HOLE_BLUR", HOLE_BLUR),
+        ("DETAIL_FROM", DETAIL_FROM),
+        ("DETAIL_TO", DETAIL_TO),
         ("MIDDLE_WEIGHT", MIDDLE_WEIGHT),
         ("MIDDLE_SPREAD", MIDDLE_SPREAD),
         ("SUBJECT_WEIGHT", SUBJECT_WEIGHT),
@@ -96,6 +168,9 @@ pub fn wgsl() -> String {
     let mut out: String = (consts.iter())
         .map(|(name, v)| format!("const {name}: f32 = {v:?};\n"))
         .collect();
+    out.push_str(&format!(
+        "const HOLE_TAPS: i32 = {HOLE_TAPS};\nconst GHOST_TAPS: i32 = {GHOST_TAPS};\n"
+    ));
     out.push_str(MATHS);
     out
 }
@@ -120,11 +195,14 @@ fn sliver_of(conic: vec3<f32>, widen: f32) -> f32 {
     return smoothstep(SLIVER_FROM, SLIVER_TO, sqrt(long / short));
 }
 
-fn quality_bad(s: vec4<f32>, exposed: f32) -> f32 {
+fn quality_bad(s: vec4<f32>, seen: vec3<f32>, detail: f32, edge: f32) -> f32 {
     let cover = clamp(s.a, 0.0, 1.0);
-    let thin = clamp((FULL_COVER - cover) / FULL_COVER, 0.0, 1.0);
+    let thin = 1.0 - smoothstep(HOLLOW, FULL_COVER, cover);
     let sliver = clamp(s.y, 0.0, 1.0);
-    return clamp(THIN_WEIGHT * thin + SLIVER_WEIGHT * sliver + EXPOSED_WEIGHT * exposed * cover, 0.0, 1.0);
+    let exposed = mix(EXPOSED_WEIGHT, GHOST_WEIGHT, seen.y) * seen.x;
+    let shown = exposed + CHANGE_WEIGHT * seen.y * (1.0 - seen.x) + PARALLAX_WEIGHT * seen.z;
+    let hole = HOLE_WEIGHT * edge * mix(HOLE_FLOOR, 1.0, detail);
+    return clamp(hole * thin + SLIVER_WEIGHT * sliver + shown * cover, 0.0, 1.0);
 }
 ";
 
@@ -153,6 +231,7 @@ struct Weigh {
     subjects: [[f32; 4]; SUBJECTS_MOST],
     now: Lens,
     rest: Lens,
+    flat: [f32; 4],
 }
 
 /// What the Story tab's viewer asks the GPU to measure of a scene's
@@ -176,8 +255,8 @@ pub enum Asked {
     /// The bad share at the camera ([`Measurer::score`]), each pixel's
     /// marked.
     Score(Orbit),
-    /// The limits ([`Measurer::sweep`]).
-    Sweep,
+    /// The limits at the move in ([`Measurer::sweep`]).
+    Sweep(f32),
 }
 
 /// What was measured for an [`Ask`] of `id`.
@@ -274,6 +353,7 @@ fn texture(
 struct Frame {
     size: (u32, u32),
     rest: (wgpu::Texture, wgpu::TextureView),
+    rest_colour: (wgpu::Texture, wgpu::TextureView),
     rested: Option<(u64, SplatCamera)>,
     marks: (wgpu::Texture, wgpu::TextureView),
     parts: wgpu::Buffer,
@@ -329,6 +409,8 @@ impl Measurer {
                 read_entry(3),
                 storage_entry(4, false, c),
                 marks,
+                read_entry(6),
+                read_entry(7),
             ],
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -364,9 +446,14 @@ impl Measurer {
         self.frame.as_ref().map(|f| &f.marks.1)
     }
 
-    /// The colour drawn last and the marks, for reading them back.
-    pub fn drawn(&self) -> Option<(&wgpu::Texture, &wgpu::Texture)> {
-        Some((self.stage.texture()?, &self.frame.as_ref()?.marks.0))
+    /// The colour drawn last, its sums and the marks, for reading them
+    /// back.
+    pub fn drawn(&self) -> Option<[&wgpu::Texture; 3]> {
+        Some([
+            self.stage.texture()?,
+            self.stage.sums_texture()?,
+            &self.frame.as_ref()?.marks.0,
+        ])
     }
 
     /// Changes whenever [`Measurer::marks`] does.
@@ -384,6 +471,11 @@ impl Measurer {
                 rest: texture(
                     device,
                     (super::gpu::DEPTH, read | wgpu::TextureUsages::COPY_DST),
+                    size,
+                ),
+                rest_colour: texture(
+                    device,
+                    (super::gpu::FORMAT, read | wgpu::TextureUsages::COPY_DST),
                     size,
                 ),
                 rested: None,
@@ -437,15 +529,20 @@ impl Measurer {
         let rested = Some((scene.id(), rest));
         if self.frame(device, size).rested != rested {
             self.stage.render(gpu, &mut encoder, scene, &rest);
-            let (Some(depth), Some(frame)) = (self.stage.depth_texture(), self.frame.as_mut())
-            else {
+            let (Some(depth), Some(colour), Some(frame)) = (
+                self.stage.depth_texture(),
+                self.stage.texture(),
+                self.frame.as_mut(),
+            ) else {
                 return 0.0;
             };
-            encoder.copy_texture_to_texture(
-                depth.as_image_copy(),
-                frame.rest.0.as_image_copy(),
-                depth.size(),
-            );
+            for (from, to) in [(depth, &frame.rest.0), (colour, &frame.rest_colour.0)] {
+                encoder.copy_texture_to_texture(
+                    from.as_image_copy(),
+                    to.as_image_copy(),
+                    from.size(),
+                );
+            }
             frame.rested = rested;
             // Drawn before the frame's camera is written over it.
             queue.submit([encoder.finish()]);
@@ -463,6 +560,10 @@ impl Measurer {
             subjects: subjects_seen(cloud, &now, subjects),
             now: Lens::of(&now),
             rest: Lens::of(&rest),
+            flat: {
+                let flat = free_of(o).flat();
+                [flat.centre[0], flat.centre[1], flat.zoom, cloud.middle]
+            },
         };
         queue.write_buffer(&self.weigh, 0, bytemuck::bytes_of(&weigh));
         fn view(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
@@ -481,6 +582,8 @@ impl Measurer {
                 view(3, &frame.rest.1),
                 entry(4, &frame.parts),
                 view(5, &frame.marks.1),
+                view(6, self.stage.view()),
+                view(7, &frame.rest_colour.1),
             ],
         });
         let groups = (size.0.div_ceil(GROUP), size.1.div_ceil(GROUP));
@@ -527,8 +630,8 @@ impl Measurer {
         let of = (scene, ask.cloud.as_ref());
         let measured = match ask.what {
             Asked::Score(o) => Measured::Score(self.score(gpu, of, &ask.subjects, o)),
-            Asked::Sweep => {
-                let (limits, took) = self.sweep(gpu, of, &ask.subjects);
+            Asked::Sweep(dolly) => {
+                let (limits, took) = self.sweep(gpu, of, &ask.subjects, dolly);
                 Measured::Limits(limits, took)
             }
         };
@@ -539,16 +642,18 @@ impl Measurer {
     }
 
     /// How far the Story tab's camera may move each way with `scene`
-    /// (`cloud`'s Gaussians, all sent over; its `subjects`), and how long
-    /// finding it took.
+    /// (`cloud`'s Gaussians, all sent over; its `subjects`) moved in by
+    /// `dolly`, and how long finding it took.
     pub fn sweep(
         &mut self,
         gpu: (&wgpu::Device, &wgpu::Queue),
         (scene, cloud): (&SplatScene, &Cloud),
         subjects: &[[f32; 2]],
+        dolly: f32,
     ) -> (Limits, Duration) {
         let started = Instant::now();
-        let limits = story_limits::sweep(&mut |o| self.score(gpu, (scene, cloud), subjects, o));
+        let limits =
+            story_limits::sweep(&mut |o| self.score(gpu, (scene, cloud), subjects, o), dolly);
         (limits, started.elapsed())
     }
 }

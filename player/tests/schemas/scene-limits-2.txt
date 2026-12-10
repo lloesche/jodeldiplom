@@ -1,0 +1,9 @@
+jodeldiplom-cache scene-limits 2 by jodeldiplom x
+measure quality-2
+made sharp-1
+picture 5f1c0e9a3b7d2468
+least -3.5 -1.25 -0.0125 -0.008 -0.3
+most 4.75 2 0.02 0.0065 0.15
+dolly 0.1
+rest 0.0312
+from 0.0421

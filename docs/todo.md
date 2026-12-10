@@ -114,6 +114,14 @@ Work agreed on but not started, roughly in the order it was raised.
   whether the deeper cover (median 1.155×, was 1.08×) costs detail. Long
   scenes still drift slowly (a median third of a per cent of the width a
   second); if that stays unseen, the turn could follow the scene's length.
+- **The camera limits against the owner's eye** (2026-12-10,
+  `gui/backdrop/splats/quality.rs`): the measure holds most of the owner's
+  verdicts, two not yet. *Gettin' Jiggy wit It*'s third picture (counted
+  from 1, as the Story tab numbers its scenes) measures a turn of ±1.6,
+  where even ±1.0 looks horrible; and the beach picnic's tip down stays
+  at −6.2°, where past about −2° the ground in front becomes a dotted
+  sheet of splats (Safe's whole-frame check does refuse the −7.3° shot
+  the owner saw). Find what the score misses on those two.
 - **The moods steer the backdrop** (agreed 2026-12-09): a per-bar
   intensity curve from what the analysis keeps (loudness against the
   song, the drums' hits, density, brightness), with CLAP2-S's energy and

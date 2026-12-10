@@ -515,6 +515,12 @@ impl Visualiser {
         self.viewer.take_limits()
     }
 
+    /// The frame's bad share the Story tab's viewer had measured and its
+    /// camera, to tell it (once).
+    pub fn viewer_scored(&mut self) -> Option<(crate::core::story_tab::Orbit, f32)> {
+        self.viewer.take_scored()
+    }
+
     /// What the Story tab's viewer measured, to tell it (once).
     pub fn viewer_readout(&mut self) -> Option<crate::core::story_tab::Readout> {
         self.viewer.take_readout()
