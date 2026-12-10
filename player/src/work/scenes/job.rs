@@ -129,6 +129,45 @@ pub fn gaussians_told(scenes: &Scenes) -> crate::core::GaussiansTold {
     }
 }
 
+/// The preview of `scenes`' Gaussians made in an earlier run (nothing of
+/// them in memory): the latest the queue would have shown as they were made,
+/// the last scene with any kept, the later maker's of it ([`Maker::ALL`]),
+/// read from its file with its picture and drawn by `draw`, as
+/// [`Splatted`] is the moment they are made; none where none is kept or
+/// it cannot be read or drawn now.
+pub fn kept_preview(
+    scenes: &Scenes,
+    draw: &dyn Fn(&Splatted<'_>) -> Option<image::RgbaImage>,
+) -> Option<crate::core::prep::SplatPreview> {
+    let of = scenes.scenes.len();
+    for (index, scene) in scenes.scenes.iter().enumerate().rev() {
+        let Ok(hash) = hash_of(scene) else {
+            continue;
+        };
+        for &maker in Maker::ALL.iter().rev() {
+            let Some(splats) = maker.kept(&scene.picture, &hash) else {
+                continue;
+            };
+            let bytes = std::fs::read(crate::store::mover::locate(&scene.picture)).ok()?;
+            let picture = image::load_from_memory(&bytes).ok()?.to_rgb8();
+            let made = Splatted {
+                maker,
+                index,
+                of,
+                picture: &picture,
+                splats: &splats,
+            };
+            return draw(&made).map(|picture| crate::core::prep::SplatPreview {
+                maker,
+                index,
+                of,
+                picture: std::sync::Arc::new(picture),
+            });
+        }
+    }
+    None
+}
+
 /// A scene's Gaussians just made and kept by a maker, as they are handed
 /// on scene by scene while a story's are made
 /// ([`super::camera::make_gaussians`]): for the queue's preview of them

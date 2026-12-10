@@ -3,13 +3,15 @@
 //! of them ([`super::viewer::drawn`]) at its preview camera
 //! ([`PREVIEW_CAMERA`]: from above and aside, pulled back, the picture
 //! behind them), drawn off screen ([`Offscreen`]: the window's passes) the
-//! moment a maker has made them ([`draw`]).
+//! moment a maker has made them ([`draw`]), or, for a story made in an
+//! earlier run, once as the queue is told of it
+//! (`crate::work::scenes::kept_preview`).
 //!
 //! It is drawn on the story worker's thread ([`SplatPreviews`]), from what
 //! that holds in memory right after making them ([`Splatted`]: the
-//! picture, the Gaussians), never read again from their files; the
-//! window's backdrop draws only what it shows, and its own Gaussians are
-//! read from those files. The worker's device is its own, opened on the
+//! picture, the Gaussians), read from their files only for a story made
+//! before; the window's backdrop draws only what it shows, and its own
+//! Gaussians are read from those files. The worker's device is its own, opened on the
 //! first preview and kept; its frame is small (twice a told picture's
 //! width) and drawn between two pictures of a model's turn, while the
 //! model waits (its working buffers let go), so the two never take the

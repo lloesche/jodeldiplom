@@ -1101,6 +1101,49 @@ fn each_scene_s_gaussians_are_told_as_they_are_made() {
     }
 }
 
+/// A story whose Gaussians were made in an earlier run (none of them in
+/// memory) is told to the queue with a preview all the same: the last
+/// scene's, of the later maker, read from its file and drawn as they are
+/// the moment they are made.
+#[test]
+fn a_story_made_before_is_told_with_its_latest_scene_s_preview() {
+    let (_dir, places, paths, _) = setting("told-kept", 1);
+    let fakes = Fakes {
+        cameras: &[Maker::Sharp, Maker::InfiniSplat],
+        ..Fakes::new()
+    };
+    let (out, _rx) = outbox();
+    let preview = |made: &scenes::Splatted<'_>| {
+        assert!(made.splats.count() > 0);
+        Some(image::RgbaImage::new(2, 1))
+    };
+    let ask = Ask {
+        models: &fakes,
+        places: &places,
+        still: &|_| true,
+        outbox: &out,
+        on_drawn: &|_| {},
+        preview: &preview,
+    };
+    let song = wanted(&paths[0]);
+    round(std::slice::from_ref(&song), &ask, &mut Tried::default());
+    let (_, told) = stand::said_of(&song, &ask).expect("its story made");
+    let latest = told.latest.expect("a preview of what is kept");
+    let scenes = pictures_of(&good());
+    assert_eq!(
+        (latest.maker, latest.index, latest.of),
+        (Maker::InfiniSplat, scenes - 1, scenes)
+    );
+    // None drawn: none told, the counts all the same.
+    let none = Ask {
+        preview: &|_| None,
+        ..ask
+    };
+    let (_, told) = stand::said_of(&song, &none).expect("its story made");
+    assert!(told.latest.is_none());
+    assert_eq!(told.made, [("SHARP", scenes), ("InfiniSplat", scenes)]);
+}
+
 /// A song left without its story now (its encoder failing) is left out
 /// of the rounds until it is to be tried again: it neither runs again at
 /// once nor fills the round's room, so the songs after it are planned in

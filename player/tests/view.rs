@@ -1599,16 +1599,15 @@ fn the_3d_icon_counts_and_previews_each_scene_as_it_is_made() {
 }
 
 /// The 3D icon counts each model's scenes measured too, lights only once
-/// every scene's Gaussians have their limits as well, and says each
-/// scene's limits measured (the previewed one's alone where it is);
-/// nothing beside it.
+/// every scene's Gaussians have their limits as well, and says how many
+/// are measured, a line each model, not the limits themselves; nothing
+/// beside it.
 #[test]
 fn the_3d_icon_lights_once_the_limits_are_measured_and_says_them() {
     use jodeldiplom::core::prep::SplatPreview;
     use jodeldiplom::core::story_limits::{Limits, LEAST, MOST};
     use jodeldiplom::core::GaussiansTold;
     use jodeldiplom::view::list::{Body, Fact, Tip};
-    use jodeldiplom::work::scenes::limits::said;
     use jodeldiplom::work::scenes::splats::Maker;
     let three_d = |state: &State| {
         let Body::Queue(q) = Pane::of(state, 960.0).body else {
@@ -1636,10 +1635,7 @@ fn the_3d_icon_lights_once_the_limits_are_measured_and_says_them() {
     state.facts.get_mut(&path).unwrap().gaussians = Some(told.clone());
     let (facts, s) = three_d(&state);
     assert!(!s.lit, "a scene's limits not measured yet");
-    let lines = format!(
-        "3D by SHARP: 2 of 2 scenes, limits of 1\nSHARP scene 1: {}",
-        said(&l)
-    );
+    let lines = "3D by SHARP: 2 of 2 scenes, limits of 1".to_owned();
     assert_eq!(s.tip, Some(Tip::Words(lines)));
     told.measured(Maker::Sharp, 1, l);
     state.facts.get_mut(&path).unwrap().gaussians = Some(told.clone());
@@ -1657,8 +1653,5 @@ fn the_3d_icon_lights_once_the_limits_are_measured_and_says_them() {
     let Some(Tip::Preview { said: words, .. }) = s.tip else {
         panic!("a preview");
     };
-    assert!(
-        words.ends_with(&format!("limits of 2\nits limits: {}", said(&l))),
-        "{words}"
-    );
+    assert!(words.ends_with("limits of 2"), "{words}");
 }

@@ -40,8 +40,8 @@ pub use describe::{Scene, Scenes, FILE};
 pub(crate) use faces::WEIGHTS as FACES_WEIGHTS;
 pub use faces::{Face, FaceNet};
 pub use job::{
-    gaussians_told, owed, prepare, take_apart, taken_apart, OnSplatted, SceneNets, Splatted,
-    TakenApart, Took,
+    gaussians_told, kept_preview, owed, prepare, take_apart, taken_apart, OnSplatted, SceneNets,
+    Splatted, TakenApart, Took,
 };
 pub use models::{GpuNets, SceneModels, DEPTH_BYTES, DEPTH_FILE, DEPTH_SHA256, DEPTH_URL};
 

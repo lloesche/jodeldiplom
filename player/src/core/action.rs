@@ -315,8 +315,8 @@ pub struct GaussiansTold {
     /// Each model's name and each scene's limits measured of its Gaussians
     /// (none: not measured yet).
     pub limits: Vec<(&'static str, Vec<Option<Limits>>)>,
-    /// The latest scene's Gaussians made, previewed (none: none drawn, or
-    /// none made since it was told).
+    /// The latest scene's Gaussians made, previewed; for a story made in
+    /// an earlier run, the latest kept (none: none drawn, or none kept).
     pub latest: Option<SplatPreview>,
 }
 

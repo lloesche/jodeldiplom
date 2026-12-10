@@ -80,7 +80,9 @@ const SAID_CHARS: usize = 900;
 /// done: only a plan that stands is shown): its scenes' words as its plan
 /// has them (each cut short, all of them too), and its pictures made
 /// [`STORY_THUMB_WIDTH`] across; and its scenes in 3D so far
-/// ([`scenes::gaussians_told`]); none where they are not read.
+/// ([`scenes::gaussians_told`]), previewed by the latest kept
+/// ([`scenes::kept_preview`]: made in an earlier run, none in memory);
+/// none where they are not read.
 pub(super) fn said_of(song: &StorySong, ask: &Ask) -> Option<(StoryTold, GaussiansTold)> {
     let places = ask.places;
     let lyrics = (places.lyrics)(&song.path).ok()??;
@@ -116,7 +118,11 @@ pub(super) fn said_of(song: &StorySong, ask: &Ask) -> Option<(StoryTold, Gaussia
             ))
         })
         .collect();
-    Some((StoryTold { said, thumbs }, scenes::gaussians_told(&scenes)))
+    let gaussians = GaussiansTold {
+        latest: scenes::kept_preview(&scenes, ask.preview),
+        ..scenes::gaussians_told(&scenes)
+    };
+    Some((StoryTold { said, thumbs }, gaussians))
 }
 
 /// `text` cut to `most` characters, an ellipsis at its end where it was.
