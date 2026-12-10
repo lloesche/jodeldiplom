@@ -1,9 +1,11 @@
 //! The lyrics editor's words on their lane: the time across the view over
 //! it ([`ruler`]), each word a box over the voice's waveform where it is
 //! sung ([`overlay`]: its text at its top, a pin where it was set by hand,
-//! dimmed where it is not to be sung, ringed in the accent while selected,
-//! its edges grips), and the voice's level over each under it
-//! ([`levels`]).
+//! a plus where its line was put in where it was heard, dimmed where it is
+//! not to be sung, ringed in the accent while selected, its edges grips),
+//! a band under them over each stretch where words were heard that no line
+//! has (what was heard a hint at its foot), and the voice's level over
+//! each word under the lane ([`levels`]).
 //!
 //! A press on a box holds its start, its middle or its end
 //! ([`Grab::LyricWord`]); one on the waveform off the words puts the
@@ -24,7 +26,7 @@ use crate::gui::look::{self, size, space};
 use crate::gui::pointer::{Grab, WheelOn};
 use crate::gui::widgets::{self, Icon};
 use crate::gui::window::Message;
-use crate::view::lyrics::{Editor, WordBox};
+use crate::view::lyrics::{heard_hint, Editor, Missing, WordBox, MISSING};
 
 /// A box's edges that take a press, in points (a third of a narrow box).
 const GRIP: f32 = 7.0;
@@ -174,6 +176,24 @@ pub(super) fn overlay<'a>(editor: &Editor, lane: Rectangle) -> Element<'a, Messa
         .on_scroll(move |_, at, delta| zoom(window, lane, at, delta));
     let mut layers: Vec<Element<'a, Message>> =
         vec![at(ground.boxed(), lane.x, lane.y, lane.width, lane.height)];
+    // Under the words, taking no press: the lane's under them.
+    for m in &editor.missing {
+        let (x0, x1) = (
+            x_of(editor, m.start, lane.width),
+            x_of(editor, m.end, lane.width),
+        );
+        let (from, to) = (x0.max(0.0), x1.min(lane.width));
+        if to - from < 2.0 {
+            continue;
+        }
+        layers.push(at(
+            missing_mark(m),
+            lane.x + from,
+            lane.y + 1.0,
+            to - from,
+            lane.height - 2.0,
+        ));
+    }
     for word in &editor.words {
         let x0 = x_of(editor, word.start, lane.width);
         let x1 = x_of(editor, word.end, lane.width);
@@ -194,6 +214,53 @@ pub(super) fn overlay<'a>(editor: &Editor, lane: Rectangle) -> Element<'a, Messa
     Stack::with_children(layers)
         .width(Fill)
         .height(Fill)
+        .boxed()
+}
+
+/// The sign of a line put in where it was heard: a plus, in the tone of
+/// what went well.
+pub(super) fn put_in_sign<'a>() -> Element<'a, Message> {
+    text("+")
+        .size(size::LABEL)
+        .font(look::font::label())
+        .color(look::GOOD)
+        .wrapping(text::Wrapping::None)
+        .boxed()
+}
+
+/// A stretch of words missing over the lane: a band in the warning's tone,
+/// "words missing" and what was heard there under it at its foot (a hint
+/// in quotes, dim: never lyrics). It takes no press.
+fn missing_mark<'a>(m: &Missing) -> Element<'a, Message> {
+    let said = column![
+        text(MISSING)
+            .size(size::CAPTION)
+            .font(look::font::label())
+            .color(look::WARN)
+            .wrapping(text::Wrapping::None),
+        text(heard_hint(&m.heard))
+            .size(size::CAPTION)
+            .font(look::font::body())
+            .color(look::dim_ink())
+            .wrapping(text::Wrapping::None)
+            .ellipsis(text::Ellipsis::End),
+    ]
+    .spacing(2.0);
+    container(said)
+        .padding([space::XS, INSET])
+        .width(Fill)
+        .height(Fill)
+        .align_y(iced::alignment::Vertical::Bottom)
+        .clip(true)
+        .style(|_| container::Style {
+            background: Some(Background::Color(look::alpha(look::WARN, 0.08))),
+            border: Border {
+                color: look::alpha(look::WARN, 0.55),
+                width: 1.0,
+                radius: CORNER.into(),
+            },
+            ..container::Style::default()
+        })
         .boxed()
 }
 
@@ -279,6 +346,9 @@ fn word_box<'a>(
                 look::SOURCE
             },
         )));
+    }
+    if w.put_in {
+        label = label.push(put_in_sign());
     }
     let mut lines = column![label].spacing(2.0);
     if w.not_sung {

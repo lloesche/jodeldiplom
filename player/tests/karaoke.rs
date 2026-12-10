@@ -977,6 +977,52 @@ fn lyrics_are_asked_for_on_the_tab_and_follow_the_song() {
     assert_eq!(lyrics.describe(), "from LRCLIB, words timed (ctc:test)");
 }
 
+/// K27b: karaoke sings a line put in where the recogniser heard it as any
+/// line, and shows nothing of a stretch of words missing: what was heard
+/// there is the editor's hint, never lyrics.
+#[test]
+fn karaoke_sings_a_line_put_in_as_any_and_shows_nothing_of_words_missing() {
+    use jodel_lyrics::{Heard, Line, Lyrics, Source};
+    use jodeldiplom::view::karaoke::{lines_now, LineKind};
+    use jodeldiplom::work::lyrics::Answer;
+    let mut state = common::transition_state(120, 40);
+    state.side = Side::Browser;
+    update(&mut state, Action::ShowSide(Side::Karaoke));
+    let text = "[00:10.00]one two three\n[00:14.00]four five\n";
+    let lrc = format!("{text}[00:30.00]four five\n");
+    let mut ours = jodel_lyrics::spread::split_lines(&Lyrics::parse(&lrc, Source::Lrclib));
+    ours.timing.by = Some(jodel_lyrics::Maker::new("ctc:test", 1));
+    let heard = |start: f64, end: f64, text: &str| Heard {
+        start,
+        end,
+        text: text.into(),
+    };
+    ours.lines[2].heard = Some(heard(29.5, 32.0, "four five"));
+    let missing = Line::missing_words(heard(18.0, 26.0, "la di da"));
+    ours.lines.insert(2, missing);
+    let playing = state.playing.track.as_ref().unwrap().index;
+    let path = state.queue.paths[playing].clone();
+    let found = Answer::Found {
+        lyrics: Lyrics::parse_text(text, Source::Lrclib),
+        timed: Some(ours),
+        found: None,
+    };
+    update(&mut state, Action::Lyrics(path, found));
+    for t in [16.0, 20.0, 24.0, 27.0, 30.5] {
+        let lines = lines_now(&state, t);
+        assert!(
+            lines.iter().all(|l| !l.text.contains("la di da")),
+            "{t}: {lines:?}"
+        );
+    }
+    let sung = lines_now(&state, 30.5);
+    assert!(
+        sung.iter()
+            .any(|l| l.text == "four five" && l.kind == LineKind::Current),
+        "{sung:?}"
+    );
+}
+
 #[test]
 fn the_microphone_is_open_while_karaoke_shows() {
     let _guard = jodel_testkit::real_time();

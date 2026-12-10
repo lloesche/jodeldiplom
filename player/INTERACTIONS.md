@@ -1370,6 +1370,33 @@ really found, as its workers tell it: never a progress they did not tell.
     `every_change_is_undone_and_redone_until_a_new_one`
     (`core::lyric_edit::screen`)
   - `the_rows_go_down_the_page_and_stay_on_its_pixels` (`gui::lyrics`)
+- **K27b.** What the speech recogniser heard changes a song's lines in two
+  ways, and only the lyrics editor shows them: a line put in where it was
+  heard sung (a repeat its text leaves out) has a green plus on its words'
+  boxes and, selected, says "put in: heard sung here"; a stretch where
+  words were heard that no line has is a band in the warning's tone over
+  the lane under the words, "words missing" and what was heard there at
+  its foot, in quotes and dim (a hint for whoever types the words, never
+  lyrics); it takes no press (the lane's, under it) and no word of it is
+  selected. Lines put in as the timing put them in are no edit (the lyrics
+  as found, not "edited by hand"); the editor opened before that timing
+  came takes it with them, its words unedited since. One is taken out as
+  any line (shift+enter, its text emptied, enter), an edit even where what
+  is left is the text as found (timed as found, it would be put back in).
+  The edits keep the others as lines of the text and no mark (edited, the
+  song is timed as the edits say). In karaoke a line put in is sung as any
+  and a stretch of words missing shows nothing.
+  - `lines_put_in_and_marks_of_words_missing_are_written_and_read_back`,
+    `a_line_put_in_is_kept_as_any_other_and_a_mark_of_words_missing_not`
+    (lyrics)
+  - `a_line_put_in_and_words_missing_are_shown`,
+    `a_line_put_in_is_taken_out_as_any` (`core::lyric_edit::screen`)
+  - `the_timing_that_puts_a_line_in_is_taken_by_the_editor_opened_before`
+    (`core::lyric_edit`)
+  - `words_missing_are_marked_over_the_lane_and_a_press_there_is_the_lanes`
+    (screens)
+  - `karaoke_sings_a_line_put_in_as_any_and_shows_nothing_of_words_missing`
+    (karaoke)
 - **K28.** The game's theme is a row of the settings (Karaoke theme: its
   value the theme set, a click or `enter` opening the list of every
   theme under it as the device list opens, the one set marked; while it

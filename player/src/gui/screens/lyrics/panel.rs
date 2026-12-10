@@ -1,8 +1,9 @@
 //! The lyrics editor's header ([`header`]: the song, whether its lyrics
 //! are edited by hand, undo, redo, Revert, asked first, and Done), the
 //! panel of the word selected ([`panel`]: its text and times, set by hand,
-//! not sung, the voice's level over it, its line's words to pick, or the
-//! text being written in a field) and the keys at the foot ([`footer`]).
+//! its line put in where it was heard, not sung, the voice's level over
+//! it, its line's words to pick, or the text being written in a field) and
+//! the keys at the foot ([`footer`]).
 //! Every button sends the core what its key does.
 
 use iced::widget::{column, container, row, text, Row, Space};
@@ -14,7 +15,7 @@ use crate::core::Action;
 use crate::gui::look::{self, size, space};
 use crate::gui::widgets::{self, button, Icon};
 use crate::gui::window::Message;
-use crate::view::lyrics::{Editor, ASK, DONE, REVERT};
+use crate::view::lyrics::{Editor, ASK, DONE, PUT_IN, REVERT};
 
 /// The name the tests find the text field by.
 pub const FIELD: &str = "lyrics-text";
@@ -200,6 +201,20 @@ pub(super) fn panel<'a>(editor: &Editor) -> Element<'a, Message> {
                     .size(size::CAPTION)
                     .font(look::font::label())
                     .color(look::SOURCE)
+            ]
+            .spacing(space::XS)
+            .align_y(Alignment::Center)
+            .boxed(),
+        );
+    }
+    if s.put_in {
+        first = first.push(
+            row![
+                super::words::put_in_sign(),
+                text(PUT_IN)
+                    .size(size::CAPTION)
+                    .font(look::font::label())
+                    .color(look::GOOD)
             ]
             .spacing(space::XS)
             .align_y(Alignment::Center)

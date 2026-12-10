@@ -19,8 +19,11 @@
 //! word, its line's source time and the next line's (`nan` for none), the
 //! share of its frames where the voice pauses, its loudest frame against
 //! the song's singing (dB), and whether the source's times were trusted
-//! for the song (with the offset found). A summary row per song goes to
-//! the standard output.
+//! for the song (with the offset found); and `timed-TAG.lrc`, the timed
+//! lyrics as the player keeps them. A summary row per song goes to the
+//! standard output: the fit, the check of the source's times, and how many
+//! lines were put in where the recogniser heard them and how many
+//! stretches were marked as words missing (`jodel_lyrics::repeats`).
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -173,7 +176,7 @@ fn main() {
             ..Transcript::default()
         };
         let others = jodel_lyrics::prepare::Text::Found(&Vec::new);
-        let (lyrics, fit) = jodel_lyrics::prepare::text(&text, Some(&heard), &others);
+        let (lyrics, fit) = jodel_lyrics::prepare::text(&text, Some(&heard), &glimpses, &others);
         let Some(emissions) = model.emissions(&voice) else {
             println!("{name}: no emissions");
             continue;
@@ -193,11 +196,12 @@ fn main() {
                 glimpses: glimpses.clone(),
             };
             let vocab = model.vocab();
-            let Some(timed) =
-                jodel_lyrics::scaffold::align(&emissions, &lyrics, &vocab, &v.settings, &hints)
+            let Some(mut timed) =
+                jodel_lyrics::repeats::align(&emissions, &lyrics, &vocab, &v.settings, &hints)
             else {
                 continue;
             };
+            timed.timing.by = Some(jodel_lyrics::aligner::aligner_maker(&model.maker()));
             // The check of the source's times, on the song aligned without them.
             let verdict = jodel_lyrics::ctc::align_emissions(
                 &emissions,
@@ -215,8 +219,8 @@ fn main() {
             };
             let mut tsv = String::new();
             for (l, line) in timed.lines.iter().enumerate() {
-                let synced = lyrics.lines[l].synced.map(|s| s.start);
-                let next = jodel_lyrics::scaffold::line_end(&lyrics.lines, l);
+                let synced = line.synced.map(|s| s.start);
+                let next = jodel_lyrics::scaffold::line_end(&timed.lines, l);
                 for (k, w) in line.words.iter().enumerate() {
                     let (s, e) = (w.start.unwrap_or(f64::NAN), w.end.unwrap_or(f64::NAN));
                     let (mut paused, mut peak, mut n) = (0usize, -120.0f64, 0usize);
@@ -246,7 +250,16 @@ fn main() {
             }
             let _ =
                 durable::write_atomic(&dir.join(format!("words-{}.tsv", v.tag)), tsv.as_bytes());
-            let _ = write!(row, "  {} {trusted}", v.tag);
+            let lrc = timed.to_lrc();
+            let _ =
+                durable::write_atomic(&dir.join(format!("timed-{}.lrc", v.tag)), lrc.as_bytes());
+            let put_in = timed.lines.iter().filter(|l| l.is_put_in()).count();
+            let missing = timed.lines.iter().filter(|l| l.missing().is_some()).count();
+            let _ = write!(
+                row,
+                "  {} {trusted} put in {put_in} missing {missing}",
+                v.tag
+            );
         }
         println!("{row}");
     }

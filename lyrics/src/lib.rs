@@ -26,12 +26,16 @@
 //!   unsurely put on the notes between their neighbours.
 //! - [`scaffold`]: a synced text's line times (LRCLIB's) laid on the text
 //!   timed, checked against the song aligned without them, and, where they
-//!   fit, the lines' words held near them.
+//!   fit, the lines' words held near them; a line put in where a recogniser
+//!   heard it held there, and the lines beside a stretch of words missing
+//!   held off it.
 //! - [`aligner`]: it put together, on a speech model's emissions
 //!   ([`aligner::Acoustic`]): the [`aligner::CtcAligner`] the player uses.
 //! - [`prepare`]: the text to time: the one found when it fits the
 //!   recording, else another that does, with the repeats the recogniser
-//!   heard put in.
+//!   heard put in where it heard them, and the stretches it heard that no
+//!   line has marked as words missing ([`repeats`], on what it heard word
+//!   by word: [`heard`]).
 //! - [`spread`]: timing without a model: a synced text's line times split
 //!   across its words by syllables, plain text spread over where the voice
 //!   is heard; and the filling-in of words whose times were not trusted.
@@ -76,6 +80,7 @@ pub mod ctc;
 pub mod edit;
 pub mod fit;
 pub mod glimpses;
+pub mod heard;
 pub mod lines;
 pub mod lrc;
 pub mod lrclib;
@@ -108,7 +113,10 @@ pub mod words;
 /// voice, past a plausible length, cut back. 10: the words settled on the
 /// voice's notes ([`notes`]): a dip ends a word, the singing between two
 /// words given to one, a line's last word held until its voice ends, the
-/// words heard unsurely put on the notes between their neighbours.
+/// words heard unsurely put on the notes between their neighbours; and the
+/// repeats put in where a recogniser heard them, held there, a stretch
+/// heard that no line has marked as words missing ([`repeats`],
+/// [`Line::heard`]).
 pub const VERSION: u32 = 10;
 
 /// The rate the aligners take the voice at, in Hz.
@@ -277,6 +285,28 @@ pub struct Line {
     /// ([`Lyrics::edits`] keeps none, so lyrics edited by hand have no
     /// stanzas).
     pub stanza: bool,
+    /// Where a recogniser heard what this line stands for, when it is not
+    /// one of the text's own lines but made from what was heard
+    /// ([`repeats`]): with words, a line of the text put in again where it
+    /// was heard sung (a repeat the text leaves out), held near there by
+    /// the aligner; without words, a stretch where words were heard that
+    /// no line of the text has ([`Line::missing`]: words missing here, what
+    /// was heard kept only as a hint for whoever types the real words).
+    /// `None` for the text's own lines. Kept in the timed lyrics, read back
+    /// as written; the edits drop it ([`Lyrics::edits`]).
+    pub heard: Option<Heard>,
+}
+
+/// What a recogniser heard where a line was made from it ([`Line::heard`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Heard {
+    /// From when, in seconds from the start of the track.
+    pub start: f64,
+    /// Until when.
+    pub end: f64,
+    /// What it heard there, its words as compared ([`words::words`]): a
+    /// hint, never lyrics.
+    pub text: String,
 }
 
 /// How a break in the singing is written, and shown.
@@ -336,6 +366,26 @@ impl Line {
     pub fn start(&self) -> Option<f64> {
         self.time
             .or_else(|| self.words.iter().find_map(|w| w.start))
+    }
+
+    /// Whether it is a line of the text put in where a recogniser heard it
+    /// sung ([`Line::heard`]).
+    pub fn is_put_in(&self) -> bool {
+        self.heard.is_some() && !self.words.is_empty()
+    }
+
+    /// Where words were heard that no line of the text has, when it marks
+    /// such a stretch rather than being sung ([`Line::heard`]).
+    pub fn missing(&self) -> Option<&Heard> {
+        self.heard.as_ref().filter(|_| self.words.is_empty())
+    }
+
+    /// A mark of a stretch where words were `heard` that no line has.
+    pub fn missing_words(heard: Heard) -> Line {
+        Line {
+            heard: Some(heard),
+            ..Line::default()
+        }
     }
 }
 

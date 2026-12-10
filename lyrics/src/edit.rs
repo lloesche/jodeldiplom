@@ -34,14 +34,16 @@ impl WordEdit {
 impl Lyrics {
     /// What is kept of these lyrics (a song's as shown, edited): every line
     /// and word, each word with only what was set on it by hand (its times
-    /// when it was moved, [`Word::keep_pin`]).
+    /// when it was moved, [`Word::keep_pin`]); a line put in where a
+    /// recogniser heard it as any other, and no mark of words missing
+    /// ([`Line::heard`]).
     pub fn edits(&self) -> Lyrics {
         let mut out = Lyrics {
             lines: Vec::with_capacity(self.lines.len()),
             source: self.source.clone(),
             timing: Timing::default(),
         };
-        for line in &self.lines {
+        for line in self.lines.iter().filter(|l| l.missing().is_none()) {
             let words = line
                 .words
                 .iter()
@@ -128,6 +130,24 @@ mod tests {
         assert_eq!((moved.start, moved.end), (Some(12.34), Some(12.9)));
         assert_eq!(moved.confidence, GIVEN);
         assert_eq!(edits.edits(), edits);
+    }
+
+    #[test]
+    fn a_line_put_in_is_kept_as_any_other_and_a_mark_of_words_missing_not() {
+        let mut timed = Lyrics::parse_text("Hold me\nNever let go\n", Source::Lrclib);
+        let heard = |text: &str| crate::Heard {
+            start: 10.0,
+            end: 12.0,
+            text: text.into(),
+        };
+        timed.lines[1].heard = Some(heard("never let go"));
+        timed
+            .lines
+            .insert(1, Line::missing_words(heard("words we lack")));
+        let edits = timed.edits();
+        assert_eq!(edits.lines.len(), 2);
+        assert_eq!(edits.lines[1].text(), "Never let go");
+        assert!(edits.lines.iter().all(|l| l.heard.is_none()));
     }
 
     #[test]

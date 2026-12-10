@@ -111,12 +111,23 @@ impl Compared {
 /// The pairs `(i, j)` of a longest common subsequence of `a` and `b`: the
 /// most of their words in common, in order, not necessarily together.
 pub fn common<T: PartialEq>(a: &[T], b: &[T]) -> Vec<(usize, usize)> {
+    common_where(a, b, |_, _| true)
+}
+
+/// [`common`], with only the pairs `(i, j)` that `may` allows (a word of a
+/// text only with a word heard near where it is sung).
+pub fn common_where<T: PartialEq>(
+    a: &[T],
+    b: &[T],
+    may: impl Fn(usize, usize) -> bool,
+) -> Vec<(usize, usize)> {
     let (n, m) = (a.len(), b.len());
+    let same = |i: usize, j: usize| a[i] == b[j] && may(i, j);
     let mut t = vec![0u32; (n + 1) * (m + 1)];
     let at = |i: usize, j: usize| i * (m + 1) + j;
     for i in (0..n).rev() {
         for j in (0..m).rev() {
-            t[at(i, j)] = if a[i] == b[j] {
+            t[at(i, j)] = if same(i, j) {
                 t[at(i + 1, j + 1)] + 1
             } else {
                 t[at(i + 1, j)].max(t[at(i, j + 1)])
@@ -125,11 +136,60 @@ pub fn common<T: PartialEq>(a: &[T], b: &[T]) -> Vec<(usize, usize)> {
     }
     let (mut i, mut j, mut out) = (0, 0, Vec::new());
     while i < n && j < m {
-        if a[i] == b[j] {
+        if same(i, j) {
             out.push((i, j));
             i += 1;
             j += 1;
         } else if t[at(i + 1, j)] >= t[at(i, j + 1)] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    out
+}
+
+/// [`common_where`], and of the ways to have the most words in common, the
+/// nearest: the one whose pairs are the least `far` apart in all (`far`:
+/// how far the two words of a pair are from each other, in seconds, say).
+/// Where words come again (a chorus), [`common_where`] takes each the last
+/// way it can; this takes the one nearest where each was sung.
+pub fn common_nearest<T: PartialEq>(
+    a: &[T],
+    b: &[T],
+    may: impl Fn(usize, usize) -> bool,
+    far: impl Fn(usize, usize) -> f64,
+) -> Vec<(usize, usize)> {
+    let (n, m) = (a.len(), b.len());
+    let same = |i: usize, j: usize| a[i] == b[j] && may(i, j);
+    // From (i, j) on: the most words in common, and how far apart at least.
+    let mut t = vec![(0u32, 0.0f64); (n + 1) * (m + 1)];
+    let at = |i: usize, j: usize| i * (m + 1) + j;
+    let better = |x: (u32, f64), y: (u32, f64)| x.0 > y.0 || (x.0 == y.0 && x.1 < y.1);
+    let taken = |t: &[(u32, f64)], i: usize, j: usize| {
+        let (c, d) = t[at(i + 1, j + 1)];
+        (c + 1, d + far(i, j))
+    };
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            let mut best = t[at(i + 1, j)];
+            if better(t[at(i, j + 1)], best) {
+                best = t[at(i, j + 1)];
+            }
+            if same(i, j) && !better(best, taken(&t, i, j)) {
+                best = taken(&t, i, j);
+            }
+            t[at(i, j)] = best;
+        }
+    }
+    let (mut i, mut j, mut out) = (0, 0, Vec::new());
+    while i < n && j < m {
+        let here = t[at(i, j)];
+        if same(i, j) && taken(&t, i, j) == here {
+            out.push((i, j));
+            i += 1;
+            j += 1;
+        } else if t[at(i + 1, j)] == here {
             i += 1;
         } else {
             j += 1;
@@ -206,6 +266,24 @@ mod tests {
         let b = words("look at the heat we're breathing");
         assert_eq!(common(&a, &b), [(0, 0), (1, 1), (2, 2), (4, 4)]);
         assert!(common(&a, &[]).is_empty());
+    }
+
+    #[test]
+    fn of_the_ways_to_match_a_repeat_the_nearest_is_taken() {
+        // A chorus sung three times (at 0, 10 and 20 s), heard once at 10 s.
+        let sung = words("hold me hold me hold me");
+        let at = [0.0, 1.0, 10.0, 11.0, 20.0, 21.0];
+        let heard = words("hold me");
+        let near = |i: usize, j: usize| (at[i] - (10.0 + j as f64)).abs();
+        assert_eq!(
+            common_nearest(&sung, &heard, |_, _| true, near),
+            [(2, 0), (3, 1)]
+        );
+        // As many in common as any way has.
+        let b = words("look at the heat we're breathing");
+        let a = words("look at the hate we're breeding");
+        let pairs = common_nearest(&a, &b, |_, _| true, |_, _| 0.0);
+        assert_eq!(pairs.len(), common(&a, &b).len());
     }
 
     #[test]

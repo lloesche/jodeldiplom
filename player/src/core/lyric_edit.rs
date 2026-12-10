@@ -18,6 +18,12 @@
 //!   between their neighbours until the song is timed again; a line
 //!   replaced by as many words keeps their times, else its new words are
 //!   spread over its time.
+//! - **Lines put in:** the timing of the text as found may put lines in
+//!   where a recogniser heard them sung ([`Line::is_put_in`]). They are the
+//!   lyrics as found, no edit, and come into an editor opened before that
+//!   timing ([`LyricEditor::timed_again`]); one taken out or written
+//!   otherwise is an edit, even where what is left is the text as found
+//!   ([`as_found`]), and the edits keep the others as lines of the text.
 //! - **History:** the app's one history ([`crate::core::history`]), the
 //!   editor its scope ([`Scope::Lyrics`]): every change of the lyrics
 //!   passes through [`changed`], which notes them before and after. A
@@ -152,11 +158,33 @@ pub struct LyricEditor {
     /// Its lyrics as the history's last step left them: the next step's
     /// start shares them while they are the same.
     noted: Option<Arc<Lyrics>>,
+    /// The text of the lines the timing of the text as found put in where a
+    /// recogniser heard them ([`put_in`]), as the editor had that timing
+    /// (opened on it, or taken since: [`LyricEditor::timed_again`]): its
+    /// lyrics are as found only with each of them as it was ([`as_found`]).
+    put_in: Vec<String>,
 }
 
 /// The places of every word of `lyrics`, in order.
 fn places(lyrics: &Lyrics) -> Vec<WordAt> {
     lyrics.words().map(|(at, _)| at).collect()
+}
+
+/// The text of each line of `lyrics` put in where a recogniser heard it
+/// ([`Line::is_put_in`]).
+fn put_in(lyrics: &Lyrics) -> Vec<String> {
+    (lyrics.lines.iter())
+        .filter(|l| l.is_put_in())
+        .map(Line::text)
+        .collect()
+}
+
+/// `lyrics` without the lines put in where a recogniser heard them: the
+/// text's own.
+fn text_lines(lyrics: &Lyrics) -> Lyrics {
+    let mut out = lyrics.clone();
+    out.lines.retain(|l| !l.is_put_in());
+    out
 }
 
 /// The words of `text`, as written, untimed.
@@ -175,6 +203,7 @@ impl LyricEditor {
             screen: screen::EditorScreen::at(first.and_then(|(_, w)| w.start)),
             lyrics: lyrics.clone(),
             noted: None,
+            put_in: put_in(lyrics),
         }
     }
 
@@ -186,14 +215,28 @@ impl LyricEditor {
     /// Takes the song as timed again with its words (`timed`): their text
     /// and marks kept as they were ([`same_words`]), the times the aligner
     /// fitted around them in place of those shown, the same word selected.
-    /// Not when they are other words (edits made since).
+    /// Not when they are other words (edits made since). The timing of the
+    /// text as found may put lines in where a recogniser heard them: they
+    /// come with it where the editor has none (it opened before that
+    /// timing came), as found from then on ([`as_found`]).
     pub fn timed_again(&mut self, timed: &Lyrics) -> bool {
-        if !same_words(timed, &self.lyrics) {
+        let to = if same_words(timed, &self.lyrics) {
+            places(timed)
+        } else if self.put_in.is_empty()
+            && put_in(&self.lyrics).is_empty()
+            && same_words(&text_lines(timed), &self.lyrics)
+        {
+            self.put_in = put_in(timed);
+            (timed.words())
+                .filter(|(at, _)| !timed.lines[at.line].is_put_in())
+                .map(|(at, _)| at)
+                .collect()
+        } else {
             return false;
-        }
+        };
         let k = (self.selected).and_then(|s| places(&self.lyrics).iter().position(|w| *w == s));
         self.lyrics = timed.clone();
-        self.selected = k.and_then(|k| places(&self.lyrics).get(k).copied());
+        self.selected = k.and_then(|k| to.get(k).copied());
         true
     }
 
@@ -731,16 +774,22 @@ fn found_text<'a>(state: &'a State, path: &Path) -> Option<&'a Arc<Lyrics>> {
 /// Whether `editor`'s lyrics are known to be as found: the song's text as
 /// found is at hand, theirs is the same, and no word is set by hand or
 /// marked. Only then are no edits written: what is not known is edited.
+/// The lines put in where a recogniser heard them are the timing's of the
+/// text as found, not the text's: as found, each is there as the lyrics
+/// it opened on had it (one taken out or written otherwise is an edit, or
+/// the timing would put it back in).
 fn as_found(state: &State, editor: &LyricEditor) -> bool {
     let texts = |l: &Lyrics| -> Vec<String> {
         (l.lines.iter())
-            .filter(|l| !l.words.is_empty())
+            .filter(|l| !l.words.is_empty() && !l.is_put_in())
             .map(Line::text)
             .collect()
     };
     let marked = editor.lyrics.words().any(|(_, w)| w.edit.is_set());
     let found = found_text(state, &editor.path);
-    !marked && found.is_some_and(|f| texts(f) == texts(&editor.lyrics))
+    !marked
+        && found.is_some_and(|f| texts(f) == texts(&editor.lyrics))
+        && put_in(&editor.lyrics) == editor.put_in
 }
 
 /// Whether `editor`'s lyrics are edited by hand, as its header says: not
@@ -792,6 +841,8 @@ fn revert(state: &mut State, fx: &mut Vec<Effect>) {
     editor.screen.asking = false;
     let said = match found {
         Some(found) => {
+            // As found: timed again, its lines put in are the timing's.
+            editor.put_in.clear();
             let before = std::mem::replace(&mut editor.lyrics, found);
             changed(state, before, fx);
             "Every edit forgotten: the lyrics as found, timed again (undo in the editor brings them back)"

@@ -1,7 +1,9 @@
 //! The CTC aligner put together: a speech model's emissions for the voice
 //! ([`Acoustic`]), what a recogniser heard in it, and the alignment
 //! ([`crate::ctc`]) held to a synced text's line times where they fit
-//! ([`crate::scaffold`]).
+//! ([`crate::scaffold`]), and the lines put in where the recogniser heard
+//! them to where it did, if the speech model hears them there too
+//! ([`crate::repeats::align`]).
 
 use crate::asr::Part;
 use crate::ctc::{voice_pauses, CtcSettings, Emissions, Hints};
@@ -46,7 +48,7 @@ pub fn aligner_maker(model: &Maker) -> Maker {
     Maker::new(format!("ctc:{}@{}", model.name, model.version), VERSION)
 }
 
-/// The CTC aligner: a model's emissions, then [`crate::scaffold::align`].
+/// The CTC aligner: a model's emissions, then [`crate::repeats::align`].
 /// Without emissions, or with no path, the times come from
 /// [`spread::fallback`], but for the words set by hand
 /// ([`crate::WordEdit::pin`]), which keep theirs.
@@ -94,7 +96,7 @@ impl<A: Acoustic> CtcAligner<A> {
                 windows: crate::anchors::windows(lyrics, parts),
                 glimpses: glimpses.to_vec(),
             };
-            crate::scaffold::align(&e, lyrics, &self.model.vocab(), &self.settings, &hints)
+            crate::repeats::align(&e, lyrics, &self.model.vocab(), &self.settings, &hints)
         });
         match aligned {
             Some(mut out) => {

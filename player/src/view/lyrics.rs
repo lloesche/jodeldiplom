@@ -1,10 +1,12 @@
 //! The lyrics editor as the window shows it ([`crate::gui`]'s lyrics
 //! screen): its header (the song, whether its lyrics are edited by hand,
 //! undo and redo, Revert and Done), the time across the view, the words in
-//! view over the voice's waveform as boxes ([`WordBox`]), the word
-//! selected ([`Selected`]) and its line ([`LineWord`]), the text being
-//! written, and the keys. Its outline ([`Editor`]'s `Display`) is what the
-//! shots write beside the picture.
+//! view over the voice's waveform as boxes ([`WordBox`]: a line put in
+//! where a recogniser heard it sung with a sign of it), the stretches where
+//! words were heard that no line has ([`Missing`], what was heard a hint),
+//! the word selected ([`Selected`]) and its line ([`LineWord`]), the text
+//! being written, and the keys. Its outline ([`Editor`]'s `Display`) is
+//! what the shots write beside the picture.
 
 use std::fmt;
 use std::sync::Arc;
@@ -30,6 +32,16 @@ pub const DONE: &str = "Done";
 pub const REVERT: &str = "Revert";
 /// What the editor asks before it forgets every edit.
 pub const ASK: &str = "Forget every edit of this song: its text as found, timed again?";
+/// What a line put in where it was heard says it is.
+pub const PUT_IN: &str = "put in: heard sung here";
+/// What a stretch of words missing says it is.
+pub const MISSING: &str = "words missing";
+
+/// What was heard over a stretch of words missing, as the editor shows it:
+/// a hint in quotes, never lyrics.
+pub fn heard_hint(heard: &str) -> String {
+    format!("heard: “{heard}”")
+}
 
 /// A word in view, as a box over the waveform.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +70,21 @@ pub struct WordBox {
     /// That level is its own (set over it, or raised as it is not sung),
     /// not the slider's.
     pub own: bool,
+    /// Its line was put in where a recogniser heard it sung, its text
+    /// having it once less ([`jodel_lyrics::Line::is_put_in`]).
+    pub put_in: bool,
+}
+
+/// A stretch in view where a recogniser heard words sung that no line has
+/// ([`jodel_lyrics::Line::missing`]), as the editor marks it over the lane.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Missing {
+    /// From, in seconds into the song.
+    pub start: f64,
+    /// To.
+    pub end: f64,
+    /// What was heard there: a hint, never lyrics.
+    pub heard: String,
 }
 
 /// The word selected, as the panel under the waveform says it.
@@ -75,6 +102,8 @@ pub struct Selected {
     pub level: String,
     /// A level is set over it.
     pub own_level: bool,
+    /// Its line was put in where it was heard ([`WordBox::put_in`]).
+    pub put_in: bool,
 }
 
 /// A word of the selected word's line.
@@ -126,6 +155,8 @@ pub struct Editor {
     pub ticks: Vec<(f64, String)>,
     /// The words in view.
     pub words: Vec<WordBox>,
+    /// The stretches in view where words were heard that no line has.
+    pub missing: Vec<Missing>,
     /// The word selected.
     pub selected: Option<Selected>,
     /// Its line's words.
@@ -233,6 +264,16 @@ pub fn wave(state: &State) -> Option<Wave> {
     })
 }
 
+/// Whether the word `at` of `editor`'s lyrics is of a line put in where it
+/// was heard.
+fn put_in(editor: &crate::core::lyric_edit::LyricEditor, at: WordAt) -> bool {
+    editor
+        .lyrics
+        .lines
+        .get(at.line)
+        .is_some_and(jodel_lyrics::Line::is_put_in)
+}
+
 impl Editor {
     /// The screen for `state`, while the editor is open.
     pub fn of(state: &State) -> Option<Editor> {
@@ -267,8 +308,18 @@ impl Editor {
                 heard: playhead.is_some_and(|p| p >= start && p < end),
                 level: level.db(),
                 own: level.is_own(),
+                put_in: put_in(editor, at),
             });
         }
+        let missing = (editor.lyrics.lines.iter())
+            .filter_map(jodel_lyrics::Line::missing)
+            .filter(|m| m.end >= window.0 && m.start <= window.1)
+            .map(|m| Missing {
+                start: m.start,
+                end: m.end,
+                heard: m.text.clone(),
+            })
+            .collect();
         let selected = editor.word().map(|w| {
             let times = match (w.start, w.end) {
                 (Some(a), Some(b)) => {
@@ -284,6 +335,7 @@ impl Editor {
                 not_sung: w.edit.not_sung,
                 level: level_text(level),
                 own_level: matches!(level, VoiceLevel::Set(_)),
+                put_in: editor.selected.is_some_and(|at| put_in(editor, at)),
             }
         });
         let line = editor
@@ -334,6 +386,7 @@ impl Editor {
             playhead,
             ticks,
             words,
+            missing,
             selected,
             line,
             draft: s.draft.clone(),
@@ -381,6 +434,7 @@ impl fmt::Display for Editor {
                 (w.pinned, " set"),
                 (w.not_sung, " not-sung"),
                 (w.heard, " heard"),
+                (w.put_in, " put-in"),
             ] {
                 if on {
                     tone.push_str(said);
@@ -399,8 +453,26 @@ impl fmt::Display for Editor {
                 clock_exact(w.end)
             )?;
         }
+        for m in &self.missing {
+            writeln!(
+                f,
+                "[missing] {}–{} {MISSING}, {}",
+                clock_exact(m.start),
+                clock_exact(m.end),
+                heard_hint(&m.heard)
+            )?;
+        }
         if let Some(s) = &self.selected {
-            writeln!(f, "[selected] {}  {}  voice {}", s.text, s.times, s.level)?;
+            let put_in = if s.put_in {
+                format!("  {PUT_IN}")
+            } else {
+                String::new()
+            };
+            writeln!(
+                f,
+                "[selected] {}  {}  voice {}{put_in}",
+                s.text, s.times, s.level
+            )?;
         }
         let line: Vec<String> = self
             .line

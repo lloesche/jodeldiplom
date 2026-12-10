@@ -44,6 +44,47 @@ Work agreed on but not started, roughly in the order it was raised.
   current) cannot tell "no stanzas" from "written before stanzas" until
   the song's lyrics are fetched or timed again.
 
+## Lyrics timing
+
+- **Voice without words** (the owner's evidence, from 2026-12-10): where
+  the voice stem sings and no word is placed, the timing or the text is
+  wrong. Cases to fix, then keep as checks (bars as the lyrics editor
+  numbers them):
+  - *My Immortal* (Evanescence): "still · have" (bars 26–27), "have"
+    starts at bar 27, not right after "still" (the speech model hears
+    "have" surely two seconds early, and nothing in the voice marks bar 27
+    but its level rising; the notes step then gives "all" what the owner
+    hears as "have"); "all · of" (bar 23), "of" starts on the note after
+    the held "aaall" (about 65.3 s), not after the dip at 65.45 s where the
+    model hears its "v".
+  - *Here Comes the Rain Again* (Eurythmics): "Walk with me" (bars
+    70–71), "Walk" put on the backing vocals' "shuwap" before the line.
+- **A consonant's dip in loud singing ends a word** (found 2026-12-10):
+  in *My Immortal*'s "alone all along" (about 183–186 s) the "l" of
+  "alone" dips 13 dB for two frames, just past `notes::DIP`; "alone" stops
+  there and its held "lone" is left between the words. A dip that ends a
+  word might need to be longer than a consonant's (three frames or more),
+  measured on the research sets.
+- **Lines put in where they were heard** (`jodel_lyrics::repeats`,
+  2026-12-10), what is left:
+  - *Taken out, then the text as found in a later session*: the edits keep
+    no marks, so an editor opened on them cannot tell a line put in from
+    the text's; an edit that leaves exactly the text as found writes no
+    edits, and timed as found the lines come back (shown with their plus;
+    taken out again they stay out). The worker could send the lines the
+    found timing put in (its timing file keeps them) for the editor to
+    compare with.
+  - *Marks go with the first edit*: an edited song is timed as its edits
+    say, without marks, so the plus and the words-missing bands are gone
+    once the first edit's timing comes back.
+  - *A line pulled into a mark*: Juli's "Kurz vor der Sonne" has its rap
+    (121.5–148.5 s) rightly marked as words missing, but "Ganz schön
+    einsam ist" moved into it (128.2 s).
+  - *A repeat in the fade-out*: Diddy's "Can't Nobody Hold Me Down" gets
+    its last chorus line put in at 226.5 s over a fading voice.
+  - *At most eight times in a row* (`repeats::TIMES`): Yuksek's "Off The
+    Wall" uses all eight.
+
 ## Story scenes in 3D
 
 - **The backdrop's Gaussians on the Mac** (2026-12-07): `make test` on the

@@ -35,12 +35,20 @@
 //!    it where we put it and not there; and a line the window moved to
 //!    where the model no longer hears its words surely is let go again.
 //!
+//! What a recogniser heard holds lines too, whether the source's times fit
+//! or not ([`heard_windows`]): a line put in where it was heard
+//! ([`crate::repeats`]) is held there, and the lines sung either side of a
+//! stretch where words were heard that no line has are held off it, so
+//! neither is stretched over it. These hold in every alignment here, the
+//! first one too.
+//!
 //! Measured on 153 songs (`research/lrcscaffold`): of the lines in songs
 //! whose times fit, about one in twenty was over 2.5 s from its source's
 //! time; where the recogniser's glimpses could tell, the source was right
 //! about as often as we were, so it is no authority line by line.
 
 use crate::ctc::{align_held, CtcSettings, Emissions, FrameClock, Hints};
+use crate::glimpses::GLIMPSE;
 use crate::tokens::Vocab;
 use crate::words::{common, words, Compared};
 use crate::{Line, Lyrics, Synced};
@@ -321,17 +329,71 @@ fn heard_less(free: &Lyrics, held: &Lyrics) -> Vec<usize> {
         .collect()
 }
 
-/// `lyrics` aligned to `emissions` ([`align_held`]), held to its
-/// source's line times where they fit the recording: aligned once without
-/// them, checked ([`check`]), and aligned again in their windows
-/// ([`held`]) when they fit and `settings` cost anything outside them; the
-/// lines then heard less surely than before ([`HEARD_LESS`]) let go, and
-/// aligned once more (as without them when that finds no path). `None`
-/// when no path fits.
+/// How far around where a recogniser heard it a line put in is held
+/// ([`heard_windows`]), in seconds: a glimpse's edge cuts words.
+pub const HEARD_SLACK: f64 = 0.5;
+
+/// For each line of `lyrics`, the seconds what a recogniser heard holds it
+/// within ([`crate::Line::heard`]): a line put in where it was heard, from
+/// [`HEARD_SLACK`] before there to as long after; the lines sung next to a
+/// stretch heard that no line has ([`crate::Line::missing`]), on their side
+/// of where it was surely sung ([`heard_core`]), so they are not stretched
+/// over it. `None` for the others.
+pub fn heard_windows(lyrics: &Lyrics) -> Vec<Option<(f64, f64)>> {
+    let lines = &lyrics.lines;
+    let mut out: Vec<Option<(f64, f64)>> = (lines.iter())
+        .map(|l| {
+            let h = l.heard.as_ref().filter(|_| l.is_put_in())?;
+            Some((h.start - HEARD_SLACK, h.end + HEARD_SLACK))
+        })
+        .collect();
+    let sung = |l: &Line| !l.words.is_empty();
+    for (k, line) in lines.iter().enumerate() {
+        let Some(gap) = line.missing() else {
+            continue;
+        };
+        let (from, to) = heard_core(gap);
+        if let Some(before) = (0..k).rev().find(|&j| sung(&lines[j])) {
+            out[before] = within(out[before], (f64::NEG_INFINITY, from));
+        }
+        if let Some(after) = (k + 1..lines.len()).find(|&j| sung(&lines[j])) {
+            out[after] = within(out[after], (to, f64::INFINITY));
+        }
+    }
+    out
+}
+
+/// Where the words of a stretch `heard` that no line has were surely sung:
+/// from the middle of its first glimpse to the middle of its last (a word
+/// heard in a glimpse may be anywhere in it), the middle of it all when it
+/// is one.
+fn heard_core(heard: &crate::Heard) -> (f64, f64) {
+    let half = (GLIMPSE / 2.0).min((heard.end - heard.start) / 2.0);
+    (heard.start + half, heard.end - half)
+}
+
+/// `window` within `bounds` too, where they meet; else as it was (`bounds`
+/// when there was none).
+fn within(window: Option<(f64, f64)>, bounds: (f64, f64)) -> Option<(f64, f64)> {
+    let Some((lo, hi)) = window else {
+        return Some(bounds);
+    };
+    let meet = (lo.max(bounds.0), hi.min(bounds.1));
+    Some(if meet.0 < meet.1 { meet } else { (lo, hi) })
+}
+
+/// `lyrics` aligned to `emissions` ([`align_held`]), held to where a
+/// recogniser heard what its lines put in and its marks of words missing
+/// stand for ([`heard_windows`]), and to its source's line times where
+/// they fit the recording: aligned once without these, checked
+/// ([`check`]), and aligned again in their windows ([`held`]) when they fit
+/// and `settings` cost anything outside them; the lines then heard less
+/// surely than before ([`HEARD_LESS`]) let go, and aligned once more (as
+/// without them when that finds no path). `None` when no path fits.
 ///
-/// When no line is held, the song is not aligned again: held nowhere,
-/// nothing costs more than without the source's times, so the path, and
-/// the lyrics, would be the same.
+/// When no line is held by its source's times, the song is not aligned
+/// again: held nowhere more, nothing costs more than without them, so the
+/// path, and the lyrics, would be the same.
 pub fn align(
     emissions: &Emissions,
     lyrics: &Lyrics,
@@ -339,7 +401,8 @@ pub fn align(
     settings: &CtcSettings,
     hints: &Hints,
 ) -> Option<Lyrics> {
-    let free = align_held(emissions, lyrics, vocab, settings, hints, &[])?;
+    let heard = heard_windows(lyrics);
+    let free = align_held(emissions, lyrics, vocab, settings, hints, &heard)?;
     let Some(v) = check(&free).filter(|v| v.trusted() && settings.scaffold > 0.0) else {
         return Some(free);
     };
@@ -347,7 +410,15 @@ pub fn align(
     if lines.iter().all(Option::is_none) {
         return Some(free);
     }
-    let Some(first) = align_held(emissions, lyrics, vocab, settings, hints, &lines) else {
+    let both = |lines: &[Option<(f64, f64)>]| -> Vec<Option<(f64, f64)>> {
+        (lines.iter().zip(&heard))
+            .map(|(w, h)| match h {
+                Some(h) => within(*w, *h),
+                None => *w,
+            })
+            .collect()
+    };
+    let Some(first) = align_held(emissions, lyrics, vocab, settings, hints, &both(&lines)) else {
         return Some(free);
     };
     let lost = heard_less(&free, &first);
@@ -357,7 +428,7 @@ pub fn align(
     for k in lost {
         lines[k] = None;
     }
-    let again = align_held(emissions, lyrics, vocab, settings, hints, &lines);
+    let again = align_held(emissions, lyrics, vocab, settings, hints, &both(&lines));
     Some(again.unwrap_or(free))
 }
 
@@ -521,6 +592,42 @@ mod tests {
         assert_eq!(w[2], None, "opens at 19.5 s");
         let early = Verdict { offset: -30.0, ..v };
         assert!(windows(&lyrics, &early, 100.0)[..2]
+            .iter()
+            .all(Option::is_none));
+    }
+
+    #[test]
+    fn a_line_put_in_is_held_where_it_was_heard_and_none_over_words_missing() {
+        let heard = |start: f64, end: f64| crate::Heard {
+            start,
+            end,
+            text: "what was heard".into(),
+        };
+        let mut lyrics = text("one\ntwo\n♪\nthree\nfour\n");
+        lyrics.lines[1].heard = Some(heard(10.0, 12.0));
+        lyrics
+            .lines
+            .insert(3, Line::missing_words(heard(20.0, 30.0)));
+        let w = heard_windows(&lyrics);
+        let s = HEARD_SLACK;
+        // The words missing surely sung from the middle of their first
+        // glimpse to the middle of their last.
+        let (from, to) = (20.0 + GLIMPSE / 2.0, 30.0 - GLIMPSE / 2.0);
+        assert_eq!(w[0], None);
+        // Put in: where it was heard; and, the last line sung before the
+        // words missing, not after they surely started.
+        assert_eq!(w[1], Some((10.0 - s, 12.0 + s)));
+        assert_eq!((w[2], w[3]), (None, None), "a break, the mark");
+        // The first line sung after them, not before they surely ended.
+        assert_eq!(w[4], Some((to, f64::INFINITY)));
+        assert_eq!(w[5], None);
+        // A line put in just before them: where it was heard, up to them.
+        lyrics.lines[1].heard = Some(heard(19.0, 21.0));
+        assert_eq!(heard_windows(&lyrics)[1], Some((19.0 - s, from)));
+        // A mark of one glimpse: its middle.
+        assert_eq!(heard_core(&heard(20.0, 23.0)), (21.5, 21.5));
+        // Nothing heard: no window.
+        assert!(heard_windows(&text("one\ntwo\n"))
             .iter()
             .all(Option::is_none));
     }

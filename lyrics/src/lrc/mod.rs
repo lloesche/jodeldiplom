@@ -26,8 +26,12 @@
 //! each timed line with its words' confidences in percent, and where the
 //! aligner heard the letters, a `[#:letters ...]` line: for each word its
 //! characters' times after its start in hundredths, joined by commas (`-`
-//! for a word without them); and for a line its source synced, a
-//! `[#:synced START END]` line (in seconds, `-` for no end).
+//! for a word without them); for a line its source synced, a
+//! `[#:synced START END]` line (in seconds, `-` for no end); for a line put
+//! in where a recogniser heard it, a `[#:heard START END TEXT]` line (where,
+//! in seconds, and what it heard); and in its place among the lines, a
+//! `[#:missing START END TEXT]` line for a stretch where words were heard
+//! that no line has. Read back, they are as they were written.
 //!
 //! A text is read line by line: its time tags, then its words, then what it
 //! is (`marks::classify`), then where it goes (`Placed`).
@@ -77,7 +81,12 @@ pub fn parse(text: &str, source: Source) -> Lyrics {
         let (times, rest) = line_times(rest);
         if times.is_empty() {
             if let Some((key, value)) = header_tag(rest) {
-                header.read(&key, &value, placed.last_made());
+                match (key == "#").then(|| ours::missing_of(&value)).flatten() {
+                    Some(mark) => {
+                        placed.place(mark, &[]);
+                    }
+                    None => header.read(&key, &value, placed.last_made()),
+                }
                 continue;
             }
         }
@@ -158,11 +167,12 @@ impl Placed {
 
     /// Places `line`, read with `times`: once at each (its word times kept
     /// only when there is one), or after the line before when it has none
-    /// (an untimed line with no words, and no break, is dropped: false).
+    /// (an untimed line with no words, and no break nor mark of words
+    /// missing, is dropped: false).
     fn place(&mut self, line: Line, times: &[f64]) -> bool {
         let first = self.lines.len();
         if times.is_empty() {
-            if line.words.is_empty() && !line.is_break {
+            if line.words.is_empty() && !line.is_break && line.heard.is_none() {
                 return false;
             }
             self.lines.push((self.last_time, line));
@@ -360,6 +370,10 @@ pub fn write(lyrics: &Lyrics) -> String {
     ours::write_header(&mut s, lyrics);
     let mut first = true;
     for line in &lyrics.lines {
+        if let Some(gap) = line.missing() {
+            ours::write_missing(&mut s, gap);
+            continue;
+        }
         let start = line.start();
         if start.is_none() && line.words.is_empty() && !line.is_break {
             continue;

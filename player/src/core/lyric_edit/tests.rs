@@ -214,6 +214,34 @@ fn the_song_timed_again_with_the_same_edits_is_taken() {
     assert!(!e.timed_again(&other));
 }
 
+/// The text as found timed with a line put in where it was heard, the
+/// editor on it opened before (without): taken, the line with it, the same
+/// word selected; as found from then on. Not into an editor whose words
+/// are others (edited since).
+#[test]
+fn the_timing_that_puts_a_line_in_is_taken_by_the_editor_opened_before() {
+    let mut e = editor();
+    e.apply(Edit::Select(Selection::Word(at(1, 1))));
+    let mut timed = song();
+    let mut again = timed.lines[1].clone();
+    again.heard = Some(jodel_lyrics::Heard {
+        start: 6.0,
+        end: 8.0,
+        text: "four five".into(),
+    });
+    timed.lines.insert(1, again);
+    let mut edited = editor();
+    edited.lyrics.lines[0].words[0].text = "One".into();
+    assert!(!edited.timed_again(&timed));
+    assert!(e.timed_again(&timed));
+    assert_eq!(text(&e), ["one two three", "four five", "four five"]);
+    assert!(e.lyrics.lines[1].is_put_in());
+    assert_eq!(e.selected, Some(at(2, 1)), "the text's own five");
+    assert_eq!(e.put_in, ["four five"]);
+    // Timed again as it is: taken as any.
+    assert!(e.timed_again(&timed));
+}
+
 /// A drag that leads nowhere the word may go (an untimed word) changes
 /// nothing: the lyrics are as the drag found them.
 #[test]

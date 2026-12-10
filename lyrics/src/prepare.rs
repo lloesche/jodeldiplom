@@ -4,7 +4,7 @@
 //! when one does; with the repeats the recogniser heard and the text
 //! leaves out put in when it fits ([`crate::repeats`]).
 
-use crate::asr::Transcript;
+use crate::asr::{Part, Transcript};
 use crate::fit::{fits, lyrics_fit};
 use crate::words::words;
 use crate::{repeats, Fit, Lyrics};
@@ -59,18 +59,25 @@ pub enum Text<'a> {
 }
 
 /// The text to time against a voice in which the recogniser `heard` this
-/// (`None`: it was not heard), as `policy` lets it be made: `lyrics`, or
-/// for a text found the best fitting of its others when it does not fit
-/// ([`fitting`]), with the repeats heard and the text leaves out put in
-/// when the text fits ([`repeats::with_repeats`]). And its fit, when
-/// judged (never for a text edited).
-pub fn text(lyrics: &Lyrics, heard: Option<&Transcript>, policy: &Text) -> (Lyrics, Option<Fit>) {
+/// (`None`: it was not heard; its `glimpses` too, none when not heard so),
+/// as `policy` lets it be made: `lyrics`, or for a text found the best
+/// fitting of its others when it does not fit ([`fitting`]), with the
+/// repeats heard and the text leaves out put in, and the stretches heard
+/// that no line has marked, when the text fits
+/// ([`repeats::with_repeats`]). And its fit, when judged (never for a text
+/// edited).
+pub fn text(
+    lyrics: &Lyrics,
+    heard: Option<&Transcript>,
+    glimpses: &[Part],
+    policy: &Text,
+) -> (Lyrics, Option<Fit>) {
     let (Some(heard), Text::Found(others)) = (heard, policy) else {
         return (lyrics.clone(), None);
     };
     let (lyrics, fit) = fitting(lyrics, &heard.text, others);
     if fit.is_some_and(|f| f.fits()) {
-        (repeats::with_repeats(&lyrics, &heard.parts), fit)
+        (repeats::with_repeats(&lyrics, &heard.parts, glimpses), fit)
     } else {
         (lyrics, fit)
     }
@@ -135,13 +142,13 @@ mod tests {
         };
         let others = || vec![right.clone()];
         let found = Text::Found(&others);
-        let (swapped, fit) = text(&wrong, Some(&heard), &found);
+        let (swapped, fit) = text(&wrong, Some(&heard), &[], &found);
         assert_eq!(swapped, right);
         assert!(fit.unwrap().swapped);
         assert_eq!(
-            text(&wrong, Some(&heard), &Text::Edited),
+            text(&wrong, Some(&heard), &[], &Text::Edited),
             (wrong.clone(), None)
         );
-        assert_eq!(text(&wrong, None, &found), (wrong.clone(), None));
+        assert_eq!(text(&wrong, None, &[], &found), (wrong.clone(), None));
     }
 }

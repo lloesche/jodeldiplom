@@ -996,7 +996,7 @@ The file's own texts (tags, `.lrc`) are heard the same way, for their fit
 and to pin their words (below), but never swapped. The fit is kept with the
 timed lyrics (a `[fit:78]` line, `[fit:64 swapped]` for a text swapped in) and the
 song's lyrics icon in the queue says it under the pointer: `fits the song (78 % heard)`, `its first text did not
-fit the song, this one does`, or `may not fit the song (only 31 % heard)`. The result is cached as Enhanced LRC, with where each letter was heard (a `[#:letters ...]` line other players pass over; a song timed before that is timed again once). A word fills in Karaoke mode letter by letter as each is sung, so a held vowel holds the fill. A line is sung from its
+fit the song, this one does`, or `may not fit the song (only 31 % heard)`. The result is cached as Enhanced LRC, with where each letter was heard (a `[#:letters ...]` line other players pass over; a song timed before that is timed again once), and what the recogniser heard where a line was put in or words are missing (below): a `[#:heard START END TEXT]` line after a line put in, a `[#:missing START END TEXT]` line for a stretch, read back as written. A word fills in Karaoke mode letter by letter as each is sung, so a held vowel holds the fill. A line is sung from its
 first word to its last as timed. Until a song is timed its first lines
 show, untimed. `cargo run --release -p jodeldiplom --example lyrics_align
 -- MODEL FOLDER` measures how close the aligned line starts come to songs'
@@ -1078,12 +1078,32 @@ running on over 1 s past the next one's start went from 466 to 420
 
 A text often writes a chorus or hook once that is sung more often; with
 nothing in the text for the second time, the words around it were
-stretched over it and the lines after it drifted. Where the recogniser
-heard a run of words the text has nothing for, and those words are lines
-the text has elsewhere, sung up to four times in a row, the lines go in
-there again before the timing (`jodel_lyrics::repeats`), and are shown as
-sung. On 152 songs it filled in 22, DMX's "Ruff Ryders' Anthem" its hook
-seven times over where its text has it once.
+stretched over it and the lines after it drifted. The text decides the
+words; what the recogniser heard (its transcript's words, timed by its
+glimpses: `jodel_lyrics::heard`) only says where. The text's words are
+matched to the heard ones near where its times say each line is sung, the
+nearest way first, so a chorus sung four times is matched where it is
+written. Where the recogniser heard a run of words the text has nothing
+for, and those words are lines the text has elsewhere, sung up to eight
+times in a row, the lines go in there again before the timing
+(`jodel_lyrics::repeats`): each only where most of its words were heard in
+order and the glimpses say when (one of them heard by a glimpse, or
+between words glimpses heard at most 12 s apart: the transcript says what
+was sung, a glimpse when), its backing parts only where they were heard
+too, and held there by the timing. A line put in that the speech model then hears too faintly
+there (its words' mean confidence under 0.3, as weak as the weakest 2.5 %
+of all lines) comes out again. What no line accounts for is marked as
+words missing, what was heard kept only as a hint for the lyrics editor
+(below), and the lines beside it are not stretched over it. On 145 songs
+(`--example words_set`, English and German) the lines within 1 s of
+LRCLIB's went from 78.9 % to 79.5 % (English) and from 74.0 % to 74.2 %
+(German), on the songs with repeats from 57.1 % to 60.6 % and from 71.8 %
+to 76.4 %; the stray words (over silence, stretched, or apart from their
+line) went from 199 to 184 and from 149 to 138. Lines went in for 19
+songs (15 before, matched anywhere), words missing were marked in 22.
+Kool & the Gang's "Cherish", whose LRCLIB text
+leaves out two choruses, gets both: the short one at 81–99 s without the
+backing line not sung there, the long one at 141–180 s with its backing.
 
 A song's lyrics can be edited by hand (`core::lyric_edit`, on the lyrics
 editor's screen: `e` or Edit lyrics on the Karaoke tab): a word moved, made longer or shorter, marked as
@@ -1124,6 +1144,22 @@ and undo to get the edits back. "Edited by hand" compares the lyrics with
 the text as found, which the worker delivers with a song's edits where it
 has it; where it does not, the lyrics count as edited and the edits are
 always kept.
+
+The editor alone shows where the recogniser's ears changed the song's
+lines (karaoke sings a line put in as any other and shows nothing over a
+stretch of words missing): a line put in where it was heard sung has a
+green plus on its words' boxes and, selected, says "put in: heard sung
+here"; it is taken out as any line (`shift+enter`, its text emptied,
+`enter`). Lines put in as the timing put them in are not edits (the
+lyrics are as found), and come into an editor opened before that timing
+came, its words unedited since; one taken out is an edit, even where what
+is left is the text as found, which timed again would put it back. A stretch where words
+were heard that no line has is a band in the warning's tone over the
+lane, "words missing" at its foot and what was heard there in quotes,
+dim: a hint for whoever types the real words in, never lyrics. The edits
+keep the lines put in as lines of the text and no mark: an edited song is
+timed as its edits say, so the signs and the bands go once the song timed
+again with the first edit comes back.
 
 | Key | Lyrics editor |
 |---|---|

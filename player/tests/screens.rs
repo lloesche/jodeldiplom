@@ -1900,6 +1900,59 @@ fn the_lyrics_editor_opens_from_the_karaoke_tab_and_closes() {
     assert_eq!(shown(&gui).screen, Screen::Main);
 }
 
+/// K27b: a stretch where words were heard that no line has is a band over
+/// the lane that says so, what was heard a hint at its foot; it takes no
+/// press: the lane's under it puts the playhead there.
+#[test]
+fn words_missing_are_marked_over_the_lane_and_a_press_there_is_the_lanes() {
+    use jodel_lyrics::{Heard, Line, Lyrics};
+    use jodeldiplom::core::karaoke::SongLyrics;
+    use jodeldiplom::core::lyric_edit::screen::window as shown_span;
+    use jodeldiplom::core::lyric_edit::LyricsEdit;
+    let mut state = lyrics_state();
+    for song in state.karaoke.lyrics.values_mut() {
+        if let SongLyrics::Found { shown, .. } = song {
+            let mut lyrics = Lyrics::clone(shown);
+            let heard = Heard {
+                start: 2.0,
+                end: 4.6,
+                text: "la di da".into(),
+            };
+            lyrics.lines.insert(0, Line::missing_words(heard));
+            *shown = std::sync::Arc::new(lyrics);
+        }
+    }
+    let Some(mut gui) = window(state) else {
+        return;
+    };
+    press(&mut gui, Key::Character("e".into()));
+    let _ = gui.update(Message::Frame(Instant::now()));
+    assert!(shows(&gui, "words missing"));
+    assert!(shows(&gui, "heard: “la di da”"));
+    let lane = simulator(&gui)
+        .find(Id::new(jodeldiplom::gui::lyrics::LANE))
+        .unwrap()
+        .bounds();
+    let (start, end) = shown_span(shown(&gui)).unwrap();
+    assert!(
+        start < 2.0 && end > 4.6,
+        "the stretch in view: {start}..{end}"
+    );
+    let x = lane.x + lane.width * ((3.0 - start) / (end - start)) as f32;
+    let pressed = press_at(
+        &mut gui,
+        Point::new(x, lane.center_y()),
+        mouse::Button::Left,
+    );
+    assert!(
+        matches!(
+            pressed[..],
+            [Message::Act(Action::LyricsEdit(LyricsEdit::Seek(t)))] if (t - 3.0).abs() < 0.1
+        ),
+        "{pressed:?}"
+    );
+}
+
 /// K27: a click on a word selects it; its end dragged follows the pointer
 /// (also past the lane), the word set by hand, one step of the history
 /// once let go of; a tremble on a press changes nothing.

@@ -203,7 +203,11 @@ impl WordTimer for SpeechTimer {
         // fit; one edited as it is); what was heard, in the transcript's
         // parts and in glimpses, also pins the words to where it was.
         let heard = self.heard(path, &mut steps, (self.recogniser(), &voice), |_| Ok(()));
-        let (lyrics, fit) = prepare::text(lyrics, heard.as_ref().ok().map(|(t, _)| t), text);
+        let (transcript, glimpses) = match &heard {
+            Ok((t, g)) => (Some(t), g.as_slice()),
+            Err(_) => (None, &[][..]),
+        };
+        let (lyrics, fit) = prepare::text(lyrics, transcript, glimpses, text);
         let (parts, glimpses) =
             heard.map_or_else(|_| (Vec::new(), Vec::new()), |(t, g)| (t.parts, g));
         let pitch = steps.pitch(&voice);

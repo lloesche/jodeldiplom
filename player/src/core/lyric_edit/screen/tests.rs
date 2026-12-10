@@ -920,3 +920,140 @@ fn edits_read_back_from_the_file_land() {
     assert_eq!(*shown_of(&s), timed);
     assert_eq!(editor(&s).lyrics, timed, "the editor takes it");
 }
+
+// Lines put in where a recogniser heard them sung, and stretches of words
+// missing ([`jodel_lyrics::Line::heard`]): the editor shows both.
+
+use jodel_lyrics::{Heard, Line};
+
+/// [`state`] as timed with what its text leaves out: its last line put in
+/// again twice where it was heard (from 15.5 s and from 18 s), and the
+/// stretch before them where words were heard that no line has marked
+/// (14.6 to 15.4 s, "la di da" heard).
+fn heard_state() -> State {
+    let mut s = state();
+    let path = s.queue.paths[0].clone();
+    let Some(SongLyrics::Found { shown, .. }) = s.karaoke.lyrics.get(&path) else {
+        unreachable!("the song's lyrics");
+    };
+    let mut timed = Lyrics::clone(shown);
+    let heard = |start: f64, end: f64, text: &str| Heard {
+        start,
+        end,
+        text: text.into(),
+    };
+    let again = |line: &Line, from: f64| {
+        let mut line = line.clone();
+        for (k, w) in line.words.iter_mut().enumerate() {
+            let at = from + 0.5 * k as f64;
+            (w.start, w.end) = (Some(at), Some(at + 0.4));
+        }
+        line.heard = Some(heard(from - 0.1, from + 1.0, "four five"));
+        line
+    };
+    let (first, second) = (again(&timed.lines[1], 15.5), again(&timed.lines[1], 18.0));
+    let missing = Line::missing_words(heard(14.6, 15.4, "la di da"));
+    timed.lines.extend([missing, first, second]);
+    let timed = Arc::new(timed);
+    if let Some(SongLyrics::Found { lyrics, shown, .. }) = s.karaoke.lyrics.get_mut(&path) {
+        (*lyrics, *shown) = (Arc::clone(&timed), timed);
+    }
+    s
+}
+
+/// A line put in where it was heard has a sign on its words and says so
+/// selected; a stretch of words missing is marked over the lane, what was
+/// heard there a hint: no box of it, no word of it to select. The outline
+/// says both.
+#[test]
+fn a_line_put_in_and_words_missing_are_shown() {
+    use crate::view::lyrics::{Editor, Missing, PUT_IN};
+    let mut s = heard_state();
+    op(&mut s, Op::LyricsEditor);
+    let shown = Editor::of(&s).unwrap();
+    let signed: Vec<(WordAt, bool)> = shown.words.iter().map(|w| (w.at, w.put_in)).collect();
+    let mut want: Vec<(WordAt, bool)> = [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1)]
+        .map(|(l, w)| (at(l, w), false))
+        .to_vec();
+    want.extend([(at(3, 0), true), (at(3, 1), true)]);
+    assert_eq!(signed, want, "the second put in is out of view");
+    assert_eq!(
+        shown.missing,
+        [Missing {
+            start: 14.6,
+            end: 15.4,
+            heard: "la di da".into()
+        }]
+    );
+    let outline = shown.to_string();
+    assert!(
+        outline.contains("words missing, heard: “la di da”"),
+        "{outline}"
+    );
+    assert!(outline.contains(" put-in]"), "{outline}");
+    // From the line's last word on: the first put in's, the mark passed.
+    input(
+        &mut s,
+        LyricsEdit::Edit(Edit::Select(Selection::Word(at(1, 1)))),
+    );
+    op(&mut s, Op::LyricsNext);
+    assert_eq!(editor(&s).selected, Some(at(3, 0)));
+    let shown = Editor::of(&s).unwrap();
+    assert!(shown.selected.as_ref().is_some_and(|w| w.put_in));
+    assert!(shown.to_string().contains(PUT_IN));
+}
+
+/// A line put in is taken out as any line, its text written empty and
+/// kept: the edits written have the text's lines and the other line put
+/// in (a line of the text now), no mark. Both taken out, the text is the
+/// one found, but not as found (timed so, they would be put back in): the
+/// edits are written. Lines put in as they were put in are as found: no
+/// "edited by hand", and undone back to them, no edits.
+#[test]
+fn a_line_put_in_is_taken_out_as_any() {
+    let mut s = heard_state();
+    op(&mut s, Op::LyricsEditor);
+    assert!(!chip(&s), "as found, its lines put in");
+    let take_out = |s: &mut State, line: usize| {
+        input(
+            s,
+            LyricsEdit::Edit(Edit::Select(Selection::Word(at(line, 1)))),
+        );
+        op(s, Op::LyricsWriteLine);
+        input(s, LyricsEdit::Draft(String::new()));
+        op(s, Op::Accept)
+    };
+    let texts = |l: &Lyrics| -> Vec<String> { l.lines.iter().map(Line::text).collect() };
+    let fx = take_out(&mut s, 3);
+    let lines = &editor(&s).lyrics;
+    assert_eq!(
+        texts(lines),
+        ["one two three", "four five", "", "four five"]
+    );
+    assert!(lines.lines[3].is_put_in(), "the other one");
+    let [Some(edits)] = &written(&fx)[..] else {
+        panic!("{fx:?}");
+    };
+    assert_eq!(texts(edits), ["one two three", "four five", "four five"]);
+    assert!(edits.lines.iter().all(|l| l.heard.is_none()), "no mark");
+    assert!(chip(&s));
+    let fx = take_out(&mut s, 3);
+    let [Some(edits)] = &written(&fx)[..] else {
+        panic!("{fx:?}");
+    };
+    assert_eq!(texts(edits), ["one two three", "four five"]);
+    op(&mut s, Op::Undo);
+    op(&mut s, Op::Undo);
+    assert_eq!(editor(&s).lyrics.lines.len(), 5);
+    assert!(editor(&s).lyrics.lines[3].is_put_in());
+    assert!(!chip(&s));
+    // A word of a line put in written otherwise: edited.
+    input(
+        &mut s,
+        LyricsEdit::Edit(Edit::Select(Selection::Word(at(3, 0)))),
+    );
+    op(&mut s, Op::LyricsWrite);
+    input(&mut s, LyricsEdit::Draft("for".into()));
+    let fx = op(&mut s, Op::Accept);
+    assert!(matches!(&written(&fx)[..], [Some(_)]), "{fx:?}");
+}
