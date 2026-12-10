@@ -32,10 +32,11 @@ const LOOK_BYTES: u64 = std::mem::size_of::<SceneLook>() as u64;
 /// their picture is shown ([`super::look`]), and `scenes.wgsl`.
 pub fn shader(linear: bool) -> String {
     format!(
-        "const LINEAR: f32 = {};\nconst SKY_BLUR: f32 = {:?};\nconst SKY_TAPS: i32 = {};\nconst QUALITY_TINT: f32 = {:?};\n{}{}{}{}{}",
+        "const LINEAR: f32 = {};\nconst SKY_BLUR: f32 = {:?};\nconst SKY_TAPS: i32 = {};\nconst SKY_FROM: f32 = {:?};\nconst QUALITY_TINT: f32 = {:?};\n{}{}{}{}{}",
         if linear { "1.0" } else { "0.0" },
         super::super::skybox::BLUR,
         super::super::skybox::TAPS,
+        super::super::skybox::FROM,
         super::super::splats::quality::TINT,
         super::super::look::SCREEN,
         super::look::wgsl(),

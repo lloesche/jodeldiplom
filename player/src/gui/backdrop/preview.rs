@@ -17,10 +17,14 @@
 
 use std::sync::Arc;
 
+use super::splats::gpu::SplatStage;
+use super::splats::quality::Measurer;
 use super::{BackdropFrame, Cue, Visualiser};
 use crate::core::prep::SPLAT_PREVIEW_WIDTH;
+use crate::core::story_limits::Limits;
 use crate::core::story_tab::{StoryTab, PREVIEW_CAMERA};
 use crate::gui::present::Offscreen;
+use crate::work::scenes::limits::Measuring;
 use crate::work::scenes::{cloud, clouds, Ready, Splatted, Story};
 
 /// The size a preview of a picture of `size` is drawn at: the picture's
@@ -72,18 +76,18 @@ pub fn draw(gpu: &mut Offscreen, made: &Splatted<'_>) -> Result<image::RgbaImage
     image::RgbaImage::from_raw(window.0, window.1, pixels).ok_or_else(|| "a short frame".into())
 }
 
-/// The story worker's previews of its scenes' Gaussians: its own device,
-/// opened on the first ([`Offscreen`]) and kept; where that fails, why,
-/// said once in the trace and no preview drawn again this run.
+/// The story worker's previews of its scenes' Gaussians, and their limits
+/// measured ([`SplatPreviews::measure`]): its own device, opened on the
+/// first ([`Offscreen`]) and kept; where that fails, why, said once in the
+/// trace and no preview drawn nor limits measured again this run.
 #[derive(Default)]
 pub struct SplatPreviews {
     gpu: Option<Result<Offscreen, String>>,
 }
 
 impl SplatPreviews {
-    /// `made`'s preview ([`draw`]); none where it cannot be drawn (why
-    /// noted in the trace).
-    pub fn preview(&mut self, made: &Splatted<'_>) -> Option<image::RgbaImage> {
+    /// The device, opened the first time.
+    fn gpu(&mut self) -> Result<&mut Offscreen, String> {
         let gpu = self.gpu.get_or_insert_with(|| {
             let opened = Offscreen::new(false);
             if let Err(why) = &opened {
@@ -91,7 +95,36 @@ impl SplatPreviews {
             }
             opened
         });
-        let gpu = gpu.as_mut().ok()?;
+        gpu.as_mut().map_err(|why| why.clone())
+    }
+
+    /// `what`'s limits, measured on the device as the Story tab's Measure
+    /// measures them ([`Measurer::sweep`]): its Gaussians as the backdrop
+    /// draws them sent over, measured, and let go with what measured them
+    /// (nothing is held on the card between two scenes, the model's turn
+    /// going on beside it). An error where they cannot be (no device, none
+    /// in front of the camera, more than the device holds).
+    pub fn measure(&mut self, what: &Measuring<'_>) -> Result<Limits, String> {
+        let (device, queue) = self.gpu()?.gpu();
+        let drawn = clouds::drawn_of(what.maker, what.splats);
+        let cloud = Arc::new(cloud::cloud(&drawn).ok_or("no Gaussians in front of the camera")?);
+        let mut stage = SplatStage::new(device, queue);
+        let mut held =
+            (stage.hold(device, None, &cloud)).ok_or("more Gaussians than the device holds")?;
+        while !held.ready() {
+            held.send(queue);
+        }
+        let mut measurer = Measurer::new(device, queue);
+        let (limits, _) = measurer.sweep((device, queue), (&held, &cloud), what.subjects);
+        drop((measurer, held, stage));
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        Ok(limits)
+    }
+
+    /// `made`'s preview ([`draw`]); none where it cannot be drawn (why
+    /// noted in the trace).
+    pub fn preview(&mut self, made: &Splatted<'_>) -> Option<image::RgbaImage> {
+        let gpu = self.gpu().ok()?;
         let drawn = draw(gpu, made);
         if let Err(why) = &drawn {
             let (who, n) = (made.maker.label(), made.index + 1);

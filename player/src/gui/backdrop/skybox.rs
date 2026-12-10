@@ -8,7 +8,8 @@
 //! (`scenes.wgsl`'s `sky_blur`, [`BLUR`]), enlarged past the frame
 //! ([`ENLARGE`]) and set infinitely far away, so the camera's move in and
 //! across never moves it and only its turn does, as it turns the far
-//! ([`sky`]).
+//! ([`sky`]). Karaoke's backdrop fills its scenes' holes with the same sky
+//! (`super::scenes::Showing`).
 
 use std::sync::Arc;
 
@@ -23,6 +24,10 @@ use crate::work::scenes::Ready;
 pub const BLUR: f32 = 0.08;
 /// How many taps the sky's blur reads.
 pub const TAPS: i32 = 24;
+/// How open a pixel's Gaussians leave it before its sky is read (what
+/// shows of the sky through less adds under a 512th of its colour): the
+/// blur's taps are read only in the holes, never under a whole surface.
+pub const FROM: f32 = 1.0 / 512.0;
 /// How much larger than the picture the sky is.
 pub const ENLARGE: f32 = 1.15;
 /// The shortest a scene's move is played over, seconds.
@@ -60,6 +65,7 @@ pub fn plan(
         },
         share: 1.0,
         cover: moving.zoom / MARGIN,
+        dolly: 1.0,
     };
     (plan, way)
 }

@@ -7,10 +7,15 @@
 //! tab's Measure finds and how long that took. `--scenes 0,2` measures only
 //! those; --stills also draws each as the measure does, turned and tipped a
 //! few ways, its bad pixels tinted orange, into OUT_DIR. The story's parts are made ready in `OUT_DIR` (nothing written
-//! beside the song).
+//! beside the song). --keep (on a copy of a song's folder: it writes
+//! beside its pictures) measures each scene as story preparation does
+//! instead ([`SplatPreviews::measure`], timed), keeps the limits, reads
+//! them back as karaoke reads them and plays karaoke's move through the
+//! scene at 60 frames a second, the beat at its most on every frame,
+//! checking every frame's camera stays within them.
 //!
 //! ```text
-//! cargo run --release -p jodeldiplom --example scene_quality -- SONG_FOLDER OUT_DIR [--maker sharp|infinisplat] [--scenes 0,2] [--stills]
+//! cargo run --release -p jodeldiplom --example scene_quality -- SONG_FOLDER OUT_DIR [--maker sharp|infinisplat] [--scenes 0,2] [--stills] [--keep]
 //! ```
 
 use std::path::PathBuf;
@@ -154,6 +159,9 @@ fn main() {
             .collect()
     });
     let stills = args.iter().any(|a| a == "--stills");
+    if args.iter().any(|a| a == "--keep") {
+        return keep(&folder, &out, maker, only.as_deref());
+    }
     std::fs::create_dir_all(&out).expect("the output folder");
     let scenes = Scenes::read(&folder.join(SCENES)).expect("the song's scenes");
     let store = SceneStore::new(Songs::open(&out));
@@ -246,5 +254,84 @@ fn main() {
             line.join("  "),
             took.as_secs_f64() * 1000.0
         );
+    }
+}
+
+/// Each scene of the song in `folder` (a copy: written beside) with
+/// `maker`'s Gaussians measured as story preparation measures them, kept,
+/// read back as karaoke reads them, and karaoke's move checked against
+/// them frame by frame (see the top).
+fn keep(folder: &std::path::Path, out: &std::path::Path, maker: Maker, only: Option<&[usize]>) {
+    use jodeldiplom::gui::backdrop::preview::SplatPreviews;
+    use jodeldiplom::gui::backdrop::pulse::{GROW_MOST, THUMP_MOST};
+    use jodeldiplom::gui::backdrop::scenes::{camera, progress, way};
+    use jodeldiplom::gui::backdrop::splats::{orbit_of_camera, plan, shot, within};
+    use jodeldiplom::work::scenes::limits::{self, Measuring};
+    let scenes = Scenes::read(&folder.join(SCENES)).expect("the song's scenes");
+    let store = SceneStore::new(Songs::open(out));
+    let story = prepare(&scenes, &store).expect("the scenes made ready");
+    let mut previews = SplatPreviews::default();
+    let (mut took, mut measured) = (Vec::new(), 0usize);
+    for (index, scene) in scenes.scenes.iter().enumerate() {
+        if only.is_some_and(|o| !o.contains(&index)) {
+            continue;
+        }
+        let hash = picture_hash(&std::fs::read(&scene.picture).expect("the picture"));
+        let Some(splats) = maker.kept(&scene.picture, &hash) else {
+            println!("scene {index}: no Gaussians kept");
+            continue;
+        };
+        let subjects = &story.scenes[index].subjects;
+        let what = Measuring {
+            maker,
+            splats: &splats,
+            subjects,
+        };
+        let started = Instant::now();
+        let l = previews.measure(&what).expect("measured");
+        let ms = started.elapsed().as_secs_f64() * 1000.0;
+        limits::keep(maker, &scene.picture, &hash, &l).expect("kept");
+        let back = limits::kept(maker, &scene.picture, &hash).expect("read back");
+        assert_eq!(back, l, "read back the same");
+        if measured > 0 {
+            took.push(ms);
+        }
+        measured += 1;
+        let cloud = Arc::new(Cloud {
+            limits: Some(back),
+            ..make_cloud(&splats).expect("a cloud")
+        });
+        let extent = [1.0, 0.964];
+        let (long, speed) = (12.0, 1.0);
+        let plan = plan(&cloud, (index, speed, long), (subjects, extent)).expect("planned");
+        let way = way(index, subjects, speed);
+        let mut frames = 0;
+        let mut t = -2.0f64;
+        while t < long + 2.0 {
+            let e = progress((0.0, long), t);
+            for (kick, thump) in [(0.0, 0.0), (GROW_MOST, THUMP_MOST)] {
+                let cam = camera((index, e, t as f32), (kick, thump, speed), (&way, extent));
+                let s = shot(&plan, &cam, (extent, (2560, 1440)), e);
+                let o = orbit_of_camera(&cloud, &s.camera);
+                assert!(
+                    within(&back, &o, 1.0 + 1e-4),
+                    "scene {index} at {t:.2}: {o:?}"
+                );
+                frames += 1;
+            }
+            t += 1.0 / 60.0;
+        }
+        println!(
+            "scene {index}: measured in {ms:.0} ms: {}; karaoke turns {:.2} of its arc, dollies {:.2} of its push, zoom {:.2}; {frames} frames within",
+            limits::said(&back),
+            plan.share,
+            plan.dolly,
+            plan.cover
+        );
+    }
+    took.sort_by(f64::total_cmp);
+    if let (Some(lo), Some(hi)) = (took.first(), took.last()) {
+        let mean = took.iter().sum::<f64>() / took.len() as f64;
+        println!("measuring after the first: {lo:.0} to {hi:.0} ms, mean {mean:.0} ms a scene");
     }
 }

@@ -23,6 +23,7 @@
 //! | [`STORY_SCENES`] | a song's story scenes: what made them, each one's span and picture (`<song>/scenes/scenes.txt`, beside the pictures) |
 //! | [`SCENE_PARTS`] | what is derived from a story scene's picture for the backdrop (`<song>/scenes/<picture>.parts`, binary: `JDLS` and the version byte) |
 //! | [`SCENE_SPLATS`] | a story scene's picture as 3D Gaussians (SHARP's `<song>/scenes/<picture>.sharp`, InfiniSplat's `<song>/scenes/<picture>.infinisplat`; binary: `JDLG` and the version byte) |
+//! | [`SCENE_LIMITS`] | how far karaoke's camera may move in a story scene's Gaussians, a maker's each (`<song>/scenes/<picture>.sharp-limits`, `<song>/scenes/<picture>.infinisplat-limits`) |
 //!
 //! `<song>` is the song's folder, `songs/ab/cd/abcd…` in the data folder,
 //! named by the hash of the file's bytes ([`crate::store::song`]).
@@ -68,7 +69,9 @@
 //! language model, its prompts and its inputs' views (in its manifest:
 //! [`crate::store::pieces`], checked when it is read), a song's
 //! scenes' parts on theirs (`crate::work::scenes::VERSION`, in the file,
-//! compared when it is read, and each picture's hash). That is apart from
+//! compared when it is read, and each picture's hash), a scene's limits on
+//! their measure's (`crate::work::scenes::limits::MEASURE`) and on what made
+//! its Gaussians, both in the file and compared when it is read. That is apart from
 //! the schema: a
 //! better aligner raises its own version (`jodel_lyrics::VERSION`,
 //! `jodel_lyrics::speech::maker`), not the schema's.
@@ -257,6 +260,13 @@ pub const SCENE_PARTS: Schema = Schema::cache("scene-parts", 2).reads_as_is_from
 /// Version 1 had no grid; its files are not read.
 pub const SCENE_SPLATS: Schema = Schema::cache("scene-splats", 2);
 
+/// How far the camera may move in a story scene's Gaussians, each way of
+/// each of its moves, as the quality's measure found it
+/// (`work::scenes::limits`): what measured them, what made the Gaussians,
+/// the picture's hash, then the least and most of each move and the bad
+/// share at rest.
+pub const SCENE_LIMITS: Schema = Schema::cache("scene-limits", 1);
+
 /// A song's moods over time as CLAP2-S hears them ([`crate::work::moods`]):
 /// the mark of the words' table they were scored by, the words and axes,
 /// then a window a line (its start, length, axis values and each word's
@@ -264,7 +274,7 @@ pub const SCENE_SPLATS: Schema = Schema::cache("scene-splats", 2);
 pub const MOODS: Schema = Schema::cache("moods", 1);
 
 /// Every schema.
-pub const ALL: [Schema; 21] = [
+pub const ALL: [Schema; 22] = [
     LAYOUT,
     SONG_INDEX,
     ANALYSIS,
@@ -285,6 +295,7 @@ pub const ALL: [Schema; 21] = [
     STORY_SCENES,
     SCENE_PARTS,
     SCENE_SPLATS,
+    SCENE_LIMITS,
     MOODS,
 ];
 

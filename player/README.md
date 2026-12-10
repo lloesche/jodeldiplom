@@ -532,8 +532,10 @@ read); where the lyrics came from, how their words were timed and how
 well they fit the song; the story's scenes in its plan's words, each cut
 short; its pictures small, four a row (read once, when the story is
 made, and sent to the GPU once); how many of its scenes each model has
-made in 3D (`3D by SHARP: 12 of 14 scenes`), lit once every scene has
-every model's. A step's last icon (the tempo, the lyrics, the pictures)
+made in 3D and of those how many have their limits measured (how far
+karaoke's camera may move in each: `3D by SHARP: 12 of 14 scenes, limits of
+12`, then each scene's limits), lit once every scene has every model's,
+limits and all. A step's last icon (the tempo, the lyrics, the pictures)
 lights only once that step is done, so with every
 icon lit nothing is left
 to do for the track. They show where the row has room for its title too. Left of its number, a
@@ -1650,7 +1652,18 @@ its own steady count of the beats pulled gently towards the grid's and
 following on a spring, so a jumpy grid never jerks it and a seek eases
 it over; where the grid is unsure it goes steadily. Each scene makes as
 much of the turn as its Gaussians cover zoomed in no more than 1.3×,
-the turn made smaller by as little as it takes. On top, the camera is
+the turn made smaller by as little as it takes. Where the scene's
+limits were measured as its story was prepared (how far the camera may
+turn, tip, move across, up or down and in before the frame shows too
+much of what the Gaussians get wrong, as the Story tab's Measure finds
+them, kept beside the Gaussians and measured again only when the
+measure changes), the scene is framed as the Story tab's drag view
+frames it instead, never zoomed in for cover, the holes at its edges
+showing the picture blurred far away (the sky), and the whole move,
+the beat's push and the kick's thump at their most included, is held
+within the limits each way: as much of the push made by moving in as
+stays within its most in (the rest zoomed), then as much of the turn as
+keeps it, its tip and the move across it makes within theirs. On top, the camera is
 pushed in a little on the beat and thumped on the kick drum, each
 moving it in towards the subjects' depth so the near grows more than
 the far and every kick shows the scene's depth (never more than 8 % of

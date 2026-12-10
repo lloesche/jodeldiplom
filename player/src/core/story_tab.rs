@@ -183,6 +183,9 @@ pub struct Readout {
     /// The frame's bad share at the camera (none: Quality is off, or not
     /// measured yet: [`super::story_limits`]).
     pub score: Option<f32>,
+    /// The scene's limits as measured and kept as its story was prepared
+    /// (none: not measured yet, [`crate::work::scenes::limits`]).
+    pub stored: Option<Limits>,
 }
 
 /// A scene of a song as a maker's Gaussians show it: its song, its place
@@ -293,8 +296,14 @@ pub fn scene_key(state: &State) -> Option<SceneKey> {
     Some((song(state)?.to_path_buf(), state.story_tab.scene, maker))
 }
 
-/// The limits of the scene the viewer shows, where they were measured.
+/// The limits of the scene the viewer shows, where they were measured:
+/// here ([`measured`]), else as its story was prepared ([`Readout::stored`]).
 pub fn limits(state: &State) -> Option<&Limits> {
+    measured(state).or(state.story_tab.readout.stored.as_ref())
+}
+
+/// The limits of the scene the viewer shows, where Measure measured them.
+pub fn measured(state: &State) -> Option<&Limits> {
     let key = scene_key(state)?;
     match &state.story_tab.limits {
         Some((k, l, _)) if *k == key => Some(l),

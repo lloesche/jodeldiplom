@@ -624,6 +624,26 @@ fn stem_outline_files_are_pinned() {
     assert_eq!(outlines::from_text(&kept, 147_789_479), Some(outlines));
 }
 
+/// A scene's limits measured of its Gaussians: pinned, read back the same.
+#[test]
+fn scene_limit_files_are_pinned() {
+    use jodeldiplom::core::story_limits::Limits;
+    use jodeldiplom::work::scenes::limits::{from_text, to_text, Kept};
+    let measured = Kept {
+        measure: "quality-1".into(),
+        made: "sharp-1".into(),
+        picture: "5f1c0e9a3b7d2468".into(),
+        limits: Limits {
+            least: [-3.5, -1.25, -0.0125, -0.008, -0.3],
+            most: [4.75, 2.0, 0.02, 0.0065, 0.15],
+            rest: 0.0312,
+        },
+    };
+    let kept = pinned(&cache::SCENE_LIMITS, "txt", to_text(&measured).as_bytes());
+    let kept = String::from_utf8(kept).unwrap();
+    assert_eq!(from_text(&kept), Some(measured));
+}
+
 /// A song's story planned, and a song with none, each with the lines it
 /// was made from: pinned, read back the same.
 #[test]

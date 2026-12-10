@@ -31,6 +31,18 @@
 //! be more than [`COVER_MOST`], the scene cannot be drawn (the loading
 //! screen shows through it, [`super::loading`]).
 //!
+//! That is where a scene's limits were not measured. Where they were
+//! ([`crate::work::scenes::limits`], as its story was prepared: how far
+//! the camera may turn, tip, move across, up or down and in before the
+//! frame shows too much of what the Gaussians get wrong), the scene is
+//! framed as the Story tab's drag view framed it, never zoomed in for
+//! cover (what the window sees past them is the picture far away,
+//! [`super::skybox`]), and the move is held within them each way instead
+//! ([`plan`], [`within`]): as much of the push made by moving in as stays
+//! within its most in, the rest zoomed, then as much of the turn as keeps
+//! the turn, the tip and the move across it makes within theirs, the beat
+//! at its most included. The move's way and pace stay as they are.
+//!
 //! [`shot`] works out a frame's camera ([`SplatCamera`]); [`gpu`] draws the
 //! Gaussians with it into a texture of their own, at up to twice the
 //! resolution they were made at ([`SHARPEST`]) and no more than the
@@ -53,6 +65,8 @@ use std::sync::Arc;
 use super::glide::QUICKEST;
 use super::pulse::{GROW_MOST, THUMP_MOST};
 use super::scenes::{camera, overrun, way, Camera, ARC_DEGREES, MARGIN, TEMPO};
+use crate::core::story_limits::{Axis, Limits};
+use crate::core::story_tab::Orbit as HandOrbit;
 use crate::work::scenes::cloud::Cloud;
 
 /// The most the camera turns over a scene, radians end to end
@@ -161,6 +175,10 @@ pub struct Plan {
     pub share: f32,
     /// The zoom in for their cover.
     pub cover: f32,
+    /// The share of the Ken Burns' and the beat's push made by moving the
+    /// camera in, of what [`DOLLY`] and [`BEAT_NEAR`] have it make (1: all;
+    /// less where the scene's limits hold it, the zoom making the rest).
+    pub dolly: f32,
 }
 
 /// A frame of a scene drawn from its Gaussians: their camera, the zoom the
@@ -214,12 +232,19 @@ struct Framing {
 /// moves out with them, so the middle depth is framed as that camera
 /// frames the picture.
 fn framing((cloud, middle): (&Cloud, f32), cam: &Camera) -> Framing {
+    framing_by((cloud, middle), cam, 1.0)
+}
+
+/// [`framing`] with kept of its moves in made by moving in (0 to 1), the
+/// zoom making the rest ([`Plan::dolly`]).
+fn framing_by((cloud, middle): (&Cloud, f32), cam: &Camera, kept: f32) -> Framing {
     let push = (cam.base - MARGIN).max(0.0);
     let wanted = cam.base / (MARGIN + (1.0 - DOLLY) * push);
-    let dolly = (middle * (1.0 - 1.0 / wanted)).min(NEAR_DOLLY * cloud.near);
+    let dolly = kept * (middle * (1.0 - 1.0 / wanted)).min(NEAR_DOLLY * cloud.near);
     let grow = middle / (middle - dolly);
     let ahead = middle - dolly;
-    let on = (ahead * cam.beat / (cam.base + cam.beat)).min(BEAT_NEAR * (cloud.near - dolly));
+    let on =
+        kept * (ahead * cam.beat / (cam.base + cam.beat)).min(BEAT_NEAR * (cloud.near - dolly));
     let beat = ahead / (ahead - on);
     Framing {
         zoom: cam.base / grow,
@@ -322,7 +347,9 @@ fn cover(cloud: &Cloud, steps: &[Step], orbit: &Orbit, extent: [f32; 2], most: f
 /// turn, zoomed in as far as that takes. None where that is more than
 /// [`COVER_MOST`] (it cannot be drawn). Each step is looked at with the
 /// beat at its most too ([`super::scenes::BEAT_MOST`]): the camera moved
-/// in as far as it ever is, its frame's middle moved out with it.
+/// in as far as it ever is, its frame's middle moved out with it. Where
+/// the scene's limits were measured ([`Cloud::limits`]), held within them
+/// instead ([`limited`]).
 pub fn plan(
     cloud: &Arc<Cloud>,
     (index, speed, long): (usize, f32, f64),
@@ -348,6 +375,9 @@ pub fn plan(
         middle,
         turn: [arc * share * way.turn[0], -arc * share * way.turn[1]],
     };
+    if let Some(limits) = &cloud.limits {
+        return Some(limited(cloud, limits, &steps, &orbit));
+    }
     let fits = |share: f32| cover(cloud, &steps, &orbit(share), extent, MOVE_COVER).is_some();
     let share = if fits(1.0) {
         1.0
@@ -371,7 +401,101 @@ pub fn plan(
         cover: cover(cloud, &steps, &orbit, extent, COVER_MOST)?,
         orbit,
         share,
+        dolly: 1.0,
     })
+}
+
+/// How a scene whose Gaussians' `limits` were measured is drawn, its move
+/// looked at in `steps` and turned as `orbit` has it for each share: framed
+/// as the Story tab's drag view framed it as they were judged, never zoomed
+/// in to keep the frame inside the Gaussians (their holes show the picture
+/// far away, [`super::skybox`]); its camera held within the limits each
+/// way of each move ([`within`], [`LIMIT_ROOM`] of them) all through the
+/// move, the beat at its most included. First the share of the push made
+/// by moving in ([`Plan::dolly`]: the most, to [`PLAN_HALVINGS`] halvings,
+/// whose move in stays within its most with the camera not turning), then
+/// the most share of the turn with it (its tip, and the move across that
+/// turning about the subjects' depth rather than the middle one makes).
+fn limited(
+    cloud: &Arc<Cloud>,
+    limits: &Limits,
+    steps: &[Step],
+    orbit: &dyn Fn(f32) -> Orbit,
+) -> Plan {
+    let fits = |share: f32, kept: f32| {
+        let orbit = orbit(share);
+        steps.iter().all(|step| {
+            let (yaw, pitch, middle) = orbit.at(step.e);
+            let framing = framing_by((cloud, middle), &step.cam, kept);
+            let seen = orbit_of(cloud, pose(yaw, pitch, middle, framing.dolly));
+            within(limits, &seen, LIMIT_ROOM)
+        })
+    };
+    let most = |fits: &dyn Fn(f32) -> bool| {
+        if fits(1.0) {
+            return 1.0;
+        }
+        let (mut lo, mut hi) = (0.0, 1.0);
+        for _ in 0..PLAN_HALVINGS {
+            let mid = 0.5 * (lo + hi);
+            if fits(mid) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        lo
+    };
+    let dolly = most(&|kept| fits(0.0, kept));
+    let share = most(&|share| fits(share, dolly));
+    Plan {
+        cloud: Arc::clone(cloud),
+        orbit: orbit(share),
+        share,
+        cover: 1.0,
+        dolly,
+    }
+}
+
+/// How far within a scene's limits karaoke's camera keeps, a share of
+/// each: the plan looks at its move in steps, and between two the camera
+/// may go a little further than at either.
+pub const LIMIT_ROOM: f32 = 0.98;
+
+/// Whether `o` is within `room` of `limits` each way of each move (to a
+/// millionth: the picture's own camera is within any).
+pub fn within(limits: &Limits, o: &HandOrbit, room: f32) -> bool {
+    Axis::ALL.into_iter().all(|a| {
+        let (lo, hi) = limits.of(a);
+        let v = a.of(o);
+        v >= lo * room - 1e-6 && v <= hi * room + 1e-6
+    })
+}
+
+/// Where the camera at `(rows, eye)` (the scene to camera turn, where it
+/// is) is as the Story tab's camera moved by hand would be there
+/// ([`free_shot`], [`crate::core::story_tab::Orbit`]'s units): the same turn
+/// and tip, then the move in towards the middle depth and across that
+/// bring it there. Turning about a nearer depth than the middle is turning
+/// about the middle and moving across.
+pub fn orbit_of(cloud: &Cloud, (rows, eye): ([[f32; 3]; 3], [f32; 3])) -> HandOrbit {
+    let m = cloud.middle.max(1e-6);
+    let v = [eye[0], eye[1], eye[2] - cloud.middle];
+    let dot = |r: [f32; 3]| r[0] * v[0] + r[1] * v[1] + r[2] * v[2];
+    HandOrbit {
+        yaw: rows[0][2].atan2(rows[0][0]).to_degrees(),
+        pitch: rows[2][1].clamp(-1.0, 1.0).asin().to_degrees(),
+        pan: [0, 1].map(|i| -dot(rows[i]) * cloud.focal[i] / m),
+        dolly: 1.0 + dot(rows[2]) / m,
+    }
+}
+
+/// [`orbit_of`] of the camera `camera` draws with.
+pub fn orbit_of_camera(cloud: &Cloud, camera: &SplatCamera) -> HandOrbit {
+    let r = camera.rows;
+    let rows = [0, 1, 2].map(|i| [r[i][0], r[i][1], r[i][2]]);
+    let eye = [0, 1, 2].map(|k| -(0..3).map(|i| r[i][k] * r[i][3]).sum::<f32>());
+    orbit_of(cloud, (rows, eye))
 }
 
 /// The depth of `cloud`'s subject at `focus` (the picture's shares): what
@@ -406,7 +530,7 @@ pub fn texture_size(extent: [f32; 2], window: (u32, u32), made_at: [u32; 2]) -> 
 pub fn shot(plan: &Plan, cam: &Camera, (extent, window): ([f32; 2], (u32, u32)), e: f32) -> Shot {
     let cloud = &plan.cloud;
     let (yaw, pitch, middle) = plan.orbit.at(e);
-    let framing = framing((cloud, middle), cam);
+    let framing = framing_by((cloud, middle), cam, plan.dolly);
     let zoom = framing.zoom * plan.cover;
     let pose = pose(yaw, pitch, middle, framing.dolly);
     // What the beat and the punch add, a growth over the Ken Burns'.
@@ -567,6 +691,8 @@ pub fn free_shot(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_limits;
 #[cfg(test)]
 mod tests_quality;
 #[cfg(test)]

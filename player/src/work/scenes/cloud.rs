@@ -61,6 +61,9 @@ pub struct Cloud {
     pub near: f32,
     /// The Gaussians.
     pub splats: Vec<GpuSplat>,
+    /// How far karaoke's camera may move in them, as measured and kept
+    /// beside them ([`super::limits`]; none: not measured yet).
+    pub limits: Option<crate::core::story_limits::Limits>,
 }
 
 impl Cloud {
@@ -97,6 +100,7 @@ impl std::fmt::Debug for Cloud {
             .field("middle", &self.middle)
             .field("near", &self.near)
             .field("splats", &self.splats.len())
+            .field("limits", &self.limits)
             .finish_non_exhaustive()
     }
 }
@@ -180,6 +184,7 @@ pub fn cloud(s: &Splats) -> Option<Cloud> {
         depths,
         near,
         splats,
+        limits: None,
     })
 }
 

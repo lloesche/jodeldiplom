@@ -66,6 +66,9 @@ struct Fakes {
     cameras: &'static [Maker],
     /// Whether the moods are heard too.
     moods: bool,
+    /// Whether the scenes' limits are measured too (each logged
+    /// "SHARP limits").
+    measures: bool,
 }
 
 impl Fakes {
@@ -81,6 +84,7 @@ impl Fakes {
             no_encoder: false,
             cameras: &[],
             moods: false,
+            measures: false,
         }
     }
 
@@ -301,6 +305,23 @@ impl Models for Fakes {
         self.up()?;
         self.did(maker.label().into());
         scenes::camera::make_gaussians(maker, scenes, &OneCamera(self, maker), still, made)
+    }
+
+    fn measures(&self) -> bool {
+        self.measures
+    }
+
+    fn measure(
+        &self,
+        what: &scenes::limits::Measuring<'_>,
+    ) -> Result<crate::core::story_limits::Limits, String> {
+        assert!(what.splats.count() > 0 && !what.subjects.is_empty());
+        self.did(format!("{} limits", what.maker.label()));
+        Ok(crate::core::story_limits::Limits {
+            least: crate::core::story_limits::LEAST,
+            most: crate::core::story_limits::MOST,
+            rest: 0.0,
+        })
     }
 }
 
@@ -1566,4 +1587,69 @@ fn a_song_without_gaussians_gets_them_from_its_pictures_alone() {
     // Then nothing more.
     assert!(round_of(&song, &fakes, &places, &out).is_empty());
     assert_eq!(fakes.took(), Vec::<String>::new());
+}
+
+/// Each scene's limits are measured as its Gaussians are made, and kept
+/// beside them; then nothing more. Measured by another measure (a newer
+/// one), they are measured again alone, in a turn of their own: no model's
+/// turn, nothing cut, painted or made, the Gaussians byte for byte as they
+/// were; then nothing more.
+#[test]
+fn each_scene_s_limits_are_measured_with_its_gaussians_and_again_alone() {
+    let (_dir, places, paths, _) = setting("limits", 1);
+    let fakes = Fakes {
+        cameras: &[Maker::Sharp],
+        measures: true,
+        ..Fakes::new()
+    };
+    let (out, rx) = outbox();
+    let song = [wanted(&paths[0])];
+    while !round_of(&song, &fakes, &places, &out).is_empty() {}
+    told(&rx);
+    let log = fakes.took();
+    let folder = folder(&places, &paths[0]);
+    let pictures: Vec<PathBuf> = (Scenes::read(&folder).unwrap().scenes.iter())
+        .map(|s| s.picture.clone())
+        .collect();
+    let splats = (log.iter().position(|e| e == "SHARP splats")).expect("made");
+    let mut want = Vec::new();
+    for _ in &pictures {
+        want.extend(["SHARP splats".to_owned(), "SHARP limits".to_owned()]);
+    }
+    assert_eq!(log[splats..], want[..], "each measured as it is made");
+    let hashes: Vec<String> = (pictures.iter())
+        .map(|p| scenes::picture_hash(&std::fs::read(p).unwrap()))
+        .collect();
+    for (picture, hash) in pictures.iter().zip(&hashes) {
+        assert!(scenes::limits::kept(Maker::Sharp, picture, hash).is_some());
+    }
+    assert!(round_of(&song, &fakes, &places, &out).is_empty());
+    assert_eq!(fakes.took(), Vec::<String>::new(), "then nothing more");
+    // Measured by another measure: each file as an older one kept it.
+    let gaussians: Vec<Vec<u8>> = (pictures.iter())
+        .map(|p| std::fs::read(Maker::Sharp.file(p)).unwrap())
+        .collect();
+    for (picture, hash) in pictures.iter().zip(&hashes) {
+        let older = scenes::limits::Kept {
+            measure: "quality-0".into(),
+            made: Maker::Sharp.version().into(),
+            picture: hash.clone(),
+            limits: scenes::limits::kept(Maker::Sharp, picture, hash).unwrap(),
+        };
+        let file = scenes::limits::file(Maker::Sharp, picture);
+        durable::write_atomic(&file, scenes::limits::to_text(&older).as_bytes()).unwrap();
+        assert!(scenes::limits::kept(Maker::Sharp, picture, hash).is_none());
+    }
+    round_of(&song, &fakes, &places, &out);
+    assert_eq!(
+        fakes.took(),
+        vec!["SHARP limits".to_owned(); pictures.len()],
+        "measured again alone"
+    );
+    for ((picture, hash), bytes) in pictures.iter().zip(&hashes).zip(&gaussians) {
+        assert_eq!(&std::fs::read(Maker::Sharp.file(picture)).unwrap(), bytes);
+        assert!(scenes::limits::kept(Maker::Sharp, picture, hash).is_some());
+    }
+    assert!(round_of(&song, &fakes, &places, &out).is_empty());
+    assert_eq!(fakes.took(), Vec::<String>::new(), "then nothing more");
 }

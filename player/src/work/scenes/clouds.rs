@@ -11,7 +11,8 @@
 //! That reads the story again, and the same story (the
 //! same id) is kept as it is, with what it has read and sent over. Each
 //! scene's file is looked for only when its cut comes near, so Gaussians
-//! kept while a song plays show in the scenes still to come.
+//! kept while a song plays show in the scenes still to come. Each is read
+//! with its limits where they are measured ([`super::limits`]).
 
 use std::borrow::Cow;
 use std::path::PathBuf;
@@ -173,9 +174,14 @@ fn work(shared: &Shared, maker: Maker, sources: &[(PathBuf, String)]) {
             state.read = state.wanted.map(|i| (i, None));
             continue;
         };
+        // With the limits measured of them, where kept.
         let read = (maker.kept(picture, hash))
             .map(|s| as_drawn(maker, s))
             .and_then(|s| cloud(&s))
+            .map(|c| Cloud {
+                limits: super::limits::kept(maker, picture, hash),
+                ..c
+            })
             .map(Arc::new);
         let mut state = shared.state();
         if let Some(index) = index.filter(|&i| state.wanted == Some(i)) {

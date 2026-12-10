@@ -4,7 +4,8 @@
 // A scene drawn from its Gaussians (`fs_splats`) reads their texture,
 // enlarged by the beat round its middle, laid over the picture (read round
 // the camera's middle at its zoom, `scene_view`: only where they leave a
-// hole), in sRGB's encoding as both were made; then the far corners' faint
+// hole, or blurred far away: the sky, `skybox.rs`), in sRGB's encoding as
+// both were made; then the far corners' faint
 // shade, and the scene shown as it is, graded by the theme, the lift added
 // as light (`finish`).
 //
@@ -73,15 +74,17 @@ fn sky_blur(uv: vec2<f32>) -> vec3<f32> {
 fn fs_splats(o: Out) -> @location(0) vec4<f32> {
     let uv = scene_view(o.uv, scene.view.xy, scene.view.zw, scene.cam.x);
     let near = encode3(textureSample(picture, soft, uv).rgb) * within(uv);
-    // The Story tab's move may read the picture blurred far away instead.
+    let s = textureSample(splats, soft, (o.uv - vec2<f32>(0.5)) * scene.splat.x + vec2<f32>(0.5));
+    let open = 1.0 - clamp(s.a, 0.0, 1.0);
+    // Where they leave a hole, the picture blurred far away instead: read
+    // only there (its taps cost nothing where the Gaussians cover).
     var seen = near;
-    if scene.sky.z > 0.0 {
+    if scene.sky.z > 0.0 && open > SKY_FROM {
         seen = encode3(sky_blur(scene.sky.xy + (o.uv - vec2<f32>(0.5)) * scene.sky.zw));
     }
     // The Story tab shows where they leave a hole in magenta (splat.y).
     let under = mix(seen, vec3<f32>(1.0, 0.0, 1.0), scene.splat.y);
-    let s = textureSample(splats, soft, (o.uv - vec2<f32>(0.5)) * scene.splat.x + vec2<f32>(0.5));
-    var col = decode3(s.rgb + (1.0 - clamp(s.a, 0.0, 1.0)) * under);
+    var col = decode3(s.rgb + open * under);
     // The Story tab tints the bad pixels orange (splat.z).
     if scene.splat.z > 0.0 {
         let bad = textureSample(marks, soft, o.uv).r;

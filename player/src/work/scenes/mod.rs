@@ -24,6 +24,7 @@ mod faces;
 mod job;
 pub mod kept;
 mod layers;
+pub mod limits;
 mod models;
 mod playing;
 pub mod splats;
@@ -145,7 +146,7 @@ pub const SUBJECT_LEAST: f32 = 0.25;
 /// first: the middles of its largest faces (up to [`SUBJECTS_MOST`], none
 /// less than [`SUBJECT_LEAST`] of the largest); else the middle of its
 /// nearest fifth; else its middle.
-fn subjects(parts: &Derived) -> Vec<[f32; 2]> {
+pub(crate) fn subjects(parts: &Derived) -> Vec<[f32; 2]> {
     let mut faces: Vec<[f32; 4]> = parts.heads.iter().map(|h| h.face).collect();
     faces.sort_by(|a, b| (b[2] * b[3]).total_cmp(&(a[2] * a[3])));
     if let Some(largest) = faces.first().map(|f| f[2] * f[3]) {

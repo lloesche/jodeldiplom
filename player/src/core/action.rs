@@ -8,6 +8,7 @@ use jodel_playback::{Command, Event};
 use crate::browser::{Details, Entry};
 use crate::core::keymap::Op;
 use crate::core::prep::SplatPreview;
+use crate::core::story_limits::Limits;
 use crate::core::{DeviceChoice, SettingsRow, Side};
 use crate::work::scenes::splats::Maker;
 
@@ -300,24 +301,46 @@ pub struct StoryTold {
 /// A song's story's scenes in 3D as the queue's icon shows it: how many
 /// scenes it has, and of them how many have their Gaussians kept, by each
 /// model that makes them ([`Maker::ALL`]),
-/// named as the screen names it; and the latest scene's Gaussians made, as
-/// a frame of them. Told once its story is made, and again with each
-/// scene's Gaussians as they are made (its count gone up, its preview).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// named as the screen names it, and each scene's limits measured of them
+/// ([`crate::work::scenes::limits`]); and the latest scene's Gaussians made,
+/// as a frame of them. Told once its story is made, and again with each
+/// scene's Gaussians as they are made and measured (its count gone up, its
+/// limits, its preview).
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct GaussiansTold {
     /// Its scenes.
     pub scenes: usize,
     /// Each model's name and how many scenes have its Gaussians.
     pub made: Vec<(&'static str, usize)>,
+    /// Each model's name and each scene's limits measured of its Gaussians
+    /// (none: not measured yet).
+    pub limits: Vec<(&'static str, Vec<Option<Limits>>)>,
     /// The latest scene's Gaussians made, previewed (none: none drawn, or
     /// none made since it was told).
     pub latest: Option<SplatPreview>,
 }
 
 impl GaussiansTold {
-    /// Every scene has every model's Gaussians.
+    /// Every scene has every model's Gaussians, and their limits.
     pub fn whole(&self) -> bool {
+        let measured =
+            |l: &Vec<Option<Limits>>| l.len() == self.scenes && l.iter().all(Option::is_some);
         self.made.iter().all(|&(_, n)| n == self.scenes)
+            && self.limits.iter().all(|(_, l)| measured(l))
+    }
+
+    /// The limits of `maker`'s Gaussians of scene `index`, where measured.
+    pub fn limits_of(&self, maker: Maker, index: usize) -> Option<Limits> {
+        let (_, all) = (self.limits.iter()).find(|(name, _)| *name == maker.label())?;
+        all.get(index).copied().flatten()
+    }
+
+    /// `maker`'s Gaussians of scene `index` measured: their `limits`.
+    pub fn measured(&mut self, maker: Maker, index: usize, limits: Limits) {
+        let mine = (self.limits.iter_mut()).find(|(name, _)| *name == maker.label());
+        if let Some(at) = mine.and_then(|(_, all)| all.get_mut(index)) {
+            *at = Some(limits);
+        }
     }
 
     /// `maker`'s Gaussians made of one more scene, previewed by `latest`

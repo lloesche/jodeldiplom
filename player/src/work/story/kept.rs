@@ -349,6 +349,8 @@ pub fn purge(folder: &Path) -> io::Result<()> {
     let endings: Vec<String> = (["png", "parts"].into_iter())
         .chain(makers.iter().map(|m| m.extension()))
         .map(|x| format!(".{x}"))
+        // Each maker's Gaussians' limits too.
+        .chain(makers.iter().map(|m| format!(".{}-limits", m.extension())))
         .collect();
     for name in mover::names(&scenes) {
         let drawn = endings.iter().any(|x| name.ends_with(x.as_str()));

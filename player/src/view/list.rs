@@ -653,14 +653,24 @@ fn facts(state: &State, path: &Path) -> Vec<Status> {
 
 /// The 3D icon's tip: the latest scene's Gaussians made (`preview`), said
 /// as whose and which scene, as they are made; each model's scenes made
-/// of all (`told` once the story is made), a line each; none with
-/// neither.
+/// of all and of them those whose limits are measured (`told` once the
+/// story is made), a line each, then the scenes' limits ([`limits_lines`]);
+/// none with neither. The icon lights once every scene has every model's
+/// Gaussians and their limits ([`GaussiansTold::whole`]).
 fn gaussians_tip(told: Option<&GaussiansTold>, preview: Option<&SplatPreview>) -> Option<Tip> {
     let lines = told.map(|g| {
-        (g.made.iter())
-            .map(|(name, n)| format!("3D by {name}: {n} of {} scenes", g.scenes))
-            .collect::<Vec<String>>()
-            .join("\n")
+        let measured = |name: &str| {
+            let (_, l) = g.limits.iter().find(|(n, _)| *n == name)?;
+            Some(l.iter().flatten().count())
+        };
+        let mut lines: Vec<String> = (g.made.iter())
+            .map(|(name, n)| match measured(name) {
+                Some(m) => format!("3D by {name}: {n} of {} scenes, limits of {m}", g.scenes),
+                None => format!("3D by {name}: {n} of {} scenes", g.scenes),
+            })
+            .collect();
+        lines.extend(limits_lines(g, preview));
+        lines.join("\n")
     });
     let Some(p) = preview else {
         return lines.map(Tip::Words);
@@ -670,6 +680,35 @@ fn gaussians_tip(told: Option<&GaussiansTold>, preview: Option<&SplatPreview>) -
         picture: Arc::clone(&p.picture),
         said: said.join("\n"),
     })
+}
+
+/// The most scenes' limits the 3D icon's tip says.
+const LIMIT_LINES: usize = 30;
+
+/// The scenes' limits as the 3D icon's tip says them
+/// ([`crate::work::scenes::limits::said`]): the previewed scene's, where it
+/// is measured; else each scene's measured, a line each, every maker's in
+/// turn (no more than [`LIMIT_LINES`]).
+fn limits_lines(g: &GaussiansTold, preview: Option<&SplatPreview>) -> Vec<String> {
+    use crate::work::scenes::limits::said;
+    if let Some(p) = preview {
+        if let Some(l) = g.limits_of(p.maker, p.index) {
+            return vec![format!("its limits: {}", said(&l))];
+        }
+    }
+    let mut lines: Vec<String> = (g.limits.iter())
+        .flat_map(|(name, all)| {
+            (all.iter().enumerate()).filter_map(move |(k, l)| {
+                l.as_ref()
+                    .map(|l| format!("{name} scene {}: {}", k + 1, said(l)))
+            })
+        })
+        .collect();
+    if lines.len() > LIMIT_LINES {
+        lines.truncate(LIMIT_LINES);
+        lines.push("…".into());
+    }
+    lines
 }
 
 impl Queue {

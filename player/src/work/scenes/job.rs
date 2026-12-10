@@ -98,9 +98,9 @@ pub fn owed(maker: Maker, scenes: &Scenes) -> Result<bool, String> {
 }
 
 /// How many of `scenes` have Gaussians kept for their pictures as they are,
-/// by each model making them ([`Maker::ALL`]); each
-/// picture's bytes read once for its hash, each Gaussians' file only for
-/// its head. A picture that cannot be read counts as none made.
+/// by each model making them ([`Maker::ALL`]), and their limits measured
+/// ([`super::limits`]); each picture's bytes read once for its hash, each
+/// Gaussians' file only for its head. A picture that cannot be read counts as none made.
 pub fn gaussians_told(scenes: &Scenes) -> crate::core::GaussiansTold {
     let hashes: Vec<Option<String>> = scenes.scenes.iter().map(|s| hash_of(s).ok()).collect();
     let made = Maker::ALL
@@ -112,9 +112,19 @@ pub fn gaussians_told(scenes: &Scenes) -> crate::core::GaussiansTold {
             (maker.label(), kept)
         })
         .collect();
+    let limits = Maker::ALL
+        .iter()
+        .map(|&maker| {
+            let each = (scenes.scenes.iter().zip(&hashes))
+                .map(|(s, h)| super::limits::kept(maker, &s.picture, h.as_ref()?))
+                .collect();
+            (maker.label(), each)
+        })
+        .collect();
     crate::core::GaussiansTold {
         scenes: scenes.scenes.len(),
         made,
+        limits,
         latest: None,
     }
 }

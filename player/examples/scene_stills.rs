@@ -28,10 +28,12 @@
 //! ([`splats::parallax`]); `all` for `SCENE_INDEX` prints that for every
 //! scene of the song and draws nothing (no GPU). `--move ZOOM,STRENGTH`
 //! draws the Story tab's move instead ([`skybox`]) at its start, middle and
-//! end, into `OUT_DIR/move-<moment>.png`.
+//! end, into `OUT_DIR/move-<moment>.png`. `--cost` prints the GPU's time for
+//! each moment's frame with the sky filling the Gaussians' holes and
+//! without it ([`skybox::sky`]), drawing nothing.
 //!
 //! ```text
-//! cargo run --release -p jodeldiplom --example scene_stills -- SONG_FOLDER SCENE_INDEX|all OUT_DIR [--size WxH] [--maker sharp|infinisplat] [--move ZOOM,STRENGTH]
+//! cargo run --release -p jodeldiplom --example scene_stills -- SONG_FOLDER SCENE_INDEX|all OUT_DIR [--size WxH] [--maker sharp|infinisplat] [--move ZOOM,STRENGTH] [--cost]
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -457,6 +459,54 @@ fn main() {
                 gpu.set_backdrop(Some(&with(ahead.clone())), w, h);
             }
         }
+    }
+
+    // `--cost`: the GPU's time for the backdrop of each moment, with the
+    // sky filling the Gaussians' holes and without it, a frame a moment
+    // and kind 60 times over.
+    if args.iter().any(|a| a == "--cost") {
+        drop(gpu);
+        let mut timed = Offscreen::timed().expect("a GPU that times");
+        for (m, frame) in moments.iter().zip(&frames) {
+            for sky in [true, false] {
+                let mut f = frame.clone();
+                if let (false, Some(s)) = (sky, f.splats.as_mut()) {
+                    s.look.sky = [0.0; 4];
+                }
+                let back = with(f);
+                // Its Gaussians sent over first, a share a frame.
+                for _ in 0..8 {
+                    timed.set_backdrop(Some(&back), w, h);
+                }
+                for _ in 0..2000 {
+                    if timed.scene_from_gaussians() {
+                        break;
+                    }
+                    timed.set_backdrop(Some(&back), w, h);
+                }
+                timed.costs().expect("timed");
+                for _ in 0..60 {
+                    timed.time_frame(Some(&back), None, w, h).expect("a frame");
+                }
+                let mut totals: Vec<f64> = (timed.costs().expect("timed").iter())
+                    .map(|steps| steps.iter().map(|(_, ms)| ms).sum())
+                    .collect();
+                totals.sort_by(f64::total_cmp);
+                println!(
+                    "  {:<10} sky {:<5}: frame median {:.3} ms, worst {:.3} ms ({})",
+                    m.name,
+                    sky,
+                    totals[totals.len() / 2],
+                    totals[totals.len() - 1],
+                    if timed.scene_from_gaussians() {
+                        "from Gaussians"
+                    } else {
+                        "as the picture"
+                    }
+                );
+            }
+        }
+        return;
     }
 
     // `--move ZOOM,STRENGTH`: the Story tab's move instead, at its start,

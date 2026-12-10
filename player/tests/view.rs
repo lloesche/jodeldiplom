@@ -1091,6 +1091,7 @@ fn a_queue_rows_icons_are_all_lit_only_when_nothing_is_left_for_it() {
                 let part = Heard::Gaussians(jodeldiplom::core::GaussiansTold {
                     scenes: 3,
                     made,
+                    limits: Vec::new(),
                     latest: None,
                 });
                 let path = path.clone();
@@ -1487,6 +1488,7 @@ fn the_3d_icon_counts_each_models_scenes_and_lights_when_all_are_made() {
         state.facts.get_mut(&path).unwrap().gaussians = Some(GaussiansTold {
             scenes: 3,
             made,
+            limits: Vec::new(),
             latest: None,
         });
         three_d(&state)
@@ -1538,6 +1540,7 @@ fn the_3d_icon_counts_and_previews_each_scene_as_it_is_made() {
     let mut told = GaussiansTold {
         scenes: 3,
         made: vec![("SHARP", 0), ("InfiniSplat", 3)],
+        limits: Vec::new(),
         latest: None,
     };
     tell(&mut state, told.clone());
@@ -1593,4 +1596,67 @@ fn the_3d_icon_counts_and_previews_each_scene_as_it_is_made() {
         panic!("a preview");
     };
     assert_eq!(said, "SHARP's 3D, scene 3 of 3");
+}
+
+/// The 3D icon counts each model's scenes measured too, lights only once
+/// every scene's Gaussians have their limits as well, and says each
+/// scene's limits measured (the previewed one's alone where it is);
+/// nothing beside it.
+#[test]
+fn the_3d_icon_lights_once_the_limits_are_measured_and_says_them() {
+    use jodeldiplom::core::prep::SplatPreview;
+    use jodeldiplom::core::story_limits::{Limits, LEAST, MOST};
+    use jodeldiplom::core::GaussiansTold;
+    use jodeldiplom::view::list::{Body, Fact, Tip};
+    use jodeldiplom::work::scenes::limits::said;
+    use jodeldiplom::work::scenes::splats::Maker;
+    let three_d = |state: &State| {
+        let Body::Queue(q) = Pane::of(state, 960.0).body else {
+            panic!("the queue");
+        };
+        let facts = &q.rows[0].facts;
+        let s = facts.iter().find(|s| s.fact == Fact::Gaussians);
+        (facts.len(), s.expect("a 3D icon").clone())
+    };
+    let mut state = common::queue_with_facts();
+    let path = state.queue.paths[0].clone();
+    let l = Limits {
+        least: LEAST,
+        most: MOST,
+        rest: 0.0,
+    };
+    let mut told = GaussiansTold {
+        scenes: 2,
+        made: vec![("SHARP", 2)],
+        limits: vec![("SHARP", vec![Some(l), None])],
+        latest: None,
+    };
+    state.facts.get_mut(&path).unwrap().gaussians = Some(told.clone());
+    let (facts, s) = three_d(&state);
+    assert!(!s.lit, "a scene's limits not measured yet");
+    let lines = format!(
+        "3D by SHARP: 2 of 2 scenes, limits of 1\nSHARP scene 1: {}",
+        said(&l)
+    );
+    assert_eq!(s.tip, Some(Tip::Words(lines)));
+    told.measured(Maker::Sharp, 1, l);
+    state.facts.get_mut(&path).unwrap().gaussians = Some(told.clone());
+    let (same, s) = three_d(&state);
+    assert!(s.lit, "every scene's Gaussians and limits");
+    assert_eq!(same, facts, "nothing added beside it");
+    told.latest = Some(SplatPreview {
+        maker: Maker::Sharp,
+        index: 1,
+        of: 2,
+        picture: std::sync::Arc::new(image::RgbaImage::new(4, 2)),
+    });
+    state.facts.get_mut(&path).unwrap().gaussians = Some(told);
+    let (_, s) = three_d(&state);
+    let Some(Tip::Preview { said: words, .. }) = s.tip else {
+        panic!("a preview");
+    };
+    assert!(
+        words.ends_with(&format!("limits of 2\nits limits: {}", said(&l))),
+        "{words}"
+    );
 }

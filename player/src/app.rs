@@ -416,11 +416,18 @@ impl App {
                     scenes,
                     lyrics: Arc::new(move |path| crate::work::lyrics::settled(&story_lyrics, path)),
                 };
-                let models = Arc::new(GpuModels::new(&files, nets, unreadable));
-                // Each scene's Gaussians previewed on the stories' thread,
-                // on its own device (`crate::gui::backdrop::preview`).
-                let previews =
-                    std::sync::Mutex::new(crate::gui::backdrop::preview::SplatPreviews::default());
+                // Each scene's Gaussians previewed, and their limits
+                // measured, on the stories' thread, on its own device
+                // (`crate::gui::backdrop::preview`).
+                let previews = Arc::new(std::sync::Mutex::new(
+                    crate::gui::backdrop::preview::SplatPreviews::default(),
+                ));
+                let measuring = Arc::clone(&previews);
+                let measure: crate::work::scenes::limits::Measure = Arc::new(move |what| {
+                    let mut previews = measuring.lock().unwrap_or_else(|e| e.into_inner());
+                    previews.measure(what)
+                });
+                let models = Arc::new(GpuModels::new(&files, nets, unreadable).measuring(measure));
                 let preview: crate::work::story::worker::Preview = Arc::new(move |made| {
                     let mut previews = previews.lock().unwrap_or_else(|e| e.into_inner());
                     previews.preview(made)

@@ -13,9 +13,13 @@
 //! against the far ([`super::splats`]: never more than [`ARC_DEGREES`]
 //! over a scene). The move goes one way all through the scene, as fast as
 //! the song's tempo has it, breathing with the beat in glides of two bars
-//! ([`super::glide`], [`progress`]). The window never sees past the
-//! Gaussians; the scene's picture shows only under where they leave a
-//! hole. The beat pushes the camera in a little (more on a bar's first), a
+//! ([`super::glide`], [`progress`]). Where a scene's limits are measured
+//! (how far its camera may move each way before its Gaussians look bad:
+//! [`crate::work::scenes::limits`]), the move is held within them and the
+//! scene framed as the Story tab's drag view frames it; where they leave a
+//! hole, the picture shows blurred and far away ([`super::skybox`]).
+//! Without limits, the window never sees past the Gaussians (zoomed in as
+//! far as that takes). The beat pushes the camera in a little (more on a bar's first), a
 //! kick drum thumps it, each moving it in so the near grows more than the
 //! far ([`Camera::beat`]), and a cut lands with a punch ([`Pulse`]); a
 //! section begun and the singer's glow lift it as light ([`Felt::lift`]), the far
@@ -173,7 +177,7 @@ pub struct SceneLook {
     /// Where the Gaussians leave a hole, the picture blurred far away
     /// instead ([`super::skybox`]): the middle the window sees of it and
     /// the share of it the window sees (none: 0, the picture under them as
-    /// it is; the Story tab's move alone sets it).
+    /// it is).
     pub sky: [f32; 4],
 }
 
@@ -511,16 +515,20 @@ impl Showing {
         // scene showing's are asked for while they are read, else the next
         // scene's.
         let (plan, waits) = self.plan((index, from), extent);
+        // Where they leave a hole, the picture blurred far away
+        // ([`super::skybox`]).
         let splats = plan.map(|plan| {
             let shot = super::splats::shot(&plan, &cam, (extent, window), e);
+            let shown = 1.0 / shot.enlarge;
             SplatFrame {
-                cloud: plan.cloud,
-                camera: shot.camera,
                 look: SceneLook {
                     cam: [shot.zoom, 0.0, 0.0, 0.0],
-                    splat: [1.0 / shot.enlarge, 0.0, 0.0, 0.0],
+                    splat: [shown, 0.0, 0.0, 0.0],
+                    sky: super::skybox::sky(&shot.camera, plan.cloud.focal, shown),
                     ..look
                 },
+                cloud: plan.cloud,
+                camera: shot.camera,
             }
         });
         let source = Source {

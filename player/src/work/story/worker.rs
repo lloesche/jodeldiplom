@@ -37,7 +37,10 @@
 //!    too, SHARP's then InfiniSplat's, each model in its own turn
 //!    ([`camera::CameraModel::stage`], [`camera::make_gaussians`]) in the
 //!    same round, as part of the preparation: quietly, the story already
-//!    made, the song playing's story told of them.
+//!    made, the song playing's story told of them; each scene's limits
+//!    measured as its Gaussians are made, on the stories' own device
+//!    ([`scenes::limits`]), and those of Gaussians made before in a turn
+//!    of their own after, no model loaded for it.
 //!
 //! The turns of a model follow each other, so it stays loaded through
 //! them, and on a small card no model is loaded twice in a round. A song
@@ -89,11 +92,13 @@ use super::draw::{Drawing, Drawn, Encoded, PROMPT_BYTES};
 use super::{Failure, Kept, StoryJob, StoryModel};
 use crate::core::prep::{MoodsSoFar, Story};
 use crate::core::story::{Plan, Song};
+use crate::core::story_limits::Limits;
 use crate::core::{Action, Facts, Heard, Job, StoryFact, StorySong, StoryTold, STORY_THUMB_WIDTH};
 use crate::setup::Unreadable;
 use crate::store::mover::locate;
 use crate::work::outbox::Outbox;
 use crate::work::scenes::camera::{self, GpuCameraNet};
+use crate::work::scenes::limits::{Measure, Measuring};
 use crate::work::scenes::splats::Maker;
 use crate::work::scenes::{
     self, GpuNets, OnSplatted, SceneModels, SceneStore, Scenes, Splatted, TakenApart,
@@ -101,7 +106,7 @@ use crate::work::scenes::{
 use crate::work::stages::{Stage, Stages};
 use crate::work::story_models::StoryModels;
 use crate::work::{song_name, Queue};
-use cut::{cut, gaussians};
+use cut::{cut, gaussians, limits};
 use rounds::Asked;
 pub use rounds::{Next, Tried};
 use stand::{said_of, stands_of};
@@ -190,6 +195,17 @@ pub trait Models: Send + Sync {
         still: &dyn Fn() -> bool,
         made: &mut OnSplatted<'_>,
     ) -> Result<TakenApart<Duration>, String>;
+    /// Whether a scene's limits are measured now ([`scenes::limits`]: a
+    /// device to measure on, not failed this run); none by default.
+    fn measures(&self) -> bool {
+        false
+    }
+    /// The limits of `what`, measured on the stories' own device (no model
+    /// loaded for it); why not where they cannot be.
+    fn measure(&self, what: &Measuring<'_>) -> Result<Limits, String> {
+        let _ = what;
+        Err("nothing measures the limits".into())
+    }
 }
 
 /// The language model's file and its context on this card, decided once
@@ -262,6 +278,9 @@ pub struct GpuModels {
     nets: GpuNets,
     /// The camera models whose weights setup gets (where there is a GPU).
     cameras: Vec<(Maker, GpuCameraNet)>,
+    /// What measures a scene's limits (none: nothing), and whether it
+    /// failed this run (none asked again until the next start).
+    measure: Option<(Measure, AtomicBool)>,
     /// The stages the models are registered in, and take their turns in:
     /// the process's.
     stages: &'static Stages,
@@ -356,7 +375,16 @@ impl GpuModels {
             moods,
             nets: GpuNets::new(scenes, unreadable),
             cameras,
+            measure: None,
             stages,
+        }
+    }
+
+    /// Them, a scene's limits measured by `measure`.
+    pub fn measuring(self, measure: Measure) -> GpuModels {
+        GpuModels {
+            measure: Some((measure, AtomicBool::new(false))),
+            ..self
         }
     }
 
@@ -442,6 +470,20 @@ impl Models for GpuModels {
             Some(net) => camera::make_gaussians(maker, scenes, net, still, made),
             None => Ok(TakenApart::All(Vec::new())),
         }
+    }
+
+    fn measures(&self) -> bool {
+        (self.measure.as_ref()).is_some_and(|(_, failed)| !failed.load(Ordering::Relaxed))
+    }
+
+    /// A failure holds it off until the next start.
+    fn measure(&self, what: &Measuring<'_>) -> Result<Limits, String> {
+        let (measure, failed) = self.measure.as_ref().ok_or("nothing measures the limits")?;
+        let measured = measure(what);
+        if measured.is_err() {
+            failed.store(true, Ordering::Relaxed);
+        }
+        measured
     }
 }
 
@@ -545,6 +587,9 @@ enum Stands {
     /// Made (told so), its scenes' Gaussians of this camera model (and
     /// those after it) alone to be made.
     Gaussians(Maker, Scenes),
+    /// Made (told so), its Gaussians made, some of their limits alone to be
+    /// measured ([`scenes::limits`]).
+    Limits(Scenes),
 }
 
 /// The songs of a round, each where its story stands.
@@ -579,7 +624,7 @@ pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
     let mut stands = Songs::new();
     for song in looked {
         match stands_of(song, ask) {
-            Ok(stand @ Stands::Gaussians(..)) => {
+            Ok(stand @ (Stands::Gaussians(..) | Stands::Limits(_))) => {
                 // Its story is there to play while they are made.
                 finish(ask, tried, song, StoryFact::Made);
                 stands.push((song, stand));
@@ -605,6 +650,9 @@ pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
             gaussians(ask, song, stand, model)
         });
     }
+    // Then the limits of Gaussians made before they were measured (or
+    // measured by another measure), no model loaded for them.
+    step(stands, ask, |song, stand| limits(ask, song, stand));
     if left {
         return Next::Round;
     }

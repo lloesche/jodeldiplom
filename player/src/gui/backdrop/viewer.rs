@@ -101,6 +101,7 @@ impl Viewer {
                     None => None,
                 },
                 score: self.quality.score(),
+                stored: cloud.as_ref().and_then(|c| c.limits),
             },
             now,
         );
@@ -148,12 +149,13 @@ impl Viewer {
         self.quality.take_limits()
     }
 
-    /// `r` to tell the tab: at once where its count or note changed, else
+    /// `r` to tell the tab: at once where its count, note or kept limits changed, else
     /// no more often than [`TELL_EVERY`].
     fn tell(&mut self, r: Readout, now: Instant) {
         let due = match &self.told {
             Some((was, at)) => {
-                (was.count, was.note, was.read_ms) != (r.count, r.note, r.read_ms)
+                (was.count, was.note, was.read_ms, was.stored)
+                    != (r.count, r.note, r.read_ms, r.stored)
                     || now - *at >= TELL_EVERY
             }
             None => true,

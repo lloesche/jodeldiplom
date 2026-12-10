@@ -135,6 +135,12 @@ impl Offscreen {
             .set_backdrop(frame, (width.max(1), height.max(1)));
     }
 
+    /// The device and its queue, for work of its own off the window's
+    /// passes (a scene's limits measured: [`crate::gui::backdrop::preview`]).
+    pub fn gpu(&self) -> (&wgpu::Device, &wgpu::Queue) {
+        (&self.painter.device, &self.painter.queue)
+    }
+
     /// Whether the backdrop last set drew its story scene from the scene's
     /// Gaussians (else as its picture alone, or no scene).
     pub fn scene_from_gaussians(&self) -> bool {

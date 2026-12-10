@@ -374,6 +374,7 @@ fn the_card_shows_the_latest_scene_s_gaussians_while_they_are_made() {
         let told = jodeldiplom::core::GaussiansTold {
             scenes: 3,
             made: vec![("SHARP", index + 1)],
+            limits: Vec::new(),
             latest: Some(preview.clone()),
         };
         heard(&mut state, &path, Heard::Gaussians(told));

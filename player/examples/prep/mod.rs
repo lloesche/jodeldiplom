@@ -261,6 +261,7 @@ pub fn preparing(state: &State, step: &str) -> State {
         Heard::Gaussians(jodeldiplom::core::GaussiansTold {
             scenes: of,
             made: made.into(),
+            limits: Vec::new(),
             latest: Some(latest),
         }),
     );
