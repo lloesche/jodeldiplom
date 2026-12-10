@@ -92,8 +92,9 @@ impl Demo {
     }
 
     /// The microphone's frame caught at `at` seconds into the song, its
-    /// voice coming `late`, at `cents`: heard by `singing` at the singing's
-    /// time (`at` less `late`) and by the delay's `estimate`; not while
+    /// voice coming `late`, at `cents` (none: no pitch), any sound of the
+    /// voice there or not (`voiced`, [`Singing::hear_voiced`]): heard by
+    /// `singing` at the singing's time (`at` less `late`) and by the delay's `estimate`; not while
     /// that time is at or before where the demo, just let go of, sang to
     /// (the voice comes late, so the microphone's first frames after the
     /// key are of moments the demo sang: they would take its singing back).
@@ -101,11 +102,11 @@ impl Demo {
         &self,
         (singing, estimate): (&mut Singing, &mut crate::core::lag::estimate::Estimator),
         (at, late): (f64, f64),
-        cents: Option<f32>,
+        (cents, voiced): (Option<f32>, bool),
     ) {
         let t = at - late;
         if self.sang_to.is_none_or(|to| t > to + 1e-9) {
-            singing.hear(t, cents);
+            singing.hear_voiced(t, cents, voiced);
             estimate.hear(singing, at, cents);
         }
     }
@@ -123,7 +124,8 @@ impl Demo {
             _ => to,
         };
         while t <= to + 1e-9 {
-            singing.hear(t, perfect(singing, t));
+            let cents = perfect(singing, t);
+            singing.hear_voiced(t, cents, cents.is_some());
             singing.tally.demo = true;
             self.last = Some(t);
             t += HOP;
@@ -131,8 +133,8 @@ impl Demo {
     }
 }
 
-/// The perfect singer at `t`: the note due then, wobbling a little; none
-/// off the notes.
+/// The perfect singer at `t`: the note due then, wobbling a little (on an
+/// any-pitch note too: a sound there); none off the notes.
 fn perfect(singing: &Singing, t: f64) -> Option<f32> {
     let (l, k) = singing.notes.note_at(t)?;
     let note = singing.notes.lines[l].notes[k].cents;
@@ -300,7 +302,7 @@ mod tests {
         let mut at = last;
         while at <= 2.9 {
             demo.follow(at, late);
-            demo.microphone((&mut singing, &mut estimate), (at, late), None);
+            demo.microphone((&mut singing, &mut estimate), (at, late), (None, false));
             at += HOP;
         }
         assert!(
@@ -322,7 +324,7 @@ mod tests {
         frames(&mut demo, &mut singing, 2.9, 3.2);
         demo.let_go();
         demo.follow(1.0, late);
-        demo.microphone((&mut singing, &mut estimate), (1.0, late), None);
+        demo.microphone((&mut singing, &mut estimate), (1.0, late), (None, false));
         assert_eq!(
             singing.last_heard(),
             Some(1.0 - late),

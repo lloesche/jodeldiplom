@@ -146,8 +146,11 @@ fn a_note_far_below_its_neighbours_stays_below_them() {
     assert_eq!(by_height, [1, 0, 2, 3]);
 }
 
+/// A word with no pitch of its own the melody is sure of gets one flat
+/// any-pitch note under all of it, at the line's middle (not between its
+/// neighbours); the pitched words keep their own.
 #[test]
-fn a_word_without_a_pitch_gets_one_between_its_neighbours() {
+fn a_word_without_a_pitch_gets_one_at_the_line_s_middle() {
     // "low" on F3, "mid" with no pitch at all, "high" a fifth up on C4.
     let m = melody(300, &[(0, 50, 5300), (200, 250, 6000)]);
     let l = line(vec![
@@ -155,26 +158,112 @@ fn a_word_without_a_pitch_gets_one_between_its_neighbours() {
         word("mid", 1.0, 1.5),
         word("high", 2.0, 2.5),
     ]);
-    let got: Vec<(f32, f32, f32, f64, f64)> = notes_of(&l, &m)
-        .notes
-        .iter()
+    let notes = notes_of(&l, &m);
+    let got: Vec<(f32, f32, f32, f64, f64, f64, bool)> = (notes.notes.iter())
         .map(|n| {
             let h = (n.height * 100.0).round() / 100.0;
-            (n.from, n.to, h, n.start, n.end)
+            (n.from, n.to, h, n.start, n.end, n.cents, n.any_pitch)
         })
         .collect();
-    // The middle the lower (half the singing), spread over 7
-    // semitones: "mid" halfway, under the whole word and its time.
+    // The middle the lower (half the singing), spread over 7 semitones:
+    // "mid" at it, under the whole word and its time.
+    assert_eq!(notes.mid, 5300.0);
     assert_eq!(
         got,
         [
-            (0.0, 3.0, 0.0, 0.0, 0.5),
-            (4.0, 7.0, 0.5, 1.0, 1.5),
-            (8.0, 12.0, 1.0, 2.0, 2.5)
+            (0.0, 3.0, 0.0, 0.0, 0.5, 5300.0, false),
+            (4.0, 7.0, 0.0, 1.0, 1.5, 5300.0, true),
+            (8.0, 12.0, 1.0, 2.0, 2.5, 6000.0, false)
         ]
     );
+    // A line with no pitch heard at all: its words at the melody's middle
+    // over it, else anywhere in the song, else middle C.
+    let over = melody(300, &[(0, 300, 5500)]);
+    let deaf = |m: &Melody| {
+        let n = notes_of(&l, m);
+        assert!(n.notes.len() == 3 && n.notes.iter().all(|n| n.any_pitch));
+        n.notes[0].cents
+    };
+    let mut quiet = over.clone();
+    quiet.sure.fill(0);
+    assert_eq!(deaf(&quiet), 6000.0);
+    let later = melody(900, &[(600, 700, 5200)]);
+    assert_eq!(deaf(&later), 5200.0);
 }
 
+/// "la la la la" with no pitch heard under the second word: its note any
+/// pitch, at the line's middle.
+fn any_pitch_song() -> (Arc<jodel_lyrics::Lyrics>, Arc<Melody>) {
+    let (lyrics, _) = song();
+    let m = melody(500, &[(0, 100, 6000), (200, 300, 6700), (300, 400, 6000)]);
+    (lyrics, Arc::new(m))
+}
+
+/// `singing` hears each frame from 0 to 4.5 s: its pitch (none for none)
+/// and whether any sound of the voice is there.
+fn sing_voiced(singing: &mut Singing, heard: impl Fn(f64) -> (Option<f32>, bool)) {
+    for i in 0..450 {
+        let t = f64::from(i) / 100.0;
+        let (cents, voiced) = heard(t);
+        singing.hear_voiced(t, cents, voiced);
+    }
+}
+
+/// On an any-pitch note any sound hits: a pitch far off it, a voice with
+/// no pitch at all; silence misses it. It is scored as any word, and the
+/// pitched words around it as before.
+#[test]
+fn an_any_pitch_note_hits_with_any_sound_and_misses_in_silence() {
+    let (lyrics, m) = any_pitch_song();
+    let ready = || {
+        let mut s = Singing::default();
+        s.prepare(Path::new("a"), &lyrics, &crate::core::singing::melodic(&m));
+        s
+    };
+    let notes = &ready().notes.lines[0].notes;
+    assert_eq!(
+        notes.iter().map(|n| n.any_pitch).collect::<Vec<_>>(),
+        [false, true, false, false]
+    );
+    let sung = |t: f64| Some(melody_at(t));
+    for rapped in [Some(8150.0), None] {
+        let mut s = ready();
+        sing_voiced(&mut s, |t| match t as usize {
+            1 => (rapped, true),
+            _ => (sung(t), true),
+        });
+        assert_eq!(s.words(), 4);
+        let all: u32 = (1..=4).map(|k| WORD_POINTS * multiplier(k)).sum();
+        assert_eq!(
+            (s.tally.hit_words, s.tally.scored_words, s.tally.score),
+            (4, 4, all),
+            "{rapped:?}"
+        );
+        // Drawn on its note.
+        let h = s.heard.iter().find(|h| (h.t - 1.5).abs() < 0.001).unwrap();
+        assert!(h.hit && h.cents == notes[1].cents);
+    }
+    // Silence on it: missed (then rescued by the next word won).
+    let mut s = ready();
+    sing_voiced(&mut s, |t| match t as usize {
+        1 => (None, false),
+        _ => (sung(t), true),
+    });
+    let t = s.tally;
+    assert_eq!(
+        (t.hit_words - t.rescued, t.rescued, t.scored_words),
+        (3, 1, 4)
+    );
+    // A pitched word still wants its pitch: a fifth off misses it.
+    let mut s = ready();
+    sing_voiced(&mut s, |t| match t as usize {
+        2 => (Some(melody_at(t) - 700.0), true),
+        _ => (sung(t), true),
+    });
+    assert_eq!(s.tally.hit_words - s.tally.rescued, 3);
+    // The delay's estimate takes none of it: no pitch to hold a voice to.
+    assert!(s.pitched_at(1.5).is_none() && s.pitched_at(0.5).is_some());
+}
 /// A song of one line, "la la la la", each word a second on its note:
 /// C4, E4, G4, C4.
 fn song() -> (Arc<jodel_lyrics::Lyrics>, Arc<Melody>) {

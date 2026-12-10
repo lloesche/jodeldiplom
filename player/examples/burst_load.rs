@@ -70,6 +70,7 @@ fn picture(w: usize, h: usize, bursting: bool) -> ((f64, f64), Option<(f64, f64)
             end: k as f64 + 1.0,
             cents: 6000.0,
             word: k,
+            any_pitch: false,
         })
         .collect();
     let (mut took, mut shown) = (Vec::new(), Vec::new());

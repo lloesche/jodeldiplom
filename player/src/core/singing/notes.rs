@@ -1,5 +1,6 @@
 //! A song's notes, line by line: from the voice's melody, under the
-//! words' letters ([`notes_of`]).
+//! words' letters ([`notes_of`]); a word without a pitch of its own on one
+//! any-pitch note.
 
 use jodel_rhythm::waveform::Melody;
 
@@ -8,8 +9,9 @@ use super::scale::{scales, Scale};
 /// A note sung in a line: under which of its characters (from `from` to
 /// `to`, fractions of a character where a letter is sung through it), when
 /// (`start` to `end`, seconds into the song), its pitch (hundredths of a
-/// MIDI note, as the melody has it), and how high that is
-/// against the line's middle, from -1 (its lowest) to 1 (its highest).
+/// MIDI note, as the melody has it), how high that is against the line's
+/// middle, from -1 (its lowest) to 1 (its highest), and whether any pitch
+/// counts on it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Note {
     /// Where it starts, in characters of the line's text.
@@ -26,6 +28,10 @@ pub struct Note {
     pub cents: f64,
     /// Which of the line's words it is of.
     pub word: usize,
+    /// Whether any sound counts on it, at any pitch or none: the note of
+    /// a word with no pitch of its own the melody is sure of (a rapped,
+    /// spoken or screamed word), at the line's middle.
+    pub any_pitch: bool,
 }
 
 /// A line's notes, and the pitch its heights are measured from and over.
@@ -93,25 +99,61 @@ fn char_at(w: &jodel_lyrics::Word, t: f64) -> f32 {
     n as f32
 }
 
+/// Where a line's notes sit when no pitch is heard on it nor anywhere in
+/// the song (hundredths of a MIDI note: middle C). Only any-pitch notes
+/// are there, and their pitch is never judged; it only places them.
+const NO_PITCH_MIDDLE: f64 = 6000.0;
+
+/// The middle of `notes` (pitch, how long): half the singing below it,
+/// half above; none for none.
+fn middle(notes: &[(f64, f64)]) -> Option<f64> {
+    let mut by = notes.to_vec();
+    by.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let half = by.iter().map(|n| n.1).sum::<f64>() / 2.0;
+    let mut sum = 0.0;
+    for (c, d) in &by {
+        sum += d;
+        if sum >= half {
+            return Some(*c);
+        }
+    }
+    by.last().map(|n| n.0)
+}
+
+/// A word of a line as [`notes_of`] places it.
+struct Placed {
+    /// Where it starts in the line's text, in characters.
+    from: f32,
+    /// Where it ends.
+    to: f32,
+    /// When it starts, in seconds into the song.
+    start: f64,
+    /// When it ends.
+    end: f64,
+    /// Whether it gets notes: a lead word.
+    lead: bool,
+    /// Its notes, each with how long it is heard (0: not heard, placed).
+    notes: Vec<(Note, f64)>,
+}
+
 /// The notes `melody` sings `line` on ([`Melody::notes_between`] of each
 /// lead word, not a backing one nor one marked as not to be sung
-/// ([`jodel_lyrics::Word::not_sung`]), what is not a note taken out), each under
-/// the letters sung then; its height its pitch against the line's middle
-/// (the median over its notes' length), spread over the line's own range
-/// ([`NOTE_RANGE`] to [`NOTE_RANGE_MOST`]), one further out at its edge:
-/// never folded by an octave, so the line keeps the melody's shape. A word's notes go under all of
-/// it, end to end, and over all its time. Every lead word gets a note: one
-/// without a pitch of its own one between its neighbours', under all of
-/// it. None where no note is heard (a line of one word held on one note,
-/// a closing "Me", has its one).
+/// ([`jodel_lyrics::Word::not_sung`]), what is not a note taken out), each
+/// under the letters sung then; its height its pitch against the line's
+/// middle (the median over its notes' length), spread over the line's own
+/// range ([`NOTE_RANGE`] to [`NOTE_RANGE_MOST`]), one further out at its
+/// edge: never folded by an octave, so the line keeps the melody's shape.
+/// A word's notes go under all of it, end to end, and over all its time.
+/// Every lead word gets a note: one without a pitch of its own one flat
+/// any-pitch note ([`Note::any_pitch`]) under all of it at the line's
+/// middle. A line with no note heard has its middle where the melody is
+/// over it, else anywhere in the song, else [`NO_PITCH_MIDDLE`]. None where
+/// it has no lead word.
 ///
 /// [`Melody::notes_between`]: jodel_rhythm::waveform::Melody::notes_between
 pub fn notes_of(line: &jodel_lyrics::Line, melody: &Melody) -> LineNotes {
     let mut at = 0.0f32;
-    /// A word: where it is in the text (from, to), when (start, end),
-    /// whether it gets notes, and its own (each with how long it is heard).
-    type Word = (f32, f32, (f64, f64), bool, Vec<(Note, f64)>);
-    let mut words: Vec<Word> = Vec::new();
+    let mut words: Vec<Placed> = Vec::new();
     for (k, w) in line.words.iter().enumerate() {
         if k > 0 {
             at += 1.0;
@@ -139,6 +181,7 @@ pub fn notes_of(line: &jodel_lyrics::Line, melody: &Melody) -> LineNotes {
                         end: b,
                         cents: c,
                         word: k,
+                        any_pitch: false,
                     };
                     own.push((note, b - a));
                 }
@@ -161,77 +204,65 @@ pub fn notes_of(line: &jodel_lyrics::Line, melody: &Melody) -> LineNotes {
             own[i - 1].0.to = own[i].0.from;
             own[i - 1].0.end = own[i].0.start;
         }
-        words.push((at, at + n, (ws, we), lead, own));
+        words.push(Placed {
+            from: at,
+            to: at + n,
+            start: ws,
+            end: we,
+            lead,
+            notes: own,
+        });
         at += n;
     }
-    let heard: Vec<(f64, f64)> = words
-        .iter()
-        .flat_map(|w| w.4.iter().map(|(n, d)| (n.cents, *d)))
+    let heard: Vec<(f64, f64)> = (words.iter())
+        .flat_map(|w| w.notes.iter().map(|(n, d)| (n.cents, *d)))
         .collect();
-    if heard.is_empty() {
-        return LineNotes::default();
-    }
-    // The middle: half the singing below it, half above.
-    let middle = |notes: &[(f64, f64)]| {
-        let mut by = notes.to_vec();
-        by.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let half = by.iter().map(|n| n.1).sum::<f64>() / 2.0;
-        let mut sum = 0.0;
-        for (c, d) in &by {
-            sum += d;
-            if sum >= half {
-                return *c;
-            }
+    // The middle: half the singing below it, half above. A line with no
+    // note heard: where the melody is over it, or anywhere in the song.
+    let mid = match middle(&heard) {
+        Some(mid) => mid,
+        None if words.iter().any(|w| w.lead) => {
+            let span = (words.iter().filter(|w| w.lead)).fold((f64::INFINITY, 0.0f64), |s, w| {
+                (s.0.min(w.start), s.1.max(w.end))
+            });
+            let over = |(a, b): (f64, f64)| -> Vec<(f64, f64)> {
+                (melody.notes_between(a, b).into_iter())
+                    .map(|(a, b, c)| (c, b - a))
+                    .collect()
+            };
+            middle(&over(span))
+                .or_else(|| middle(&over((0.0, f64::MAX))))
+                .unwrap_or(NO_PITCH_MIDDLE)
         }
-        by.last().map_or(0.0, |n| n.0)
+        None => return LineNotes::default(),
     };
     // No note is folded by an octave towards the middle: one far below its
     // neighbours stays below them, as the melody runs (the judging is
     // octaves aside anyway). The range is the typical notes' spread, one
     // further out than [`NOTE_RANGE_MOST`] left out of it and pinned to
     // the edge, so it does not squeeze the rest together.
-    let mid = middle(&heard);
     let range = heard
         .iter()
         .map(|n| (n.0 - mid).abs())
         .filter(|&d| d <= NOTE_RANGE_MOST)
         .fold(NOTE_RANGE, f64::max);
     // Every lead word gets a note: one without a pitch of its own, one
-    // under all of it between the word before's last note and the next's
-    // first (or the one there is).
-    let own: Vec<bool> = words.iter().map(|w| !w.4.is_empty()).collect();
-    for k in 0..words.len() {
-        if !words[k].3 || own[k] {
+    // any-pitch note under all of it at the line's middle.
+    for (k, w) in words.iter_mut().enumerate() {
+        if !w.lead || !w.notes.is_empty() {
             continue;
         }
-        let before = (0..k).rev().find_map(|j| {
-            own[j]
-                .then(|| words[j].4.last().map(|n| n.0.cents))
-                .flatten()
-        });
-        let after = (k + 1..words.len()).find_map(|j| {
-            own[j]
-                .then(|| words[j].4.first().map(|n| n.0.cents))
-                .flatten()
-        });
-        let guess = match (before, after) {
-            (Some(a), Some(b)) => (a + b) / 2.0,
-            (Some(c), None) | (None, Some(c)) => c,
-            (None, None) => continue,
+        let note = Note {
+            from: w.from,
+            to: w.to,
+            height: 0.0,
+            start: w.start,
+            end: w.end,
+            cents: mid,
+            word: k,
+            any_pitch: true,
         };
-        let (from, to, (ws, we)) = (words[k].0, words[k].1, words[k].2);
-        words[k].4.push((
-            Note {
-                from,
-                to,
-                height: 0.0,
-                start: ws,
-                end: we,
-                cents: guess,
-                word: k,
-            },
-            0.0,
-        ));
+        w.notes.push((note, 0.0));
     }
     let mut out = LineNotes {
         notes: Vec::new(),
@@ -239,14 +270,13 @@ pub fn notes_of(line: &jodel_lyrics::Line, melody: &Melody) -> LineNotes {
         range,
     };
     for w in words {
-        for (mut n, _) in w.4 {
+        for (mut n, _) in w.notes {
             n.height = out.height(n.cents);
             out.notes.push(n);
         }
     }
     out
 }
-
 /// A song's notes as the game holds the singing to them: each sung line's
 /// ([`notes_of`]), and in time every note, every word (by when it ends) and
 /// every line with notes (by when it ends); moved into the key the song is
@@ -365,6 +395,14 @@ impl Notes {
         let (l, k) = self.note_at(t)?;
         let n = &self.lines[l].notes[k];
         Some(((l, n.word), n.cents))
+    }
+
+    /// The note sung at `t`, as [`Notes::word_at`], if it has a pitch to
+    /// hold a voice to (not an any-pitch note: [`Note::any_pitch`]).
+    pub fn pitched_at(&self, t: f64) -> Option<((usize, usize), f64)> {
+        let (l, k) = self.note_at(t)?;
+        let n = &self.lines[l].notes[k];
+        (!n.any_pitch).then_some(((l, n.word), n.cents))
     }
 
     /// Every word with notes, by when it ends: its line, word and end.

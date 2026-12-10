@@ -12,7 +12,8 @@
 //! difference), the first dip under [`THRESHOLD`] from the shortest period
 //! up (else none: not a clear pitch), refined between its neighbours by a
 //! parabola. A frame quieter than [`QUIET_DB`] in the band has none either
-//! (breath, the room).
+//! (breath, the room); one as loud or louder has a voice there, with a
+//! pitch or without ([`Yin::push_voiced`]: a scream, a rapped consonant).
 //!
 //! The band matters at a laptop's own microphone: what the echo canceller
 //! leaves of the music's cymbals and hi-hats, and a fan's hiss, lie above
@@ -125,6 +126,13 @@ impl Yin {
     /// Takes `samples` of the voice; calls `frame` with each frame's pitch
     /// (hundredths of a MIDI note, 6900 the A at 440 Hz) or none, in order.
     pub fn push(&mut self, samples: &[f32], mut frame: impl FnMut(Option<f32>)) {
+        self.push_voiced(samples, |pitch, _| frame(pitch));
+    }
+
+    /// As [`Yin::push`], each frame's pitch (or none) told with whether a
+    /// voice is there at all: the band no quieter than [`QUIET_DB`], with a
+    /// pitch or without (a rapped consonant, a scream).
+    pub fn push_voiced(&mut self, samples: &[f32], mut frame: impl FnMut(Option<f32>, bool)) {
         for &x in samples {
             self.sum += x;
             self.count += 1;
@@ -145,18 +153,34 @@ impl Yin {
             self.since += 1;
             if self.since >= self.hop && self.voice.len() >= self.window {
                 self.since = 0;
-                frame(self.pitch());
+                let voiced = self.voiced();
+                frame(if voiced { self.pitch() } else { None }, voiced);
             }
         }
     }
 
-    /// The pitch of the last [`WINDOW`], if clear.
-    fn pitch(&mut self) -> Option<f32> {
+    /// Every frame of a whole recording, `samples` at `rate`: frame `k`
+    /// hears the [`WINDOW`] that ends `k` [`HOP`]s after the first full
+    /// one, so its middle is `WINDOW / 2 + k · HOP` seconds in.
+    pub fn track(samples: &[f32], rate: u32) -> Vec<Option<f32>> {
+        let mut yin = Yin::new(rate);
+        let mut out = Vec::with_capacity(samples.len() / (yin.hop.max(1)) + 1);
+        yin.push(samples, |p| out.push(p));
+        out
+    }
+
+    /// Whether a voice is in the last [`WINDOW`]: its band no quieter
+    /// than [`QUIET_DB`].
+    fn voiced(&self) -> bool {
         let x = &self.voice[self.voice.len() - self.window..];
         let rms = (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
-        if 20.0 * rms.max(1e-9).log10() < QUIET_DB {
-            return None;
-        }
+        20.0 * rms.max(1e-9).log10() >= QUIET_DB
+    }
+
+    /// The pitch of the last [`WINDOW`], if clear (its voice there:
+    /// [`Yin::voiced`]).
+    fn pitch(&mut self) -> Option<f32> {
+        let x = &self.voice[self.voice.len() - self.window..];
         let rate = f64::from(RATE);
         let shortest = (rate / HIGHEST).floor() as usize;
         let longest = ((rate / LOWEST).ceil() as usize).min(x.len() / 2);
@@ -341,6 +365,26 @@ mod tests {
         let heard = frames(48_000, &noise(1, 14_400));
         let pitched = heard.iter().filter(|p| p.is_some()).count();
         assert!(pitched * 10 < heard.len(), "{pitched} of {}", heard.len());
+    }
+
+    /// A sound with no pitch (noise in the voice's band, as a scream or a
+    /// rapped consonant) is a voice there all the same; a quiet tone is
+    /// none.
+    #[test]
+    fn a_sound_without_a_pitch_is_voiced_and_quiet_is_not() {
+        let voiced = |samples: &[f32]| {
+            let mut yin = Yin::new(48_000);
+            let mut out = Vec::new();
+            yin.push_voiced(samples, |p, v| out.push((p, v)));
+            out
+        };
+        let noisy = voiced(&noise(1, 14_400));
+        let there = noisy.iter().filter(|f| f.1).count();
+        let pitched = noisy.iter().filter(|f| f.0.is_some()).count();
+        assert!(there * 10 > noisy.len() * 9, "{there} of {}", noisy.len());
+        assert!(pitched * 10 < noisy.len(), "{pitched}");
+        let quiet = voiced(&tone(48_000, 220.0, 0.3, 0.001));
+        assert!(quiet.iter().all(|f| !f.1 && f.0.is_none()));
     }
 
     /// A voice sung clearly under hiss as loud as it (what a laptop's echo

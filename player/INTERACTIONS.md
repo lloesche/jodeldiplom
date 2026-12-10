@@ -817,6 +817,15 @@ really found, as its workers tell it: never a progress they did not tell.
   the estimate holds the singing to the notes a little more strictly
   (within 1.5 semitones, a quarter of a word: what the bubbles let count
   counts at so many delays that its hill would be too flat to read).
+  A word the melody hears no sure pitch of its own in (rapped, spoken,
+  screamed) gets one flat note under all of it at its line's middle, and
+  a frame on it counts whenever the microphone hears any sound of the
+  voice (its band over −50 dBFS), at any pitch or none; it looks, bursts
+  and scores as any word. The estimate leaves those notes out.
+  - `a_word_without_a_pitch_gets_one_at_the_line_s_middle`,
+    `an_any_pitch_note_hits_with_any_sound_and_misses_in_silence`
+    (`core::singing`), `a_sound_without_a_pitch_is_voiced_and_quiet_is_not`
+    (`jodel_rhythm::yin`)
   - `the_delay_in_force_is_the_first_there_is_and_says_where_it_comes_from`
   - `the_singing_corrects_a_measured_delay_a_little_short`
   - `mid_song_the_delay_never_jumps_but_a_nudge_or_a_sync_does_at_once`

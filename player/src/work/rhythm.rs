@@ -136,8 +136,7 @@ impl VoiceFeed {
         self.out.clear();
         self.resampler.finish_f64(&mut self.out);
         self.voice.extend(self.out.iter().map(|&v| v as f32));
-        (!self.voice.is_empty())
-            .then(|| Melody::from_pitch(&jodel_rhythm::pitch::pitch_of(&self.voice)))
+        (!self.voice.is_empty()).then(|| Melody::of_voice(&self.voice))
     }
 }
 

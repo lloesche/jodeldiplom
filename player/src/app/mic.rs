@@ -460,10 +460,11 @@ impl MicSession {
             };
             let rate = f64::from(block.rate.max(1));
             for (i, &x) in block.samples.iter().enumerate() {
-                yin.push(&[x], |cents| {
+                yin.push_voiced(&[x], |cents, there| {
                     voiced += usize::from(cents.is_some());
                     let t = at + i as f64 / rate - centre;
-                    demo.microphone((&mut *singing, &mut *estimate), (t, late), cents);
+                    let heard = (cents, there);
+                    demo.microphone((&mut *singing, &mut *estimate), (t, late), heard);
                 });
             }
         }

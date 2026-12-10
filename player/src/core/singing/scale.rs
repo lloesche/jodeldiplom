@@ -149,6 +149,7 @@ mod tests {
                         end,
                         cents,
                         word: k,
+                        any_pitch: false,
                     })
                     .collect(),
                 ..LineNotes::default()

@@ -1277,8 +1277,11 @@ at each level, and the scoring at it: for tuning the game on real
 singing.
 
 The song's notes show (`p` hides them): from the voice's melody, each
-lead word on its own (backing words in parentheses none; a word without
-a pitch of its own between its neighbours').
+lead word on its own (backing words in parentheses none). A word the
+melody hears no sure pitch of its own in (rapped, spoken, screamed) gets
+one flat note under all of it at its line's middle, and any sound you
+make while it plays counts, at any pitch or none; it looks, bursts and
+scores as any other word.
 
 **In the window** (where it draws with the GPU) they run along a lane
 across the upper half of the screen towards a playhead a little left of

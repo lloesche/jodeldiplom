@@ -304,6 +304,7 @@ mod tests {
             end: time.1,
             cents: 6000.0,
             word: 0,
+            any_pitch: false,
         }
     }
 

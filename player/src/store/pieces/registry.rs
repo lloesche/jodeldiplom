@@ -180,7 +180,9 @@ pub static PIECES: [Piece; 16] = [
         format: Format::of(cache::WAVEFORM),
         maker: Maker {
             name: "waveform",
-            version: 1,
+            // 2: the melody's unsure frames a second listener hears too
+            // made sure (`Melody::of_voice`).
+            version: 2,
             params: no_params,
         },
         inputs: &[

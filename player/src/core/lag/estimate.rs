@@ -93,7 +93,9 @@ pub fn fit(singing: &Singing, frames: &[(f64, Option<f32>)], lag: f64) -> (f64, 
     let mut scored = 0.0;
     let (mut hits, mut on) = (0.0, 0);
     for &(t, cents) in frames {
-        let Some((at, note)) = singing.word_at(t - lag) else {
+        // Only notes with a pitch: an any-pitch note has none to hold the
+        // voice to.
+        let Some((at, note)) = singing.pitched_at(t - lag) else {
             continue;
         };
         if word.is_none_or(|w| w.0 != at) {

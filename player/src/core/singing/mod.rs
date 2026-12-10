@@ -11,6 +11,12 @@
 //! [`WORD_POINTS`]. Words hit in a row are a streak, and the points a word
 //! scores are times the streak's [`multiplier`] (a miss ends it).
 //!
+//! A word the melody hears no pitch of its own in (rapped, spoken,
+//! screamed) has one flat note at its line's middle, and a frame on it
+//! hits wherever the singer makes any sound, at any pitch or none
+//! ([`Note::any_pitch`], [`Singing::hear_voiced`]); it is scored as any
+//! word.
+//!
 //! Each phrase (a sung line), once its frames are in, is measured and held
 //! against the original singer's same phrase ([`crate::core::shine`], the
 //! [`Reference`] set with [`Singing::set_reference`]): its shine and the
@@ -355,12 +361,27 @@ impl Singing {
         self.notes.word_at(t)
     }
 
+    /// The note sung at `t` if it has a pitch ([`Notes::pitched_at`]).
+    pub fn pitched_at(&self, t: f64) -> Option<((usize, usize), f64)> {
+        self.notes.pitched_at(t)
+    }
+
     /// A frame of the singer: `cents` (none where nothing is sung) at `t`
-    /// seconds into the song. A frame from before the last by more than a
-    /// second (the song started again, sought back) starts the scoring
-    /// over; from before it by less, what the frames from it on did is
-    /// taken back first.
+    /// seconds into the song, the voice heard wherever it has a pitch
+    /// ([`Singing::hear_voiced`]).
     pub fn hear(&mut self, t: f64, cents: Option<f32>) {
+        self.hear_voiced(t, cents, cents.is_some());
+    }
+
+    /// A frame of the singer: `cents` (none where no pitch is heard) at `t`
+    /// seconds into the song, and whether any sound of the voice is there
+    /// (`voiced`: with a pitch or without). On a note with a pitch the
+    /// pitch is held to it; on an any-pitch note ([`Note::any_pitch`]) any
+    /// sound hits, drawn on the note. A frame from before the last by more
+    /// than a second (the song started again, sought back) starts the
+    /// scoring over; from before it by less, what the frames from it on did
+    /// is taken back first.
+    pub fn hear_voiced(&mut self, t: f64, cents: Option<f32>, voiced: bool) {
         self.sought(t);
         self.last = Some(t);
         let mut undo = undo::Undo {
@@ -369,8 +390,25 @@ impl Singing {
             key: None,
             tally: self.tally,
         };
-        if let Some((l, k)) = self.notes.note_at(t) {
-            let n = self.notes.lines[l].notes[k];
+        let on = (self.notes.note_at(t)).map(|(l, k)| (l, self.notes.lines[l].notes[k]));
+        if let Some((l, n)) = on.filter(|(_, n)| n.any_pitch) {
+            // Any sound there hits, drawn on the note.
+            let counts = self.counts.entry((l, n.word)).or_insert((0, 0));
+            counts.0 += 1;
+            counts.1 += u32::from(voiced);
+            undo.word = Some(((l, n.word), voiced));
+            self.recent.clear();
+            self.glide = None;
+            if voiced {
+                self.heard.push(Heard {
+                    t,
+                    cents: n.cents,
+                    off: None,
+                    hit: true,
+                    line: Some(l),
+                });
+            }
+        } else if let Some((l, n)) = on {
             let counts = self.counts.entry((l, n.word)).or_insert((0, 0));
             counts.0 += 1;
             undo.word = Some(((l, n.word), false));
