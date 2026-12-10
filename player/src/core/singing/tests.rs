@@ -78,10 +78,34 @@ fn a_line_s_notes_go_under_their_letters_as_high_as_they_are_sung() {
     // Over the words' whole time, the pitch as sung.
     assert_eq!((notes.notes[1].start, notes.notes[3].end), (0.3, 0.75));
     assert_eq!(notes.notes[3].cents, 7600.0);
-    // A backing word gets none: here that leaves one note, too few.
+    // A backing word gets none: here that leaves the lead's one note, kept.
     let mut backing = l.clone();
     backing.words[1].backing = true;
-    assert!(notes_of(&backing, &m).notes.is_empty());
+    let lead = notes_of(&backing, &m);
+    assert_eq!(lead.notes.len(), 1);
+    assert_eq!((lead.notes[0].word, lead.notes[0].height), (0, 0.0));
+    // A line no note is heard on gets none.
+    let mut none = l.clone();
+    for w in &mut none.words {
+        w.backing = true;
+    }
+    assert!(notes_of(&none, &m).notes.is_empty());
+}
+
+/// A line of one word held on one note (a song's closing "Me") gets its
+/// note: one heard is enough.
+#[test]
+fn a_line_of_one_word_on_one_note_gets_it() {
+    let m = melody(400, &[(0, 300, 6400)]);
+    let mut me = word("Me", 0.0, 3.0);
+    me.letters = vec![0.0, 2.0];
+    let notes = notes_of(&line(vec![me]), &m);
+    assert_eq!(notes.notes.len(), 1);
+    let n = notes.notes[0];
+    assert_eq!(
+        (n.from, n.to, n.start, n.end, n.height),
+        (0.0, 2.0, 0.0, 3.0, 0.0)
+    );
 }
 
 #[test]

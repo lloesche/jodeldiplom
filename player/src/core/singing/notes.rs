@@ -102,7 +102,8 @@ fn char_at(w: &jodel_lyrics::Word, t: f64) -> f32 {
 /// never folded by an octave, so the line keeps the melody's shape. A word's notes go under all of
 /// it, end to end, and over all its time. Every lead word gets a note: one
 /// without a pitch of its own one between its neighbours', under all of
-/// it. None with fewer than two notes heard.
+/// it. None where no note is heard (a line of one word held on one note,
+/// a closing "Me", has its one).
 ///
 /// [`Melody::notes_between`]: jodel_rhythm::waveform::Melody::notes_between
 pub fn notes_of(line: &jodel_lyrics::Line, melody: &Melody) -> LineNotes {
@@ -167,7 +168,7 @@ pub fn notes_of(line: &jodel_lyrics::Line, melody: &Melody) -> LineNotes {
         .iter()
         .flat_map(|w| w.4.iter().map(|(n, d)| (n.cents, *d)))
         .collect();
-    if heard.len() < 2 {
+    if heard.is_empty() {
         return LineNotes::default();
     }
     // The middle: half the singing below it, half above.
