@@ -569,12 +569,17 @@ impl Comet {
         });
         let length = lane.moved(glow_long);
         let numbers = [first as f32, count as f32, p, length];
+        // How far back the tail reaches yet (a share of its full length,
+        // 1 once grown): a young tail fades out at its own oldest point,
+        // never cut off where its path begins.
+        let since = self.path.front().map_or(0.0, |&(t, _)| now - t);
+        let young = (since / glow_long).clamp(0.0, 1.0) as f32;
         // The twist turns with the song's time (paused, it stands).
         let spin = spin(now);
         out.push(
             Instance::of(Shape::Comet, quad, numbers)
                 .colors(rgba(cream, look.shown), rgba(COOL, 0.0))
-                .uv([head, y_now, mirrored(lane), 0.0])
+                .uv([head, y_now, mirrored(lane), young])
                 .strain([widen, lengthen, self.twist, spin]),
         );
     }

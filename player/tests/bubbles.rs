@@ -754,6 +754,68 @@ fn the_tail_stands_out_over_a_word_of_its_old_colour() {
     assert!(median >= TAIL_CONTRAST, "{median}");
 }
 
+/// A tail just begun (the singer a fifth of a second in) fades out at its
+/// own oldest point: the GPU drawing its light alone, the column at its
+/// box's back edge is dark, where a grown tail's fade would have left it
+/// bright and cut off straight down the edge. Skipped (with a note)
+/// without a GPU.
+#[test]
+fn a_young_tail_fades_out_at_its_start() {
+    use jodeldiplom::gui::present::Offscreen;
+    let mut gpu = match Offscreen::new(false) {
+        Ok(gpu) => gpu,
+        Err(e) => {
+            jodel_testkit::needs::no_gpu(e);
+            return;
+        }
+    };
+    let (w, h) = (800usize, 450usize);
+    let area = (0.0, 0.0, w as f32, h as f32);
+    let (mut singing, lyrics) = common::bubble_song();
+    let at = 0.2;
+    hear_until(&mut singing, (0.0, at), 1.0);
+    let mut stage = Stage::default();
+    let mut frame = StageFrame::default();
+    let picture = common::bubble_picture(&singing, &lyrics, (at, 0.0));
+    let song = Song::new(&singing, lyrics.lines.iter().collect(), Some(3.0));
+    for k in 0..=12 {
+        frame = stage.frame(&song, &picture, area, at * f64::from(k) / 12.0, 1.0 / 60.0);
+    }
+    let fan = *frame
+        .instances
+        .iter()
+        .find(|i| comet::is_glow(i))
+        .expect("a tail");
+    let mut lit = frame.clone();
+    lit.instances = vec![fan];
+    let mut bare = frame;
+    bare.instances.clear();
+    let mut show = |f: &StageFrame| {
+        gpu.set_stage(Some(f), w as u32, h as u32);
+        gpu.show_frame(w as u32, h as u32).expect("a frame")
+    };
+    let (with, without) = (show(&lit), show(&bare));
+    save_frame("young_tail.png", &with, w);
+    let sum = |p: u32| ((p >> 16) & 255) + ((p >> 8) & 255) + (p & 255);
+    let light = |x: usize, y: usize| sum(with[y * w + x]) as f32 - sum(without[y * w + x]) as f32;
+    let q = fan.quad;
+    let rows = (q[1].max(0.0) as usize)..(q[3].min(h as f32) as usize);
+    let column = |x: f32| -> f32 {
+        let x = (x.round() as usize).min(w - 1);
+        rows.clone().map(|y| light(x, y)).fold(0.0, f32::max)
+    };
+    // The lane runs left to right: the tail's oldest point is the box's left.
+    let back = column(q[0] + 1.0);
+    let inside = (q[0] as usize..q[2] as usize)
+        .map(|x| column(x as f32))
+        .fold(0.0, f32::max);
+    assert!(inside > 30.0, "no tail drawn: {inside}");
+    assert!(
+        back <= 0.02 * inside,
+        "the tail's start is cut off: {back} at its edge, {inside} inside"
+    );
+}
+
 /// The singer on "la"'s note most of a second, the GPU drawing the tail's
 /// light alone (its one quad) over the stage without it: light added
 /// (nothing darker anywhere), brightest by the head and fading back, the

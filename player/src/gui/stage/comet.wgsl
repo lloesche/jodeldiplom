@@ -79,7 +79,11 @@ fn comet_fan(o: Out, p: vec2<f32>) -> vec4<f32> {
     let dist = sqrt(best);
     let across = side * dist;
     let s1 = clamp(s, 0.0, 1.0);
-    let fade = pow(1.0 - s1, COMET_FADE);
+    // A young tail (`uv.w`, how far back it reaches yet, under 1) fades
+    // out at its own oldest point too, as a grown one does at its end.
+    let young = o.uv.w;
+    let early = select(1.0 - smoothstep(0.4 * young, young, s1), 1.0, young >= 1.0);
+    let fade = pow(1.0 - s1, COMET_FADE) * early;
     // The warm fan: a soft body and the streaks down it, as wide as the
     // spearhead is there.
     let widen = o.strain.x;
@@ -119,7 +123,10 @@ fn comet_fan(o: Out, p: vec2<f32>) -> vec4<f32> {
     let back = select(max(p.x, head.x), min(p.x, head.x), dir > 0.0);
     let core = vec2<f32>(back, head.y + COMET_COOL_DROP * pill * c * c);
     let reach = pill * (COMET_COOL_NEAR + (COMET_COOL_FAR - COMET_COOL_NEAR) * c);
-    let cool = COMET_COOL_LIGHT * pow(1.0 - c, COMET_FADE) * comet_soft(length(p - core) / reach);
+    // The cool tail ends where the young path does, as softly.
+    let cool_end = young / COMET_COOL;
+    let cool_early = select(1.0 - smoothstep(0.4 * cool_end, cool_end, c), 1.0, cool_end >= 1.0);
+    let cool = COMET_COOL_LIGHT * pow(1.0 - c, COMET_FADE) * cool_early * comet_soft(length(p - core) / reach);
     let shown = o.color.a;
     let light = out_rgb(o.color.rgb) * min(warm, COMET_MOST) + out_rgb(o.color2.rgb) * min(cool, COMET_MOST);
     return vec4<f32>(light * shown, 0.0);
