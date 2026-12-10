@@ -473,7 +473,9 @@ pub fn felt(kit: &mut Kit, (w, h): (f32, f32), time: f32) {
                 let turn = time * (0.6 + r(5)) + r(1) * TAU + r(2);
                 let tumble = 0.3 + 0.7 * turn.cos().abs();
                 let tone = 0.8 + 0.22 * tumble;
-                let col = mix3(PINK, CREAM, r(6)).map(|v| v * tone);
+                // Turned full to the light a petal is a little brighter
+                // than its felt, but never past full: a colour is 0 to 1.
+                let col = mix3(PINK, CREAM, r(6)).map(|v| sat(v * tone));
                 kit.figure(at, len, a + std::f32::consts::FRAC_PI_2)
                     .seed(SEEDS + (c.0 as u32 & 0xff) * 256 + (c.1 as u32 & 0xff));
                 let petal = kit.felt((0.0, 0.0), (0.62 * tumble, 1.0), color(col));
