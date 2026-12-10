@@ -66,11 +66,12 @@ fn song(parts: &[(Option<f64>, f64)]) -> (Option<f64>, Vec<f64>) {
     let mut at = 0usize;
     for &(level, seconds) in parts {
         let n = (seconds * f64::from(RATE_HZ)) as usize;
-        let amplitude = level.map_or(0.0, |l| 10f64.powf(l / 20.0));
+        let amplitude = level.map_or(0.0, |l| jodel_synth::maths::pow_f64(10.0, l / 20.0));
         let x: Vec<f32> = (at..at + n)
             .map(|i| {
                 let t = i as f64 / f64::from(RATE_HZ);
-                (amplitude * (std::f64::consts::TAU * 1_000.0 * t).sin()) as f32
+                (amplitude * jodel_synth::maths::sin_f64(std::f64::consts::TAU * 1_000.0 * t))
+                    as f32
             })
             .collect();
         meter.push(&x, &x);
