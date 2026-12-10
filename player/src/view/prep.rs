@@ -236,23 +236,25 @@ pub struct PrepView {
 enum Shown<'a> {
     /// Still to be got ready, its preparation kept: the preparation.
     Prep(&'a PathBuf, &'a SongPrep),
-    /// Ready, and not the one playing: its cover alone.
+    /// Ready, or waiting with nothing of its work kept yet, and not the one
+    /// playing: its cover alone.
     Cover(&'a PathBuf),
 }
 
 /// What the right column shows of the queue's selected song, on the main
 /// screen's queue: its preparation while it is still to be got ready (and
-/// its preparation is kept), its cover alone once it is ready; none (the
-/// track playing's cover and text) for a song ready and playing, or still
-/// to be got ready with nothing of its work kept yet.
+/// its preparation is kept), else its cover alone (ready, or waiting with
+/// nothing of its work kept yet: never another song's cover); none (the
+/// track playing's cover and text) for the song playing.
 fn shown(state: &State) -> Option<Shown<'_>> {
     if !state.showing(Side::Queue) {
         return None;
     }
     let (cursor, _) = list_cursor(state, Side::Queue);
     let path = state.queue.paths.get(cursor)?;
-    if readiness(state, path) != Readiness::Done {
-        return state.prep.song(path).map(|song| Shown::Prep(path, song));
+    let kept = state.prep.song(path);
+    if let Some(song) = kept.filter(|_| readiness(state, path) != Readiness::Done) {
+        return Some(Shown::Prep(path, song));
     }
     let playing = (state.playing.track.as_ref()).is_some_and(|t| t.index == cursor);
     (!playing).then_some(Shown::Cover(path))
@@ -267,7 +269,8 @@ fn shown_song(state: &State) -> Option<(&PathBuf, &SongPrep)> {
 }
 
 /// The queue's selected song while its cover shows alone in the right
-/// column: ready, and not the one playing.
+/// column: ready (or waiting with nothing of its work kept), and not the
+/// one playing.
 pub fn cover_alone(state: &State) -> Option<&Path> {
     match shown(state)? {
         Shown::Cover(path) => Some(path),

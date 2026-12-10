@@ -278,9 +278,10 @@ really found, as its workers tell it: never a progress they did not tell.
   place tile by tile as they are drawn, fading in, "Scene N of M drawn" its
   headline as each lands. Otherwise (its story made, none for good, or
   not made now), the card is the song's own cover. Once nothing is left
-  to do for it (at once, also for a song ready from the caches), the
-  column is its cover alone, at the cover's place and size, with no
-  steps, headline or text (a placeholder where the file has no cover);
+  to do for it (at once, also for a song ready from the caches), or while
+  it waits with nothing of its work done yet, the column is its cover
+  alone, at the cover's place and size, with no steps, headline or text
+  (a placeholder where the file has no cover; never another song's);
   the song playing selected, ready, shows the track playing's cover and
   text as off the queue.
   - `partial_results_fill_the_songs_preparation_and_its_view`

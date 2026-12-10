@@ -683,9 +683,10 @@ fn an_idle_preparation_view_rests() {
 /// The right column follows the queue's selected song: still to be got
 /// ready, its preparation; ready, its cover alone (read from that song,
 /// none of the preparation, none of its story's pictures, at rest), also
-/// for a song ready from the caches with nothing of its work kept; ready
-/// and the one playing, the track playing's cover and text. Off the queue,
-/// the track playing's.
+/// for a song ready from the caches with nothing of its work kept, and for
+/// one waiting with nothing of its work kept yet; ready and the one
+/// playing, the track playing's cover and text. Off the queue, the track
+/// playing's.
 #[test]
 fn a_ready_song_selected_shows_its_cover_alone() {
     let (mut state, playing) = on_the_queue(1_000);
@@ -712,8 +713,17 @@ fn a_ready_song_selected_shows_its_cover_alone() {
         (prep::cover_alone(&state), prep::shown_path(&state)),
         (None, None)
     );
-    // The one playing, ready: the track playing's.
+    // Waiting, nothing of its work kept yet (no worker at it): its own
+    // cover alone, never the track playing's.
     state.side = Side::Queue;
+    let waiting = state.queue.paths[4].clone();
+    state.queue.cursor = 4;
+    assert!(state.prep.song(&waiting).is_none() && PrepView::of(&state).is_none());
+    assert_eq!(
+        (prep::cover_alone(&state), prep::shown_path(&state)),
+        (Some(waiting.as_path()), Some(waiting.as_path()))
+    );
+    // The one playing, ready: the track playing's.
     state.ready.insert(playing, every);
     state.queue.cursor = 1;
     assert!(PrepView::of(&state).is_none());
