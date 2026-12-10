@@ -1,7 +1,8 @@
 //! Words as they are compared: a text's words loosely (case, curly
 //! apostrophes and punctuation aside), the lyrics' words each with the
-//! word and line they are of ([`Compared`]), the words two lists have in
-//! common, in order ([`common`]), and a recogniser's part that fell into
+//! word and line they are of ([`Compared`]), how alike two words are
+//! ([`alike`]: the same, or misheard one for the other), the words two
+//! lists have in common, in order ([`common`]), and a recogniser's part that fell into
 //! a loop ([`looped`]). The fit ([`crate::fit`]), the pins
 //! ([`crate::anchors`]), the repeats ([`crate::repeats`]), the scaffold
 //! ([`crate::scaffold`]) and the glimpses ([`crate::glimpses`]) all
@@ -108,67 +109,159 @@ impl Compared {
     }
 }
 
-/// The pairs `(i, j)` of a longest common subsequence of `a` and `b`: the
-/// most of their words in common, in order, not necessarily together.
-pub fn common<T: PartialEq>(a: &[T], b: &[T]) -> Vec<(usize, usize)> {
-    common_where(a, b, |_, _| true)
+/// How alike two words are: not at all, as a recogniser mishears one for
+/// the other ([`alike`]), or the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Alike {
+    /// Different words.
+    Not,
+    /// Words that sound alike: one misheard for the other.
+    Sound,
+    /// The same word.
+    Same,
 }
 
-/// [`common`], with only the pairs `(i, j)` that `may` allows (a word of a
-/// text only with a word heard near where it is sung).
-pub fn common_where<T: PartialEq>(
-    a: &[T],
-    b: &[T],
-    may: impl Fn(usize, usize) -> bool,
-) -> Vec<(usize, usize)> {
-    let (n, m) = (a.len(), b.len());
-    let same = |i: usize, j: usize| a[i] == b[j] && may(i, j);
-    let mut t = vec![0u32; (n + 1) * (m + 1)];
-    let at = |i: usize, j: usize| i * (m + 1) + j;
-    for i in (0..n).rev() {
-        for j in (0..m).rev() {
-            t[at(i, j)] = if same(i, j) {
-                t[at(i + 1, j + 1)] + 1
-            } else {
-                t[at(i + 1, j)].max(t[at(i, j + 1)])
-            };
-        }
+/// The fewest letters a word is spelt with for another to be taken for it
+/// by its sound ([`alike`]): shorter words ("a", "I", "me", "the") are
+/// many, and one is too easily another.
+pub const SOUND_LETTERS: usize = 4;
+
+/// How alike words `a` and `b` are (as [`words`] gives them). Alike by
+/// sound where both have [`SOUND_LETTERS`] or more and, as spoken
+/// ([`spoken`]), differ in a third of the longer's letters past two at
+/// most (edits: a letter changed, put in or left out; none for four
+/// letters, one for five to seven, two for eight to ten): a recogniser
+/// mishears a sung word for one that sounds like it ("paddling" as
+/// "paling", "goin'" as "going"), seldom for another ("love" for "live").
+pub fn alike(a: &str, b: &str) -> Alike {
+    if a == b {
+        return Alike::Same;
     }
-    let (mut i, mut j, mut out) = (0, 0, Vec::new());
-    while i < n && j < m {
-        if same(i, j) {
-            out.push((i, j));
-            i += 1;
-            j += 1;
-        } else if t[at(i + 1, j)] >= t[at(i, j + 1)] {
-            i += 1;
-        } else {
-            j += 1;
+    let (a, b) = (spoken(a), spoken(b));
+    let long = a.len().max(b.len());
+    if a.len().min(b.len()) < SOUND_LETTERS {
+        return Alike::Not;
+    }
+    if edits(&a, &b) * 3 <= long - 2 {
+        Alike::Sound
+    } else {
+        Alike::Not
+    }
+}
+
+/// Whether words `a` and `b` are alike one by one ([`alike`]): as many,
+/// each the same or sounding like the other.
+pub fn sound_alike<T: AsRef<str>>(a: &[T], b: &[T]) -> bool {
+    a.len() == b.len()
+        && (a.iter().zip(b)).all(|(x, y)| alike(x.as_ref(), y.as_ref()) != Alike::Not)
+}
+
+/// `word`'s letters as it sounds, for [`alike`]: no apostrophes, a letter
+/// doubled once ("dd" as "d"), and the spellings of one sound made one
+/// ("ph" as "f", "ck" and "q" as "k", "z" as "s").
+fn spoken(word: &str) -> Vec<char> {
+    let word = (word.replace("ph", "f").replace("ck", "k"))
+        .replace('q', "k")
+        .replace('z', "s");
+    let mut out: Vec<char> = Vec::with_capacity(word.len());
+    for c in word.chars().filter(|&c| c != '\'') {
+        if out.last() != Some(&c) {
+            out.push(c);
         }
     }
     out
 }
 
-/// [`common_where`], and of the ways to have the most words in common, the
-/// nearest: the one whose pairs are the least `far` apart in all (`far`:
-/// how far the two words of a pair are from each other, in seconds, say).
-/// Where words come again (a chorus), [`common_where`] takes each the last
-/// way it can; this takes the one nearest where each was sung.
-pub fn common_nearest<T: PartialEq>(
+/// How many letters to change, put in or leave out to make `a` into `b`.
+fn edits(a: &[char], b: &[char]) -> usize {
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let was = row[j + 1];
+            row[j + 1] = (diagonal + usize::from(ca != cb))
+                .min(row[j] + 1)
+                .min(was + 1);
+            diagonal = was;
+        }
+    }
+    row[b.len()]
+}
+
+/// How alike each word of `a` is to each of `b` ([`alike`]), `may` allowing.
+struct Table {
+    m: usize,
+    kinds: Vec<Alike>,
+}
+
+impl Table {
+    fn new<T: AsRef<str>>(a: &[T], b: &[T], may: impl Fn(usize, usize) -> bool) -> Table {
+        let mut kinds = Vec::with_capacity(a.len() * b.len());
+        for (i, x) in a.iter().enumerate() {
+            for (j, y) in b.iter().enumerate() {
+                let kind = alike(x.as_ref(), y.as_ref());
+                kinds.push(if kind != Alike::Not && may(i, j) {
+                    kind
+                } else {
+                    Alike::Not
+                });
+            }
+        }
+        Table { m: b.len(), kinds }
+    }
+
+    fn at(&self, i: usize, j: usize) -> Alike {
+        self.kinds[i * self.m + j]
+    }
+}
+
+/// How many pairs of words, and how many of those the same word.
+type Count = (u32, u32);
+
+fn plus(c: Count, kind: Alike) -> Count {
+    (c.0 + 1, c.1 + u32::from(kind == Alike::Same))
+}
+
+/// The pairs `(i, j)` of a longest common subsequence of `a` and `b`: the
+/// most of their words in common, in order, not necessarily together; a
+/// word in common is the same or sounds alike ([`alike`]), and of the ways
+/// to have as many, one with the most the same.
+pub fn common<T: AsRef<str>>(a: &[T], b: &[T]) -> Vec<(usize, usize)> {
+    common_where(a, b, |_, _| true)
+}
+
+/// [`common`], with only the pairs `(i, j)` that `may` allows (a word of a
+/// text only with a word heard near where it is sung).
+pub fn common_where<T: AsRef<str>>(
+    a: &[T],
+    b: &[T],
+    may: impl Fn(usize, usize) -> bool,
+) -> Vec<(usize, usize)> {
+    common_nearest(a, b, may, |_, _| 0.0)
+}
+
+/// [`common_where`], and of the ways to have the most words in common (the
+/// most of them the same), the nearest: the one whose pairs are the least
+/// `far` apart in all (`far`: how far the two words of a pair are from each
+/// other, in seconds, say). Where words come again (a chorus), it takes the
+/// one nearest where each was sung.
+pub fn common_nearest<T: AsRef<str>>(
     a: &[T],
     b: &[T],
     may: impl Fn(usize, usize) -> bool,
     far: impl Fn(usize, usize) -> f64,
 ) -> Vec<(usize, usize)> {
     let (n, m) = (a.len(), b.len());
-    let same = |i: usize, j: usize| a[i] == b[j] && may(i, j);
-    // From (i, j) on: the most words in common, and how far apart at least.
-    let mut t = vec![(0u32, 0.0f64); (n + 1) * (m + 1)];
+    let table = Table::new(a, b, may);
+    // From (i, j) on: the most words in common (the most the same), and how
+    // far apart at least.
+    let mut t = vec![((0u32, 0u32), 0.0f64); (n + 1) * (m + 1)];
     let at = |i: usize, j: usize| i * (m + 1) + j;
-    let better = |x: (u32, f64), y: (u32, f64)| x.0 > y.0 || (x.0 == y.0 && x.1 < y.1);
-    let taken = |t: &[(u32, f64)], i: usize, j: usize| {
+    let better = |x: (Count, f64), y: (Count, f64)| x.0 > y.0 || (x.0 == y.0 && x.1 < y.1);
+    let taken = |t: &[(Count, f64)], i: usize, j: usize| {
         let (c, d) = t[at(i + 1, j + 1)];
-        (c + 1, d + far(i, j))
+        (plus(c, table.at(i, j)), d + far(i, j))
     };
     for i in (0..n).rev() {
         for j in (0..m).rev() {
@@ -176,7 +269,7 @@ pub fn common_nearest<T: PartialEq>(
             if better(t[at(i, j + 1)], best) {
                 best = t[at(i, j + 1)];
             }
-            if same(i, j) && !better(best, taken(&t, i, j)) {
+            if table.at(i, j) != Alike::Not && !better(best, taken(&t, i, j)) {
                 best = taken(&t, i, j);
             }
             t[at(i, j)] = best;
@@ -185,7 +278,7 @@ pub fn common_nearest<T: PartialEq>(
     let (mut i, mut j, mut out) = (0, 0, Vec::new());
     while i < n && j < m {
         let here = t[at(i, j)];
-        if same(i, j) && taken(&t, i, j) == here {
+        if table.at(i, j) != Alike::Not && taken(&t, i, j) == here {
             out.push((i, j));
             i += 1;
             j += 1;
@@ -260,12 +353,43 @@ mod tests {
         assert!(c.of_line(1).is_empty());
     }
 
+    /// Words misheard for ones that sound like them are alike; short words,
+    /// and words apart in more than a third of their letters, are not.
+    #[test]
+    fn a_word_misheard_for_one_that_sounds_alike_is_alike() {
+        for (a, b) in [
+            ("paddling", "paling"),
+            ("goin'", "going"),
+            ("phone", "fone"),
+            ("crazy", "crasy"),
+        ] {
+            assert_eq!(alike(a, b), Alike::Sound, "{a} {b}");
+        }
+        for (a, b) in [
+            ("hate", "heat"),
+            ("life", "light"),
+            ("pale", "paddling"),
+            ("me", "my"),
+            ("the", "they"),
+            ("love", "live"),
+        ] {
+            assert_eq!(alike(a, b), Alike::Not, "{a} {b}");
+        }
+        assert_eq!(alike("fire", "fire"), Alike::Same);
+    }
+
+    /// The words in common are found in order, the misheard ones too; of
+    /// the ways to match as many, the one with the most the same.
     #[test]
     fn the_words_in_common_are_found_in_order() {
-        let a = words("look at the hate we're breeding");
-        let b = words("look at the heat we're breathing");
-        assert_eq!(common(&a, &b), [(0, 0), (1, 1), (2, 2), (4, 4)]);
-        assert!(common(&a, &[]).is_empty());
+        let a = words("look at the hate we're goin'");
+        let b = words("look at the heat we're going");
+        assert_eq!(common(&a, &b), [(0, 0), (1, 1), (2, 2), (4, 4), (5, 5)]);
+        assert!(common(&a, &[] as &[String]).is_empty());
+        // "going" sounds like "goin'" and is "going": the same is taken.
+        let sung = words("goin' going home");
+        let heard = words("going home");
+        assert_eq!(common(&sung, &heard), [(1, 0), (2, 1)]);
     }
 
     #[test]

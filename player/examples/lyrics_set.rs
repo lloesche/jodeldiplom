@@ -230,7 +230,7 @@ fn main() {
                 pauses: pauses.clone(),
                 voice: sung.clone(),
                 windows: if v.pins {
-                    jodel_lyrics::anchors::windows(&lyrics, &parts)
+                    jodel_lyrics::anchors::windows(&lyrics, &parts, &glimpses)
                 } else {
                     Vec::new()
                 },

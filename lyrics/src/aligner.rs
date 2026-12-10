@@ -93,7 +93,7 @@ impl<A: Acoustic> CtcAligner<A> {
             let hints = Hints {
                 pauses: voice_pauses(vocals_16k, &e),
                 voice: Voice::of(vocals_16k, pitch, e.clock()),
-                windows: crate::anchors::windows(lyrics, parts),
+                windows: crate::anchors::windows(lyrics, parts, glimpses),
                 glimpses: glimpses.to_vec(),
             };
             crate::repeats::align(&e, lyrics, &self.model.vocab(), &self.settings, &hints)

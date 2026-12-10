@@ -117,8 +117,10 @@ pub mod words;
 /// repeats put in where a recogniser heard them, held there, a stretch
 /// heard that no line has marked as words missing ([`repeats`],
 /// [`Line::heard`]). 11: a repeat's lines misheard between two of it heard
-/// put in between those ([`repeats`]).
-pub const VERSION: u32 = 11;
+/// put in between those ([`repeats`]). 12: words matched by their sound
+/// too ([`words::alike`]), each pinned within the glimpse that heard it
+/// ([`anchors`]).
+pub const VERSION: u32 = 12;
 
 /// The rate the aligners take the voice at, in Hz.
 pub const VOCALS_RATE: u32 = 16_000;

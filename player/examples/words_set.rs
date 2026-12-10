@@ -192,7 +192,7 @@ fn main() {
             let hints = Hints {
                 pauses: pauses.clone(),
                 voice: sung.clone(),
-                windows: jodel_lyrics::anchors::windows(&lyrics, &parts),
+                windows: jodel_lyrics::anchors::windows(&lyrics, &parts, &glimpses),
                 glimpses: glimpses.clone(),
             };
             let vocab = model.vocab();

@@ -22,7 +22,7 @@
 
 use crate::asr::Part;
 use crate::ctc::FrameClock;
-use crate::words::{words, Compared};
+use crate::words::{alike, sound_alike, words, Alike, Compared};
 use crate::Lyrics;
 
 /// A glimpse's length, in seconds.
@@ -150,16 +150,17 @@ pub fn vocable(word: &str) -> bool {
 }
 
 /// Whether `heard` has the start of a line whose first words are `text`
-/// (at least two): `surely`, its first [`RUN`] in a row; else its first two
+/// (at least two; a word heard as one that sounds like it counts,
+/// [`alike`]): `surely`, its first [`RUN`] in a row; else its first two
 /// in a row, or a word and then its second and third (its first heard as
 /// another, "so" for "say").
 fn starts(heard: &[String], text: &[String], surely: bool) -> bool {
     let run = &text[..text.len().min(RUN)];
     if surely {
-        return heard.windows(run.len()).any(|w| w == run);
+        return heard.windows(run.len()).any(|w| sound_alike(w, run));
     }
-    heard.windows(2).any(|w| w == &text[..2])
-        || (text.len() >= 3 && heard.windows(3).any(|w| w[1..] == text[1..3]))
+    heard.windows(2).any(|w| sound_alike(w, &text[..2]))
+        || (text.len() >= 3 && heard.windows(3).any(|w| sound_alike(&w[1..], &text[1..3])))
 }
 
 /// Where the glimpses heard a line start.
@@ -240,7 +241,12 @@ pub fn line_starts(
             let mut none: Vec<(f64, f64)> = glimpses
                 .iter()
                 .zip(&heard)
-                .filter(|(g, h)| near(g) && !run.iter().any(|w| h.contains(w)))
+                .filter(|(g, h)| {
+                    near(g)
+                        && !run
+                            .iter()
+                            .any(|w| h.iter().any(|x| alike(x, w) != Alike::Not))
+                })
                 .map(|(g, _)| (g.start + MARGIN, g.end - MARGIN))
                 .filter(|(a, b)| a < b)
                 .collect();
