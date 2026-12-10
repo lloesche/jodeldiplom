@@ -5,6 +5,7 @@
 
 use crate::asr::Part;
 use crate::ctc::{voice_pauses, CtcSettings, Emissions, Hints};
+use crate::notes::{Pitch, Voice};
 use crate::tokens::{Vocab, WAV2VEC2_960H};
 use crate::{spread, Lyrics, Maker, VERSION};
 
@@ -71,15 +72,17 @@ impl<A: Acoustic> CtcAligner<A> {
     }
 
     /// `lyrics` with word times, from the voice at [`crate::VOCALS_RATE`]
-    /// (mono), with what a recogniser heard in it (its transcript's `parts`
-    /// and its `glimpses`, none when it was not heard) pinning the words to
-    /// where it heard them ([`crate::anchors`], [`crate::glimpses`]), and
-    /// the words set by hand held to their times, the others fitted around
-    /// them ([`crate::WordEdit::pin`]). The result's [`crate::Timing::by`]
-    /// names this aligner.
+    /// (mono) and its `pitch` (empty when not known), with what a
+    /// recogniser heard in it (its transcript's `parts` and its `glimpses`,
+    /// none when it was not heard) pinning the words to where it heard them
+    /// ([`crate::anchors`], [`crate::glimpses`]), the words settled on its
+    /// notes ([`crate::notes`]), and the words set by hand held to their
+    /// times, the others fitted around them ([`crate::WordEdit::pin`]).
+    /// The result's [`crate::Timing::by`] names this aligner.
     pub fn align(
         &self,
         vocals_16k: &[f32],
+        pitch: &Pitch,
         lyrics: &Lyrics,
         parts: &[Part],
         glimpses: &[Part],
@@ -87,6 +90,7 @@ impl<A: Acoustic> CtcAligner<A> {
         let aligned = self.model.emissions(vocals_16k).and_then(|e| {
             let hints = Hints {
                 pauses: voice_pauses(vocals_16k, &e),
+                voice: Voice::of(vocals_16k, pitch, e.clock()),
                 windows: crate::anchors::windows(lyrics, parts),
                 glimpses: glimpses.to_vec(),
             };
@@ -129,7 +133,7 @@ mod tests {
         let mut on = vec![WAV2VEC2_960H.blank; 200];
         plant(&mut on, "hi", 20, 2);
         let aligner = CtcAligner::new(Planted(emissions_of(&on, 0.9)));
-        let out = aligner.align(&[], &lyrics(&["hi"]), &[], &[]);
+        let out = aligner.align(&[], &Pitch::default(), &lyrics(&["hi"]), &[], &[]);
         assert_eq!(out.timing.by, Some(Maker::new("ctc:planted@7", VERSION)));
         assert_eq!(out.lines[0].words[0].start, Some(20.0 * FS));
     }
@@ -145,7 +149,13 @@ mod tests {
         plant(&mut on, "two", 60, 2);
         plant(&mut on, "three", 150, 2);
         let aligner = CtcAligner::new(Planted(emissions_of(&on, 0.9)));
-        let free = aligner.align(&[], &lyrics(&["one two three"]), &[], &[]);
+        let free = aligner.align(
+            &[],
+            &Pitch::default(),
+            &lyrics(&["one two three"]),
+            &[],
+            &[],
+        );
         let at = |l: &Lyrics, k: usize| {
             let w = &l.lines[0].words[k];
             (w.start.unwrap(), w.end.unwrap())
@@ -158,7 +168,7 @@ mod tests {
         // As set: to the microsecond.
         let pinned = two.edit.pin.unwrap();
         for _ in 0..2 {
-            let out = aligner.align(&[], &moved, &[], &[]);
+            let out = aligner.align(&[], &Pitch::default(), &moved, &[], &[]);
             assert_eq!(at(&out, 1), pinned);
             let two = &out.lines[0].words[1];
             assert!(two.edit.pin.is_some() && two.confidence == crate::GIVEN);
@@ -186,7 +196,7 @@ mod tests {
         let mut text = lyrics(&["one two three"]);
         let two = &mut text.lines[0].words[1];
         two.pin_to(3.0, 3.5);
-        let out = CtcAligner::new(Deaf).align(&[0.0; 16_000], &text, &[], &[]);
+        let out = CtcAligner::new(Deaf).align(&[0.0; 16_000], &Pitch::default(), &text, &[], &[]);
         let two = &out.lines[0].words[1];
         assert_eq!((two.start, two.end), (Some(3.0), Some(3.5)));
     }

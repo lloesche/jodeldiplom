@@ -2,8 +2,9 @@
 //! a text: each song folder below `ROOT/songs` holds `voice.wav` (its
 //! separated voice, 16 kHz mono 32-bit float), `lyrics.lrc` (LRCLIB's
 //! synced lyrics), `parts.tsv` and `glimpses.tsv` (what the recogniser
-//! heard, rows of `START<TAB>END<TAB>TEXT`; see `lyrics_set`). With
-//! `--records DIR`, the text is the song's LRCLIB record kept in
+//! heard, rows of `START<TAB>END<TAB>TEXT`; see `lyrics_set`) and
+//! `melody.tsv` (the voice's pitch, made and kept there where it is not).
+//! With `--records DIR`, the text is the song's LRCLIB record kept in
 //! `DIR/SONG.json` (its plain text, the synced one's line times laid on
 //! it), as the player reads it; else `lyrics.lrc`.
 //!
@@ -30,11 +31,14 @@ use jodel_lyrics::ctc::{voice_pauses, CtcSettings, Hints};
 use jodel_lyrics::speech::Wav2Vec2;
 use jodel_lyrics::{Lyrics, Source};
 
+#[path = "research/melody.rs"]
+mod melody;
 #[path = "research/parts.rs"]
 mod parts;
 #[path = "research/wav.rs"]
 mod wav;
 
+use melody::melody_in;
 use parts::read_parts;
 use wav::read_wav;
 
@@ -175,6 +179,8 @@ fn main() {
             continue;
         };
         let pauses = voice_pauses(&voice, &emissions);
+        let pitch = melody_in(dir, &voice);
+        let sung = jodel_lyrics::notes::Voice::of(&voice, &pitch, emissions.clock());
         let (level, loud) = levels(&voice);
         let fs = emissions.frame_seconds;
         let fit = fit.map_or("-".into(), |f| f.to_text());
@@ -182,6 +188,7 @@ fn main() {
         for v in &variants {
             let hints = Hints {
                 pauses: pauses.clone(),
+                voice: sung.clone(),
                 windows: jodel_lyrics::anchors::windows(&lyrics, &parts),
                 glimpses: glimpses.clone(),
             };

@@ -120,8 +120,10 @@ fn main() {
             jodeldiplom::work::lyrics::timer::asr_maker(),
         );
         let glimpses = asr.glimpses(&voice).unwrap_or_default();
+        let pitch = jodeldiplom::work::lyrics::timer::voice_pitch(&voice);
         let timed = jodel_lyrics::aligner::CtcAligner::new(Arc::clone(&speech)).align(
             &voice,
+            &pitch,
             &text,
             &heard.parts,
             &glimpses,

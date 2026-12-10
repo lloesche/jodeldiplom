@@ -717,6 +717,7 @@ mod tests {
                 end: 17.5,
                 text: "Seven, eight.".into(),
             }],
+            ..Hints::default()
         };
         // Held nowhere, the alignment align skips is the one without the
         // source's times, to the bit.

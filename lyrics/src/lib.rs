@@ -20,6 +20,10 @@
 //! - [`ctc`]: forced alignment of those letters to a model's per-frame
 //!   log-probabilities (a Viterbi path with blanks), with skippable
 //!   backing words and what else is known of the voice as costs.
+//! - [`notes`]: the words as the path put them settled on the voice's
+//!   level and pitch: a held vowel given to a word, a line's last word held
+//!   until its voice ends, no word run on past a dip, the words heard
+//!   unsurely put on the notes between their neighbours.
 //! - [`scaffold`]: a synced text's line times (LRCLIB's) laid on the text
 //!   timed, checked against the song aligned without them, and, where they
 //!   fit, the lines' words held near them.
@@ -76,6 +80,7 @@ pub mod lines;
 pub mod lrc;
 pub mod lrclib;
 mod nn;
+pub mod notes;
 pub mod prepare;
 pub mod repeats;
 pub mod scaffold;
@@ -100,8 +105,11 @@ pub mod words;
 /// ([`scaffold`]). 8: a file's synced lyrics tag kept as the scaffold of
 /// its plain one ([`sources::found_from`]); a text fits on one scale
 /// ([`fit::fits`]). 9: a word's end the path held on into a pause of the
-/// voice, past a plausible length, cut back (`ctc::cut_trailing_pauses`).
-pub const VERSION: u32 = 9;
+/// voice, past a plausible length, cut back. 10: the words settled on the
+/// voice's notes ([`notes`]): a dip ends a word, the singing between two
+/// words given to one, a line's last word held until its voice ends, the
+/// words heard unsurely put on the notes between their neighbours.
+pub const VERSION: u32 = 10;
 
 /// The rate the aligners take the voice at, in Hz.
 pub const VOCALS_RATE: u32 = 16_000;

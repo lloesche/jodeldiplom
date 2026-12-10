@@ -4,10 +4,12 @@
 //! `lyrics.lrc` (LRCLIB's synced lyrics) and, for the pins, `parts.tsv`
 //! (what the speech recogniser heard in the transcript's parts) and
 //! `glimpses.tsv` (what it heard in its glimpses), both rows of
-//! `START<TAB>END<TAB>TEXT`. The text is timed as the player times it,
-//! without its line times (wav2vec2 on the GPU, the CTC alignment with the
-//! voice's pauses and what the recogniser heard), once for each variant;
-//! each line's start is then held against its LRC time.
+//! `START<TAB>END<TAB>TEXT`; the voice's pitch is kept there in
+//! `melody.tsv` (made where it is not). The text is timed as the player
+//! times it, without its line times (wav2vec2 on the GPU, the CTC
+//! alignment with the voice's pauses, its notes and what the recogniser
+//! heard), once for each variant; each line's start is then held against
+//! its LRC time.
 //!
 //! ```text
 //! cargo run --release -p jodeldiplom --example lyrics_set -- MODEL.safetensors ROOT [--asr PACKED] VARIANT...
@@ -39,11 +41,14 @@ use jodel_lyrics::ctc::{align_emissions, voice_pauses, CtcSettings, Hints};
 use jodel_lyrics::speech::Wav2Vec2;
 use jodel_lyrics::{Lyrics, Source};
 
+#[path = "research/melody.rs"]
+mod melody;
 #[path = "research/parts.rs"]
 mod parts;
 #[path = "research/wav.rs"]
 mod wav;
 
+use melody::melody_in;
 use parts::read_parts;
 use wav::read_wav;
 
@@ -202,10 +207,13 @@ fn main() {
             continue;
         };
         let pauses = voice_pauses(&voice, &emissions);
+        let pitch = melody_in(dir, &voice);
+        let sung = jodel_lyrics::notes::Voice::of(&voice, &pitch, emissions.clock());
         let mut row = format!("{name}");
         for (v, total) in variants.iter().zip(&mut totals) {
             let hints = Hints {
                 pauses: pauses.clone(),
+                voice: sung.clone(),
                 windows: if v.pins {
                     jodel_lyrics::anchors::windows(&lyrics, &parts)
                 } else {

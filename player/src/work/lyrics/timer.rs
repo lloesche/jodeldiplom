@@ -11,9 +11,11 @@ use jodel_lyrics::aligner::{Acoustic, CtcAligner};
 use jodel_lyrics::asr::{Part, Transcript};
 use jodel_lyrics::ctc::Emissions;
 use jodel_lyrics::lines::transcript_lyrics;
+use jodel_lyrics::notes::Pitch;
 use jodel_lyrics::prepare::{self, Text};
 use jodel_lyrics::speech::Wav2Vec2;
 use jodel_lyrics::{Lyrics, Maker};
+use jodel_rhythm::waveform::Melody;
 
 use super::models::{Models, ASR_FILE, MODEL_FILE};
 use super::{relined, WordTimer, TOO_LITTLE_HEARD};
@@ -31,7 +33,9 @@ use crate::work::voice::{voice, voice_16k, Voice};
 /// GPU, where it and the recogniser are there), one from LRCLIB swapped for
 /// one of LRCLIB's others when it does not fit ([`prepare`]); what it
 /// heard, in the transcript's parts and in glimpses
-/// ([`jodel_lyrics::glimpses`]), pins the words to where it was sung.
+/// ([`jodel_lyrics::glimpses`]), pins the words to where it was sung; its
+/// pitch (on the processor, between the two) settles the words on its
+/// notes ([`jodel_lyrics::notes`]).
 ///
 /// A song's timing is three jobs of the GPU's stages, one after another:
 /// its voice separated (where its stems are not kept), heard by the
@@ -202,8 +206,9 @@ impl WordTimer for SpeechTimer {
         let (lyrics, fit) = prepare::text(lyrics, heard.as_ref().ok().map(|(t, _)| t), text);
         let (parts, glimpses) =
             heard.map_or_else(|_| (Vec::new(), Vec::new()), |(t, g)| (t.parts, g));
+        let pitch = steps.pitch(&voice);
         let mut timed = self.timing(path, |model| {
-            steps.align(model, &voice, &lyrics, (&parts, &glimpses))
+            steps.align(model, (&voice, &pitch), &lyrics, (&parts, &glimpses))
         })?;
         timed.timing.fit = fit;
         steps.note(path);
@@ -222,8 +227,9 @@ impl WordTimer for SpeechTimer {
             }
         })?;
         let text = transcript_lyrics(&heard, asr_maker());
+        let pitch = steps.pitch(&voice);
         let timed = self.timing(path, |model| {
-            steps.align(model, &voice, &text, (&heard.parts, &glimpses))
+            steps.align(model, (&voice, &pitch), &text, (&heard.parts, &glimpses))
         })?;
         steps.note(path);
         // The lines made again where the words' timing says they break.
@@ -242,6 +248,7 @@ struct Steps {
     separator: Option<jodel_gpu::pace::Tally>,
     heard: Step,
     glimpsed: Step,
+    pitched: Duration,
     aligned: Duration,
 }
 
@@ -269,17 +276,26 @@ impl Steps {
         Ok(voice)
     }
 
-    /// The words of `lyrics` timed by `model` against `voice`, what was
-    /// heard (its `parts` and `glimpses`) pinning them; how long it took.
+    /// The pitch of `voice` ([`voice_pitch`]); how long it took.
+    fn pitch(&mut self, voice: &[f32]) -> Pitch {
+        let started = Instant::now();
+        let pitch = voice_pitch(voice);
+        self.pitched = started.elapsed();
+        pitch
+    }
+
+    /// The words of `lyrics` timed by `model` against `voice` and its
+    /// pitch, what was heard (its `parts` and `glimpses`) pinning them; how
+    /// long it took.
     fn align(
         &mut self,
         model: Arc<dyn Acoustic + Send + Sync>,
-        voice: &[f32],
+        (voice, pitch): (&[f32], &Pitch),
         lyrics: &Lyrics,
         (parts, glimpses): (&[Part], &[Part]),
     ) -> Lyrics {
         let started = Instant::now();
-        let timed = CtcAligner::new(model).align(voice, lyrics, parts, glimpses);
+        let timed = CtcAligner::new(model).align(voice, pitch, lyrics, parts, glimpses);
         self.aligned = started.elapsed();
         timed
     }
@@ -334,10 +350,11 @@ impl Steps {
             "its kept stems"
         };
         crate::trace::note(format_args!(
-            "lyrics: {name} timed: the voice {:.1} s ({from}), heard {:.1} s, glimpses {:.1} s, aligned {:.1} s",
+            "lyrics: {name} timed: the voice {:.1} s ({from}), heard {:.1} s, glimpses {:.1} s, pitch {:.1} s, aligned {:.1} s",
             s(self.voiced),
             s(self.heard.took),
             s(self.glimpsed.took),
+            s(self.pitched),
             s(self.aligned),
         ));
         if let Some(separator) = self.separator {
@@ -355,6 +372,16 @@ impl Steps {
                 ));
             }
         }
+    }
+}
+
+/// The pitch of `voice` (mono at 16 kHz) as the player's melody has it
+/// ([`Melody`]), which the words are settled on ([`jodel_lyrics::notes`]).
+pub fn voice_pitch(voice: &[f32]) -> Pitch {
+    let melody = Melody::from_pitch(&jodel_rhythm::pitch::pitch_of(voice));
+    Pitch {
+        cents: melody.cents,
+        sure: melody.sure,
     }
 }
 

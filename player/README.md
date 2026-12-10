@@ -1032,6 +1032,18 @@ And a word may be held for as long as the voice sings on (a long note is
 heard as little more than its first letters), but its letters are not
 spread across a pause in the voice; between words a pause is free.
 
+Then the words are settled on the voice's notes (`jodel_lyrics::notes`),
+by its level and its pitch (as the song's melody has it, worked out from
+the same voice before the timing, a few seconds on the processor): a dip
+in the voice ends a word (a sound after it belongs to something else);
+within a line, the singing between two words goes to the second from the
+note it starts on, so a held vowel is no longer a gap with the word put
+at its last consonants; a line's last word is held until its voice ends;
+and the words heard unsurely go onto the notes between their neighbours.
+No word is held, or started earlier, over a dip in the voice or over
+letters the speech model hears that are not its own (another word's, sung
+where the text has none).
+
 Two more keep the lines in their place when something else in the voice
 sounds like them (an intro's chant, a sample, a spoken part). Where the
 speech recogniser heard a line, in the parts of 20 to 30 s it hears a

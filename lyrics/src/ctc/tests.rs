@@ -184,8 +184,8 @@ fn a_word_is_held_over_singing_but_not_over_a_pause() {
 }
 
 /// A word whose last letter the path holds on into a pause of the voice
-/// ends a plausible length after its start ([`TYPICAL_TIMES`] its line's
-/// typical word); held as long while the voice sings on, it keeps its
+/// ends where the pause starts ([`crate::notes`]: a break after its last
+/// letter ends it); held as long while the voice sings on, it keeps its
 /// length.
 #[test]
 fn a_word_s_end_does_not_run_on_into_a_pause() {
@@ -215,15 +215,13 @@ fn a_word_s_end_does_not_run_on_into_a_pause() {
         let w = &out.unwrap().lines[0].words[2];
         (w.start.unwrap(), w.end.unwrap())
     };
-    // The lengths: 0.10, 0.16, 1.00 and 0.16 s; typical 0.16.
     let mut pauses = vec![false; 300];
     pauses[held + 5..end + 40].fill(true);
     pauses[now..].fill(true);
     let (start, cut) = go_end(pauses);
     assert!((start - go as f64 * FS).abs() < 1e-9);
-    let plausible = TYPICAL_TIMES * 0.16;
     assert!(
-        (cut - start - plausible).abs() <= FS + 1e-9,
+        (cut - (held + 5) as f64 * FS).abs() < 1e-9,
         "{start} to {cut}"
     );
     // Held while the voice sings: its length kept.
