@@ -4,7 +4,8 @@
 //! viewer's camera; the pointer's drags turn it and move it across, the
 //! wheel moves it in, never held to the game's turn; the song's story is
 //! asked to be read once (again once it is made), and a read for another
-//! song is not shown. A real song's story in the player's data folder (or
+//! song is not shown; a story drawn but not taken apart yet shows its
+//! scenes, their depth said to wait. A real song's story in the player's data folder (or
 //! the song's folder `JODEL_STORY_SONG` names) is read whole as the tab
 //! reads it, and its first scene's Gaussians as the backdrop draws them.
 
@@ -198,6 +199,21 @@ fn the_songs_story_is_read_once_again_once_made_and_only_its_own_shown() {
     let song = story_tab::song(&state).unwrap().to_path_buf();
     assert_eq!(reads(&fx), [&song]);
     assert!(reads(&update(&mut state, Action::Tick(2))).is_empty());
+    // A scene drawn this run: read again, its story shown before it is made.
+    let scene = jodeldiplom::core::prep::Story::Scene {
+        index: 0,
+        of: 2,
+        picture: std::sync::Arc::new(image::RgbaImage::new(4, 2)),
+    };
+    let mut fx = update(
+        &mut state,
+        Action::Heard {
+            path: song.clone(),
+            part: jodeldiplom::core::Heard::Story(scene),
+        },
+    );
+    fx.extend(update(&mut state, Action::Tick(2)));
+    assert_eq!(reads(&fx), [&song]);
     let i = state.queue.paths.iter().position(|p| *p == song).unwrap();
     made(&mut state, i);
     assert_eq!(reads(&update(&mut state, Action::Tick(3))), [&song]);
@@ -375,6 +391,89 @@ fn a_real_story_is_read_whole() {
     assert!(!cloud.splats.is_empty());
 }
 
+/// A song's story planned and drawn but not taken apart yet (its scenes
+/// waiting for the depth model's turn): the tab shows it all the same,
+/// every scene with its span, the selected one's lines and prompts, and
+/// that its depth is not made yet, instead of refusing the whole story.
+#[test]
+fn a_story_drawn_but_not_taken_apart_shows_its_scenes() {
+    use jodeldiplom::core::story::{plan, Line, Song};
+    use jodeldiplom::work::scenes::Scene;
+    use jodeldiplom::work::story::inspect::{inspect, Depth};
+    use jodeldiplom::work::story::{kept, Kept};
+    let dir = jodel_testkit::TempDir::new("story-drawn");
+    let folder = dir.to_path_buf();
+    let line = |start: f64, text: &str| Line {
+        start,
+        end: start + 4.0,
+        text: text.into(),
+    };
+    let song = Song {
+        title: "A song".into(),
+        artist: "Someone".into(),
+        duration: 30.0,
+        lines: vec![
+            line(0.0, "the tide comes in"),
+            line(5.0, "the lamps go out"),
+            line(10.0, "we walk the pier"),
+            line(20.0, "the sky turns red"),
+        ],
+    };
+    let prompts = ["a moonlit harbour", "a lonely pier", "a red sky"];
+    let planned = plan(&[0, 2, 3], prompts.map(String::from).to_vec());
+    kept::keep(&folder, &song, &Kept::Plan(Box::new(planned)), None).unwrap();
+    let scenes_dir = folder.join(jodeldiplom::store::song::SCENES);
+    std::fs::create_dir_all(&scenes_dir).unwrap();
+    let spans = [(0.0, 10.0), (10.0, 20.0), (20.0, 30.0)];
+    let scenes = (spans.iter().enumerate())
+        .map(|(k, &(start, end))| {
+            let picture = scenes_dir.join(format!("scene-0{k}.png"));
+            let shade = 60 * k as u8;
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::RgbImage::from_pixel(64, 36, image::Rgb([shade, 90, 160]))
+                .write_to(&mut png, image::ImageFormat::Png)
+                .unwrap();
+            durable::write_atomic(&picture, png.get_ref()).unwrap();
+            Scene {
+                start,
+                end,
+                picture,
+            }
+        })
+        .collect();
+    Scenes {
+        made: "drawn by hand".into(),
+        scenes,
+    }
+    .write(&scenes_dir)
+    .unwrap();
+    let story = inspect(&folder).expect("a story drawn is read before it is taken apart");
+    assert_eq!(story.scenes.len(), 3);
+    assert_eq!(story.depths, [Depth::NotYet, Depth::NotYet, Depth::NotYet]);
+    let mut state = story_tab();
+    let shown = story_tab::song(&state).expect("a song").to_path_buf();
+    update(
+        &mut state,
+        Action::StoryRead(shown, Ok(std::sync::Arc::new(story))),
+    );
+    assert!(story_tab::inspected(&state).is_some());
+    assert_eq!(story_tab::missing(&state), None);
+    act(&mut state, StoryAction::Scene(1));
+    let outline = jodeldiplom::gui::story::outline(&state);
+    for scene in ["  1 0:00-0:10 waiting", "> 2 0:10-0:20 waiting"] {
+        assert!(outline.contains(scene), "{outline}");
+    }
+    assert!(outline.contains("  | we walk the pier"), "{outline}");
+    assert!(outline.contains("  story: a lonely pier"), "{outline}");
+    assert!(
+        outline.contains(&format!(
+            "  depth: {}",
+            jodeldiplom::gui::story::NOT_TAKEN_APART
+        )),
+        "{outline}"
+    );
+}
+
 #[test]
 fn a_song_without_a_story_folder_says_why() {
     let dir = jodel_testkit::TempDir::new("story-none");
@@ -397,7 +496,7 @@ fn the_tab_lays_out_its_words_whole_and_its_viewer_at_the_picture_s_shape() {
         std::sync::Arc::new(jodeldiplom::work::story::inspect::inspect(&folder).expect("read"));
     let mut state = story_tab();
     let song = story_tab::song(&state).expect("a song").to_path_buf();
-    state.story_tab.asked = Some((song.clone(), false));
+    state.story_tab.asked = Some((song.clone(), story_tab::Along::default()));
     state.story_tab.read = Some((song, Ok(std::sync::Arc::clone(&story))));
     let picture = &story.pictures[0];
     let shape = picture.width() as f32 / picture.height() as f32;

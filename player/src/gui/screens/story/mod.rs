@@ -137,7 +137,7 @@ pub fn view<'a>(state: &State, size: Size, stage: &StageView) -> Element<'a, Mes
 }
 
 /// The scenes as thumbnails, the first at the top, each with its number
-/// and span.
+/// and span, and "waiting" where it is not taken apart yet.
 fn strip<'a>(state: &State, story: &Inspected) -> Element<'a, Message> {
     let mut list = Column::<Element<'a, Message>>::new()
         .spacing(space::XS)
@@ -150,7 +150,8 @@ fn strip<'a>(state: &State, story: &Inspected) -> Element<'a, Message> {
         let picture = iced::widget::Image::new(widgets::thumbs::handle(thumb))
             .width(wide)
             .height(high);
-        let label = text(format!("{}   {}–{}", k + 1, clock(from), clock(to)))
+        let waits = story.depths[k].made().map_or("  waiting", |_| "");
+        let label = text(format!("{}   {}–{}{waits}", k + 1, clock(from), clock(to)))
             .size(size::LABEL)
             .font(look::font::numbers());
         let r = widgets::item(column![picture, label].spacing(space::XS).boxed())
@@ -257,7 +258,10 @@ fn main<'a>(state: &State, story: &Inspected, stage: &StageView) -> Element<'a, 
     .align_y(Alignment::Center);
     let pane: Element<'a, Message> = match shown {
         View::Picture => picture(&story.pictures[k]),
-        View::Depth => picture(&story.depths[k]),
+        View::Depth => match story.depths[k].made() {
+            Some(grey) => picture(grey),
+            None => waiting(NOT_TAKEN_APART),
+        },
         View::Gaussians(_) => {
             let p = &story.pictures[k];
             viewer(state, Size::new(p.width() as f32, p.height() as f32), stage)
@@ -363,6 +367,19 @@ fn moods<'a>(panel: &Panel, lit: Option<(f32, f32)>) -> Element<'a, Message> {
     .width(Fill)
     .height(Fill)
     .boxed()
+}
+
+/// What the tab says of a scene not taken apart yet
+/// ([`crate::work::story::inspect::Depth::NotYet`]),
+/// in place of its depth.
+pub const NOT_TAKEN_APART: &str =
+    "Not made yet: this scene waits to be taken apart (its depth, then each maker's Gaussians)";
+
+/// `said` in the middle of a view, for what is not made yet.
+fn waiting<'a>(said: &'static str) -> Element<'a, Message> {
+    container(text(said).size(size::BODY).color(look::dim_ink()))
+        .center(Fill)
+        .boxed()
 }
 
 /// A picture as large as it fits.
@@ -645,7 +662,8 @@ fn held<'a>() -> Element<'a, Message> {
 }
 
 /// The tab as an outline: the song, its scenes (the selected marked) with
-/// their spans, the selected one's words, the view and the camera.
+/// their spans (those not taken apart yet marked waiting), the selected
+/// one's words and whether its depth is made, the view and the camera.
 pub fn outline(state: &State) -> String {
     let mut out = String::new();
     let Some(story) = story_tab::inspected(state) else {
@@ -658,15 +676,17 @@ pub fn outline(state: &State) -> String {
     }
     for (k, s) in story.scenes.iter().enumerate() {
         let mark = if k == state.story_tab.scene { ">" } else { " " };
+        let waits = story.depths[k].made().map_or(" waiting", |_| "");
         let _ = writeln!(
             out,
-            "{mark} {} {}-{}",
+            "{mark} {} {}-{}{waits}",
             k + 1,
             clock(s.span.0),
             clock(s.span.1)
         );
     }
-    if let Some(s) = story.scenes.get(state.story_tab.scene) {
+    let k = state.story_tab.scene;
+    if let Some(s) = story.scenes.get(k) {
         for l in &s.lines {
             let _ = writeln!(out, "  | {l}");
         }
@@ -676,6 +696,8 @@ pub fn outline(state: &State) -> String {
             "  picture: {}",
             s.picture_prompt.as_deref().unwrap_or("-")
         );
+        let depth = story.depths[k].made().map_or(NOT_TAKEN_APART, |_| "made");
+        let _ = writeln!(out, "  depth: {depth}");
     }
     let tab = &state.story_tab;
     let views: Vec<String> = (View::all().into_iter())

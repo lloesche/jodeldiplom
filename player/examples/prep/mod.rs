@@ -359,7 +359,7 @@ pub fn moods_tab(state: &State) -> State {
         ]
         .into(),
     };
-    s.story_tab.asked = Some((song.clone(), false));
+    s.story_tab.asked = Some((song.clone(), jodeldiplom::core::story_tab::Along::default()));
     s.story_tab.read = Some((song.clone(), Err("no scenes drawn for it".into())));
     s.story_tab.moods_asked = Some((song.clone(), false));
     s.story_tab.moods = Some((song, Some(Arc::new(panel))));

@@ -1,7 +1,9 @@
 //! The Story tab ([`Side::Story`]): a workbench for karaoke's generated
 //! stories. For the song the queue is about ([`super::karaoke::song_index`])
 //! or another queued song whose story is made (`page up`, `page down`), its
-//! story read whole ([`crate::work::story::inspect`]): the scenes as a strip
+//! story read whole as soon as its scenes are drawn
+//! ([`crate::work::story::inspect`]; read again as it goes on, [`Along`],
+//! what a scene still waits for said per scene): the scenes as a strip
 //! of thumbnails, the one selected's span, lyric lines and prompts, and a
 //! row of views of it ([`View::all`]): the FLUX.2 klein picture, its depth,
 //! and each maker's Gaussians ([`Maker::ALL`]) drawn as the karaoke backdrop
@@ -192,14 +194,26 @@ pub struct Readout {
 /// in the story, the maker.
 pub type SceneKey = (PathBuf, usize, Maker);
 
+/// How far a song's story is along, as far as the tab reads it again for:
+/// whether it is made (taken apart, its Gaussians and cameras made), and
+/// how many of its scenes are drawn this run (a story drawn shows before it
+/// is made: [`crate::work::story::inspect`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Along {
+    /// Whether it is made.
+    pub made: bool,
+    /// How many of its scenes are drawn this run.
+    pub drawn: usize,
+}
+
 /// The Story tab.
 #[derive(Clone, Debug, Default)]
 pub struct StoryTab {
     /// The song picked (none, or one no longer queued: the queue's).
     pub picked: Option<PathBuf>,
-    /// The song whose story was asked to be read, and whether its story
-    /// was made then (made since, it is read again).
-    pub asked: Option<(PathBuf, bool)>,
+    /// The song whose story was asked to be read, and how far along its
+    /// story was then (further since, it is read again).
+    pub asked: Option<(PathBuf, Along)>,
     /// Its story as read, or why not.
     pub read: Option<(PathBuf, Result<Arc<Inspected>, String>)>,
     /// The scene selected.
@@ -360,6 +374,14 @@ fn judge(state: &mut State, at: Orbit, s: f32) {
 /// Whether the queued song at `path` has its story made.
 fn made(state: &State, path: &Path) -> bool {
     (state.facts.get(path)).is_some_and(|f| f.story == Some(StoryFact::Made))
+}
+
+/// How far the story of the queued song at `path` is along.
+fn along(state: &State, path: &Path) -> Along {
+    Along {
+        made: made(state, path),
+        drawn: state.prep.song(path).map_or(0, |s| s.story.scenes.len()),
+    }
 }
 
 /// The song the tab is about: the one picked while queued, else the one
@@ -548,7 +570,8 @@ pub(crate) fn apply(state: &mut State, op: Op) -> bool {
 }
 
 /// The song's story read where the tab shows and it was not asked for
-/// (or was before it was made); a drag let go of once the tab is left.
+/// (or was before it was as far along: [`Along`]); a drag let go of once
+/// the tab is left.
 pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
     if !shows(state) {
         state.story_tab.held = None;
@@ -564,7 +587,7 @@ pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
     let Some(song) = song(state).map(Path::to_path_buf) else {
         return;
     };
-    let now = (song.clone(), made(state, &song));
+    let now = (song.clone(), along(state, &song));
     if state.story_tab.asked.as_ref() != Some(&now) {
         if state
             .story_tab

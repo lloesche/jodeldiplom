@@ -1453,7 +1453,7 @@ fn story_shots(shots: &mut Shots, state: &State, wanted: &dyn Fn(&str) -> bool) 
     let song = jodeldiplom::core::story_tab::song(&s)
         .expect("a song queued")
         .to_path_buf();
-    s.story_tab.asked = Some((song.clone(), false));
+    s.story_tab.asked = Some((song.clone(), jodeldiplom::core::story_tab::Along::default()));
     s.story_tab.read = Some((song, Ok(Arc::new(story))));
     s.story_tab.scene = 2;
     let at = |view: View, camera: Orbit, holes: bool| {

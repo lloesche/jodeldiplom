@@ -9,7 +9,8 @@
 //! tab lays the viewer out at the picture's shape, so at rest the window
 //! sees the whole picture (`fitted`'s fill cuts nothing off). It
 //! measures what the tab says under it ([`Readout`]): how many Gaussians,
-//! how long they took to read, the time between frames.
+//! how long they took to read, the time between frames; where a scene has
+//! none because it is not taken apart yet, that they are not made yet.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -90,12 +91,16 @@ impl Viewer {
             Some(None) => Some(Wait::NoneMade),
             None => Some(Wait::Reading),
         };
+        let apart = inspected.depths[index].made().is_some();
         self.tell(
             Readout {
                 count: cloud.as_ref().map(|c| c.splats.len()),
                 read_ms: self.read_ms,
                 frame_ms: self.frame_ms,
                 note: match waits {
+                    Some(Wait::NoneMade) if !apart => {
+                        Some("not made yet: the scene waits to be taken apart")
+                    }
                     Some(Wait::NoneMade) => Some("none made for this scene"),
                     Some(Wait::Reading) => Some("reading them..."),
                     None => None,
