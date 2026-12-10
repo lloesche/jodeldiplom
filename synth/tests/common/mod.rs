@@ -31,6 +31,7 @@ pub fn on(note: f32, seed: u32) -> NoteOn {
         pan: 0.0,
         shape: 0.0,
         glide: None,
+        level: 0.0,
         line: 0,
     }
 }

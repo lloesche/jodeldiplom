@@ -7,7 +7,9 @@
 //!   whole song (two more networks, their weights built in);
 //! - [`yin`]: a voice's pitch live, as it is sung;
 //! - [`waveform`]: the stems' waveforms for display and the sung melody;
-//! - [`loudness`]: a track's integrated loudness (ITU-R BS.1770);
+//! - [`loudness`]: a track's integrated loudness (ITU-R BS.1770), its
+//!   short-term loudness over time and its loudness range (EBU Tech 3341,
+//!   3342);
 //! - [`nn`]: what the networks share (layers, the weights file, threads);
 //! - [`synth`]: generated music, for tests.
 //!

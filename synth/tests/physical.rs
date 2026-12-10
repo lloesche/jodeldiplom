@@ -148,6 +148,7 @@ fn modal_rings_out_and_says_so() {
             pan: 0.0,
             shape: 0.0,
             glide: None,
+            level: 0.0,
             line: 0,
         },
     );
@@ -178,6 +179,7 @@ fn strikes(p: &modal::Params, note: f32, per_second: f32, seconds: f32) -> Vec<f
                 pan: 0.0,
                 shape: 0.0,
                 glide: None,
+                level: 0.0,
                 line: 0,
             };
             e.note_on(p, &mut v, &n);

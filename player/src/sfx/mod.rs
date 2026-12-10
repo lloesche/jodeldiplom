@@ -7,8 +7,10 @@
 //! The conductor is made for the device's rate (here, off the mixer
 //! thread) and its synth handed to the effects input
 //! ([`jodel_output::mixer::Effects::live`]), heard there at the level its
-//! own bus sets ([`conductor::LEVEL`], following the sung song's loudness
-//! as the karaoke plays it: [`conductor::calibration`]); each frame drawn
+//! own bus sets ([`conductor::LEVEL`]), each sound taking its own level as
+//! it starts from the sung song's loudness as the karaoke plays it, where
+//! the song is heard then ([`conductor::calibration`]; the result after it
+//! and a preparation's sound, the song's as a whole); each frame drawn
 //! it is told the music clock (the song's beat grid about where it is
 //! heard, and the next sung lines, [`conductor::Clock`]) and, as a song
 //! comes, its key (the analysis's, shifted as the song is heard). A
@@ -175,7 +177,6 @@ impl Sfx {
         self.in_theme(state);
         self.conductor_at(&desk, state);
         self.patches(state, &desk);
-        self.loudness(state, &desk);
         self.happenings(state, &desk);
         self.reveal(state, &desk);
         self.found(state, &desk);
@@ -204,6 +205,7 @@ impl Sfx {
             .filter_map(|(_, s)| s.found.as_ref())
             .max_by_key(|(_, at)| *at)
             .map_or(0, |(found, _)| found.step());
+        self.level_at(state, None);
         self.on_desk(desk, Event::Found { step });
     }
 
@@ -403,24 +405,24 @@ impl Sfx {
         };
         (on.bench).jingle(&mut on.out, on.at, (&stage, Some(&key), bpm), preview);
     }
-    /// The sung song's loudness told the conductor, so its synth's level
-    /// follows it ([`conductor::calibration`]): as measured, as at the
-    /// reference until it is; with no song sung the last one's stays (its
-    /// result sounds after it).
-    fn loudness(&mut self, state: &State, desk: &Desk<'_>) {
+    /// The level the sounds take that start at `heard` seconds into the
+    /// sung song (none: the song as a whole, its result after it), set on
+    /// the conductor ([`conductor::calibration`]): its course there as
+    /// measured, as at the reference until it is. With no song sung the
+    /// last one's stays (a preparation's sound after it).
+    fn level_at(&mut self, state: &State, heard: Option<f64>) {
         let Some(song) = state.karaoke.singing.song() else {
             return;
         };
-        let lufs = state.karaoke.loudness.get(song).copied().flatten();
-        let told = self.conductor.as_ref().map(Conductor::trim);
-        if told.is_none_or(|t| t == conductor::calibration::trim(lufs)) {
-            return;
-        }
-        if let Some((c, mut out)) = self.conduct(desk, None) {
-            c.set_loudness(&mut out, lufs);
+        let level = match (state.karaoke.loudness.get(song), heard) {
+            (None, _) => 0.0,
+            (Some(course), Some(t)) => course.at(t),
+            (Some(course), None) => course.whole(),
+        };
+        if let Some(c) = self.conductor.as_mut() {
+            c.set_level(level);
         }
     }
-
     /// The conductor, and where its commands go: on the frames of `fader`'s
     /// output, or with none the desk's.
     fn conduct<'a>(
@@ -516,11 +518,17 @@ impl Sfx {
             ) {
                 (Some((fader, f)), _) => {
                     self.on_song = true;
+                    // Its level where the song is heard as it starts.
+                    let heard = at.map_or_else(|| state.heard(), |at| at + karaoke.sung_late());
+                    self.level_at(state, Some(heard));
                     if let Some((c, mut out)) = self.conduct(desk, Some(fader)) {
                         c.event(&mut out, f, event);
                     }
                 }
-                (None, None) => self.on_desk(desk, event),
+                (None, None) => {
+                    self.level_at(state, None);
+                    self.on_desk(desk, event);
+                }
                 (None, Some(at)) if self.pending.len() < PENDING => self.pending.push((event, at)),
                 (None, Some(_)) => {}
             }
@@ -592,6 +600,7 @@ impl Sfx {
         if state.desk.setting(StripKind::Effects).gain() == 0.0 {
             return;
         }
+        self.level_at(state, None);
         for d in heard {
             self.on_desk(desk, Event::Diploma(d));
         }

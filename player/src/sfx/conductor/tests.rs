@@ -8,7 +8,7 @@
 //! key meaning no pitched layer, the most commands an event sends, the
 //! bus never clipping, the sounds' levels (over a song at the reference
 //! loudness, under its ceiling), the bus's level following the song's
-//! loudness, and the announcer's call (landing with the slam, in key,
+//! loudness (never faster than its rate, song-wide), and the announcer's call (landing with the slam, in key,
 //! under the stinger, ducked under a sung line, only at the rows that
 //! slam).
 
@@ -622,27 +622,46 @@ fn the_sounds_sit_on_top_of_a_song_under_the_ceiling() {
     }
 }
 
-/// The song's loudness sets the synth's bus level, before its limiter: a
-/// loud song's higher than a quiet one's, told once each, none as at the
-/// reference; a pile-up at the highest level still under the ceiling.
+/// The song's loudness sets the level of each sound started (each note
+/// of it carries it), never the synth's bus: a loud song's higher than a
+/// quiet one's, as at the reference before it is known; a pile-up at the
+/// highest level still under the ceiling.
 #[test]
-fn the_bus_level_follows_the_song_s_loudness() {
+fn each_sound_takes_the_song_s_level() {
     let (mut c, mut out) = conductor();
-    c.set_loudness(&mut out, None);
-    assert!(out.0.is_empty(), "as at the reference: nothing to tell");
-    c.set_loudness(&mut out, Some(-8.0));
-    c.set_loudness(&mut out, Some(-8.0));
+    let levels = |out: &Sent| -> Vec<f32> {
+        (out.0.iter())
+            .filter_map(|c| match *c {
+                Command::At {
+                    cue: Cue::Note { note, .. },
+                    ..
+                } => Some(note.level),
+                _ => None,
+            })
+            .collect()
+    };
+    c.set_loudness(None);
+    c.event(&mut out, 1_000, Event::Jackpot);
+    assert!(!levels(&out).is_empty() && levels(&out).iter().all(|&l| l == 0.0));
     let loud = calibration::trim(Some(-8.0));
-    assert_eq!(out.0, [Command::Level { db: loud }]);
-    assert_eq!(c.trim(), loud);
-    c.set_loudness(&mut out, Some(-22.0));
     let quiet = calibration::trim(Some(-22.0));
-    assert_eq!(out.0[1], Command::Level { db: quiet });
+    for (lufs, want) in [(-8.0, loud), (-22.0, quiet)] {
+        let mut out = Sent::default();
+        c.set_loudness(Some(lufs));
+        assert_eq!(c.level(), want);
+        c.event(&mut out, 1_000, Event::Jackpot);
+        c.event(&mut out, 2_000, word(3));
+        assert!(levels(&out).iter().all(|&l| l == want), "{lufs} LUFS");
+        assert!(!out.0.iter().any(|c| matches!(c, Command::Level { .. })));
+    }
     assert!(quiet < 0.0 && 0.0 < loud);
-    // On the synth: a pile at the highest level held at the ceiling.
+    c.set_level(f32::NAN);
+    assert_eq!(c.level(), 0.0);
+    // On the synth: a pile at the highest level held at the ceiling, its
+    // bus left at 0 dB.
     let (mut c, mut s) = playing();
-    c.set_loudness(&mut s, Some(10.0));
-    assert_eq!(s.level(), calibration::MOST as f32);
+    c.set_loudness(Some(10.0));
+    assert_eq!(c.level(), calibration::MOST as f32);
     let ceiling = 10f32.powf(-1.0 / 20.0);
     let mut out = vec![0.0; 2 * 960];
     let mut peak = 0.0f32;
@@ -657,9 +676,90 @@ fn the_bus_level_follows_the_song_s_loudness() {
         s.render_to(&mut out);
         peak = out.iter().fold(peak, |m, x| m.max(x.abs()));
     }
+    assert_eq!(s.level(), 0.0);
     assert!(peak > 0.3 && peak <= ceiling + 1e-3, "{peak}");
 }
 
+/// Song-wide, on the synth: a song of quiet and loud stretches, silences
+/// and spikes, its moments every half second or so, sought back and
+/// forth, the course arriving mid-song (as at the reference before).
+/// Each sound's notes take the law's level where the song is as it
+/// starts, all of them the same; no note's gain changes while it sounds
+/// (each voice, by its note's number, keeps the gain it started with,
+/// over every block); the bus's level is never touched.
+#[test]
+fn no_sound_changes_level_while_it_sounds() {
+    use calibration::Course;
+    // A five-minute curve, a stretch a step to 20 s long each.
+    let mut seed = 0x2545_F491_4F6C_DD1Du64;
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let mut short = Vec::new();
+    while short.len() < 3_000 {
+        let len = 1 + (next() * 200.0) as usize;
+        let level = match next() {
+            p if p < 0.1 => f64::NEG_INFINITY,
+            p if p < 0.2 => -60.0,
+            p if p < 0.25 => -1.0,
+            _ => -35.0 + 30.0 * next(),
+        };
+        short.extend(std::iter::repeat_n(level, len));
+    }
+    let course = Course::of(Some(-14.0), &short);
+    let (mut c, mut s) = playing();
+    let block = 960;
+    let mut out = vec![0.0; 2 * block];
+    let mut gains: std::collections::HashMap<u64, f32> = std::collections::HashMap::new();
+    let (mut t, mut sounds, mut distinct) = (0.0f64, 0, std::collections::HashSet::new());
+    let mut sent = Sent::default();
+    for b in 0..(5 * 60 * 50u64) {
+        let seconds = block as f64 / SECOND;
+        if b % 4_000 == 3_999 {
+            t = next() * 300.0;
+        } else {
+            t += seconds;
+        }
+        if b % 25 == 0 {
+            let want = if b < 500 { 0.0 } else { course.at(t) };
+            c.set_level(want);
+            sent.0.clear();
+            let event = match b % 100 {
+                0 => Event::Jackpot,
+                25 => Event::Phrase(Tier::ALL[(b / 100) as usize % Tier::ALL.len()]),
+                _ => word(1 + (b / 25 % 12) as u32),
+            };
+            c.event(&mut sent, s.frame(), event);
+            for command in &sent.0 {
+                match *command {
+                    Command::At {
+                        cue: Cue::Note { note, .. },
+                        ..
+                    } => assert_eq!(note.level, want, "at {t:.1} s"),
+                    Command::Level { .. } => panic!("the bus's level told"),
+                    _ => {}
+                }
+                assert!(s.send(*command), "a full queue");
+            }
+            sounds += 1;
+            distinct.insert(want.to_bits());
+        }
+        s.render_to(&mut out);
+        for v in s.voices() {
+            let kept = *gains.entry(v.serial).or_insert(v.gain);
+            assert_eq!(v.gain, kept, "note {} at {t:.1} s", v.serial);
+        }
+    }
+    assert_eq!(s.level(), 0.0);
+    assert!(
+        sounds > 500 && distinct.len() >= 5,
+        "{sounds}, {}",
+        distinct.len()
+    );
+}
 /// A word held full long pops bigger: louder, a body an octave under it
 /// too, still under the limiter's ceiling.
 #[test]

@@ -411,6 +411,7 @@ mod tests {
             pan: 0.0,
             shape: 0.0,
             glide: None,
+            level: 0.0,
             line: 0,
         };
         let mut voices: Vec<Voice> = (0..LINES + 3).map(|_| Voice::default()).collect();

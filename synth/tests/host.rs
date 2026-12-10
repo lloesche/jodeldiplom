@@ -7,7 +7,7 @@
 //! glides, the filter envelope, the tremolo and an LFO in beats move what
 //! they should; a note's own length overrides the gate; the pool takes 128
 //! voices; the bus's level comes before the limiter, gliding while a
-//! sound plays.
+//! sound plays; a note's own level is set as it starts and kept.
 
 #![allow(
     clippy::disallowed_methods,
@@ -691,6 +691,59 @@ fn the_bus_level_comes_before_the_limiter() {
     let (mut s, _) = synth(&[soft()], 1);
     assert!(!s.command(Command::Level { db: f32::NAN }));
     assert_eq!(s.level(), 0.0);
+}
+
+/// A held sine at its own level `db` ([`NoteOn::level`]), its left side
+/// over its second second.
+fn at_own_level(db: f32) -> Vec<f32> {
+    let (mut s, ids) = synth(&[soft()], 1);
+    let n = NoteOn {
+        level: db,
+        ..on(69.0, 1)
+    };
+    s.note(0, ids[0], n, None);
+    left(&render(&mut s, 2 * RATE as usize))[RATE as usize..].to_vec()
+}
+
+/// A note's own level scales it by as much (the same sound, only lower),
+/// set as it starts and kept while it sounds: a later note at another
+/// level leaves it as it was; one not finite is as 0 dB.
+#[test]
+fn a_note_s_own_level_is_set_as_it_starts() {
+    // Before the bus's compressor: under its knee (here from -12 dB), by
+    // exactly as much.
+    let ratio = rms(&at_own_level(-18.0)) / rms(&at_own_level(-12.0));
+    assert!((ratio - 10f32.powf(-6.0 / 20.0)).abs() < 1e-3, "{ratio}");
+    assert_eq!(at_own_level(f32::NAN), at_own_level(0.0));
+    let (mut s, ids) = synth(&[soft()], 4);
+    s.note(
+        0,
+        ids[0],
+        NoteOn {
+            level: -4.0,
+            ..on(69.0, 1)
+        },
+        None,
+    );
+    render(&mut s, 4_800);
+    let first: Vec<(u64, f32)> = s.voices().map(|v| (v.serial, v.gain)).collect();
+    assert_eq!(first.len(), 1);
+    s.note(
+        s.frame(),
+        ids[0],
+        NoteOn {
+            level: 3.0,
+            ..on(72.0, 2)
+        },
+        None,
+    );
+    render(&mut s, 4_800);
+    let both: Vec<(u64, f32)> = s.voices().map(|v| (v.serial, v.gain)).collect();
+    assert_eq!(both.len(), 2);
+    assert!(both.contains(&first[0]), "{both:?}");
+    let other = both.iter().find(|v| v.0 != first[0].0).unwrap();
+    let up = other.1 / first[0].1;
+    assert!((up - 10f32.powf(7.0 / 20.0)).abs() < 1e-3, "{up}");
 }
 
 #[test]

@@ -89,6 +89,14 @@ pub struct VoiceView {
     pub note: f32,
     /// Whether it is still held (not yet let go).
     pub held: bool,
+    /// Its note's number: the count of notes started on the synth when it
+    /// started (a new one on a mono patch's retrigger), the same while
+    /// that note sounds.
+    pub serial: u64,
+    /// Its note's gain (its velocity, its patch's level and its own,
+    /// [`NoteOn::level`]), set as the note starts and the same while it
+    /// sounds (its envelope and the patch's tremolo apart).
+    pub gain: f32,
 }
 
 impl Commands for Synth {
@@ -453,7 +461,12 @@ impl Synth {
         let mut r = dsp::seed(note.seed);
         let jitter = dsp::unit(&mut r) * p.spread.start.max(0.0) * self.rate.hz();
         let detune = dsp::white(&mut r) * p.spread.detune / 100.0;
-        let level = p.level + dsp::white(&mut r) * p.spread.level;
+        let own = if note.level.is_finite() {
+            note.level
+        } else {
+            0.0
+        };
+        let level = p.level + dsp::white(&mut r) * p.spread.level + own;
         let lfo = (dsp::unit(&mut r) * p.spread.lfo_phase.clamp(0.0, 1.0) * 4_294_967_296.0) as u32;
         let start = Start {
             note: NoteOn {
@@ -555,6 +568,8 @@ impl Synth {
             patch: PatchId::nth(usize::from(v.patch)),
             note: v.note,
             held: v.env.held(),
+            serial: v.serial,
+            gain: v.gain,
         })
     }
 

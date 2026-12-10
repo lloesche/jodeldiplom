@@ -9,17 +9,30 @@
 //! tab's default level (the instrumental) where they are kept; else the
 //! file as it is, which is what plays without stems. It is measured as
 //! ITU-R BS.1770 has it ([`jodel_rhythm::loudness`]): the kept stems at
-//! their rate, else the file at its own (a mono one on both sides). One
-//! measured from the file is measured again once the song's stems are
-//! kept, and one from the stems again when the voice's default level is
-//! another; a file kept in another schema version is measured again and
-//! written over.
+//! their rate, else the file at its own (a mono one on both sides). In the
+//! same pass: its integrated loudness and its short-term loudness over
+//! time (EBU Tech 3341, a window of 3 s every 100 ms), the course the
+//! game's sounds follow made of both as the song is found
+//! ([`crate::sfx::conductor::calibration::Course`]). One measured from the
+//! file is measured again once the song's stems are kept, and one from
+//! the stems again when the voice's default level is another; a file kept
+//! in another schema version (version 1 had no short-term curve) is
+//! measured again and written over.
+//!
+//! The file, after its header: `lufs <integrated, or none>`, `from <what
+//! was measured>`, `short <count>`, then the short-term values, LUFS to a
+//! tenth (`-` for silence), ten to a line (a second each). It is read
+//! only whole: every line there, the count matching, each value a
+//! number or `-`, nothing after.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use jodel_playback::stems::{Stem, RATE};
 use jodel_rhythm::loudness::Meter;
 
+use crate::sfx::conductor::calibration::Course;
 use crate::store::cache::LOUDNESS as SCHEMA;
 use crate::store::pieces::registry::{self, LOUDNESS, LOUDNESS_FILE};
 use crate::store::pieces::views::SongWorld;
@@ -41,13 +54,26 @@ pub enum Played {
 }
 
 /// A song's loudness as measured.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Measured {
     /// Its integrated loudness, LUFS (none: silent).
     pub lufs: Option<f64>,
+    /// Its short-term loudness, LUFS, one a step from its start
+    /// ([`Meter::short_term`]; minus infinity: silence).
+    pub short: Vec<f64>,
     /// What it was measured from.
     pub from: Played,
 }
+
+impl Measured {
+    /// The course the game's sounds follow over the song.
+    pub fn course(&self) -> Course {
+        Course::of(self.lufs, &self.short)
+    }
+}
+
+/// Short-term values a line of the file (a second's).
+const A_LINE: usize = 10;
 
 /// The voice's level the karaoke plays a song at as it starts: the Karaoke
 /// tab's default (dB).
@@ -64,11 +90,25 @@ pub fn to_text(measured: &Measured) -> String {
         Played::Stems { voice_db } => format!("stems voice {voice_db}"),
         Played::File => "file".to_owned(),
     };
-    SCHEMA.wrap(&format!("lufs {lufs}\nfrom {from}\n"))
+    let mut body = format!("lufs {lufs}\nfrom {from}\nshort {}\n", measured.short.len());
+    for line in measured.short.chunks(A_LINE) {
+        for (k, l) in line.iter().enumerate() {
+            let sep = if k == 0 { "" } else { " " };
+            // Writing to a string cannot fail.
+            let _ = if l.is_finite() {
+                write!(body, "{sep}{l:.1}")
+            } else {
+                write!(body, "{sep}-")
+            };
+        }
+        body.push('\n');
+    }
+    SCHEMA.wrap(&body)
 }
 
 /// The loudness in a file's `text`: none for another schema version, or
-/// one not read.
+/// one not read whole (a line missing or more, a count not the values', a
+/// value neither a number nor `-`).
 pub fn from_text(text: &str) -> Option<Measured> {
     let mut lines = SCHEMA.body(text)?.lines();
     let lufs = match lines.next()?.strip_prefix("lufs ")? {
@@ -81,7 +121,25 @@ pub fn from_text(text: &str) -> Option<Measured> {
             voice_db: stems.strip_prefix("stems voice ")?.parse().ok()?,
         },
     };
-    Some(Measured { lufs, from })
+    let count: usize = lines.next()?.strip_prefix("short ")?.parse().ok()?;
+    let mut short = Vec::with_capacity(count.min(1 << 20));
+    for _ in 0..count.div_ceil(A_LINE) {
+        let line = lines.next()?;
+        let before = short.len();
+        for v in line.split(' ') {
+            short.push(match v {
+                "-" => f64::NEG_INFINITY,
+                v => v.parse().ok().filter(|l: &f64| l.is_finite())?,
+            });
+        }
+        if short.len() - before != A_LINE.min(count - before) {
+            return None;
+        }
+    }
+    if lines.next().is_some() {
+        return None;
+    }
+    Some(Measured { lufs, short, from })
 }
 
 /// The loudness kept in the song's folder `song` where it stands by its
@@ -172,6 +230,7 @@ fn of_stems(
     }
     Ok(Measured {
         lufs: meter.integrated(),
+        short: meter.short_term(),
         from: Played::Stems {
             voice_db: default_voice_db(),
         },
@@ -205,6 +264,7 @@ fn of_file(path: &Path, input: jodel_playback::Input) -> Result<Measured, String
     }
     Ok(Measured {
         lufs: meter.integrated(),
+        short: meter.short_term(),
         from: Played::File,
     })
 }
@@ -257,12 +317,13 @@ pub fn loudness_of(songs: Option<&Songs>, path: &Path) -> Result<Measured, Strin
     }
     Ok(measured)
 }
-/// A song's loudness found (none: it could not be read), LUFS.
+/// A song's loudness found, as the course the game's sounds follow over
+/// it (flat at the reference: silent, or not read).
 pub struct Found {
     /// The song.
     pub path: PathBuf,
-    /// Its loudness as played (none: silent, or not read).
-    pub lufs: Option<f64>,
+    /// The course over it.
+    pub course: Arc<Course>,
 }
 
 /// The thread measuring songs' loudness, the last asked for at a time
@@ -293,47 +354,121 @@ impl LoudnessWorker {
 /// `path`'s loudness, read or measured and kept in its folder in `songs`.
 fn measure(songs: Option<&Songs>, path: PathBuf) -> Found {
     let started = std::time::Instant::now();
-    let lufs = match loudness_of(songs, &path) {
+    let course = match loudness_of(songs, &path) {
         Ok(m) => {
+            let range = jodel_rhythm::loudness::range(&m.short).map_or_else(
+                || "no range".to_owned(),
+                |(low, high)| format!("{low:.1} to {high:.1} LUFS short-term"),
+            );
             crate::trace::note(format!(
-                "loudness: {} at {} as played ({:?}), in {:.1} s",
+                "loudness: {} at {} as played, {range} ({:?}), in {:.1} s",
                 path.display(),
                 m.lufs
                     .map_or_else(|| "silence".to_owned(), |l| format!("{l:.1} LUFS")),
                 m.from,
                 started.elapsed().as_secs_f64()
             ));
-            m.lufs
+            m.course()
         }
         Err(e) => {
             crate::trace::note(format!("loudness: none for {}: {e}", path.display()));
-            None
+            Course::flat(None)
         }
     };
-    Found { path, lufs }
+    Found {
+        path,
+        course: Arc::new(course),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// A kept loudness reads back as it was written (its curve to a tenth
+    /// of a LU, silence as silence), at any count of values, a line short
+    /// or full; one not whole, or of version 1 (no curve), is not read.
     #[test]
     fn a_kept_loudness_reads_back_and_says_what_it_was_measured_from() {
-        for measured in [
-            Measured {
-                lufs: Some(-14.96),
-                from: Played::Stems {
-                    voice_db: f64::NEG_INFINITY,
+        let ninf = f64::NEG_INFINITY;
+        let curve = |n: usize| -> Vec<f64> {
+            (0..n)
+                .map(|k| {
+                    if k % 7 == 3 {
+                        ninf
+                    } else {
+                        (k as f64 - 300.0) / 10.0
+                    }
+                })
+                .collect()
+        };
+        for n in [0, 1, 9, 10, 11, 20, 1_234] {
+            for measured in [
+                Measured {
+                    lufs: Some(-14.96),
+                    short: curve(n),
+                    from: Played::Stems { voice_db: ninf },
                 },
-            },
-            Measured {
-                lufs: None,
-                from: Played::File,
-            },
-        ] {
-            assert_eq!(from_text(&to_text(&measured)), Some(measured));
+                Measured {
+                    lufs: None,
+                    short: curve(n),
+                    from: Played::File,
+                },
+            ] {
+                assert_eq!(from_text(&to_text(&measured)), Some(measured));
+            }
         }
+        let tenths = Measured {
+            lufs: Some(-9.0),
+            short: vec![-12.34, -12.36],
+            from: Played::File,
+        };
+        let read = from_text(&to_text(&tenths)).unwrap();
+        assert_eq!(read.short, [-12.3, -12.4]);
         assert_eq!(from_text("lufs -9.0\nfrom file\n"), None);
+        let v1 = crate::store::cache::Schema::cache("loudness", 1);
+        assert_eq!(from_text(&v1.wrap("lufs -9.000\nfrom file\n")), None);
+        // Not whole: a value missing, one more, a line too many, a word.
+        let text = to_text(&Measured {
+            short: curve(12),
+            ..tenths
+        });
+        for broken in [
+            text.replace(" -28.9\n", "\n"),
+            text.replace("-29.1", "-29.1 -1.0"),
+            format!("{text}-3.0\n"),
+            text.replace("-29.5", "loud"),
+            text.replace("short 12", "short 13"),
+            text.replace("short 12", "short 11"),
+            text.replace("-29.5", "NaN"),
+        ] {
+            assert_ne!(broken, text);
+            assert_eq!(from_text(&broken), None, "{broken}");
+        }
+    }
+
+    /// A loudness kept in version 1 (no curve) is measured again, its
+    /// curve with it, and written over in this version.
+    #[test]
+    fn a_loudness_of_the_old_version_is_measured_again() {
+        let dir = jodel_testkit::TempDir::new("loudness-v1");
+        let song = dir.join("noise.wav");
+        let samples: Vec<i16> = (0..5 * 48_000)
+            .map(|i| ((i * 7919) % 2001 - 1000) as i16)
+            .collect();
+        durable::write_atomic(&song, &jodel_dsp::wav::pcm16(48_000, 1, &samples)).unwrap();
+        let songs = Songs::open(dir.join("songs"));
+        let folder = songs.folder(&song).unwrap();
+        let v1 = crate::store::cache::Schema::cache("loudness", 1);
+        let legacy = folder.join(crate::store::song::LOUDNESS);
+        durable::write_atomic(&legacy, v1.wrap("lufs -10.000\nfrom file\n").as_bytes()).unwrap();
+        let m = loudness_of(Some(&songs), &song).unwrap();
+        assert_ne!(m.lufs, Some(-10.0), "measured again");
+        // Five seconds: 50 steps, 21 windows of 3 s.
+        assert_eq!(m.short.len(), 21);
+        let kept = load(&folder).unwrap();
+        assert_eq!(kept.short.len(), 21);
+        assert!((kept.lufs.unwrap() - m.lufs.unwrap()).abs() < 1e-3);
     }
 
     /// One from the file holds while no stems are kept; one from the stems
@@ -342,12 +477,14 @@ mod tests {
     fn a_kept_loudness_is_measured_again_when_it_no_longer_says_what_plays() {
         let file = Measured {
             lufs: Some(-9.0),
+            short: Vec::new(),
             from: Played::File,
         };
         assert!(current(&file, false));
         assert!(!current(&file, true));
         let stems = |voice_db| Measured {
             lufs: Some(-11.0),
+            short: Vec::new(),
             from: Played::Stems { voice_db },
         };
         assert!(current(&stems(default_voice_db()), true));
@@ -448,6 +585,7 @@ mod tests {
         let folder = songs.folder(&song).unwrap();
         let before = Measured {
             lufs: Some(-10.0),
+            short: vec![-10.0; 3],
             from: Played::File,
         };
         let legacy = folder.join(crate::store::song::LOUDNESS);

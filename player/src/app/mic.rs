@@ -195,7 +195,7 @@ impl MicSession {
             }
         }
         while let Some(found) = self.loudness.take() {
-            state.karaoke.loudness.insert(found.path, found.lufs);
+            state.karaoke.loudness.insert(found.path, found.course);
             any = true;
         }
         any

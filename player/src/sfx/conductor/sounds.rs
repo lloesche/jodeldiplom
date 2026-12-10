@@ -164,8 +164,9 @@ impl Origin {
 
 /// What the sounds are written with: where the commands go (and the count
 /// of those not taken), the stage whose slots play, the key (if known),
-/// frames a beat, frames a second, the variations' seed, and where the
-/// notes are from.
+/// frames a beat, frames a second, the variations' seed, where the
+/// notes are from, and the level each note takes (dB, the song's where
+/// the sound is heard: [`super::calibration`]), fixed as it starts.
 pub(crate) struct Score<'a> {
     pub(super) out: &'a mut dyn Commands,
     pub(super) dropped: &'a mut u64,
@@ -175,6 +176,7 @@ pub(crate) struct Score<'a> {
     pub(super) rate: f64,
     pub(super) seed: &'a mut u32,
     pub(super) origin: Origin,
+    pub(super) level: f32,
 }
 
 impl Score<'_> {
@@ -229,6 +231,7 @@ impl Score<'_> {
                     pan: (n.pan + o.pan).clamp(-1.0, 1.0),
                     shape: n.shape.clamp(-1.0, 1.0),
                     glide: n.glide,
+                    level: self.level,
                     line: n.line,
                 },
                 length,

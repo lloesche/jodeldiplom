@@ -1,0 +1,6 @@
+jodeldiplom-cache loudness 2 by jodeldiplom x
+lufs -14.960
+from stems voice -inf
+short 12
+-70.5 -23.1 -14.9 -15.0 -9.8 -12.0 -13.4 -16.2 -20.7 -31.0
+-14.4 -

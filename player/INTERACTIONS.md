@@ -1290,22 +1290,34 @@ really found, as its workers tell it: never a progress they did not tell.
 - **K25.** The game's sounds follow the sung song's loudness as the
   karaoke plays it (measured once and kept): a louder song's higher, a
   quieter one's lower, 0.27 dB a LU from −13.8 LUFS, 4 dB either way at
-  most, set before the synth's limiter (nothing clips) and gliding there
-  while a sound plays; a song not measured yet as at −13.8 LUFS. The
-  result after a song keeps its level: its paper, pen, stamps and tunes
+  most, before the synth's compressor and limiter (nothing clips); a song
+  not measured yet as at −13.8 LUFS. Within a song the level follows
+  the passage heard by the same law (its short-term loudness, held to
+  the song's loudness range, at most 0.45 dB over the song's whole
+  level), lower in a quiet intro or bridge, never pulled to the clamp by
+  silence. Each sound takes its level once, as it starts, where the song
+  is heard then (seeks included), and keeps it while it sounds: no
+  sound's level changes while it plays. The
+  result after a song takes the song's whole level: its paper, pen, stamps and tunes
   are the same synth's, each the same every time and timed inside to
   what the stage draws (the rustle to the sheet's front, the pen to the
   signature's stroke, a stamp as it lands). The Effects strip's fader is
   the user's own on top (0 dB: as calibrated).
-  - `the_bus_level_follows_the_song_s_loudness`,
-    `the_songs_set_by_ear_land_near_their_settings_in_order`
+  - `each_sound_takes_the_song_s_level`,
+    `no_sound_changes_level_while_it_sounds`,
+    `the_songs_set_by_ear_land_near_their_settings_in_order`,
+    `a_quiet_intro_takes_the_sounds_lower`,
+    `a_quiet_bridge_takes_the_sounds_lower`,
+    `silence_does_not_drive_the_level_to_the_clamp`,
+    `every_level_is_the_law_s_for_its_window`
     (`sfx::conductor`)
   - `every_sheet_sound_is_heard_and_ends`, `the_rustle_follows_the_sheet`,
     `the_signature_follows_its_stroke`,
     `a_stamp_lands_on_the_sheet_when_drawn` (`sfx::conductor`)
   - `the_bus_level_comes_before_the_limiter`,
-    `the_bus_level_glides_while_a_sound_plays` (synth)
-  - `a_song_is_measured_once_and_kept` (`work::loudness`)
+    `a_note_s_own_level_is_set_as_it_starts` (synth)
+  - `a_song_is_measured_once_and_kept`,
+    `a_loudness_of_the_old_version_is_measured_again` (`work::loudness`)
 - **K26.** A song's lyrics edited by hand (the editor's actions, its
   screen K27) are the user's own, kept beside the lyrics' cache and
   never forgotten with it, read where they are while the data folder

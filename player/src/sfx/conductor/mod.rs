@@ -67,10 +67,16 @@
 //! rung is reached).
 //!
 //! The key is the song's as the analysis found it, shifted as it is heard;
-//! with none, the sounds stay unpitched or high over the song. The bus's
-//! level follows the song's loudness ([`Conductor::set_loudness`],
-//! [`calibration`]). Telling it events, the clock and the loudness
-//! allocates nothing.
+//! with none, the sounds stay unpitched or high over the song. The sounds'
+//! level follows the song's loudness where each is heard
+//! ([`Conductor::set_level`], [`calibration`]): each sound (a jingle and
+//! every note in it, a call, a sheet's sound) takes the level set when it
+//! is started, carried on each of its notes
+//! ([`jodel_synth::NoteOn::level`]), and keeps it while it sounds; the
+//! next sound takes the level then. The synth's bus level is never moved
+//! for it, so nothing sounding ever changes in level; the Effects strip's
+//! fader stays the user's own on the bus. Telling it events, the clock and
+//! the loudness allocates nothing.
 
 pub mod calibration;
 pub mod call;
@@ -117,10 +123,14 @@ use tags::{PAYOUT, STREAK};
 const VOICES: usize = 96;
 const CUES: usize = 1_024;
 /// How far the synth's bus lifts the sounds over a song at the reference
-/// loudness ([`calibration::REFERENCE`], a pop track's instrumental), dB: after its gentle compressor (which hears them as the
-/// patches set them, so it takes the same edge off), into its limiter at
-/// -1 dBFS; a louder song lifts them more, a quieter one less
-/// ([`calibration::trim`]). So the game sits on top of the song as a
+/// loudness ([`calibration::REFERENCE`], a pop track's instrumental), dB: after its gentle compressor, into its limiter at
+/// -1 dBFS; a louder song (or passage) lifts each sound more, a quieter
+/// one less, by its own level as it starts ([`calibration::Course`]). The
+/// compressor hears them so (2:1 from -10 dBFS before this lift, a knee
+/// of 8 dB, from -14: a word's pop, about -14.8 dBFS there, stays under
+/// the knee at any level down and up to 0.8 dB up, so it moves by the
+/// law's full step; the
+/// biggest, in the knee, by a little less). So the game sits on top of the song as a
 /// game's sounds do over its music, the Effects strip at 0 dB: a word's
 /// pop peaks about -11.5 dBFS, the top phrase's chime and the jackpot
 /// about -6; the limiter takes only the biggest pile-ups (the top rung's
@@ -250,9 +260,9 @@ pub struct Conductor {
     /// the riser into the next one sounds.
     rung: Option<Tier>,
     riser: bool,
-    /// The bus's level told the synth, dB from [`LEVEL`]
-    /// ([`calibration::trim`]).
-    trim: f32,
+    /// The level each sound started from now on takes, dB from [`LEVEL`]
+    /// ([`Conductor::set_level`]).
+    level: f32,
 }
 
 impl Conductor {
@@ -324,7 +334,7 @@ impl Conductor {
             quiet_until: 0,
             rung: None,
             riser: false,
-            trim: 0.0,
+            level: 0.0,
         }
     }
 
@@ -388,20 +398,26 @@ impl Conductor {
     }
 
     /// The song's loudness as played, LUFS (none: not measured yet, or
-    /// silent: as at the reference): the bus's level told the synth when it
-    /// changes ([`calibration::trim`]; the synth glides to it, before its
-    /// limiter). One not taken (a full queue) is told again on the next
-    /// call.
-    pub fn set_loudness(&mut self, out: &mut impl Commands, lufs: Option<f64>) {
-        let trim = calibration::trim(lufs);
-        if trim != self.trim && self.score(out).send(Command::Level { db: trim }) {
-            self.trim = trim;
-        }
+    /// silent: as at the reference): the level of the sounds started from
+    /// now on set for the song as a whole ([`calibration::trim`]; a song
+    /// rendered offline).
+    pub fn set_loudness(&mut self, lufs: Option<f64>) {
+        self.set_level(calibration::trim(lufs));
     }
 
-    /// The bus's level told the synth, dB from [`LEVEL`].
-    pub fn trim(&self) -> f32 {
-        self.trim
+    /// The level each sound started from now on takes, `db` from
+    /// [`LEVEL`] (the song's course where the sound is heard,
+    /// [`calibration::Course::at`]; not finite: as at the reference). Each
+    /// of its notes carries it ([`jodel_synth::NoteOn::level`]): a sound
+    /// keeps the level it started at while it sounds, the next takes the
+    /// one set then.
+    pub fn set_level(&mut self, db: f32) {
+        self.level = if db.is_finite() { db } else { 0.0 };
+    }
+
+    /// The level the sounds started now take, dB from [`LEVEL`].
+    pub fn level(&self) -> f32 {
+        self.level
     }
 
     /// The commands sent that were not taken (a full queue): what was
@@ -623,6 +639,7 @@ impl Conductor {
             rate: f64::from(self.rate),
             seed: &mut self.seed,
             origin: Origin::NONE,
+            level: self.level,
         }
     }
 }

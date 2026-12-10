@@ -1929,16 +1929,29 @@ The arrow keys go through the strips drawn.
     it (its stems with the voice at the Karaoke tab's default, the
     instrumental; the file as it is where no stems are kept), integrated
     over the whole song as ITU-R BS.1770 has it (K-weighted, gated at
-    −70 LUFS and 10 LU under the rest). It is measured once, on a thread
+    −70 LUFS and 10 LU under the rest), and over time (below). It is measured once, on a thread
     of its own, as a song is first sung with the game on, and kept in
     the song's folder (`loudness.txt`; measured again
-    when its stems come, or the voice's default changes). The synth's
-    bus is set for −13.8 LUFS, and moves 0.27 dB for every LU the song is
+    when its stems come, or the voice's default changes). The sounds are
+    set for −13.8 LUFS, and move 0.27 dB for every LU the song is
     louder or quieter, 4 dB either way at most, before the synth's
-    limiter (so nothing clips), gliding to a new one over 2 s while a
-    sound plays; a song not measured yet is taken as at −13.8 LUFS.
+    compressor and limiter (so nothing clips); a song not measured yet is taken as at
+    −13.8 LUFS.
     Fitted on six songs set by ear, from −22.2 to −9.4 LUFS as played:
     each lands within 1 dB of its setting, five within 0.6.
+  - *Within a song* the same law follows the passage being played: the
+    song's short-term loudness (EBU Tech 3341, 3 s windows every 100 ms,
+    measured in the same pass and kept beside the integrated value),
+    each window standing for its middle. A window is held to the song's
+    loudness range (EBU Tech 3342's 10th to 95th percentile), so silence
+    and fades take the level of the song's quietest passages, never the
+    4 dB clamp; a loud passage lifts the sounds at most 0.45 dB over the
+    song's whole level (the fit's own scatter). Each sound (a pop, a
+    jingle, a call) takes its level once, as it starts, from the 3 s up
+    to where the song is heard then (seeks included), and keeps it while
+    it sounds: no sound's level ever changes while it plays, and the
+    synth's bus is not moved for it. The result after a song and a
+    preparation's sound take the song's whole level.
 - **PLAYER** and **PREVIEW**: the name on a scribble strip (lit when
   selected), what the strip carries (the format; the player's LEAD row,
   lit while the track on air is heard, and while a transition mixes, or

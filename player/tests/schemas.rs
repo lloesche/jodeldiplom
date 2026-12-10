@@ -592,6 +592,12 @@ fn loudness_files_are_pinned() {
     use jodeldiplom::work::loudness::{self, Measured, Played};
     let measured = Measured {
         lufs: Some(-14.96),
+        short: [
+            -70.5, -23.1, -14.9, -15.0, -9.8, -12.0, -13.4, -16.2, -20.7, -31.0, -14.4,
+        ]
+        .into_iter()
+        .chain([f64::NEG_INFINITY])
+        .collect(),
         from: Played::Stems {
             voice_db: f64::NEG_INFINITY,
         },

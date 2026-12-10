@@ -44,6 +44,7 @@ fn play(patches: &[Patch], hits: &[Hit], seconds: f32, setup: fn(&mut Synth)) ->
             pan,
             shape: 0.0,
             glide: None,
+            level: 0.0,
             line: 0,
         };
         assert!(synth.note(frame, ids[p], n, None));

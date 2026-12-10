@@ -233,6 +233,7 @@ fn rings_for<E: Engine>(e: &E, p: &E::Params, note: f32, limit: f32) -> f32 {
             pan: 0.0,
             shape: 0.0,
             glide: None,
+            level: 0.0,
             line: 0,
         },
     );
@@ -273,6 +274,7 @@ fn fm_retriggers_without_a_click() {
             pan: 0.0,
             shape: 0.0,
             glide: None,
+            level: 0.0,
             line: 0,
         };
         e.note_on(&p, &mut v, &n);

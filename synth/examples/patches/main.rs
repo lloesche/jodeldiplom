@@ -88,6 +88,7 @@ fn render(d: &Demo, chorus: Option<ChorusSettings>) -> Vec<f32> {
             pan,
             shape: 0.0,
             glide: None,
+            level: 0.0,
             line: 0,
         };
         assert!(synth.note(frame, p, n, None));

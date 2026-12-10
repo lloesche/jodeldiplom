@@ -407,6 +407,7 @@ pub fn tone(patch: jodel_synth::PatchId, frame: u64, pan: f32) -> jodel_synth::C
                 pan,
                 shape: 0.0,
                 glide: None,
+                level: 0.0,
                 line: 0,
             },
             length: None,

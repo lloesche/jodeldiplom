@@ -206,9 +206,10 @@ pub const SCORES: Schema = Schema::user("scores", 3);
 pub const SHINE: Schema = Schema::cache("shine", 2);
 
 /// A song's loudness as the karaoke plays it ([`crate::work::loudness`]): its
-/// integrated loudness, and what it was measured from (the stems and the
-/// voice's level, or the file).
-pub const LOUDNESS: Schema = Schema::cache("loudness", 1);
+/// integrated loudness, what it was measured from (the stems and the
+/// voice's level, or the file), and its short-term loudness over time.
+/// Version 1 had no short-term loudness (measured again).
+pub const LOUDNESS: Schema = Schema::cache("loudness", 2);
 
 /// A song's stems' rough outlines for the queue's stems icon
 /// ([`crate::work::outlines`]): what made them (their version and the

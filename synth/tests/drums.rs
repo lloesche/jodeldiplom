@@ -33,6 +33,7 @@ fn hit(p: &drum::Params, note: f32, seconds: f32, seed: u32, bright: f32) -> (Ve
             pan: 0.0,
             shape: 0.0,
             glide: None,
+            level: 0.0,
             line: 0,
         },
     );
@@ -181,6 +182,7 @@ fn through_the_host_a_drum_ends_its_own_voice() {
             pan: 0.0,
             shape: 0.0,
             glide: None,
+            level: 0.0,
             line: 0,
         };
         assert!(s.note(0, id, n, None));

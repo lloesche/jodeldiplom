@@ -103,6 +103,11 @@ pub struct NoteOn {
     /// sound whose glide lasts as long as what it follows (a sheet
     /// unrolling) says so note by note.
     pub glide: Option<f32>,
+    /// Its own level, dB, on top of its velocity and its patch's (0: as
+    /// they set it): a planner's level for one sound, set as it starts and
+    /// kept while it sounds; unlike the velocity, it never touches the
+    /// sound's timbre. Not finite: as 0.
+    pub level: f32,
     /// The line of a mono patch it plays on (0 up): each line one voice,
     /// retriggered by its own notes alone (two held notes of one sound on
     /// one patch).

@@ -1,5 +1,7 @@
 //! A whole track's loudness as ITU-R BS.1770-4 measures it: its
-//! integrated loudness, in LUFS.
+//! integrated loudness, in LUFS; and its loudness over time, the
+//! short-term loudness of EBU Tech 3341 (a window of 3 s, every 100 ms),
+//! with the range it spans (EBU Tech 3342's loudness range).
 //!
 //! Each channel is K-weighted (two biquads: a high shelf of about +4 dB
 //! above 1.5 kHz, the head's effect, then a high pass at about 38 Hz, the
@@ -15,6 +17,16 @@
 //! rate from their analogue prototype (its corner, gain and Q) by the
 //! bilinear transform: at 48 kHz they are the table's to six places. A
 //! mono track is measured as it is heard, on both sides.
+//!
+//! The short-term loudness is the same mean square over a window of 3 s
+//! (30 steps), ungated, one a step: the `k`th covers the track from
+//! `k` × [`STEP`] to that plus [`SHORT_TERM`] seconds (none for a track
+//! under 3 s). Silence reads minus infinity. Its range ([`range`]) is EBU
+//! Tech 3342's: the short-term values over [`ABSOLUTE_GATE`] and over
+//! [`RANGE_GATE`] under their mean (taken as power), their 10th and 95th
+//! percentiles ([`RANGE_LOW`], [`RANGE_HIGH`]) its ends; the quietest
+//! tenth (fades, the ends) and the loudest twentieth (single peaks) not
+//! counted.
 
 use crate::biquad::Biquad;
 
@@ -25,6 +37,21 @@ pub const ABSOLUTE_GATE: f64 = -70.0;
 pub const RELATIVE_GATE: f64 = 10.0;
 /// The steps a block takes (400 ms in steps of 100 ms).
 const STEPS: usize = 4;
+/// A step, seconds: blocks and short-term windows start one apart.
+pub const STEP: f64 = 0.1;
+/// The short-term loudness's window, seconds (EBU Tech 3341).
+pub const SHORT_TERM: f64 = 3.0;
+/// The steps a short-term window takes.
+const SHORT_STEPS: usize = 30;
+/// How far under the mean of the short-term values over
+/// [`ABSOLUTE_GATE`] one is not counted in the loudness range, LU (EBU
+/// Tech 3342).
+pub const RANGE_GATE: f64 = 20.0;
+/// The percentile of the counted short-term values the loudness range
+/// starts at (EBU Tech 3342).
+pub const RANGE_LOW: f64 = 0.10;
+/// The percentile it ends at (EBU Tech 3342).
+pub const RANGE_HIGH: f64 = 0.95;
 
 /// The K-weighting at `rate` Hz: the shelf, then the high pass.
 fn k_weighting(rate: f64) -> [Biquad<f64>; 2] {
@@ -124,6 +151,47 @@ impl Meter {
         let gated = mean(&mut blocks.iter().copied().filter(|&z| lufs(z) > relative))?;
         Some(lufs(gated))
     }
+
+    /// The short-term loudness of all pushed so far, LUFS, one a step
+    /// ([`STEP`]): the `k`th over the window from `k` steps in, [`SHORT_TERM`]
+    /// long (a last part step not counted; minus infinity for silence; none
+    /// under 3 s).
+    pub fn short_term(&self) -> Vec<f64> {
+        let frames = (SHORT_STEPS * self.step) as f64;
+        self.steps
+            .windows(SHORT_STEPS)
+            .map(|w| lufs(w.iter().sum::<f64>() / frames))
+            .collect()
+    }
+}
+
+/// The loudness range of `short` (short-term values, LUFS: [`Meter::short_term`])
+/// as EBU Tech 3342 has it: its low and high ends, LUFS (none: no value
+/// over the gates).
+pub fn range(short: &[f64]) -> Option<(f64, f64)> {
+    let gate = range_gate(short)?;
+    let mut kept: Vec<f64> = short.iter().copied().filter(|&l| l > gate).collect();
+    kept.sort_by(f64::total_cmp);
+    let at = |p: f64| kept[((kept.len() - 1) as f64 * p).round() as usize];
+    Some((at(RANGE_LOW), at(RANGE_HIGH)))
+}
+
+/// The gate under which a short-term value of `short` is not the
+/// programme's (silence, a fade's tail), LUFS: EBU Tech 3342's, as
+/// [`range`] gates (none: no value over [`ABSOLUTE_GATE`]).
+pub fn range_gate(short: &[f64]) -> Option<f64> {
+    let over: Vec<f64> = short
+        .iter()
+        .copied()
+        .filter(|&l| l > ABSOLUTE_GATE)
+        .collect();
+    if over.is_empty() {
+        return None;
+    }
+    // Each value back to its mean square, their mean, as loudness.
+    let power = |l: f64| 10f64.powf((l + 0.691) / 10.0);
+    let mean = over.iter().map(|&l| power(l)).sum::<f64>() / over.len() as f64;
+    Some((lufs(mean) - RANGE_GATE).max(ABSOLUTE_GATE))
 }
 
 #[cfg(test)]
@@ -202,5 +270,84 @@ mod tests {
         silent.push(&[0.0; 48_000], &[0.0; 48_000]);
         assert_eq!(silent.integrated(), None);
         assert_eq!(Meter::new(rate).integrated(), None);
+    }
+
+    /// The short-term loudness of a steady stereo sine at 1 kHz is its
+    /// level, at every window (EBU Tech 3341's first two cases: -23 and
+    /// -33 dBFS read -23 and -33 LUFS, within 0.1), one a step from the
+    /// first full window; silence reads minus infinity, and a track under
+    /// a window none.
+    #[test]
+    fn short_term_loudness_reads_a_steady_sine_at_its_level() {
+        for rate in [44_100, 48_000] {
+            for level in [-23.0, -33.0] {
+                let mut meter = Meter::new(rate);
+                sine(&mut meter, rate, 1_000.0, level, 20.0);
+                let short = meter.short_term();
+                // 200 steps, a window of 30 each: 171 windows.
+                assert_eq!(short.len(), 171, "at {rate} Hz");
+                // The filters settle in the first few ms.
+                for (k, l) in short.iter().enumerate() {
+                    assert!((l - level).abs() < 0.1, "{l} LUFS at {k}, {rate} Hz");
+                }
+            }
+        }
+        let mut silent = Meter::new(48_000);
+        silent.push(&[0.0; 4 * 48_000], &[0.0; 4 * 48_000]);
+        let short = silent.short_term();
+        assert_eq!(short.len(), 11);
+        assert!(short.iter().all(|&l| l == f64::NEG_INFINITY));
+        let mut brief = Meter::new(48_000);
+        brief.push(&[0.1; 48_000], &[0.1; 48_000]);
+        assert!(brief.short_term().is_empty());
+    }
+
+    /// A window follows the track: one over a step up reads between the two
+    /// levels, the first wholly after it the louder level.
+    #[test]
+    fn short_term_loudness_follows_a_step() {
+        let rate = 48_000;
+        let mut meter = Meter::new(rate);
+        sine(&mut meter, rate, 1_000.0, -36.0, 10.0);
+        sine(&mut meter, rate, 1_000.0, -23.0, 10.0);
+        let short = meter.short_term();
+        // The window from 7 s on is all quiet, from 10 s on all loud.
+        assert!((short[70] + 36.0).abs() < 0.1, "{}", short[70]);
+        assert!((short[100] + 23.0).abs() < 0.1, "{}", short[100]);
+        let between = short[85];
+        assert!(-36.0 < between && between < -23.0, "{between}");
+        assert!(short[70..=100].windows(2).all(|w| w[0] <= w[1] + 0.01));
+    }
+
+    /// EBU Tech 3342's loudness range cases, stereo sines at 1 kHz, each
+    /// part 20 s: -20 then -30 dBFS spans 10 LU, -20 then -15 spans 5,
+    /// -40 then -20 spans 20 (all within 1), and -50, -35, -20, -35, -50
+    /// spans 15 (the -50 parts gated out, more than 20 LU under the mean).
+    /// Nothing over the gates has no range.
+    #[test]
+    fn the_loudness_range_is_tech_3342_s() {
+        let rate = 48_000;
+        for (parts, lra) in [
+            (&[-20.0, -30.0][..], 10.0),
+            (&[-20.0, -15.0][..], 5.0),
+            (&[-40.0, -20.0][..], 20.0),
+            (&[-50.0, -35.0, -20.0, -35.0, -50.0][..], 15.0),
+        ] {
+            let mut meter = Meter::new(rate);
+            for &level in parts {
+                sine(&mut meter, rate, 1_000.0, level, 20.0);
+            }
+            let (low, high) = range(&meter.short_term()).unwrap();
+            assert!(
+                ((high - low) - lra).abs() < 1.0,
+                "{parts:?}: {low} to {high}"
+            );
+        }
+        assert_eq!(range(&[f64::NEG_INFINITY; 40]), None);
+        assert_eq!(range(&[-80.0; 40]), None);
+        assert_eq!(range_gate(&[-80.0; 40]), None);
+        // The gate: 20 LU under the mean of those over -70 LUFS.
+        let gate = range_gate(&[-20.0, -20.0, f64::NEG_INFINITY]).unwrap();
+        assert!((gate + 40.0).abs() < 1e-9, "{gate}");
     }
 }

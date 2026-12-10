@@ -518,6 +518,7 @@ impl Bench {
                         pan: 0.0,
                         shape: 0.0,
                         glide: None,
+                        level: 0.0,
                         line: 0,
                     },
                     length: Some(hold.max(1)),

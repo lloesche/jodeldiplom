@@ -105,6 +105,7 @@ fn run(engines: &[AnyParams], voices: usize, notes: usize) -> (f64, usize) {
         pan: 0.0,
         shape: 0.0,
         glide: None,
+        level: 0.0,
         line: 0,
     };
     for (k, &id) in ids.iter().enumerate() {
