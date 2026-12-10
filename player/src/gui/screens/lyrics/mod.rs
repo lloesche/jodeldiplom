@@ -11,7 +11,8 @@
 //! so the lane sits where the view leaves room for it. Over the lane the
 //! view takes the pointer: a press on a word holds it
 //! ([`Grab::LyricWord`]), one off the words puts the playhead there, the
-//! secondary button drags the view ([`Grab::Pan`]), the wheel zooms
+//! secondary button drags the view ([`Grab::Pan`]; its click puts the
+//! playhead there), the wheel zooms
 //! it round the time under the pointer.
 
 mod panel;

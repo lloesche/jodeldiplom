@@ -1353,6 +1353,58 @@ fn a_press_on_the_whole_track_seeks_and_the_wheel_there_scrolls() {
     assert!((later - (start + 0.1 * (end - start))).abs() < 1e-6);
 }
 
+/// A click of the secondary button on the playing track's lanes or whole
+/// track (a tremble of a point or two is still a click) puts the playhead
+/// at the time pressed, playing or paused (paused, it stays so, to play on
+/// from there); dragged further, it drags the view and seeks nothing.
+#[test]
+fn a_right_click_on_a_transition_view_seeks_there() {
+    use jodel_playback::PlayState;
+    use jodeldiplom::core::transition::{tab, viewport};
+    for was in [PlayState::Playing, PlayState::Paused] {
+        let mut state = common::transition_state(160, 42);
+        state.playing.state = was;
+        let Some(mut gui) = window(state) else {
+            return;
+        };
+        let lanes = transition_area(&gui, "lanes", Block::Now);
+        let heard = shown(&gui).heard();
+        let (start, end) = viewport::window(shown(&gui), Block::Now, heard);
+        let at = Point::new(lanes.x + lanes.width * 0.75, lanes.center_y());
+        press_at(&mut gui, at, mouse::Button::Right);
+        moved_to(&mut gui, Point::new(at.x + 2.0, at.y - 1.0));
+        let_go(&mut gui, mouse::Button::Right);
+        let time = start + 0.75 * (end - start);
+        let s = shown(&gui);
+        assert!((s.playing.position - time).abs() < 1e-6, "{was:?}");
+        assert_eq!(s.playing.state, was);
+        assert!(!tab::block(s, Block::Now).view.panning());
+        // Dragged: the view moves, the playhead stays.
+        let position = s.playing.position;
+        let heard = s.heard();
+        let (before, _) = viewport::window(s, Block::Now, heard);
+        let at = Point::new(lanes.x + 400.0, lanes.center_y());
+        press_at(&mut gui, at, mouse::Button::Right);
+        moved_to(&mut gui, Point::new(at.x - 80.0, at.y));
+        let_go(&mut gui, mouse::Button::Right);
+        assert_eq!(shown(&gui).playing.position, position, "{was:?}");
+        let (after, _) = viewport::window(shown(&gui), Block::Now, heard);
+        assert!(after > before, "dragged left: later");
+        // On the whole track: a click seeks there too.
+        let whole = transition_area(&gui, "overview", Block::Now);
+        let length = jodeldiplom::core::lanes::rhythmed(shown(&gui), Block::Now)
+            .unwrap()
+            .length();
+        let at = Point::new(whole.x + whole.width * 0.25, whole.center_y());
+        press_at(&mut gui, at, mouse::Button::Right);
+        let_go(&mut gui, mouse::Button::Right);
+        let s = shown(&gui);
+        assert!((s.playing.position - 0.25 * length).abs() < 1e-6, "{was:?}");
+        assert_eq!(s.playing.state, was);
+        assert!(tab::block(s, Block::Now).view.is_following());
+    }
+}
+
 /// The footer's button zooms the track selected to fit its lyrics, as `z`
 /// does.
 #[test]
@@ -2084,6 +2136,53 @@ fn dot_follows_the_playhead_again_after_the_wheel() {
     for _ in 0..5 {
         state.drawn_heard = Some(state.heard() + 0.7 * (d - c));
         assert!(in_view(&state), "{:?}", shown_span(&state));
+    }
+}
+
+/// In the lyrics editor a click of the secondary button, on a word too (a
+/// tremble of a point is still a click), puts the playhead at the time
+/// pressed, playing or paused (paused, it stays so), the word not held;
+/// dragged further, it drags the view and seeks nothing.
+#[test]
+fn a_right_click_on_the_lyrics_lane_seeks_and_a_right_drag_pans() {
+    use jodel_playback::PlayState;
+    use jodeldiplom::core::lyric_edit::screen::window as shown_span;
+    use jodeldiplom::core::lyric_edit::Part;
+    for was in [PlayState::Playing, PlayState::Paused] {
+        let mut state = lyrics_state();
+        state.playing.state = was;
+        let Some(mut gui) = window(state) else {
+            return;
+        };
+        press(&mut gui, Key::Character("e".into()));
+        let _ = gui.update(Message::Frame(Instant::now()));
+        let lane = simulator(&gui)
+            .find(Id::new(jodeldiplom::gui::lyrics::LANE))
+            .unwrap()
+            .bounds();
+        let (start, end) = shown_span(shown(&gui)).unwrap();
+        let word = lyric_word(&gui, 0, 1);
+        let at = lyric_part(&gui, 0, 1, Part::Middle).center();
+        press_at(&mut gui, at, mouse::Button::Right);
+        moved_to(&mut gui, Point::new(at.x + 1.0, at.y + 1.0));
+        let_go(&mut gui, mouse::Button::Right);
+        let time = start + f64::from((at.x - lane.x) / lane.width) * (end - start);
+        let s = shown(&gui);
+        assert!((s.playing.position - time).abs() < 1e-6, "{was:?}");
+        assert_eq!(s.playing.state, was);
+        assert_eq!(lyric_word(&gui, 0, 1), word);
+        let editor = jodeldiplom::core::lyric_edit::editor(s).unwrap();
+        assert!(editor.screen.held.is_none() && !editor.screen.view.panning());
+        // Dragged: the view moves, the playhead stays.
+        let position = s.playing.position;
+        let (before, _) = shown_span(s).unwrap();
+        let at = Point::new(lane.center_x(), lane.center_y());
+        press_at(&mut gui, at, mouse::Button::Right);
+        moved_to(&mut gui, Point::new(at.x - 60.0, at.y));
+        let_go(&mut gui, mouse::Button::Right);
+        assert_eq!(shown(&gui).playing.position, position, "{was:?}");
+        let (after, _) = shown_span(shown(&gui)).unwrap();
+        assert!(after > before, "dragged left: later");
     }
 }
 /// A window of [`SIZE`] at scale 1 showing `state`, a frame drawn; its

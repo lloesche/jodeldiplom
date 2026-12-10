@@ -8,7 +8,8 @@
 //! A press on a box holds its start, its middle or its end
 //! ([`Grab::LyricWord`]); one on the waveform off the words puts the
 //! playhead there; the secondary button drags the view
-//! ([`Grab::Pan`]); the wheel zooms round the time under the pointer.
+//! ([`Grab::Pan`]), and its click (on a word too) puts the playhead
+//! there; the wheel zooms round the time under the pointer.
 
 use iced::mouse::{Interaction, ScrollDelta};
 use iced::widget::{column, container, pin, row, text, Space, Stack};

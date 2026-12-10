@@ -148,11 +148,16 @@ stem keys are their mutes.
   block's view; the wheel zooms the block under the pointer around it.
   Over the whole track a press seeks the playing track (the next one's
   view goes there), the secondary button drags the span shown, the wheel
-  scrolls it. The `fit lyrics` button is `z`.
+  scrolls it. A click of the secondary button (let go of within a few
+  points of where it was pressed) over the lanes or the whole track
+  seeks the playing track to the time pressed, paused or playing (the
+  next one's view goes there); dragged further, it only drags the view.
+  The `fit lyrics` button is `z`.
   - `a_click_on_a_lane_puts_the_cursor_and_a_double_click_cues_there`
   - `dragging_across_the_lanes_selects_bars`
   - `the_secondary_button_drags_a_transition_view`
   - `a_press_on_the_whole_track_seeks_and_the_wheel_there_scrolls`
+  - `a_right_click_on_a_transition_view_seeks_there`
   - `the_wheel_zooms_the_block_under_the_pointer_around_it`
   - `the_fit_lyrics_button_is_z`
   - `z_zooms_the_selected_track_to_fit_its_lyrics`
@@ -1332,7 +1337,10 @@ really found, as its workers tell it: never a progress they did not tell.
   or shorter (a tremble of a few points is no drag), set by hand, one
   step of the history, kept as it is let go of. A press off the words
   puts the playhead there, the secondary button drags the view and the
-  wheel zooms it round the pointer. ← → select, ↑ ↓ the line above or
+  wheel zooms it round the pointer; a click of the secondary button
+  anywhere on the lane (on a word too; let go of within a few points of
+  where it was pressed) puts the playhead there too, paused or playing.
+  ← → select, ↑ ↓ the line above or
   below (the word brought into view), shift+← → its start and alt+← →
   its end 20 ms, ctrl+← → the whole word; `space` plays the song from
   just before the word, the view paging after the playhead until it is
@@ -1351,7 +1359,8 @@ really found, as its workers tell it: never a progress they did not tell.
     `the_lyrics_editors_keys_nudge_mark_and_undo`,
     `a_word_is_written_in_the_lyrics_editors_field`,
     `space_plays_from_the_word_and_the_view_follows`,
-    `dot_follows_the_playhead_again_after_the_wheel` (screens)
+    `dot_follows_the_playhead_again_after_the_wheel`,
+    `a_right_click_on_the_lyrics_lane_seeks_and_a_right_drag_pans` (screens)
   - `the_editor_opens_on_its_screen_and_esc_closes_it`,
     `a_word_dragged_by_its_end_is_set_by_hand_in_one_step`,
     `a_click_selects_and_a_second_writes_the_word`,

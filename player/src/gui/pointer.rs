@@ -69,7 +69,9 @@ pub enum Grab {
     },
     /// A view held with the secondary button (a Transition block's, over
     /// its lanes or its whole track; the lyrics editor's, over its lane),
-    /// `bounds` what it was pressed on: it moves with the pointer.
+    /// `bounds` what it was pressed on: it moves with the pointer. Let go
+    /// of where it was pressed (a click, not a drag: [`SLOP`]), the view's
+    /// playhead goes to the time pressed ([`Grab::clicked`]).
     Pan {
         /// The view.
         of: PanOf,
@@ -177,6 +179,35 @@ impl Grab {
         }
     }
 
+    /// What a click pressed at `at` does, let go of where it was pressed
+    /// (a pan's: the playhead to the time there, as that view's main
+    /// button seeks; the next track's view goes there).
+    fn clicked(self, at: Point, state: &State) -> Option<Action> {
+        let Grab::Pan { of, bounds } = self else {
+            return None;
+        };
+        match of {
+            PanOf::Lyrics => Some(lyrics(LyricsEdit::Seek(lyric_time(state, bounds, at)?))),
+            PanOf::Block {
+                block,
+                overview: false,
+            } => Some(Action::TransitionJump {
+                block,
+                time: lanes_time(state, block, bounds, at),
+            }),
+            PanOf::Block {
+                block,
+                overview: true,
+            } => {
+                let length = lanes::rhythmed(state, block).map_or(0.0, |r| r.length());
+                Some(Action::TransitionJump {
+                    block,
+                    time: share_across(bounds, at) * length,
+                })
+            }
+        }
+    }
+
     /// What the pointer at `at` does while it holds.
     pub fn moved(self, at: Point, state: &State) -> Option<Action> {
         match self {
@@ -275,8 +306,14 @@ impl Grab {
 }
 
 /// How far, in points, the pointer may tremble on a word it presses and
-/// change nothing.
+/// change nothing; and on a view the secondary button holds, and still be
+/// a click.
 const SLOP: f32 = 3.0;
+
+/// Whether the pointer at `at` went further than [`SLOP`] from `from`.
+fn left(from: Point, at: Point) -> bool {
+    (at.x - from.x).abs() > SLOP || (at.y - from.y).abs() > SLOP
+}
 
 /// `what` the lyrics editor does, as the core's action.
 fn lyrics(what: LyricsEdit) -> Action {
@@ -320,6 +357,10 @@ pub struct PointerState {
     /// What a widget's press holds, and where the pointer was last seen
     /// while it does (in the window's points).
     grab: Option<(Grab, Point)>,
+    /// While what is held may yet be a click ([`Grab::clicked`]): where it
+    /// was pressed, and what the click does. Gone once the pointer leaves
+    /// the press by more than [`SLOP`]: a drag.
+    click: Option<(Point, Action)>,
 }
 
 impl PointerState {
@@ -331,16 +372,19 @@ impl PointerState {
     /// A widget's press at `at` holds `grab` (unless another holds the
     /// pointer already): its gesture begun (what it edits until it is let
     /// go of is one step), what it does there carried out, and held on to
-    /// if the core took it. Whether it did anything.
+    /// if the core took it (or while it may yet be a click: the time
+    /// under the press read before anything moves). Whether it did
+    /// anything.
     pub fn grab(&mut self, app: &mut App, grab: Grab, at: Point) -> bool {
         if self.grab.is_some() {
             return false;
         }
+        self.click = grab.clicked(at, &app.state).map(|click| (at, click));
         dispatch(app, Action::Gesture(Gesture::Hold));
         if let Some(action) = grab.pressed(at, &app.state) {
             dispatch(app, action);
         }
-        if grab.taken(&app.state) {
+        if grab.taken(&app.state) || self.click.is_some() {
             self.grab = Some((grab, at));
         }
         true
@@ -356,6 +400,9 @@ impl PointerState {
             return false;
         }
         *last = at;
+        if self.click.as_ref().is_some_and(|(from, _)| left(*from, at)) {
+            self.click = None;
+        }
         let Some(action) = grab.moved(at, &app.state) else {
             return false;
         };
@@ -364,13 +411,17 @@ impl PointerState {
     }
 
     /// A button let go of, wherever the pointer is: the grab's lands
-    /// where the pointer was last seen; any other is dropped.
+    /// where the pointer was last seen, then its click if it still is one;
+    /// any other is dropped.
     pub fn up(&mut self, app: &mut App, button: MouseButton) -> bool {
         match self.grab {
             Some((grab, at)) if grab.button() == button => {
                 self.grab = None;
                 if let Some(action) = grab.released(at) {
                     dispatch(app, action);
+                }
+                if let Some((_, click)) = self.click.take() {
+                    dispatch(app, click);
                 }
                 true
             }

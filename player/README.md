@@ -791,9 +791,12 @@ lane puts the cursor there, a double click sets the cue there (as
 let go of), the wheel zooms the track under the
 pointer around it (`+` `-` zoom both), a drag with
 the right button moves the view (the waveform goes with the pointer; over
-the overview, the span shown does), and over the overview the wheel
-scrolls and a click seeks there on the playing track (its view following
-the playhead again) and moves the view there on the next one.
+the overview, the span shown does), a right click (the pointer kept within
+a few points) seeks to the time under it on the playing track's lanes or
+overview, paused or playing (the next track's view goes there), and over
+the overview the wheel scrolls and a click seeks there on the playing
+track (its view following the playhead again) and moves the view there on
+the next one.
 
 #### Transitions
 
@@ -1125,6 +1128,7 @@ always kept.
 | `enter` / a double click, `shift+enter` | write the word, its line (enter keeps it, `esc` leaves it) |
 | `del` | take the word out |
 | `ctrl+z`, `ctrl+shift+z` (`ctrl+y`) | undo the last change to the lyrics (the word it changed selected), redo it (`cmd` on a Mac) |
+| a click off the words, a right click anywhere on the lane | the playhead there (playing on from there, or from there once unpaused) |
 | the wheel, the secondary button dragged | zoom round the pointer, move the view |
 | `esc` / Done | close (every change is kept as it is made) |
 | Key | Karaoke tab |

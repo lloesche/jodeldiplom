@@ -5,7 +5,9 @@
 //! the lanes (a press puts the cursor, a drag selects, the secondary
 //! button drags the view, the wheel zooms around the pointer) and the
 //! whole track (a press seeks there or moves the next track's view, the
-//! secondary button drags the span shown, the wheel scrolls it). The block
+//! secondary button drags the span shown, the wheel scrolls it). Over
+//! either, a click of the secondary button seeks as the whole track's
+//! press does ([`Grab::Pan`]). The block
 //! sliding away after a hand-over takes no pointer.
 
 use iced::mouse::ScrollDelta;

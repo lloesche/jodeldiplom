@@ -11,7 +11,7 @@
 //! [`crate::gui::lanes`]) sit where this view leaves room for them. The
 //! view takes the pointer over them: a press on the lanes puts the cursor
 //! and a drag selects bars ([`Grab::Lanes`]), the secondary button drags
-//! the view ([`Grab::Pan`]), the wheel zooms the block around the pointer
+//! the view ([`Grab::Pan`]; its click seeks there), the wheel zooms the block around the pointer
 //! (over the whole track it scrolls the view, and a press there seeks).
 
 mod block;
