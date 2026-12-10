@@ -14,7 +14,9 @@ use jodel_lyrics::prepare::fitting;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
+use std::path::PathBuf;
 use std::sync::mpsc;
+use std::time::Instant;
 
 /// `lyrics` with every word timed (a second each, in order), by `by`,
 /// as our aligner would.
@@ -730,6 +732,98 @@ fn songs_got_ready_ahead_are_timed_into_the_cache_quietly() {
         _ => None,
     };
     assert_eq!(by, Some(jodel_lyrics::Maker::new("marker", 1)));
+    drop(worker);
+}
+
+/// A timer that times only once let go (until then each timing waits).
+struct Gated(Arc<(Mutex<bool>, std::sync::Condvar)>);
+
+impl WordTimer for Gated {
+    fn ready(&self) -> bool {
+        true
+    }
+
+    fn maker(&self) -> Maker {
+        Maker::new("marker", 1)
+    }
+
+    fn time(&self, _: &Path, lyrics: &Lyrics, _: &Text) -> Result<Lyrics, String> {
+        let (open, told) = &*self.0;
+        let mut open = open.lock().unwrap();
+        while !*open {
+            open = told.wait(open).unwrap();
+        }
+        Ok(timed_by(lyrics, "marker"))
+    }
+}
+
+/// The queue got ready again (the track playing changed) while songs'
+/// words, found, wait to be timed: they are not looked up again, nor told
+/// found again; each is timed once.
+#[test]
+fn songs_waiting_to_be_timed_are_not_found_again_when_the_queue_asks_anew() {
+    let dir = jodel_testkit::TempDir::new("lyrics-anew");
+    let songs: Vec<PathBuf> = (0..3)
+        .map(|k| {
+            let song = dir.join(format!("song{k}.flac"));
+            fs::write(&song, b"not audio").unwrap();
+            fs::write(dir.join(format!("song{k}.lrc")), "[00:01.00]One line\n").unwrap();
+            song
+        })
+        .collect();
+    let probe = |path: &Path| {
+        Some(Track {
+            path: path.to_owned(),
+            ..Track::default()
+        })
+    };
+    let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    let found = Arc::new(Mutex::new(Vec::new()));
+    let (done_tx, done_rx) = mpsc::channel();
+    let done_tx = Mutex::new(done_tx);
+    let options = Options {
+        songs: Some(Songs::open(dir.join("cache"))),
+        online: false,
+        http: Arc::new(Web::new()),
+        base: "http://lrclib.test".into(),
+        probe: Arc::new(probe),
+        timer: Some(Arc::new(Gated(Arc::clone(&gate)))),
+        working: None,
+        done: Some(Arc::new(move |path: &Path, _| {
+            let _ = done_tx.lock().unwrap().send(path.to_owned());
+        })),
+        told: Some(Arc::new({
+            let found = Arc::clone(&found);
+            move |path: &Path, words| {
+                if matches!(words, Words::Found(_)) {
+                    found.lock().unwrap().push(path.to_owned());
+                }
+            }
+        })),
+    };
+    let worker = LyricsWorker::new(options, |_, _| {});
+    worker.prepare(songs.clone());
+    let until = Instant::now() + Duration::from_secs(10);
+    while found.lock().unwrap().len() < songs.len() && Instant::now() < until {
+        thread::sleep(Duration::from_millis(10));
+    }
+    // Asked anew, from another song on, twice, while the timer waits.
+    let mut turned = songs.clone();
+    turned.rotate_left(1);
+    worker.prepare(turned);
+    worker.prepare(songs.clone());
+    thread::sleep(Duration::from_millis(300));
+    *gate.0.lock().unwrap() = true;
+    gate.1.notify_all();
+    let mut done: Vec<PathBuf> = (0..songs.len())
+        .map(|_| done_rx.recv_timeout(Duration::from_secs(10)).unwrap())
+        .collect();
+    done.sort();
+    assert_eq!(done, songs, "each timed once");
+    assert!(done_rx.recv_timeout(Duration::from_millis(300)).is_err());
+    let mut told = found.lock().unwrap().clone();
+    told.sort();
+    assert_eq!(told, songs, "each told found once");
     drop(worker);
 }
 

@@ -2,8 +2,8 @@
 //! thread, and where each track's answer goes from there ([`route`]): to
 //! be timed, to be heard, or settled.
 
-use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -39,6 +39,8 @@ pub(super) struct Wanted {
     /// Lyrics found, to be timed, in order: for the tracks wanted, and for
     /// those ahead.
     pub(super) timing: Lanes<(PathBuf, Job)>,
+    /// The track being timed now, taken from [`Wanted::timing`].
+    pub(super) timing_now: Option<PathBuf>,
     /// Songs edited by hand, their new edits to keep (`None`: forgotten),
     /// then the song timed with them ([`LyricsWorker::edited`]).
     edited: VecDeque<(PathBuf, Option<Lyrics>)>,
@@ -49,6 +51,17 @@ pub(super) struct Wanted {
     pub(super) heard: HashMap<PathBuf, Hearing>,
     /// Whether LRCLIB is asked.
     pub(super) online: bool,
+}
+
+impl Wanted {
+    /// Whether the words found for `path` are being timed, or wait to be
+    /// in either lane.
+    fn timing_has(&mut self, path: &Path) -> bool {
+        self.timing_now.as_deref() == Some(path)
+            || [Ask::Now, Ask::Ahead]
+                .into_iter()
+                .any(|lane| self.timing.lane(lane).iter().any(|(p, _)| p == path))
+    }
 }
 
 /// What comes of a track's answer once it is looked up.
@@ -116,6 +129,7 @@ impl LyricsWorker {
             looking: Lanes::default(),
             wanted: Vec::new(),
             timing: Lanes::default(),
+            timing_now: None,
             edited: VecDeque::new(),
             hearing: Lanes::default(),
             heard: HashMap::new(),
@@ -151,6 +165,9 @@ impl LyricsWorker {
             let mut failed: HashMap<PathBuf, Instant> = HashMap::new();
             // Waits `pause` unless told to stop.
             let wait = |pause: Duration| queue.pause(pause);
+            // The tracks told found from what was kept (not fetched), each
+            // once a run: asked again, nothing new was found.
+            let mut told_kept: HashSet<PathBuf> = HashSet::new();
             loop {
                 // A song edited (kept first), else a track wanted, else one
                 // to get ready ahead.
@@ -162,8 +179,11 @@ impl LyricsWorker {
                         finder.online = wanted.online;
                         return Some((path, Ask::Now, None));
                     }
+                    // A song whose words, found, already wait to be timed
+                    // has nothing new to look up (the queue asked anew when
+                    // it or the track playing changed).
                     while let Some(path) = wanted.looking.lane(Ask::Ahead).pop_front() {
-                        if !wanted.wanted.contains(&path) {
+                        if !wanted.wanted.contains(&path) && !wanted.timing_has(&path) {
                             finder.online = wanted.online;
                             return Some((path, Ask::Ahead, None));
                         }
@@ -258,9 +278,14 @@ impl LyricsWorker {
                     }
                     route
                 });
-                // Found by work now (fetched, or to be timed): told where.
+                // Found by work now (fetched, or to be timed): told where;
+                // found to be timed from what was kept, once a run (but for
+                // new edits).
                 if let Answer::Found { lyrics, .. } = &answer {
-                    if fetched.get() || matches!(route, Route::Time { .. }) {
+                    let news = fetched.get()
+                        || (matches!(route, Route::Time { .. })
+                            && (edited.is_some() || told_kept.insert(path.clone())));
+                    if news {
                         (sinks.told)(&path, Words::Found(Origin::of(&lyrics.source)));
                     }
                 }

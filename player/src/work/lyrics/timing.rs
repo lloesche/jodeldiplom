@@ -178,10 +178,15 @@ pub(super) fn time_words(
 ) {
     let (working, told) = (&*sinks.working, &*sinks.told);
     loop {
-        // A timing first, else a track to hear.
+        // A timing first (its track timed now), else a track to hear.
         let next = queue.next(|wanted| {
-            (wanted.timing.pop().map(|(job, _)| Ok(job)))
-                .or_else(|| wanted.hearing.pop().map(|(path, _)| Err(path)))
+            let next = (wanted.timing.pop().map(|(job, _)| Ok(job)))
+                .or_else(|| wanted.hearing.pop().map(|(path, _)| Err(path)));
+            wanted.timing_now = match &next {
+                Some(Ok((path, _))) => Some(path.clone()),
+                _ => None,
+            };
+            next
         });
         let (path, job) = match next {
             Some(Ok(job)) => job,
