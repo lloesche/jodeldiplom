@@ -43,7 +43,10 @@
 //!    or "love" does not count), its backing parts only where they were
 //!    heard too, each line marked as put in where it was heard
 //!    ([`crate::Line::heard`]: the aligner holds it there), after the text's
-//!    own lines between the two that the source has sung before it.
+//!    own lines between the two that the source has sung before it. A line
+//!    of it heard nowhere between two of it heard goes in between them
+//!    where words were heard there that no line accounts for, misheard
+//!    ([`between_heard`]).
 //! 4. **Else words missing**: what of the stretch no line put in accounts
 //!    for is marked so ([`crate::Line::missing`]), what was heard kept as a
 //!    hint, never made lyrics; only where glimpses heard it, and say when,
@@ -615,16 +618,15 @@ impl Written<'_> {
             .collect();
         let words_of =
             |xs: &[usize]| -> Vec<String> { xs.iter().map(|&x| block[x].clone()).collect() };
-        let mut out = Vec::new();
         // The middle of the last glimpse a line before was heard in: the
         // glimpses overlap, so one line sung is heard in two, and a line
         // after it is heard only in later ones.
         let mut floor = f64::NEG_INFINITY;
-        for (m, &l) in lines.iter().enumerate() {
-            let p = &parts[m];
+        let mut heard: Vec<Option<Placed>> = Vec::with_capacity(lines.len());
+        for (m, p) in parts.iter().enumerate() {
             // Where the line was heard: in the transcript, else in the
             // glimpses between the lines around it it heard.
-            let (span, mut texts) = match found[m] {
+            heard.push(match found[m] {
                 Some((a, b)) => {
                     used[a..=b].fill(true);
                     let from = run[a..=b]
@@ -635,7 +637,11 @@ impl Written<'_> {
                         .iter()
                         .map(|h| h.to)
                         .fold(f64::NEG_INFINITY, f64::max);
-                    ((from, to), vec![said[a..=b].join(" ")])
+                    Some(Placed {
+                        span: (from, to),
+                        text: said[a..=b].join(" "),
+                        words: Some((a, b)),
+                    })
                 }
                 None => {
                     let lo = found[..m]
@@ -647,18 +653,35 @@ impl Written<'_> {
                     let hi = (found[m + 1..].iter().flatten())
                         .next()
                         .map_or(run[run.len() - 1].to, |w| run[w.0].at);
-                    let Some(seen) = glimpsed(&words_of(&p.voice), glimpses, (lo.max(floor), hi))
-                    else {
-                        continue;
-                    };
-                    floor = seen.last;
-                    // The transcript's words sung then, heard otherwise.
-                    for (k, h) in run.iter().enumerate() {
-                        used[k] |= (seen.span.0..=seen.span.1).contains(&h.at);
-                    }
-                    (seen.span, vec![seen.text])
+                    glimpsed(&words_of(&p.voice), glimpses, (lo.max(floor), hi)).map(|seen| {
+                        floor = seen.last;
+                        // The transcript's words sung then, heard otherwise.
+                        let mut words = None;
+                        for (k, h) in run.iter().enumerate() {
+                            if (seen.span.0..=seen.span.1).contains(&h.at) {
+                                used[k] = true;
+                                words = Some(words.map_or((k, k), |(a, _)| (a, k)));
+                            }
+                        }
+                        Placed {
+                            span: seen.span,
+                            text: seen.text,
+                            words,
+                        }
+                    })
                 }
+            });
+        }
+        let voice: Vec<usize> = parts.iter().map(|p| p.voice.len()).collect();
+        between_heard(&mut heard, &voice, run, used);
+        let mut out = Vec::new();
+        for (m, &l) in lines.iter().enumerate() {
+            let p = &parts[m];
+            let Some(Placed { span, text, .. }) = &heard[m] else {
+                continue;
             };
+            let span = *span;
+            let mut texts = vec![text.clone()];
             // Its backing parts heard there (sung with it, or just after).
             let mut keep = vec![true; self.lines[l].words.len()];
             let around = (span.0, span.1 + GLIMPSE);
@@ -724,6 +747,76 @@ impl Written<'_> {
 struct Parts {
     voice: Vec<usize>,
     backing: Vec<Vec<usize>>,
+}
+
+/// Where a line of a block goes in ([`Written::put_in`]).
+struct Placed {
+    /// Where it was heard (or is held), in seconds.
+    span: (f64, f64),
+    /// What was heard there.
+    text: String,
+    /// The first and last of the run's heard words it accounts for, when
+    /// any.
+    words: Option<(usize, usize)>,
+}
+
+/// The lines of a block heard nowhere (`None` in `heard`, `voice` their
+/// sung words), between two of it heard, put in between those where the
+/// transcript heard words between them that no line accounts for (not
+/// `used`, not sounds without words), at least half as many as theirs: sung
+/// there in the block's order, misheard ("cherish the love" heard for
+/// "Cherish the life"). Each is held from where the line before was heard
+/// to where the one after was, for the aligner to find it within, the
+/// words between kept as what was heard there and marked `used`. Nothing
+/// heard between the two, the block was sung without them; before the
+/// first line heard or after the last, nothing says it was sung that far.
+fn between_heard(
+    heard: &mut [Option<Placed>],
+    voice: &[usize],
+    run: &[HeardWord],
+    used: &mut [bool],
+) {
+    let mut m = 0;
+    while m < heard.len() {
+        if heard[m].is_some() {
+            m += 1;
+            continue;
+        }
+        let end = (m..heard.len())
+            .find(|&k| heard[k].is_some())
+            .unwrap_or(heard.len());
+        let (before, after) = (
+            m.checked_sub(1).and_then(|k| heard[k].as_ref()),
+            heard.get(end).and_then(Option::as_ref),
+        );
+        let fill = match (before, after) {
+            (Some(b), Some(a)) => match (b.words, a.words) {
+                (Some((_, from)), Some((to, _))) if from + 1 < to => {
+                    let between: Vec<usize> = (from + 1..to)
+                        .filter(|&k| !used[k] && !vocable(&run[k].word))
+                        .collect();
+                    let sung: usize = voice[m..end].iter().sum();
+                    (2 * between.len() >= sung.max(1)).then_some((b.span.0, a.span.1, between))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some((lo, hi, between)) = fill {
+            let text: Vec<&str> = between.iter().map(|&k| run[k].word.as_str()).collect();
+            for &k in &between {
+                used[k] = true;
+            }
+            for slot in &mut heard[m..end] {
+                *slot = Some(Placed {
+                    span: (lo, hi),
+                    text: text.join(" "),
+                    words: None,
+                });
+            }
+        }
+        m = end;
+    }
 }
 
 /// Where glimpses heard a line ([`glimpsed`]).

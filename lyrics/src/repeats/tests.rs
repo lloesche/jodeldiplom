@@ -253,6 +253,39 @@ fn a_line_the_glimpses_do_not_say_when_is_not_put_in() {
 }
 
 #[test]
+fn a_line_of_the_repeat_misheard_between_two_heard_is_put_in() {
+    let chorus = [
+        "Cherish the love we have",
+        "For as long as we both shall live",
+        "Cherish the love",
+        "Cherish the life",
+        "Cherish the love",
+    ];
+    let text = lyrics(&[&chorus[..], &["The world is always changing"]].concat());
+    // Sung again in full, its fourth line misheard.
+    let parts = [part(
+        "Cherish the love we have, for as long as we both shall live. \
+         Cherish the love, cherish the life, cherish the love. \
+         Cherish the love we have, for as long as we both shall live. \
+         Cherish the love, cherish the light, cherish the love. \
+         The world is always changing.",
+    )];
+    let out = with_repeats(&text, &parts, &[]);
+    let want = [&chorus[..], &chorus[..], &["The world is always changing"]].concat();
+    assert_eq!(texts(&out), want);
+    assert!(out.lines[5..10].iter().all(Line::is_put_in));
+    // Held from where the line before was heard to where the one after was,
+    // what was heard between kept.
+    let (before, between, after) = (
+        out.lines[7].heard.as_ref().unwrap(),
+        out.lines[8].heard.as_ref().unwrap(),
+        out.lines[9].heard.as_ref().unwrap(),
+    );
+    assert_eq!((between.start, between.end), (before.start, after.end));
+    assert_eq!(between.text, "cherish the light");
+}
+
+#[test]
 fn a_line_of_the_repeat_not_heard_there_is_not_put_in() {
     let text = lyrics(&[
         "Cherish the love we have",
