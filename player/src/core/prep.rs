@@ -18,8 +18,10 @@
 //! - the song's story ([`Heard::Story`], from [`crate::work::story`]): its
 //!   moods heard window by window ([`Story::Moods`]), its plan begun and each try of its two steps as a language model answers
 //!   it, its pictures' prompts read, each picture begun and each scene as
-//!   the image model draws it, then its scenes taken apart; or why it was
-//!   not made now.
+//!   the image model draws it, then its scenes taken apart, then each
+//!   camera model's 3D of them scene by scene ([`Story::Gaussians`]), then
+//!   the limits of that 3D still owed measured ([`Story::Limits`]); or why
+//!   it was not made now.
 //!
 //! Each result found is counted ([`Prep::found`]), so a sound can follow
 //! it ([`crate::sfx`]). The step a job is at ([`step_of`]) is what every
@@ -261,9 +263,10 @@ pub enum Words {
 /// before each answer, how each try ended and the prompts once written,
 /// its pictures' prompts read, each scene's picture begun
 /// and each scene told as it lands (each a result found:
-/// [`Found::Scene`]), its scenes taken apart (kept as [`StoryPrep`]; how it
-/// ends is a fact, [`crate::core::StoryFact`]). The queue's captions and
-/// the preparation view show it ([`StoryStand`]).
+/// [`Found::Scene`]), its scenes taken apart, each camera model's 3D of
+/// them begun scene by scene, the limits of that 3D measured (kept as
+/// [`StoryPrep`]; how it ends is a fact, [`crate::core::StoryFact`]). The
+/// queue's captions and the preparation view show it ([`StoryStand`]).
 #[derive(Clone)]
 pub enum Story {
     /// Its moods heard so far, by CLAP2-S ([`crate::work::moods`]).
@@ -290,6 +293,11 @@ pub enum Story {
     },
     /// Its scenes being taken apart for the backdrop.
     Cutting,
+    /// A scene's 3D Gaussians begun by a camera model: whose, which scene
+    /// (from 1, counting those it has made), of how many.
+    Gaussians(Maker, usize, usize),
+    /// The limits of its scenes' 3D still owed being measured.
+    Limits,
 }
 
 /// A scene's Gaussians as the queue previews them the moment a maker made
@@ -346,6 +354,8 @@ impl fmt::Debug for Story {
             Story::Drawing(n, of) => write!(f, "Drawing({n} of {of})"),
             Story::Scene { index, of, .. } => write!(f, "Scene({index} of {of})"),
             Story::Cutting => write!(f, "Cutting"),
+            Story::Gaussians(maker, n, of) => write!(f, "Gaussians({maker:?}, {n} of {of})"),
+            Story::Limits => write!(f, "Limits"),
         }
     }
 }
@@ -368,10 +378,12 @@ impl PartialEq for Story {
             (Story::Words(a), Story::Words(b)) => a == b,
             (Story::Moods(a), Story::Moods(b)) => a == b,
             (Story::Drawing(a, m), Story::Drawing(b, n)) => a == b && m == n,
+            (Story::Gaussians(a, k, m), Story::Gaussians(b, l, n)) => (a, k, m) == (b, l, n),
             (Story::Planning, Story::Planning)
             | (Story::Thinking, Story::Thinking)
             | (Story::Reading, Story::Reading)
-            | (Story::Cutting, Story::Cutting) => true,
+            | (Story::Cutting, Story::Cutting)
+            | (Story::Limits, Story::Limits) => true,
             _ => false,
         }
     }
@@ -431,7 +443,8 @@ pub struct Scene {
 }
 
 /// What a song's story told of itself so far, its plan's: the step under
-/// way last told (planning, thinking, reading, drawing, cutting; the plan's
+/// way last told (planning, thinking, reading, drawing, cutting, making its
+/// 3D, measuring its 3D's limits; the plan's
 /// words planning again after a thought), its words as told, its scenes
 /// drawn, in order, and how many it has (once one is drawn). A plan begun
 /// anew starts it afresh.
@@ -477,6 +490,8 @@ impl StoryPrep {
             Story::Reading => self.step = Some(Step::Reading),
             Story::Drawing(n, of) => self.step = Some(Step::Drawing(*n, *of)),
             Story::Cutting => self.step = Some(Step::Cutting),
+            Story::Gaussians(maker, n, of) => self.step = Some(Step::Gaussians(*maker, *n, *of)),
+            Story::Limits => self.step = Some(Step::Limits),
             Story::Words(words) => {
                 // Words come only while it is planned: after a thought,
                 // planning again.
@@ -526,6 +541,10 @@ pub enum StoryStand {
         /// Of how many.
         of: usize,
     },
+    /// Every scene drawn and taken apart (this many), no worker at it now:
+    /// its 3D (each camera model's Gaussians, and their limits) still to
+    /// come, in their models' turns.
+    Drawn(usize),
     /// Not made now, and why: tried again later.
     NotNow(String),
     /// Made.
@@ -545,11 +564,18 @@ impl StoryStand {
             return StoryStand::Making(step);
         }
         // Told with its job (made, none: done; not now: still to come),
-        // and forgotten with it.
-        match state.facts.get(path).and_then(|f| f.story.clone()) {
+        // and forgotten with it. Its pictures told (drawn and taken apart:
+        // `crate::core::Heard::Told`) while its 3D is still to come.
+        let facts = state.facts.get(path);
+        match facts.and_then(|f| f.story.clone()) {
             Some(StoryFact::Made) => StoryStand::Made,
             Some(StoryFact::NoStory) => StoryStand::NoStory,
             Some(StoryFact::NotNow(why)) => StoryStand::NotNow(why),
+            None if facts.is_some_and(|f| f.told.is_some()) => StoryStand::Drawn(
+                facts
+                    .and_then(|f| f.told.as_ref())
+                    .map_or(0, |t| t.thumbs.len()),
+            ),
             None => {
                 let song = state.prep.song(path);
                 StoryStand::Waiting {
@@ -562,7 +588,10 @@ impl StoryStand {
 
     /// Whether the story is still being made (a worker at it, or to come).
     pub fn making(&self) -> bool {
-        matches!(self, StoryStand::Making(_) | StoryStand::Waiting { .. })
+        matches!(
+            self,
+            StoryStand::Making(_) | StoryStand::Waiting { .. } | StoryStand::Drawn(_)
+        )
     }
 
     /// Where it is, in a few words (none: nothing to say but that it is to
@@ -571,14 +600,15 @@ impl StoryStand {
         match self {
             StoryStand::Off | StoryStand::Waiting { of: 0, .. } => None,
             StoryStand::Making(step) => Some(step.caption()),
-            // Every scene drawn: only their taking apart (their depth, for
-            // the parallax) is left, in the scenes' model's turn.
-            StoryStand::Waiting { drawn, of } if drawn == of => {
-                Some(format!("{of} scenes drawn; the parallax waits its turn"))
-            }
+            // Every scene drawn: their taking apart (their depth) and their
+            // 3D are left, each in its model's turn.
+            StoryStand::Waiting { drawn, of } if drawn == of => Some(format!(
+                "{of} scenes drawn; their depth and 3D wait their turn"
+            )),
             StoryStand::Waiting { drawn, of } => {
                 Some(format!("{drawn} of {of} scenes drawn, waiting its turn"))
             }
+            StoryStand::Drawn(n) => Some(format!("{n} scenes drawn; their 3D waits its turn")),
             StoryStand::NotNow(why) => Some(format!("not made now ({why})")),
             StoryStand::Made => Some("made".into()),
             StoryStand::NoStory => Some("none for this song".into()),
@@ -853,6 +883,11 @@ pub enum Step {
     Drawing(usize, usize),
     /// Taking the story's scenes apart.
     Cutting,
+    /// Making a scene's 3D Gaussians: whose, which scene (from 1), of how
+    /// many.
+    Gaussians(Maker, usize, usize),
+    /// Measuring the limits of the story's 3D.
+    Limits,
 }
 
 impl Step {
@@ -871,6 +906,10 @@ impl Step {
             Step::Reading => "reading the scenes' prompts…".into(),
             Step::Drawing(n, of) => format!("drawing scene {n} of {of}…"),
             Step::Cutting => "giving the scenes depth…".into(),
+            Step::Gaussians(maker, n, of) => {
+                format!("{}'s 3D, scene {n} of {of}…", maker.label())
+            }
+            Step::Limits => "measuring its 3D's limits…".into(),
         }
     }
 }
@@ -928,8 +967,9 @@ mod tests {
     /// Where a story stands, in its words: the step at work as it is said,
     /// a sentence on the preparation view; a story to come with nothing
     /// to say is the story; partly drawn, its scenes so far; every scene
-    /// drawn, the parallax still to come; a failure says why; off,
-    /// nothing.
+    /// drawn, their depth and 3D still to come; taken apart, their 3D; each
+    /// camera model's 3D scene by scene and its limits as they are made; a
+    /// failure says why; off, nothing.
     #[test]
     fn a_story_s_stand_says_itself_once() {
         let drawing = StoryStand::Making(Step::Drawing(4, 23));
@@ -940,7 +980,23 @@ mod tests {
         let half = StoryStand::Waiting { drawn: 4, of: 23 };
         assert_eq!(half.line(), "4 of 23 scenes drawn, waiting its turn");
         let drawn = StoryStand::Waiting { drawn: 15, of: 15 };
-        assert_eq!(drawn.line(), "15 scenes drawn; the parallax waits its turn");
+        assert_eq!(
+            drawn.line(),
+            "15 scenes drawn; their depth and 3D wait their turn"
+        );
+        let apart = StoryStand::Drawn(15);
+        assert_eq!(apart.line(), "15 scenes drawn; their 3D waits its turn");
+        assert!(apart.making());
+        let three_d = StoryStand::Making(Step::Gaussians(Maker::InfiniSplat, 2, 7));
+        assert_eq!(
+            three_d.status().as_deref(),
+            Some("InfiniSplat's 3D, scene 2 of 7…")
+        );
+        let limits = StoryStand::Making(Step::Limits);
+        assert_eq!(
+            limits.status().as_deref(),
+            Some("measuring its 3D's limits…")
+        );
         let failed = StoryStand::NotNow("no GPU".into());
         assert_eq!(failed.line(), "Not made now (no GPU)");
         assert!(!failed.making() && half.making() && drawing.making());

@@ -237,7 +237,8 @@ really found, as its workers tell it: never a progress they did not tell.
   key once the file is decoded, the stems as each chunk is separated and
   once they all are, the beat once decided, the words looked up, heard,
   timed, the story planned and written, each of its pictures begun and
-  each scene drawn, its scenes taken apart; a story planned again starts
+  each scene drawn, its scenes taken apart, each camera model's 3D of
+  them scene by scene, its 3D's limits measured; a story planned again starts
   afresh, its words, scenes and count from before gone), for the last six
   songs worked on, and only for work done now: a song whose results were
   all in the caches has none. Telling them costs no work of its own: what
@@ -246,8 +247,12 @@ really found, as its workers tell it: never a progress they did not tell.
   none) is one fact the core works out (`prep::StoryStand`), in one set
   of words for every screen; to come, it says the scenes drawn so far
   ("4 of 23 scenes drawn, waiting its turn"), or, every scene drawn, that
-  only their taking apart is left ("15 scenes drawn; the parallax waits
-  its turn").
+  their depth and 3D are left ("15 scenes drawn; their depth and 3D wait
+  their turn"), or, taken apart (its pictures told), that its 3D is left
+  ("15 scenes drawn; their 3D waits its turn"). Its 3D is part of the
+  story: it is made only once every camera model's Gaussians and their
+  limits are.
+  - `a_story_is_done_only_once_its_3d_is`
   - `partial_results_fill_the_songs_preparation_and_its_view`
   - `a_story_planned_again_starts_afresh`,
     `a_story_s_stand_says_itself_once` (`core::prep`)
@@ -255,7 +260,8 @@ really found, as its workers tell it: never a progress they did not tell.
   listened for, the song taken apart, the beat found, the words looked
   up, heard or timed, "planning the story…", the model "thinking…"
   before each answer of the plan, "drawing scene 4 of 23…",
-  the scenes given depth; of the work started last), and each result
+  the scenes given depth, "InfiniSplat's 3D, scene 2 of 7…", "measuring
+  its 3D's limits…"; of the work started last), and each result
   found instead for 2.5 s, with a tick ("scene 4 of 23 ✓"); nothing once
   no work is on it. The step a job is at is one source for every screen
   that says a song is being prepared: the queue's caption, the
@@ -1579,11 +1585,20 @@ really found, as its workers tell it: never a progress they did not tell.
   encoder encodes their prompts (while those held are less), then the
   image model draws them (a picture of each scene), each picture kept in
   the song's folder as it lands and the scenes described last, then the
-  depth model takes its scenes apart; the songs left wait for
+  depth model takes its scenes apart, then SHARP and InfiniSplat each
+  make every scene's 3D Gaussians in a turn of their own (each scene's
+  limits measured as they are made), then the limits still owed are
+  measured in a turn that loads no model; the songs left wait for
   the next round, at once, so the song wanted first is made first. Each
   song is told working in each of its turns, with the step it is at (Q5,
-  P2), and ready once its scenes are taken apart. A song no longer wanted
-  (out of the queue, or other lyrics of it settled: the same lyrics told
+  P2), and ready (made) only once its scenes are taken apart and every
+  camera model's Gaussians and their limits are kept; its pictures are
+  told to the queue as soon as they are taken apart. A camera model or
+  the limits' measure that fails on a song, or is not there (setup did
+  not get it), leaves it not made now, said why, tried again later (a
+  model that failed is held off for the rest of its round). A song
+  drawn before whose 3D is owed is not made until it is: it gets its 3D
+  alone, nothing drawn again. A song no longer wanted (out of the queue, or other lyrics of it settled: the same lyrics told
   settled again, as every track change has them, change nothing) is
   given up before its turns and between its pictures, what is drawn
   kept; nothing runs while Karaoke mode holds the card (a drawing stopped
@@ -1621,6 +1636,9 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_round_plans_every_song_then_encodes_then_draws_then_takes_apart`,
     `a_round_plans_no_more_songs_than_it_can_draw`,
     `a_song_made_is_not_made_again`,
+    `a_song_drawn_before_is_made_only_once_its_3d_is`,
+    `a_camera_model_failing_leaves_the_story_not_made_now`,
+    `each_scene_s_limits_are_measured_with_its_gaussians_and_again_alone`,
     `a_song_no_longer_wanted_is_given_up_between_its_pictures`,
     `without_models_or_timed_lines_there_is_no_story`,
     `a_song_is_still_wanted_with_its_very_lyrics`,

@@ -1,7 +1,9 @@
 //! Stories on stand-in models (no GPU): a round looking at every song,
 //! then planning, then encoding, then drawing, then taking the scenes
-//! apart, the models asked only for work; each song told working in its
-//! turns and ready once finished; what is kept and drawn again (a song of
+//! apart, then each camera model's Gaussians and their limits, the models
+//! asked only for work; each song told working in its turns and ready
+//! only once all of it is made (a camera model failing or not there: not
+//! now); what is kept and drawn again (a song of
 //! a real length drawn once); the scenes described with their times; a
 //! song no longer wanted given up between its pictures; no
 //! models, or no timed lines, no story; the thread taking up the songs
@@ -62,8 +64,12 @@ struct Fakes {
     gate: Mutex<Option<(usize, Receiver<()>)>>,
     none: bool,
     no_encoder: bool,
-    /// The camera models whose Gaussians are made too.
+    /// The camera models there, whose Gaussians are made too (every one,
+    /// as setup gets them with a GPU); one not there says so.
     cameras: &'static [Maker],
+    /// The camera models that fail while they are listed ("out of
+    /// memory", each logged "SHARP fails").
+    failing: Mutex<Vec<Maker>>,
     /// Whether the moods are heard too.
     moods: bool,
     /// Whether the scenes' limits are measured too (each logged
@@ -82,9 +88,10 @@ impl Fakes {
             gate: Mutex::new(None),
             none: false,
             no_encoder: false,
-            cameras: &[],
+            cameras: &Maker::ALL,
+            failing: Mutex::new(Vec::new()),
             moods: false,
-            measures: false,
+            measures: true,
         }
     }
 
@@ -228,6 +235,46 @@ fn paint((w, h): (usize, usize)) -> String {
     format!("paint {w}x{h}")
 }
 
+/// What the stand-ins log of the camera models' turns for `songs` songs,
+/// `n` scenes each owed every model's Gaussians: each model's turn for
+/// every song (named, then each scene's Gaussians made and measured), the
+/// models in their order.
+fn three_d_log(songs: usize, n: usize) -> Vec<String> {
+    let mut log = Vec::new();
+    for maker in camera::CAMERAS.map(|c| c.maker) {
+        let label = maker.label();
+        for _ in 0..songs {
+            log.push(label.to_owned());
+            for _ in 0..n {
+                log.extend([format!("{label} splats"), format!("{label} limits")]);
+            }
+        }
+    }
+    log
+}
+
+/// What a song of `n` scenes, each owed every model's Gaussians, is told
+/// of the camera models' turns: working in each, each scene begun.
+fn three_d_news(n: usize) -> Vec<String> {
+    let mut news = Vec::new();
+    for maker in camera::CAMERAS.map(|c| c.maker) {
+        news.push("on".to_owned());
+        news.extend((1..=n).map(|k| format!("{} {k} of {n}", maker.label())));
+        news.push("off".to_owned());
+    }
+    news
+}
+
+/// Songs of their own (not the same silence) at `paths`: each its own
+/// folder.
+fn own_songs(paths: &[PathBuf]) {
+    for (k, path) in paths.iter().enumerate() {
+        let mut samples = vec![0i16; frames()];
+        samples[0] = k as i16 + 1;
+        durable::write_atomic(path, &jodel_dsp::wav::pcm16(RATE, 1, &samples)).unwrap();
+    }
+}
+
 impl Models for Fakes {
     fn stages(&self) -> &Stages {
         self.stages
@@ -278,8 +325,11 @@ impl Models for Fakes {
         scenes::take_apart(scenes, store, &nets, still)
     }
 
-    fn makes(&self, maker: Maker) -> bool {
-        self.cameras.contains(&maker)
+    fn makes(&self, maker: Maker) -> Result<(), String> {
+        match self.cameras.contains(&maker) {
+            true => Ok(()),
+            false => Err(format!("{}'s model is not set up", maker.label())),
+        }
     }
 
     fn hears(&self) -> bool {
@@ -304,11 +354,18 @@ impl Models for Fakes {
     ) -> Result<TakenApart<Duration>, String> {
         self.up()?;
         self.did(maker.label().into());
+        if self.failing.lock().unwrap().contains(&maker) {
+            self.did(format!("{} fails", maker.label()));
+            return Err("out of memory".into());
+        }
         scenes::camera::make_gaussians(maker, scenes, &OneCamera(self, maker), still, made)
     }
 
-    fn measures(&self) -> bool {
-        self.measures
+    fn measures(&self) -> Result<(), String> {
+        match self.measures {
+            true => Ok(()),
+            false => Err("nothing measures its 3D's limits".into()),
+        }
     }
 
     fn measure(
@@ -426,6 +483,8 @@ fn told(rx: &Receiver<Action>) -> Vec<(PathBuf, String)> {
                     Story::Thinking => "thinking".into(),
                     Story::Cutting => "cutting".into(),
                     Story::Moods(m) => format!("moods {} of {}", m.done, m.of),
+                    Story::Gaussians(maker, n, of) => format!("{} {n} of {of}", maker.label()),
+                    Story::Limits => "limits".into(),
                 };
                 Some((path, said))
             }
@@ -495,8 +554,9 @@ fn folder(places: &Places, path: &Path) -> PathBuf {
 }
 
 /// One round of `songs`, each wanted while `still` says, with `tried`
-/// from the rounds before; the songs told finished to the song playing's
-/// story, and what comes next.
+/// from the rounds before; the songs told to the song playing's story
+/// (each once, in the order they first were: their scenes taken apart, or
+/// their Gaussians made), and what comes next.
 fn next_round(
     songs: &[StorySong],
     (models, places, out): (&Fakes, &Places, &Outbox),
@@ -504,7 +564,12 @@ fn next_round(
     tried: &mut Tried,
 ) -> (Vec<PathBuf>, Next) {
     let drawn = Mutex::new(Vec::new());
-    let on_drawn = |path: &Path| drawn.lock().unwrap().push(path.to_owned());
+    let on_drawn = |path: &Path| {
+        let mut drawn = drawn.lock().unwrap();
+        if !drawn.iter().any(|p| p == path) {
+            drawn.push(path.to_owned());
+        }
+    };
     let ask = Ask {
         models,
         places,
@@ -539,14 +604,16 @@ fn round_of(songs: &[StorySong], models: &Fakes, places: &Places, out: &Outbox) 
 
 /// A round plans every song wanted, then encodes their prompts, then
 /// draws their pictures (a song's scenes in order), then takes their scenes
-/// apart: each
-/// song told working in each of its turns with the step begun, each scene
-/// begun and told as it lands, and told ready once its scenes are taken
-/// apart. Its folder then holds a picture a scene (as painted), with the
-/// plan's times, and its scenes' parts are kept.
+/// apart, then makes each camera model's Gaussians of them (each scene's
+/// limits measured as they are made): each song told working in each of
+/// its turns with the step begun, each scene begun and told as it lands,
+/// and told ready only once every camera model's Gaussians are made. Its
+/// folder then holds a picture a scene (as painted), with the plan's
+/// times, and its scenes' parts are kept.
 #[test]
 fn a_round_plans_every_song_then_encodes_then_draws_then_takes_apart() {
     let (_dir, places, paths, _) = setting("order", 2);
+    own_songs(&paths);
     let fakes = Fakes::new();
     let (out, rx) = outbox();
     let songs: Vec<StorySong> = paths.iter().map(|p| wanted(p)).collect();
@@ -559,6 +626,7 @@ fn a_round_plans_every_song_then_encodes_then_draws_then_takes_apart() {
         want.extend(vec![paint(SCENE); pictures]);
     }
     want.extend(vec!["cut".to_owned(); paths.len()]);
+    want.extend(three_d_log(paths.len(), pictures));
     assert_eq!(fakes.took(), want);
     let news = told(&rx);
     let n = pictures;
@@ -572,7 +640,9 @@ fn a_round_plans_every_song_then_encodes_then_draws_then_takes_apart() {
             .map(String::from)
             .into();
         want.extend(drawing.iter().cloned());
-        want.extend(["off", "on", "cutting", "off", "story"].map(String::from));
+        want.extend(["off", "on", "cutting", "off"].map(String::from));
+        want.extend(three_d_news(n));
+        want.push("story".into());
         assert_eq!(of(&news, path), want);
         // Its scenes as the plan times them.
         let kept = Scenes::read(&folder(&places, path)).expect("described");
@@ -741,6 +811,7 @@ fn a_song_made_is_not_made_again() {
     want.extend(std::iter::repeat_n("encode".to_owned(), scenes));
     want.extend(std::iter::repeat_n(paint(SCENE), scenes));
     want.push(cut);
+    want.extend(three_d_log(1, scenes));
     assert_eq!(fakes.took(), want);
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), before);
     let kept = Scenes::read(&folder).unwrap();
@@ -986,16 +1057,8 @@ fn the_camera_models_turns_come_with_the_story() {
     let pictures = pictures_of(&good());
     let songs = AHEAD.div_ceil(pictures * PROMPT_BYTES) + 1;
     let (_dir, places, paths, _) = setting("sharp-settled", songs);
-    // Songs of their own (not the same silence): each its own folder.
-    for (k, path) in paths.iter().enumerate() {
-        let mut samples = vec![0i16; frames()];
-        samples[0] = k as i16 + 1;
-        durable::write_atomic(path, &jodel_dsp::wav::pcm16(RATE, 1, &samples)).unwrap();
-    }
-    let fakes = Fakes {
-        cameras: &[Maker::Sharp, Maker::InfiniSplat],
-        ..Fakes::new()
-    };
+    own_songs(&paths);
+    let fakes = Fakes::new();
     let (out, rx) = outbox();
     let wanted_all: Vec<StorySong> = paths.iter().map(|p| wanted(p)).collect();
     let mut tried = Tried::default();
@@ -1047,10 +1110,7 @@ fn the_camera_models_turns_come_with_the_story() {
 #[test]
 fn each_scene_s_gaussians_are_told_as_they_are_made() {
     let (_dir, places, paths, _) = setting("told-each", 1);
-    let fakes = Fakes {
-        cameras: &[Maker::Sharp, Maker::InfiniSplat],
-        ..Fakes::new()
-    };
+    let fakes = Fakes::new();
     let (out, rx) = outbox();
     let preview = |made: &scenes::Splatted<'_>| {
         assert!(made.splats.count() > 0);
@@ -1065,8 +1125,11 @@ fn each_scene_s_gaussians_are_told_as_they_are_made() {
         preview: &preview,
     };
     round(&[wanted(&paths[0])], &ask, &mut Tried::default());
-    let told: Vec<crate::core::GaussiansTold> = rx
+    // As they are made, before it is made: the last told with its pictures
+    // as it is made, its counts whole.
+    let mut told: Vec<crate::core::GaussiansTold> = rx
         .try_iter()
+        .take_while(|a| !matches!(a, Action::Ready { .. }))
         .filter_map(|a| match a {
             Action::Heard {
                 part: Heard::Gaussians(g),
@@ -1077,6 +1140,8 @@ fn each_scene_s_gaussians_are_told_as_they_are_made() {
         .collect();
     let scenes = pictures_of(&good());
     let order = [Maker::Sharp, Maker::InfiniSplat];
+    let made = told.pop().expect("told as it is made");
+    assert!(made.whole(), "{made:?}");
     assert_eq!(
         told.len(),
         order.len() * scenes,
@@ -1108,10 +1173,7 @@ fn each_scene_s_gaussians_are_told_as_they_are_made() {
 #[test]
 fn a_story_made_before_is_told_with_its_latest_scene_s_preview() {
     let (_dir, places, paths, _) = setting("told-kept", 1);
-    let fakes = Fakes {
-        cameras: &[Maker::Sharp, Maker::InfiniSplat],
-        ..Fakes::new()
-    };
+    let fakes = Fakes::new();
     let (out, _rx) = outbox();
     let preview = |made: &scenes::Splatted<'_>| {
         assert!(made.splats.count() > 0);
@@ -1368,18 +1430,40 @@ fn started(
     settling(fakes, places, Duration::ZERO)
 }
 
-/// [`started`], each round `settle` after the last ask.
+/// [`started`], each round `settle` after the last ask. The songs told
+/// finished are those told made, each as it is (passed on, as all it
+/// tells, by a thread of the test's own until the worker is let go).
 fn settling(
     fakes: &Arc<Fakes>,
     places: Places,
     settle: Duration,
 ) -> (StoryWorker, Receiver<Action>, Receiver<PathBuf>) {
-    let (out, told) = outbox();
-    let (tx, drawn) = std::sync::mpsc::channel();
-    let tx = Mutex::new(tx);
-    let on_drawn: OnDrawn = Arc::new(move |path: &Path| {
-        let _ = tx.lock().unwrap().send(path.to_owned());
+    let (out, all) = outbox();
+    let (to_told, told) = std::sync::mpsc::channel();
+    let (to_made, drawn) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        // Each passed on before it is told finished: all told before it is
+        // there to be read by then.
+        for action in all {
+            let made = match &action {
+                Action::Ready {
+                    path,
+                    facts:
+                        Some(Facts::Story {
+                            fact: StoryFact::Made,
+                            ..
+                        }),
+                    ..
+                } => Some(path.clone()),
+                _ => None,
+            };
+            let _ = to_told.send(action);
+            if let Some(path) = made {
+                let _ = to_made.send(path);
+            }
+        }
     });
+    let on_drawn: OnDrawn = Arc::new(|_: &Path| {});
     let models = Arc::clone(fakes) as Arc<dyn Models>;
     let worker = StoryWorker::start(models, places, out, (on_drawn, Arc::new(|_| None)));
     worker.asked.change(|a| a.settle = settle);
@@ -1571,110 +1655,173 @@ fn files_under(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
     files
 }
 
-/// A song made before the Gaussians (its plan, pictures, seeds and parts
-/// kept) gets them, from its pictures as they are, once their models are
-/// there: no plan, no prompt encoded, no picture painted; every file it
-/// had byte for byte as it was, a `.sharp` file beside each picture and
-/// SHARP's piece's manifest added; then nothing more. Without the
-/// models it is made as it is, and not looked at again.
+/// The scenes of the song at `path` in `places`: each picture with the hash
+/// of its bytes.
+fn pictures_hashed(places: &Places, path: &Path) -> Vec<(PathBuf, String)> {
+    (Scenes::read(&folder(places, path)).unwrap().scenes.iter())
+        .map(|s| {
+            let hash = scenes::picture_hash(&std::fs::read(&s.picture).unwrap());
+            (s.picture.clone(), hash)
+        })
+        .collect()
+}
+
+/// A song drawn and taken apart in an earlier run, its 3D owed (its plan,
+/// pictures, seeds and parts kept; its camera models not there then: not
+/// made, why told, never told made) is not made until its 3D is: once
+/// their models are there it gets every camera model's Gaussians and their
+/// limits from its pictures as they are, told working scene by scene, and
+/// only then told made; no plan, no prompt encoded, no picture painted,
+/// nothing cut again; every file it had byte for byte as it was; then
+/// nothing more.
 #[test]
-fn a_song_without_gaussians_gets_them_from_its_pictures_alone() {
+fn a_song_drawn_before_is_made_only_once_its_3d_is() {
     let (_dir, places, paths, _) = setting("splats", 1);
-    let fakes = Fakes::new();
-    let (out, rx) = outbox();
-    let song = [wanted(&paths[0])];
-    round_of(&song, &fakes, &places, &out);
-    fakes.took();
-    told(&rx);
-    // No models for them: made, nothing asked.
-    assert!(round_of(&song, &fakes, &places, &out).is_empty());
-    assert_eq!(fakes.took(), Vec::<String>::new());
-    assert_eq!(of(&told(&rx), &paths[0]), ["story"]);
-    // The song's whole folder: its plan, seeds, pictures, parts, manifests.
-    let folder = folder(&places, &paths[0]);
-    let song_folder = folder.parent().unwrap().to_path_buf();
-    let before = files_under(&song_folder);
-    let pictures: Vec<PathBuf> = (Scenes::read(&folder).unwrap().scenes.iter())
-        .map(|s| s.picture.clone())
-        .collect();
-    assert!(pictures.iter().all(|p| !Maker::Sharp.file(p).exists()));
-    // Their model comes.
-    let fakes = Fakes {
-        cameras: &[Maker::Sharp],
+    let flat = Fakes {
+        cameras: &[],
+        measures: false,
         ..Fakes::new()
     };
+    let (out, rx) = outbox();
+    let song = [wanted(&paths[0])];
+    round_of(&song, &flat, &places, &out);
+    flat.took();
+    let news = of(&told(&rx), &paths[0]);
+    assert!(!news.iter().any(|n| n == "story"), "{news:?}");
+    assert_eq!(
+        news.last().map(String::as_str),
+        Some("not now: SHARP's model is not set up")
+    );
+    // Without them still: not made, nothing asked.
+    round_of(&song, &flat, &places, &out);
+    assert_eq!(flat.took(), Vec::<String>::new());
+    assert_eq!(
+        of(&told(&rx), &paths[0]),
+        ["not now: SHARP's model is not set up"]
+    );
+    // The song's whole folder: its plan, seeds, pictures, parts, manifests.
+    let song_folder = folder(&places, &paths[0]).parent().unwrap().to_path_buf();
+    let before = files_under(&song_folder);
+    let pictures = pictures_hashed(&places, &paths[0]);
+    assert!(pictures.iter().all(|(p, _)| !Maker::Sharp.file(p).exists()));
+    // Their models come.
+    let fakes = Fakes::new();
     assert_eq!(round_of(&song, &fakes, &places, &out), paths);
-    let mut want = vec!["SHARP".to_owned()];
-    want.extend(vec!["SHARP splats".to_owned(); pictures.len()]);
-    assert_eq!(fakes.took(), want, "only the Gaussians made");
-    // Its story told made at once, never cut again: they come quietly.
-    assert_eq!(of(&told(&rx), &paths[0]), ["story"]);
+    assert_eq!(
+        fakes.took(),
+        three_d_log(1, pictures.len()),
+        "only the 3D made"
+    );
+    let mut want = three_d_news(pictures.len());
+    want.push("story".into());
+    assert_eq!(of(&told(&rx), &paths[0]), want, "made once its 3D is");
     let after = files_under(&song_folder);
     for (path, bytes) in &before {
         assert!(after.get(path) == Some(bytes), "{} changed", path.display());
     }
-    let mut added: Vec<PathBuf> = (after.keys())
-        .filter(|p| !before.contains_key(*p))
-        .cloned()
-        .collect();
-    let mut want: Vec<PathBuf> = pictures.iter().map(|p| Maker::Sharp.file(p)).collect();
-    want.push(crate::store::pieces::commit::manifest_path(
-        &song_folder,
-        Maker::Sharp.piece(),
-    ));
-    added.sort();
-    want.sort();
-    assert_eq!(added, want);
-    for picture in &pictures {
-        let hash = scenes::picture_hash(&std::fs::read(picture).unwrap());
-        assert!(Maker::Sharp.kept(picture, &hash).is_some());
+    for (picture, hash) in &pictures {
+        for maker in Maker::ALL {
+            assert!(maker.kept(picture, hash).is_some());
+            assert!(scenes::limits::kept(maker, picture, hash).is_some());
+        }
     }
     // Then nothing more.
     assert!(round_of(&song, &fakes, &places, &out).is_empty());
     assert_eq!(fakes.took(), Vec::<String>::new());
+    assert_eq!(of(&told(&rx), &paths[0]), ["story"]);
+}
+
+/// A camera model failing on a song (out of memory) leaves its story not
+/// made now, why told, after its working turn; the song rests, then a
+/// later round makes its 3D and only then tells it made. The limits'
+/// measure not there leaves it not made either, once its Gaussians are.
+#[test]
+fn a_camera_model_failing_leaves_the_story_not_made_now() {
+    let (_dir, places, paths, _) = setting("failing", 1);
+    let fakes = Fakes::new();
+    fakes.failing.lock().unwrap().push(Maker::InfiniSplat);
+    let (out, rx) = outbox();
+    let song = [wanted(&paths[0])];
+    let mut tried = Tried::default();
+    let always = |_: &StorySong| true;
+    let with = (&fakes, &places, &out);
+    let (_, next) = next_round(&song, with, &always, &mut tried);
+    assert!(matches!(next, Next::At(_)), "tried again later: {next:?}");
+    let n = pictures_of(&good());
+    let news = of(&told(&rx), &paths[0]);
+    assert!(!news.iter().any(|n| n == "story"), "never made: {news:?}");
+    // SHARP's turn whole, then InfiniSplat's begun and failed.
+    let mut want = three_d_news(n)[..n + 2].to_vec();
+    want.extend([
+        "on".to_owned(),
+        format!("InfiniSplat 1 of {n}"),
+        "off".to_owned(),
+        "not now: InfiniSplat's 3D: out of memory".to_owned(),
+    ]);
+    assert_eq!(news[news.len() - want.len()..], want[..], "{news:?}");
+    assert!(fakes.took().iter().any(|t| t == "InfiniSplat fails"));
+    // Resting: not looked at.
+    next_round(&song, with, &always, &mut tried);
+    assert_eq!(fakes.took(), Vec::<String>::new());
+    // Its model well again, a later round (its rest over): made then.
+    fakes.failing.lock().unwrap().clear();
+    let mut tried = Tried::default();
+    next_round(&song, with, &always, &mut tried);
+    let mut want = vec!["InfiniSplat".to_owned()];
+    for _ in 0..n {
+        want.extend(["InfiniSplat splats", "InfiniSplat limits"].map(String::from));
+    }
+    assert_eq!(fakes.took(), want);
+    let news = of(&told(&rx), &paths[0]);
+    assert_eq!(news.last().map(String::as_str), Some("story"));
+    // No measure for its limits: drawn and made into 3D, not made.
+    let (_dir, places, paths, _) = setting("unmeasured", 1);
+    let fakes = Fakes {
+        measures: false,
+        ..Fakes::new()
+    };
+    let song = [wanted(&paths[0])];
+    round_of(&song, &fakes, &places, &out);
+    let news = of(&told(&rx), &paths[0]);
+    assert_eq!(
+        news[news.len() - 2..],
+        ["off", "not now: nothing measures its 3D's limits"]
+    );
 }
 
 /// Each scene's limits are measured as its Gaussians are made, and kept
 /// beside them; then nothing more. Measured by another measure (a newer
-/// one), they are measured again alone, in a turn of their own: no model's
-/// turn, nothing cut, painted or made, the Gaussians byte for byte as they
-/// were; then nothing more.
+/// one), they are measured again alone, in a turn of their own told
+/// working: no model's turn, nothing cut, painted or made, the Gaussians
+/// byte for byte as they were; the song made only after; then nothing
+/// more.
 #[test]
 fn each_scene_s_limits_are_measured_with_its_gaussians_and_again_alone() {
     let (_dir, places, paths, _) = setting("limits", 1);
-    let fakes = Fakes {
-        cameras: &[Maker::Sharp],
-        measures: true,
-        ..Fakes::new()
-    };
+    let fakes = Fakes::new();
     let (out, rx) = outbox();
     let song = [wanted(&paths[0])];
-    while !round_of(&song, &fakes, &places, &out).is_empty() {}
+    round_of(&song, &fakes, &places, &out);
     told(&rx);
     let log = fakes.took();
-    let folder = folder(&places, &paths[0]);
-    let pictures: Vec<PathBuf> = (Scenes::read(&folder).unwrap().scenes.iter())
-        .map(|s| s.picture.clone())
-        .collect();
-    let splats = (log.iter().position(|e| e == "SHARP splats")).expect("made");
-    let mut want = Vec::new();
-    for _ in &pictures {
-        want.extend(["SHARP splats".to_owned(), "SHARP limits".to_owned()]);
-    }
-    assert_eq!(log[splats..], want[..], "each measured as it is made");
-    let hashes: Vec<String> = (pictures.iter())
-        .map(|p| scenes::picture_hash(&std::fs::read(p).unwrap()))
-        .collect();
-    for (picture, hash) in pictures.iter().zip(&hashes) {
+    let pictures = pictures_hashed(&places, &paths[0]);
+    let from = (log.iter().position(|e| e == "SHARP")).expect("made");
+    assert_eq!(
+        log[from..],
+        three_d_log(1, pictures.len())[..],
+        "each measured as it is made"
+    );
+    for (picture, hash) in &pictures {
         assert!(scenes::limits::kept(Maker::Sharp, picture, hash).is_some());
     }
     assert!(round_of(&song, &fakes, &places, &out).is_empty());
     assert_eq!(fakes.took(), Vec::<String>::new(), "then nothing more");
+    told(&rx);
     // Measured by another measure: each file as the one before kept it.
     let gaussians: Vec<Vec<u8>> = (pictures.iter())
-        .map(|p| std::fs::read(Maker::Sharp.file(p)).unwrap())
+        .map(|(p, _)| std::fs::read(Maker::Sharp.file(p)).unwrap())
         .collect();
-    for (picture, hash) in pictures.iter().zip(&hashes) {
+    for (picture, hash) in &pictures {
         let older = scenes::limits::Kept {
             measure: "quality-1".into(),
             made: Maker::Sharp.version().into(),
@@ -1691,7 +1838,12 @@ fn each_scene_s_limits_are_measured_with_its_gaussians_and_again_alone() {
         vec!["SHARP limits".to_owned(); pictures.len()],
         "measured again alone"
     );
-    for ((picture, hash), bytes) in pictures.iter().zip(&hashes).zip(&gaussians) {
+    assert_eq!(
+        of(&told(&rx), &paths[0]),
+        ["on", "limits", "off", "story"],
+        "working, then made"
+    );
+    for ((picture, hash), bytes) in pictures.iter().zip(&gaussians) {
         assert_eq!(&std::fs::read(Maker::Sharp.file(picture)).unwrap(), bytes);
         assert!(scenes::limits::kept(Maker::Sharp, picture, hash).is_some());
     }

@@ -488,7 +488,7 @@ fn stages(state: &State, path: &Path, song: &SongPrep, now: u64) -> Vec<Stage> {
     let stand = match story {
         StoryStand::Off => return out,
         StoryStand::Making(_) => Stand::Running,
-        StoryStand::Waiting { .. } | StoryStand::NotNow(_) => Stand::Waiting,
+        StoryStand::Waiting { .. } | StoryStand::Drawn(_) | StoryStand::NotNow(_) => Stand::Waiting,
         StoryStand::Made => Stand::Found,
         StoryStand::NoStory => Stand::Missing,
     };
@@ -500,7 +500,7 @@ fn stages(state: &State, path: &Path, song: &SongPrep, now: u64) -> Vec<Stage> {
 /// result found last while it is held ([`HOLD_MS`]; a scene drawn shows
 /// the story, while it is still being made and no scene's Gaussians are
 /// told after it); else the stems as they are
-/// separated; else, while its scenes are given their depth, the latest
+/// separated; else, while its scenes are given their depth and their 3D, the latest
 /// scene's Gaussians where one is told; else the story on the cover while
 /// it is being made (once anything of it is told, or a worker is at it);
 /// else the song's cover.
@@ -513,11 +513,16 @@ fn hero(
 ) -> (Hero, Option<String>) {
     let story = StoryStand::of(state, path);
     // The scenes' Gaussians as they are made while the scenes are given
-    // their depth: newer than any scene drawn.
+    // their depth and their 3D: newer than any scene drawn.
     let splats = (state.facts.get(path))
         .and_then(|f| f.gaussians.as_ref())
         .and_then(|g| g.latest.as_ref())
-        .filter(|_| story == StoryStand::Making(Step::Cutting));
+        .filter(|_| {
+            matches!(
+                story,
+                StoryStand::Making(Step::Cutting | Step::Gaussians(..) | Step::Limits)
+            )
+        });
     let held = (song.found.as_ref())
         .filter(|(_, at)| state.now_ms.saturating_sub(*at) < HOLD_MS)
         .filter(|(found, _)| {
@@ -590,7 +595,7 @@ fn hero(
             None => (Hero::Cover, None),
         },
         StoryStand::Making(_) => (Hero::Story(story_view(song, now)), None),
-        StoryStand::Waiting { .. } if song.story.told() => {
+        StoryStand::Waiting { .. } | StoryStand::Drawn(_) if song.story.told() => {
             (Hero::Story(story_view(song, now)), None)
         }
         _ => (Hero::Cover, None),

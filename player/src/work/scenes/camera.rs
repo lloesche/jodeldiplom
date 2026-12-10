@@ -231,7 +231,8 @@ pub struct GpuCameraNet {
     run: Box<Run>,
     file: PathBuf,
     /// Making them failed (a checkpoint that cannot be read, the stub, too
-    /// little memory): none asked again until the next start.
+    /// little memory): none asked again until it is tried again
+    /// ([`GpuCameraNet::again`]).
     failed: Arc<AtomicBool>,
 }
 
@@ -281,15 +282,33 @@ impl GpuCameraNet {
     }
 
     /// Whether its Gaussians are made now: its file there, not failed
-    /// since it was last got.
+    /// since it was last tried again ([`GpuCameraNet::again`]).
     pub fn usable(&self) -> bool {
-        !self.failed.load(Ordering::Relaxed) && self.file.is_file()
+        self.why_not().is_none()
+    }
+
+    /// Why its Gaussians are not made now, in a few words (none: they
+    /// are): its file gone, or it failed since it was last tried again.
+    pub fn why_not(&self) -> Option<&'static str> {
+        if !self.file.is_file() {
+            Some("its file is not there (setup gets it)")
+        } else if self.failed.load(Ordering::Relaxed) {
+            Some("it failed this round")
+        } else {
+            None
+        }
+    }
+
+    /// Tried again: a failure before no longer holds it off (the stories'
+    /// rounds each begin so).
+    pub fn again(&self) {
+        self.failed.store(false, Ordering::Relaxed);
     }
 }
 
 /// Its working buffers let go once it has run; set up first where it is
-/// not. Only inside its stage's turn. A failure holds it off until the next
-/// start.
+/// not. Only inside its stage's turn. A failure holds it off until it is
+/// tried again ([`GpuCameraNet::again`]).
 impl CameraNets for GpuCameraNet {
     fn gaussians(&self, picture: &Rgb, hash: &str) -> Result<Splats, String> {
         let made = (self.run)(picture, hash);

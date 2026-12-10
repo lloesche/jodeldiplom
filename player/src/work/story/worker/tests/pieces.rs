@@ -39,7 +39,8 @@ fn made(tag: &str) -> (TempDir, Places, PathBuf, PathBuf, Settled, Fakes) {
 }
 
 /// The plan made again with one scene's prompt written otherwise: that
-/// picture alone is drawn again and taken apart; the others stay as they
+/// picture alone is drawn again, taken apart and made into every camera
+/// model's Gaussians; the others stay as they
 /// were, and the old one goes with the commit that leaves it unnamed.
 #[test]
 fn prompt_change_redraws_only_its_picture() {
@@ -49,11 +50,11 @@ fn prompt_change_redraws_only_its_picture() {
     commit::remove(&song, STORY_PLAN).unwrap();
     *fakes.board.lock().unwrap() = BOARD.replace("A lighthouse", "A tall lighthouse");
     assert_eq!(round_of(&[wanted(&path)], &fakes, &places, &out), [path]);
-    let cut = "cut".to_owned();
-    assert_eq!(
-        fakes.took(),
-        ["plan".to_owned(), "encode".into(), paint(SCENE), cut]
-    );
+    let mut want = ["plan", "encode", &paint(SCENE), "cut"]
+        .map(String::from)
+        .to_vec();
+    want.extend(three_d_log(1, 1));
+    assert_eq!(fakes.took(), want, "its 3D made again alone too");
     let after = Scenes::read(&song.join(crate::store::song::SCENES)).unwrap();
     let changed: Vec<usize> = (0..before.scenes.len())
         .filter(|&k| before.scenes[k].picture != after.scenes[k].picture)

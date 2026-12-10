@@ -12,9 +12,12 @@
 //! way waits for the next:
 //!
 //! 0. every song looked at, no model run: one whose story is made (its
-//!    plan kept, its pictures drawn, its scenes taken apart), or that has
-//!    none for good (no lyrics or no timed sung lines, or a plan whose
-//!    tries all failed), is told ready at once ([`StoryFact`]);
+//!    plan kept, its pictures drawn, its scenes taken apart, every camera
+//!    model's Gaussians of them kept and their limits measured), or that
+//!    has none for good (no lyrics or no timed sung lines, or a plan whose
+//!    tries all failed), is told ready at once ([`StoryFact`]); one drawn
+//!    and taken apart whose 3D is owed has its pictures told to the queue,
+//!    and waits for its 3D's turns below;
 //!    then every song's moods heard where none stand for it, story or
 //!    not, by CLAP2-S ([`Stage::Moods`], [`crate::work::moods`]): kept in
 //!    its folder with its model log, each window's words told as they come
@@ -30,17 +33,27 @@
 //! 3. then every song's pictures, by the image model ([`Stage::StoryDraw`],
 //!    [`Drawing::draw`]), and its scenes described ([`Drawing::keep`]);
 //! 4. then every song's scenes taken apart for the backdrop by the depth
-//!    model ([`Stage::Scenes`], [`scenes::take_apart`]), the
-//!    song told ready and the song playing's story told of it
-//!    ([`OnDrawn`]);
-//! 5. then every song's scenes made into each camera model's Gaussians
-//!    too, SHARP's then InfiniSplat's, each model in its own turn
+//!    model ([`Stage::Scenes`], [`scenes::take_apart`]), its pictures told
+//!    to the queue and the song playing's story told of them ([`OnDrawn`]);
+//! 5. then every song's scenes made into each camera model's Gaussians,
+//!    SHARP's then InfiniSplat's, each model in its own turn
 //!    ([`camera::CameraModel::stage`], [`camera::make_gaussians`]) in the
-//!    same round, as part of the preparation: quietly, the story already
-//!    made, the song playing's story told of them; each scene's limits
-//!    measured as its Gaussians are made, on the stories' own device
-//!    ([`scenes::limits`]), and those of Gaussians made before in a turn
-//!    of their own after, no model loaded for it.
+//!    same round, told working and scene by scene like every step
+//!    ([`Story::Gaussians`]), the song playing's story told of them; each
+//!    scene's limits measured as its Gaussians are made, on the stories'
+//!    own device ([`scenes::limits`]);
+//! 6. then the limits still owed (not measured as their Gaussians were
+//!    made, or by another measure) in a turn of their own, no model loaded
+//!    for it, told working too ([`Story::Limits`]).
+//!
+//! A song is made, told ready ([`StoryFact::Made`]: the game may start
+//! on it), only past its last step: its pictures, its scenes taken apart,
+//! every camera model's Gaussians and their limits all kept. A camera
+//! model or the limits' measure that is not there ([`Models::makes`],
+//! [`Models::measures`]: setup did not get it) or that fails on a song
+//! leaves that song not made now, like any model's failure below; a
+//! model that failed is held off for the rest of its round, and tried
+//! again in the next ([`Models::anew`]).
 //!
 //! The turns of a model follow each other, so it stays loaded through
 //! them, and on a small card no model is loaded twice in a round. A song
@@ -111,9 +124,10 @@ use rounds::Asked;
 pub use rounds::{Next, Tried};
 use stand::{said_of, stands_of};
 
-/// What is told when a song's story is finished (its scenes drawn and
-/// taken apart): the song playing's story, which takes it up if it is
-/// that song ([`crate::work::scenes::PlayingStory::on_drawn`]).
+/// What is told as a song's story's scenes are taken apart, and again as
+/// each camera model's Gaussians of them are made: the song playing's
+/// story, which takes them up if it is that song
+/// ([`crate::work::scenes::PlayingStory::on_drawn`]).
 pub type OnDrawn = Arc<dyn Fn(&Path) + Send + Sync>;
 
 /// What draws the queue's preview of a scene's Gaussians the moment a
@@ -178,8 +192,9 @@ pub trait Models: Send + Sync {
         still: &dyn Fn() -> bool,
     ) -> Result<TakenApart, String>;
     /// Whether the camera model of `maker` makes its Gaussians now (its
-    /// model there, not failed this run).
-    fn makes(&self, maker: Maker) -> bool;
+    /// model there, not failed this round); why not, in a few words naming
+    /// it, where it does not: the story waits for them, not made now.
+    fn makes(&self, maker: Maker) -> Result<(), String>;
     /// Whether the moods are heard (their model there).
     fn hears(&self) -> bool;
     /// The embeddings of a song's windows' `clips` ([`crate::work::moods`]),
@@ -196,10 +211,15 @@ pub trait Models: Send + Sync {
         made: &mut OnSplatted<'_>,
     ) -> Result<TakenApart<Duration>, String>;
     /// Whether a scene's limits are measured now ([`scenes::limits`]: a
-    /// device to measure on, not failed this run); none by default.
-    fn measures(&self) -> bool {
-        false
+    /// device to measure on, not failed this round); why not where they are
+    /// not (none by default): the story waits for them, not made now.
+    fn measures(&self) -> Result<(), String> {
+        Err("nothing measures its 3D's limits".into())
     }
+    /// A round begins: a model that failed in a round before (held off for
+    /// the rest of that round, [`Models::makes`], [`Models::measures`]) is
+    /// tried again; nothing by default.
+    fn anew(&self) {}
     /// The limits of `what`, measured on the stories' own device (no model
     /// loaded for it); why not where they cannot be.
     fn measure(&self, what: &Measuring<'_>) -> Result<Limits, String> {
@@ -446,8 +466,16 @@ impl Models for GpuModels {
         scenes::take_apart(scenes, store, &self.nets, still)
     }
 
-    fn makes(&self, maker: Maker) -> bool {
-        self.camera(maker).is_some_and(GpuCameraNet::usable)
+    /// Not there: setup did not get it (with a GPU it always does, so a
+    /// setup left unfinished, or its file gone): the story not made now,
+    /// said why, until it is.
+    fn makes(&self, maker: Maker) -> Result<(), String> {
+        let label = maker.label();
+        match self.camera(maker).map(GpuCameraNet::why_not) {
+            None => Err(format!("{label}'s model is not set up (setup gets it)")),
+            Some(Some(why)) => Err(format!("{label}'s model: {why}")),
+            Some(None) => Ok(()),
+        }
     }
 
     fn hears(&self) -> bool {
@@ -472,11 +500,26 @@ impl Models for GpuModels {
         }
     }
 
-    fn measures(&self) -> bool {
-        (self.measure.as_ref()).is_some_and(|(_, failed)| !failed.load(Ordering::Relaxed))
+    fn measures(&self) -> Result<(), String> {
+        match &self.measure {
+            None => Err("nothing measures its 3D's limits here".into()),
+            Some((_, failed)) if failed.load(Ordering::Relaxed) => {
+                Err("measuring its 3D's limits failed this round".into())
+            }
+            Some(_) => Ok(()),
+        }
     }
 
-    /// A failure holds it off until the next start.
+    fn anew(&self) {
+        for (_, net) in &self.cameras {
+            net.again();
+        }
+        if let Some((_, failed)) = &self.measure {
+            failed.store(false, Ordering::Relaxed);
+        }
+    }
+
+    /// A failure holds it off until the next round ([`Models::anew`]).
     fn measure(&self, what: &Measuring<'_>) -> Result<Limits, String> {
         let (measure, failed) = self.measure.as_ref().ok_or("nothing measures the limits")?;
         let measured = measure(what);
@@ -574,7 +617,9 @@ pub struct Ask<'a> {
 }
 
 /// Where a song's story stands in a round: to be planned, drawn (its
-/// prompts encoded, or none to encode), its scenes taken apart.
+/// prompts encoded, or none to encode), its scenes taken apart, made into
+/// each camera model's Gaussians, their limits measured. It is made (told
+/// so) only past the last.
 enum Stands {
     /// To be planned.
     Plan(StoryJob),
@@ -584,11 +629,11 @@ enum Stands {
     Draw(Drawing, Option<Encoded>),
     /// Drawn, its scenes to be taken apart.
     Cut(Scenes),
-    /// Made (told so), its scenes' Gaussians of this camera model (and
-    /// those after it) alone to be made.
+    /// Drawn and taken apart (its pictures told), its scenes' Gaussians of
+    /// this camera model (and those after it) to be made.
     Gaussians(Maker, Scenes),
-    /// Made (told so), its Gaussians made, some of their limits alone to be
-    /// measured ([`scenes::limits`]).
+    /// Drawn and taken apart, every camera model's Gaussians made, some of
+    /// their limits still to be measured ([`scenes::limits`]).
     Limits(Scenes),
 }
 
@@ -605,14 +650,18 @@ const AHEAD: usize = ENCODED_AHEAD_MB << 20;
 /// wanted) looked at, then planned (while the songs planned would hold
 /// less than [`ENCODED_AHEAD_MB`] of prompts encoded), then their prompts
 /// encoded (while those held are less), then their pictures drawn and
-/// described, then their scenes taken apart, by the ask's models in their
-/// turns; each song finished (made, or none for good) told ready and kept
-/// in `tried`, each left without its story now told so and kept there to
-/// be tried again later. What comes next: a round at once for the songs it
-/// left, else one when the first song still wanted and left without its
-/// story now is to be tried again, else none.
+/// described, then their scenes taken apart, then made into each camera
+/// model's Gaussians, then their limits still owed measured, by the ask's
+/// models in their turns (each model that failed in a round before tried
+/// again: [`Models::anew`]); each song finished (made, past its limits, or
+/// none for good) told ready and kept in `tried`, each left without its
+/// story now told so and kept there to be tried again later. What comes
+/// next: a round at once for the songs it left, else one when the first
+/// song still wanted and left without its story now is to be tried again,
+/// else none.
 pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
     let now = Instant::now();
+    ask.models.anew();
     let looked: Vec<&StorySong> = (songs.iter())
         .filter(|s| !tried.rests(s, now) && (ask.still)(s))
         .collect();
@@ -625,8 +674,9 @@ pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
     for song in looked {
         match stands_of(song, ask) {
             Ok(stand @ (Stands::Gaussians(..) | Stands::Limits(_))) => {
-                // Its story is there to play while they are made.
-                finish(ask, tried, song, StoryFact::Made);
+                // Drawn and taken apart before: its pictures told to the
+                // queue while its 3D waits its turn (not made yet).
+                tell_pictures(ask, song);
                 stands.push((song, stand));
             }
             Ok(stand) => stands.push((song, stand)),
@@ -643,16 +693,18 @@ pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
     let stands = step(stands, ask, |song, stand| draw(ask, tried, song, stand));
     let mut stands = step(stands, ask, |song, stand| cut(ask, tried, song, stand));
     // The camera models as part of the preparation: each one's turn right
-    // after the scenes' (SHARP's, then InfiniSplat's), in every round, so
-    // their Gaussians come with the story.
+    // after the scenes' (SHARP's, then InfiniSplat's), in every round, each
+    // model loaded once for all the round's songs; the story is made only
+    // once they are.
     for model in camera::CAMERAS {
         stands = step(stands, ask, |song, stand| {
-            gaussians(ask, song, stand, model)
+            gaussians(ask, tried, (song, stand), model)
         });
     }
-    // Then the limits of Gaussians made before they were measured (or
-    // measured by another measure), no model loaded for them.
-    step(stands, ask, |song, stand| limits(ask, song, stand));
+    // Then the limits still owed (where they could not be measured as their
+    // Gaussians were made, or were measured by another measure), no model
+    // loaded for them; each song made past them.
+    step(stands, ask, |song, stand| limits(ask, tried, song, stand));
     if left {
         return Next::Round;
     }
@@ -946,10 +998,22 @@ fn turn<T, E>(
     song: &StorySong,
     stage: Stage,
     begun: Option<Story>,
+    job: impl FnMut(&mut dyn FnMut(Story)) -> Result<T, E>,
+) -> Result<T, E> {
+    turn_of(ask, song, (&[stage], &format!("{stage:?}")), begun, job)
+}
+
+/// [`turn`] in a turn of `stages` (none: one that loads no model), noted
+/// in the trace as `what`.
+fn turn_of<T, E>(
+    ask: &Ask,
+    song: &StorySong,
+    (stages, what): (&[Stage], &str),
+    begun: Option<Story>,
     mut job: impl FnMut(&mut dyn FnMut(Story)) -> Result<T, E>,
 ) -> Result<T, E> {
     let name = song_name(&song.path);
-    ask.models.stages().run(&[stage], &name, || {
+    ask.models.stages().run(stages, &name, || {
         let started = Instant::now();
         let working = |on| {
             ask.outbox.send(Action::Working {
@@ -966,11 +1030,7 @@ fn turn<T, E>(
         let made = job(tell);
         working(false);
         let how = if made.is_ok() { "done" } else { "not done" };
-        crate::trace::took(
-            format_args!("story: {name}: {stage:?} {how}"),
-            started,
-            true,
-        );
+        crate::trace::took(format_args!("story: {name}: {what} {how}"), started, true);
         made
     })
 }
@@ -997,17 +1057,11 @@ fn not_now(ask: &Ask, tried: &mut Tried, song: &StorySong, why: String) {
     told(ask, song, StoryFact::NotNow(why));
 }
 
-/// `song`'s story told ready with `fact`; made, its scenes in a few words
-/// and small and its scenes in 3D so far before it, for the queue's icons
-/// ([`said_of`]).
+/// `song`'s story told ready with `fact`; made, its pictures told before
+/// it ([`tell_pictures`]).
 fn told(ask: &Ask, song: &StorySong, fact: StoryFact) {
     if fact == StoryFact::Made {
-        if let Some((said, gaussians)) = said_of(song, ask) {
-            for part in [Heard::Told(Arc::new(said)), Heard::Gaussians(gaussians)] {
-                let path = song.path.clone();
-                ask.outbox.send(Action::Heard { path, part });
-            }
-        }
+        tell_pictures(ask, song);
     }
     ask.outbox.send(Action::Ready {
         path: song.path.clone(),
@@ -1017,6 +1071,18 @@ fn told(ask: &Ask, song: &StorySong, fact: StoryFact) {
             fact,
         }),
     });
+}
+
+/// `song`'s pictures, drawn and taken apart, told for the queue's icons:
+/// its scenes in a few words and small, and its scenes in 3D so far
+/// ([`said_of`]); nothing where they are not read.
+fn tell_pictures(ask: &Ask, song: &StorySong) {
+    if let Some((said, gaussians)) = said_of(song, ask) {
+        for part in [Heard::Told(Arc::new(said)), Heard::Gaussians(gaussians)] {
+            let path = song.path.clone();
+            ask.outbox.send(Action::Heard { path, part });
+        }
+    }
 }
 
 /// What tells the story of the song at `path` on `outbox`.

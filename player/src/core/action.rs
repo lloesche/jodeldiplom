@@ -19,8 +19,9 @@ pub enum Job {
     Rhythm,
     /// Its lyrics looked up, or their words timed.
     Lyrics,
-    /// Its karaoke story planned, its pictures drawn and its scenes taken
-    /// apart ([`crate::work::story`]).
+    /// Its karaoke story planned, its pictures drawn, its scenes taken
+    /// apart, made into every camera model's 3D Gaussians and their limits
+    /// measured ([`crate::work::story`]).
     Story,
 }
 
@@ -119,7 +120,9 @@ impl SettledLyrics {
 /// How a song's story stands once its worker told it ([`Facts::Story`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StoryFact {
-    /// Made: planned, drawn and its scenes taken apart.
+    /// Made: planned, drawn, its scenes taken apart, every camera model's
+    /// Gaussians of them made and their limits measured (the game's
+    /// backdrop has all it moves through).
     Made,
     /// None, for good: no lyrics or no timed sung lines, or a plan that
     /// did not hold (the game cannot be played over it).
@@ -182,7 +185,8 @@ pub struct QueueFacts {
     pub story: Option<StoryFact>,
     /// Its stems' rough outlines, once read or made.
     pub outlines: Option<Arc<StemOutlines>>,
-    /// Its story made, as the queue's icons show it.
+    /// Its story's pictures (drawn and taken apart), as the queue's icons
+    /// show them.
     pub told: Option<Arc<StoryTold>>,
     /// Its story's scenes in 3D, as last told.
     pub gaussians: Option<GaussiansTold>,
@@ -267,10 +271,12 @@ pub enum Heard {
     Story(crate::core::prep::Story),
     /// Its stems' rough outlines, once its stems are kept.
     Outlines(Arc<StemOutlines>),
-    /// Its story made: its scenes in a few words and small.
+    /// Its story's pictures drawn and taken apart (its 3D may still be to
+    /// come), and again once it is made: its scenes in a few words and
+    /// small.
     Told(Arc<StoryTold>),
-    /// How many of its story's scenes have their 3D Gaussians, told once
-    /// its story is made and again as more are.
+    /// How many of its story's scenes have their 3D Gaussians, told with
+    /// its pictures and again as more are made.
     Gaussians(GaussiansTold),
 }
 
@@ -288,7 +294,7 @@ pub struct StemOutlines {
 }
 
 /// A song's story as the queue's story and pictures icons show it, read
-/// once when it is made: its scenes' descriptions in a few words, and
+/// once its pictures are drawn and taken apart: its scenes' descriptions in a few words, and
 /// their pictures small ([`STORY_THUMB_WIDTH`] across).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoryTold {
@@ -303,7 +309,7 @@ pub struct StoryTold {
 /// model that makes them ([`Maker::ALL`]),
 /// named as the screen names it, and each scene's limits measured of them
 /// ([`crate::work::scenes::limits`]); and the latest scene's Gaussians made,
-/// as a frame of them. Told once its story is made, and again with each
+/// as a frame of them. Told with its pictures, and again with each
 /// scene's Gaussians as they are made and measured (its count gone up, its
 /// limits, its preview).
 #[derive(Clone, Debug, Default, PartialEq)]

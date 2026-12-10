@@ -91,8 +91,6 @@ Work agreed on but not started, roughly in the order it was raised.
   M4 Max runs the backdrop's splat tests (the radix sort's `scatter` with
   its barriers in a fixed loop); then make a story's scenes there and look
   at the Story tab.
-- **Gaussians of songs told made earlier in a run** come only at the next
-  start or when queued again; look again once the checkpoints arrive.
 - **SHARP on the Mac.** `make test` on the M4 Max runs the vision tests
   (the shared `fold256` reduction changed for every kernel set) and
   `gpu/tests/sharp.rs`, SHARP whole on the generated scene (a 1.2 GB

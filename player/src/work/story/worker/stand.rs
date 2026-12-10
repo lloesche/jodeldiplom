@@ -1,16 +1,18 @@
 //! Where a song's story stands as the worker looks at it ([`stands_of`]),
-//! the plan's job for it ([`job_of`]), and its story made as the queue's
-//! icons show it ([`said_of`]).
+//! the plan's job for it ([`job_of`]), and its story's pictures as the
+//! queue's icons show them ([`said_of`]).
 
 use super::*;
 use crate::core::GaussiansTold;
 use crate::work::story::kept::Judged;
 
 /// Where `song`'s story stands, looking at what is kept in the places
-/// `ask` has alone: to plan, to draw, to take apart; or how it ends
-/// (`Err`): made, none for good (no lyrics, no timed sung lines, or every
-/// try of a step failed), or not now (its lyrics, its file, its plan or
-/// its scenes not read now: never planned again for that). The one place
+/// `ask` has alone: to plan, to draw, to take apart, to make into a camera
+/// model's Gaussians, to measure their limits; or how it ends (`Err`): made
+/// (every one of those kept), none for good (no lyrics, no timed sung
+/// lines, or every try of a step failed), or not now (its lyrics, its file,
+/// its plan or its scenes not read now: never planned again for that; or a
+/// model its 3D owes not there now). The one place
 /// a plan judged is acted on ([`StoryJob::kept`]).
 pub(super) fn stands_of(song: &StorySong, ask: &Ask) -> Result<Stands, StoryFact> {
     let places = ask.places;
@@ -37,10 +39,15 @@ pub(super) fn stands_of(song: &StorySong, ask: &Ask) -> Result<Stands, StoryFact
         drawing.keep().map_err(StoryFact::NotNow)?;
     }
     let scenes = drawing.scenes().map_err(StoryFact::NotNow)?;
-    // Made once its parts are kept; its Gaussians owed alone made after,
-    // where they are made now (nothing drawn or taken apart again for them).
+    // Made once its parts, every camera model's Gaussians and their limits
+    // are kept; what is owed of them alone made (nothing drawn or taken
+    // apart again for it), not now where it cannot be made now.
     match scenes::taken_apart(&scenes, &places.scenes) {
-        Ok(true) => super::cut::cameras_owed(ask, scenes, None).ok_or(StoryFact::Made),
+        Ok(true) => match super::cut::owed(ask, scenes, None) {
+            Ok(Some(stand)) => Ok(stand),
+            Ok(None) => Err(StoryFact::Made),
+            Err(why) => Err(StoryFact::NotNow(why)),
+        },
         Ok(false) | Err(_) => Ok(Stands::Cut(scenes)),
     }
 }
@@ -76,7 +83,7 @@ const SCENE_CHARS: usize = 110;
 /// The most characters [`said_of`] says in all.
 const SAID_CHARS: usize = 900;
 
-/// `song`'s story made as the queue's icons show it, read once (nothing
+/// `song`'s story's pictures as the queue's icons show them, read once (nothing
 /// done: only a plan that stands is shown): its scenes' words as its plan
 /// has them (each cut short, all of them too), and its pictures made
 /// [`STORY_THUMB_WIDTH`] across; and its scenes in 3D so far

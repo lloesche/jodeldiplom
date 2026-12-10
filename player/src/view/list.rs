@@ -546,14 +546,22 @@ fn crumbs(dir: &Path) -> Vec<(String, PathBuf)> {
 }
 
 /// Whether `path`'s story is planned while it is made: its pictures'
-/// prompts read, drawn or taken apart, or a scene of it drawn.
+/// prompts read, drawn or taken apart, a scene of it drawn, its 3D being
+/// made, or its pictures told.
 fn planned(state: &State, path: &Path) -> bool {
     use crate::core::prep::Step;
-    state.prep.song(path).is_some_and(|s| {
+    let told = state.facts.get(path).is_some_and(|f| f.told.is_some());
+    told || state.prep.song(path).is_some_and(|s| {
         s.story.of > 0
             || matches!(
                 s.story.step,
-                Some(Step::Reading | Step::Drawing(..) | Step::Cutting)
+                Some(
+                    Step::Reading
+                        | Step::Drawing(..)
+                        | Step::Cutting
+                        | Step::Gaussians(..)
+                        | Step::Limits
+                )
             )
     })
 }
@@ -629,18 +637,21 @@ fn facts(state: &State, path: &Path) -> Vec<Status> {
                 tip: lyrics_tip(known, settled.as_ref(), heard).map(Tip::Words),
             }),
             Job::Story => {
+                // The pictures light once drawn and taken apart (told), the
+                // 3D once the story is made (its 3D whole): the story is made
+                // only after it.
                 let made = StoryStand::of(state, path) == StoryStand::Made;
-                let told = told.as_ref().filter(|_| made);
+                let told = told.as_ref();
                 let said = told.map(|t| Tip::Words(t.said.clone()));
                 let small = told.map(|t| Tip::Pictures(t.thumbs.clone()));
                 out.extend([
                     status(Fact::Story, Some(made || planned(state, path)), said),
-                    status(Fact::Pictures, Some(made), small),
+                    status(Fact::Pictures, Some(made || told.is_some()), small),
                     status(
                         Fact::Gaussians,
                         Some(made && gaussians.as_ref().is_some_and(GaussiansTold::whole)),
                         gaussians_tip(
-                            gaussians.as_ref().filter(|_| made),
+                            gaussians.as_ref(),
                             gaussians.as_ref().and_then(|g| g.latest.as_ref()),
                         ),
                     ),
@@ -653,8 +664,8 @@ fn facts(state: &State, path: &Path) -> Vec<Status> {
 
 /// The 3D icon's tip: the latest scene's Gaussians made (`preview`), said
 /// as whose and which scene, as they are made; each model's scenes made
-/// of all and of them those whose limits are measured (`told` once the
-/// story is made), a line each; none with neither. The icon lights once every scene has every model's
+/// of all and of them those whose limits are measured (`told` with its
+/// pictures, and as they are made), a line each; none with neither. The icon lights once every scene has every model's
 /// Gaussians and their limits ([`GaussiansTold::whole`]).
 fn gaussians_tip(told: Option<&GaussiansTold>, preview: Option<&SplatPreview>) -> Option<Tip> {
     let lines = told.map(|g| {

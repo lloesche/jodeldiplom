@@ -310,6 +310,89 @@ fn a_rows_caption_follows_the_step_running() {
     assert_eq!(caption(&state), running("timing the words…"));
 }
 
+/// A song's 3D is part of its story: its pictures drawn and taken apart
+/// (told to the queue), it waits its 3D's turn, not done; each camera
+/// model's 3D and the limits' measuring are worked on (the row spinning)
+/// and said scene by scene in its caption and in what it waits for; only
+/// once told made is its story done.
+#[test]
+fn a_story_is_done_only_once_its_3d_is() {
+    use jodeldiplom::core::prep::Step;
+    use jodeldiplom::core::{job_done, job_words, readiness, Readiness, StoryTold};
+    use jodeldiplom::work::scenes::splats::Maker;
+    let (mut state, path) = on_the_queue(1_000);
+    let story = |state: &State| {
+        (
+            job_done(state, &path, Job::Story),
+            job_words(state, &path, Job::Story),
+        )
+    };
+    // Drawn and taken apart, its pictures told: waiting its 3D's turn.
+    working(&mut state, &path, Job::Story, true);
+    heard(&mut state, &path, Heard::Story(Story::Cutting));
+    working(&mut state, &path, Job::Story, false);
+    let thumbs = (0..7)
+        .map(|_| Arc::new(image::RgbaImage::new(2, 1)))
+        .collect();
+    let said = "1. A lighthouse".to_owned();
+    heard(
+        &mut state,
+        &path,
+        Heard::Told(Arc::new(StoryTold { said, thumbs })),
+    );
+    assert_eq!(StoryStand::of(&state, &path), StoryStand::Drawn(7));
+    assert_eq!(
+        story(&state),
+        (
+            false,
+            "its story: 7 scenes drawn; their 3D waits its turn".into()
+        )
+    );
+    assert_ne!(readiness(&state, &path), Readiness::Done);
+    // InfiniSplat's 3D under way: worked on, said scene by scene.
+    working(&mut state, &path, Job::Story, true);
+    heard(
+        &mut state,
+        &path,
+        Heard::Story(Story::Gaussians(Maker::InfiniSplat, 2, 7)),
+    );
+    assert_eq!(
+        readiness(&state, &path),
+        Readiness::Working,
+        "the row spins"
+    );
+    assert_eq!(
+        StoryStand::of(&state, &path),
+        StoryStand::Making(Step::Gaussians(Maker::InfiniSplat, 2, 7))
+    );
+    assert_eq!(
+        story(&state),
+        (false, "its story: InfiniSplat's 3D, scene 2 of 7…".into())
+    );
+    heard(&mut state, &path, Heard::Story(Story::Limits));
+    assert_eq!(
+        story(&state),
+        (false, "its story: measuring its 3D's limits…".into())
+    );
+    working(&mut state, &path, Job::Story, false);
+    assert!(!story(&state).0, "not done before it is told made");
+    // Told made: done.
+    let lyrics = state.facts.get(&path).map_or(0, |f| f.lyrics_print());
+    update(
+        &mut state,
+        Action::Ready {
+            path: path.clone(),
+            job: Job::Story,
+            facts: Some(Facts::Story {
+                lyrics,
+                fact: StoryFact::Made,
+            }),
+        },
+    );
+    assert_eq!(StoryStand::of(&state, &path), StoryStand::Made);
+    assert_eq!(story(&state), (true, "its story: made".into()));
+}
+
 /// A song analysed before (its facts from the caches, nothing found now)
 /// says what was found: its tempo and its key by name, not only that they
 /// were.

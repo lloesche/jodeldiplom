@@ -85,9 +85,15 @@ picture's camera (`work/scenes/camera.rs`):
   beside it (`<picture>.sharp`, `<picture>.infinisplat`, one layout, its
   grid and camera in it), made once the scenes are taken apart, each
   model in a turn of its own (some 7 GB on the card each) in the same
-  round, SHARP's first, in the queue's order like every other model,
-  quietly: a story is never held back for them; until a scene's are read
-  the game shows its loading screen (below).
+  round, SHARP's first, in the queue's order like every other model, then
+  their limits still owed measured. They are part of the story: a song's
+  story is made (and the game can start on it) only once every scene has
+  both models' Gaussians and their limits; meanwhile its queue row spins
+  and says the step ("InfiniSplat's 3D, scene 2 of 7…", "measuring its
+  3D's limits…"), or that its 3D waits its turn. A model that fails on a
+  song, or is not there (setup did not get it), leaves the story not made
+  now, said why, and tried again later. Until a scene's are read the game
+  shows its loading screen (below).
 - InfiniSplat runs Depth Pro on the picture (resized to 1536 × 1152, its
   aspect not kept), picks 1.5 million points on the surface its depth
   makes, and makes a Gaussian at each from DINOv3's features and a small
@@ -1767,7 +1773,9 @@ with the others): Gemma plans every song wanted (`story.txt` in its folder, a pl
 is not asked again), then Qwen3-4B encodes their pictures' prompts, then
 FLUX.2 [klein] draws them (`work::story::draw`) in the house style (the
 felt-and-clay LoRA, merged into its transformer as it loads), then Depth
-Anything 3 Small finds the scenes' depth; a song no longer wanted
+Anything 3 Small finds the scenes' depth, then SHARP and InfiniSplat make
+each scene's 3D Gaussians, each in its own turn, and their limits are
+measured; the story is made only after the last; a song no longer wanted
 (out of the queue) is given up before its turns and between its
 pictures. Before its first picture the picture model checks its fast
 attention on the graphics card; where the driver computes it wrongly,

@@ -1510,8 +1510,8 @@ fn the_3d_icon_counts_each_models_scenes_and_lights_when_all_are_made() {
 /// its count goes up by one (0, 1, 2, 3 of 3) and the latest scene's
 /// Gaussians show as one frame that each new one replaces, said as whose
 /// and which scene over the counts; a count told without a frame (the
-/// story told made) keeps the frame shown; before the story is made, the
-/// frame alone.
+/// story told made) keeps the frame shown; before the story is made (its
+/// 3D under way), the frame and the counts all the same.
 #[test]
 fn the_3d_icon_counts_and_previews_each_scene_as_it_is_made() {
     use jodeldiplom::core::prep::SplatPreview;
@@ -1590,12 +1590,16 @@ fn the_3d_icon_counts_and_previews_each_scene_as_it_is_made() {
         panic!("a preview");
     };
     assert!(Arc::ptr_eq(&shown, last.as_ref().unwrap()));
-    // The story not made: the frame alone.
+    // The story not made yet (its 3D is part of it, under way): the frame
+    // and the counts all the same.
     state.facts.get_mut(&path).unwrap().story = None;
     let Some(Tip::Preview { said, .. }) = tip(&state) else {
         panic!("a preview");
     };
-    assert_eq!(said, "SHARP's 3D, scene 3 of 3");
+    assert_eq!(
+        said,
+        "SHARP's 3D, scene 3 of 3\n3D by SHARP: 3 of 3 scenes\n3D by InfiniSplat: 3 of 3 scenes"
+    );
 }
 
 /// The 3D icon counts each model's scenes measured too, lights only once

@@ -66,8 +66,9 @@ pub(super) fn picture_of(scene: &Scene) -> Result<(String, RgbImage), String> {
 }
 
 /// Whether every one of `scenes` has its parts kept in `store` (each
-/// picture read for its hash): the story made. Its Gaussians are not
-/// asked for here ([`owed`]): a story is never held back for them.
+/// picture read for its hash). Its Gaussians and their limits are asked
+/// for apart ([`owed`], [`super::limits::any_owed`]): the story is made
+/// only once they are kept too (`crate::work::story::worker`).
 pub fn taken_apart(scenes: &Scenes, store: &SceneStore) -> Result<bool, String> {
     for scene in &scenes.scenes {
         if store.load(&scene.picture, &hash_of(scene)?).is_none() {

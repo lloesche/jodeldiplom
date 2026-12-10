@@ -1,7 +1,8 @@
 //! Songs' karaoke stories made the whole way on the real models, from the
 //! player itself, in its preparation: the songs queued in the normal
 //! player (never Karaoke mode), their lyrics found and timed, their
-//! stories planned, drawn and their scenes taken apart into their folders
+//! stories planned, drawn, their scenes taken apart and made into every
+//! camera model's 3D (with its limits) into their folders
 //! (or none, for good), each song with a story then singable in the game;
 //! the tracks changed, every song still ready and nothing made again; the
 //! first with a story played, its scenes made ready once Karaoke mode
@@ -70,7 +71,7 @@ fn songs(data: &Data) -> Option<Vec<PathBuf>> {
 /// the player's is only read. The songs are queued on the queue's side,
 /// nothing playing, and got ready as the player does (their lyrics looked
 /// up on LRCLIB too, and timed), each story made in the background: each
-/// song is told made, its scenes drawn and taken apart, and singable in the
+/// song is told made, its scenes drawn, taken apart and in 3D, and singable in the
 /// game, or told it has none (for good: not singable in the game, and not
 /// tried again). Then another song plays, and the first with a story after
 /// it: every song stays ready, nothing made again, for longer than a retry
@@ -163,6 +164,8 @@ fn queued_songs_get_their_stories_made_in_the_background() {
             Some(StoryFact::Made) => {
                 let scenes = Scenes::read(&store.folder(song).unwrap()).expect("its scenes");
                 assert_eq!(taken_apart(&scenes, &store), Ok(true));
+                let three_d = jodeldiplom::work::scenes::gaussians_told(&scenes);
+                assert!(three_d.whole(), "made with its 3D whole: {three_d:?}");
                 println!(
                     "{}: {} scenes, made after {:.0} s",
                     song.display(),
