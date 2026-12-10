@@ -17,7 +17,7 @@ use iced::Color;
 
 use super::snake::Snake;
 use crate::dough::colour;
-use crate::dough::push::Stir;
+use crate::dough::push::{Stir, CAP};
 use crate::dough::{Look, Pair, Srgb, CHIPS};
 use crate::gui::big_text::{Face, COVER_PAD};
 use crate::gui::look::depth;
@@ -52,10 +52,11 @@ pub const HALO_BAND: f32 = 0.05;
 /// confetti chips (linear, the fourth 1 where there is one); its middle
 /// line (where its points start in the path buffer, how many, its half
 /// width in pixels, its length now in half widths); its dough on the GPU
-/// (its slot, -1 for none; the layer; its seed; the length it was stirred
-/// at, half widths); where it is sung (the source along the strip, the
-/// progress, the sparkles' density, the confetti's amount); its look
-/// (pixels a point, how dark its shade, the shade's blur and drop in
+/// (its slot, -1 for none; the layer; its seed; its strip's length, half
+/// widths: the middle line's as it was stirred and its round ends,
+/// [`crate::dough::push::strip`]); where it is sung (the source along the
+/// strip, the progress, the sparkles' density, the confetti's amount); its
+/// look (pixels a point, how dark its shade, the shade's blur and drop in
 /// pixels); its glow (linear) and how strong; its mix-ins (the sparkles'
 /// tint toward the dough, the share that twinkles, the share of chips
 /// under the dough, the swell); their sizes (a speck's radius and a
@@ -176,11 +177,11 @@ impl DoughWord {
         };
         self.slot = w.slot as i32;
         self.layer = w.layer;
-        self.strip = w.length;
         let at = Stir {
             length: w.length,
             ..*stir
         };
+        self.strip = at.strip();
         self.source = at.source(at.progress)[0];
     }
 }
@@ -207,6 +208,7 @@ const DOUGH_HALO_BAND: f32 = {HALO_BAND:?};
 const DOUGH_HALO_GROW: vec2<f32> = vec2<f32>({:?}, {:?});
 const DOUGH_LEAN: f32 = {LEAN:?};
 const DOUGH_SWOLLEN: f32 = {SWOLLEN:?};
+const DOUGH_CAP: f32 = {CAP:?};
 struct DoughWord {{
 {fields}}};
 {}",
@@ -292,6 +294,19 @@ pub struct Make<'a> {
 /// the way, and the most of it kept).
 pub const SWOLLEN: f32 = 1.0 + SWELL * ((1.0 + THUMB) * (1.0 + LEAN) + 0.4 * 1.4);
 
+/// The thinnest string's half width (pixels: the lane's narrowest pill is
+/// 16 across) and the most pixels a point it is drawn at.
+const THINNEST: (f32, f32) = (8.0, 4.0);
+
+// Every pixel of a string reads its dough at its own place along it,
+// round ends and all: its strip reaches past each end of its middle line
+// ([`CAP`]) further than any of its pixels does, at its most swollen with
+// its edge's wobble (0.6 pixels a point) and its soft pixel (half a pixel)
+// on top (`dough.wgsl`'s `dough_place` holds a place to the strip only for
+// pixels past that, which no string has). So no pixel ahead of the push's
+// front reads dough pushed behind it.
+const _: () = assert!(CAP >= SWOLLEN + (0.6 * THINNEST.1 + 0.5) / THINNEST.0);
+
 /// `word`'s string: its middle line put into `paths`, its piece (the
 /// record, `at` its place among the frame's), and its instance.
 pub fn make(word: &Make, paths: &mut Vec<[f32; 4]>, at: usize) -> (Piece, Instance) {
@@ -330,7 +345,7 @@ pub fn make(word: &Make, paths: &mut Vec<[f32; 4]>, at: usize) -> (Piece, Instan
         slot: -1,
         layer: 0,
         seed: stir.seed,
-        strip: length,
+        strip: stir.strip(),
         source: stir.source(stir.progress)[0],
         progress: stir.progress,
         sparkle: word.sparkle.clamp(0.0, 1.0),
@@ -609,8 +624,9 @@ mod tests {
     /// A word's string covers its middle line and all it reaches: its
     /// swell, its shade, its glow; its record names its line in the path
     /// buffer, measured, and has no dough on the GPU until it is worked;
-    /// worked, it takes the strip's slot, layer and length, and the source
-    /// is placed along the strip at its length.
+    /// worked, it takes the strip's slot, layer and length (the middle line
+    /// it was stirred at and the round ends), and the source is placed
+    /// along the strip at that length.
     #[test]
     fn a_word_s_string_covers_what_it_reaches() {
         let snake = snake();
@@ -627,17 +643,19 @@ mod tests {
         let length = paths.last().unwrap()[2] / 18.0;
         assert!((w.length - length).abs() < 1e-4);
         assert_eq!(w.chip_count as usize, look.default_pair().chips.len());
+        assert_eq!(w.strip, length + 2.0 * CAP);
         let mut worked = w;
-        let strip = 0.9 * length;
+        let first = 0.9 * length;
         let stirred = Worked {
             slot: 4,
             layer: 1,
-            length: strip,
+            length: first,
         };
         worked.worked(Some(stirred), &piece.stir);
+        let strip = first + 2.0 * CAP;
         assert_eq!((worked.slot, worked.layer, worked.strip), (4, 1, strip));
         let at = Stir {
-            length: strip,
+            length: first,
             ..piece.stir
         };
         assert_eq!(worked.source, at.source(at.progress)[0]);

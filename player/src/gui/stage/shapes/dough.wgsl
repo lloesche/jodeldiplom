@@ -5,8 +5,8 @@
 // `profile`, the light: `plate/shape.wgsl`, `plate/surface.wgsl`), its
 // colour, sparkles and confetti read from the word's dough as the
 // kneading left it (`knead.wgsl`) at the pixel's place along the strip
-// (`s`, half widths of the length it was stirred at) and across it (`t`,
-// -1 to 1); and its labels, a glyph each, each inked by the dough under
+// (`s`, half widths along its strip as it was stirred, round ends and
+// all: `dough_place`) and across it (`t`, -1 to 1); and its labels, a glyph each, each inked by the dough under
 // it. The dough's numbers (`DYE_S`, `DYE_T`, `ZONE`, the grid's) and the
 // word's record (`struct DoughWord`, `doughs`, `dye`) come before it.
 
@@ -57,20 +57,33 @@ fn dough_at(w: DoughWord, s: f32, t: f32) -> DyeAt {
     return out;
 }
 
-// Where on the strip a pixel `arc` pixels along word `w`'s line reads its
-// dough: its share of the line now laid on the strip as it was stirred
-// (the word drawn at another length keeps its dough); past an end (its
-// round cap), mirrored back into the strip, so the cap carries the
-// dough's pattern round and no column is drawn out straight across it.
+// The length of word `w`'s middle line as its strip was stirred (half
+// widths): the strip less its round ends.
+fn dough_stirred(w: DoughWord) -> f32 {
+    return max(w.strip - 2.0 * DOUGH_CAP, 1e-3);
+}
+
+// Where on the strip a place `x` half widths along word `w`'s line as it
+// is drawn now (from its start; less than 0 on its round start, more than
+// its length on its round end) reads its dough: on the line, its share of
+// it laid on the strip's middle line as it was stirred (the word drawn at
+// another length keeps its dough); on a round end, as far on from the
+// line's end into the strip's round end. Measured from the start all the
+// way, round ends and all, so it only ever grows along the word: a place
+// ahead of the push's front reads the strip ahead of it, never dough
+// pushed behind it. Held to the strip only past its round ends' reach,
+// where no pixel of a string lies (`dough.rs`).
+fn dough_place(w: DoughWord, x: f32) -> f32 {
+    let long = max(w.length, 1e-3);
+    let on = clamp(x, 0.0, long) * dough_stirred(w) / long;
+    let past = min(x, 0.0) + max(x - long, 0.0);
+    return clamp(DOUGH_CAP + on + past, 0.0, w.strip);
+}
+
+// Where on the strip a pixel `arc` pixels along word `w`'s line (past an
+// end, along its end piece) reads its dough (`dough_place`).
 fn dough_along(w: DoughWord, arc: f32) -> f32 {
-    var share = arc / max(w.length * w.radius, 1e-3);
-    if share < 0.0 {
-        share = -share;
-    }
-    if share > 1.0 {
-        share = 2.0 - share;
-    }
-    return clamp(share, 0.0, 1.0) * w.strip;
+    return dough_place(w, arc / max(w.radius, 1e-3));
 }
 
 // The nearest point of a string's middle line to `p` (points `first` on,
@@ -278,9 +291,9 @@ fn dough_string(o: Out, p: vec2<f32>) -> vec4<f32> {
     let reach = r * DOUGH_SWOLLEN + 2.0 * w.blur + abs(w.drop) + 12.0 * unit;
     let n = dough_near(p, w.first, w.count, reach);
     let s = dough_along(w, n.w);
-    // The strip's half widths to the pixels: along (as the word is drawn
-    // now) and across.
-    let along = r * w.length / max(w.strip, 1e-3);
+    // The strip's half widths to the pixels: along (as the word's line is
+    // drawn now) and across.
+    let along = r * w.length / dough_stirred(w);
     // How far up the pixel is, 1 a half width or more above the middle
     // line to -1 as far below it: its offset across the line (the line's
     // normal points below it as it runs, so on a bend too), on a round end
@@ -342,10 +355,9 @@ fn dough_glyph(idx: u32, s0: f32, s1: f32) -> f32 {
     if w.slot < 0 {
         return 0.0;
     }
-    let k = w.strip / max(w.length, 1e-3);
     var sum = 0.0;
     for (var i = 0; i < 8; i = i + 1) {
-        let s = mix(s0, s1, (f32(i) + 0.5) / 8.0) * k;
+        let s = dough_place(w, mix(s0, s1, (f32(i) + 0.5) / 8.0));
         for (var j = 0; j < 4; j = j + 1) {
             let t = mix(-0.45, 0.45, (f32(j) + 0.5) / 4.0);
             let at = dough_cells(w, s, t);

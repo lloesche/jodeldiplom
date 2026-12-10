@@ -130,7 +130,7 @@ const _: () = assert!(BITS_MAX <= DYE_S * DYE_T);
 // A bit's number fits its 13 bits in the grid.
 const _: () = assert!(BITS_MAX <= 1 << 13);
 
-/// The columns step `at` of a word `length` long can change (and the step
+/// The columns step `at` of a word whose strip is `length` long can change (and the step
 /// before changed): its first and how many; none where it changes none.
 fn columns(at: &At, length: f32) -> Option<(u32, u32)> {
     let ds = length / DYE_S as f32;
@@ -159,7 +159,7 @@ impl Step {
             seed: stir.seed,
             specks,
             chips,
-            long: stir.length,
+            long: stir.strip(),
             progress: at.progress,
             quality: at.quality,
             flux: at.flux,
@@ -191,7 +191,7 @@ impl Step {
             seed: stir.seed,
             specks,
             chips,
-            long: stir.length,
+            long: stir.strip(),
             ..Step::default()
         }
     }
@@ -373,7 +373,7 @@ impl Slots {
                 steps: Vec::new(),
             };
             for k in slot.step + 1..=target {
-                if let Some(cols) = columns(&stir.at(k), stir.length) {
+                if let Some(cols) = columns(&stir.at(k), stir.strip()) {
                     let layers = (slot.layer, 1 - slot.layer);
                     run.steps.push(Planned {
                         k,
@@ -873,13 +873,13 @@ mod tests {
     #[test]
     fn a_step_covers_what_it_and_the_one_before_change() {
         let stir = word(7, 0.0);
-        let (first, n) = columns(&stir.at(1), stir.length).expect("the first step");
+        let (first, n) = columns(&stir.at(1), stir.strip()).expect("the first step");
         assert_eq!(first, 0);
         assert!(n > 0);
         let k = stir.steps() / 2;
         let at = stir.at(k);
-        let (first, n) = columns(&at, stir.length).expect("mid-word");
-        let ds = stir.length / DYE_S as f32;
+        let (first, n) = columns(&at, stir.strip()).expect("mid-word");
+        let ds = stir.strip() / DYE_S as f32;
         assert!(first + n <= DYE_S);
         assert!((first as f32) * ds <= at.twice - FOLD_TO * ZONE);
         assert!(((first + n) as f32) * ds >= at.source[0] + REACH);

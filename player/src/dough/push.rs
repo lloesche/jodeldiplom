@@ -5,8 +5,13 @@
 //! by step ([`Stir`], [`Stir::at`]). Everything here is plain arithmetic,
 //! the same on every machine.
 //!
-//! Lengths are in half widths of the string: a word's strip is `s` along
-//! (0 to its length) by `t` across (-1 to 1).
+//! Lengths are in half widths of the string. A word's place along it (its
+//! push's front, where it is sung) counts from its middle line's start (0
+//! to its length, less before it, more past its end). Its strip is `s`
+//! along (0 to [`strip`] of its length) by `t` across (-1 to 1): the
+//! middle line from [`CAP`] to [`CAP`] on from its length, and its round
+//! ends either side, so every pixel of the string reads its dough at its
+//! own place along it, measured from the start, round ends and all.
 
 /// The yield zone's length (1.6 of the string's widths).
 pub const ZONE: f32 = 3.2;
@@ -49,6 +54,11 @@ pub const EDGE: f32 = 1.0;
 /// sparkles and chips too (half widths: its kneading's farthest wisps
 /// lie up to 0.9 past it, a step a little more).
 pub const BAND: f32 = 1.25;
+/// How far a word's strip reaches past each end of its middle line (half
+/// widths): over its round ends and more, as far as the string at its most
+/// swollen reaches past an end, its edge's wobble and soft pixel too
+/// (`gui::stage::shapes::dough` holds it to that).
+pub const CAP: f32 = 2.0;
 /// How far the source goes along in a step at most: a step count follows
 /// from a word's length.
 const STEP_ALONG: f32 = 0.32;
@@ -93,7 +103,7 @@ pub struct Stir {
 pub struct At {
     /// The progress after the step.
     pub progress: f32,
-    /// The source, along and across.
+    /// The source, along the strip and across.
     pub source: [f32; 2],
     /// Where it was the step before.
     pub was: [f32; 2],
@@ -112,20 +122,31 @@ pub struct At {
 const BEFORE: f32 = 0.2;
 /// How far behind the stir's front its source is (a share of the zone).
 const BEHIND: f32 = 0.35;
-/// How far before a word's start its source starts (a share of the zone).
+/// How far before a word's strip its source starts (a share of the zone).
 const START: f32 = BEFORE + BEHIND;
 
-/// How far the source of a word `length` long travels: from before the
-/// word's start to past its end, so every cell is pushed and its folds
-/// done by the last step.
+/// How long the strip of a word `length` long is (half widths): its
+/// middle line and [`CAP`] past each of its ends.
+pub fn strip(length: f32) -> f32 {
+    length + 2.0 * CAP
+}
+
+/// How far the source of a word `length` long travels: from before its
+/// strip's start to past its end, so every cell is pushed and its folds
+/// done by the last step, its round ends' too.
 fn span(length: f32) -> f32 {
-    length.max(0.5) + (START + FOLD_TO + 0.1) * ZONE
+    length.max(0.5) + 2.0 * CAP + (START + FOLD_TO + 0.1) * ZONE
 }
 
 impl Stir {
     /// How far its source travels ([`span`]).
     fn span(&self) -> f32 {
         span(self.length)
+    }
+
+    /// How long its strip is ([`strip`]).
+    pub fn strip(&self) -> f32 {
+        strip(self.length)
     }
 
     /// How many steps its whole push is.
@@ -135,16 +156,17 @@ impl Stir {
 
     /// How many sparkles and how many chips it carries.
     pub fn bits(&self) -> (u32, u32) {
-        let n = |per: f32, most: u32| ((per * self.length).ceil() as u32).clamp(1, most);
+        let n = |per: f32, most: u32| ((per * self.strip()).ceil() as u32).clamp(1, most);
         (n(BITS_PER.0, MOST.0), n(BITS_PER.1, MOST.1))
     }
 
     /// The progress that puts the push's front `front` half widths along
-    /// a word `length` long (before its start: 0; far enough past its end
-    /// that the folds are done: 1). The front is [`EDGE`] ahead of the
-    /// source, where the pushed dough meets the old half and half.
+    /// a word `length` long, from its middle line's start (before its
+    /// strip's start: 0; far enough past its end that the folds are done:
+    /// 1). The front is [`EDGE`] ahead of the source, where the pushed
+    /// dough meets the old half and half.
     pub fn progress_at(length: f32, front: f32) -> f32 {
-        ((front - EDGE + START * ZONE) / span(length)).clamp(0.0, 1.0)
+        ((front + CAP - EDGE + START * ZONE) / span(length)).clamp(0.0, 1.0)
     }
 
     /// The step the singing has reached.
@@ -153,9 +175,9 @@ impl Stir {
         ((self.progress.clamp(0.0, 1.0) * n as f32).round() as u32).min(n)
     }
 
-    /// Where the source is at `progress` (along from the word's start, and
-    /// across from its middle): a little behind the front, wandering
-    /// across.
+    /// Where the source is at `progress` (along its strip, from the strip's
+    /// start: [`CAP`] more than along the word; and across from its
+    /// middle): a little behind the front, wandering across.
     pub fn source(&self, progress: f32) -> [f32; 2] {
         let front = -BEFORE * ZONE + progress * self.span();
         let sx = front - BEHIND * ZONE;
@@ -270,22 +292,25 @@ mod tests {
     fn the_progress_at_a_front_puts_the_source_behind_it() {
         let stir = stir();
         for k in 0..=40 {
-            let front = stir.length * k as f32 / 40.0;
+            let front = -CAP + stir.strip() * k as f32 / 40.0;
             let p = Stir::progress_at(stir.length, front);
             let sx = stir.source(p)[0];
-            assert!((sx - (front - EDGE)).abs() < 1e-4, "{front}: {sx}");
+            // The source along the strip: the front's place on it, less
+            // the edge.
+            assert!((sx - (front + CAP - EDGE)).abs() < 1e-4, "{front}: {sx}");
         }
     }
 
-    /// A word's push: the source starts before the word and ends past it
-    /// with time for the last folds; longer words take more steps (within
-    /// their bounds); the singing's place picks the step; the source
-    /// wanders across within the string.
+    /// A word's push: the source starts before the word's strip (its round
+    /// start too) and ends past it with time for the last folds; longer
+    /// words take more steps (within their bounds); the singing's place
+    /// picks the step; the source wanders across within the string.
     #[test]
     fn a_word_s_push_runs_from_before_it_to_past_it() {
         let stir = stir();
         assert!(stir.source(0.0)[0] < -ZONE * 0.5);
-        assert!(stir.source(1.0)[0] - FOLD_TO * ZONE > stir.length);
+        assert!(stir.source(1.0)[0] - FOLD_TO * ZONE > stir.strip());
+        assert_eq!(stir.strip(), stir.length + 2.0 * CAP);
         let short = Stir {
             length: 2.0,
             ..stir

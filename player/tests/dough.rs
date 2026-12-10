@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 use iced::Color;
 use jodeldiplom::dough::colour::{self, Srgb};
-use jodeldiplom::dough::push::{Stir, BAND, ZONE};
+use jodeldiplom::dough::push::{Stir, BAND, CAP, ZONE};
 use jodeldiplom::dough::Pair;
 use jodeldiplom::gui::present::Offscreen;
 use jodeldiplom::gui::stage::gpu::knead::{Kneader, Worked, DYE_S, DYE_T};
@@ -87,9 +87,9 @@ fn mean(cells: &[f32], (from, to): (usize, usize)) -> f32 {
     sum / ((to - from) * DYE_T as usize) as f32
 }
 
-/// The column of the strip at `s` half widths along a word `length` long.
-fn column(s: f32, length: f32) -> usize {
-    ((s / length * DYE_S as f32).floor().max(0.0) as usize).min(DYE_S as usize)
+/// The column at `s` half widths along a strip `long` long.
+fn column(s: f32, long: f32) -> usize {
+    ((s / long * DYE_S as f32).floor().max(0.0) as usize).min(DYE_S as usize)
 }
 
 /// The dough mixes only at the front: ahead of the push's reach it is all
@@ -114,14 +114,14 @@ fn the_dough_mixes_only_at_the_front() {
     let sx = stir.source(stir.step() as f32 / stir.steps() as f32)[0];
     // Ahead of the push's reach (its kneading's edge, the yield's lobe
     // wavering): the old dough, never worked.
-    let ahead = column(sx + 2.0 * 0.6 * ZONE, stir.length);
+    let ahead = column(sx + 2.0 * 0.6 * ZONE, stir.strip());
     for j in 0..DYE_T as usize {
         for i in ahead..DYE_S as usize {
             assert_eq!(half[j * DYE_S as usize + i], 0.0, "cell {i}, {j}");
         }
     }
     // Behind the folds' reach: as it was, whatever is sung after.
-    let behind = column(sx - 1.05 * ZONE - 0.2, stir.length);
+    let behind = column(sx - 1.05 * ZONE - 0.2, stir.strip());
     assert!(behind > 100, "{behind}");
     let later = Stir {
         progress: 0.75,
@@ -136,7 +136,7 @@ fn the_dough_mixes_only_at_the_front() {
         }
     }
     // Worked between: the pushed dough came in there.
-    assert!(mean(&on, (behind, column(sx, stir.length))) > 0.5);
+    assert!(mean(&on, (behind, column(sx, stir.strip()))) > 0.5);
     // Sung through: the push all along it, to its end.
     let done = Stir {
         progress: 1.0,
@@ -229,9 +229,10 @@ fn the_leftovers_follow_the_singing() {
 }
 
 /// The push's front is where it is put ([`Stir::progress_at`]): pushed
-/// frame by frame, sung well or shakily, none of the pushed dough lies
-/// more than [`BAND`] past the front, and about half of it lies at the
-/// front itself (its mix with the old).
+/// frame by frame from before its strip's round start to past its round
+/// end, sung well or shakily, none of the pushed dough lies more than
+/// [`BAND`] past the front, and about half of it lies at the front itself
+/// (its mix with the old).
 #[test]
 fn the_push_s_front_is_where_it_is_put() {
     let Some((device, queue, _)) = device(wgpu::Features::empty()) else {
@@ -244,8 +245,10 @@ fn the_push_s_front_is_where_it_is_put() {
         .enumerate()
     {
         let mut pushed_at = 0;
-        for f in 0..=60 {
-            let front = length * f as f32 / 60.0;
+        let long = length + 2.0 * CAP;
+        for f in 0..=90 {
+            // From before the strip's round start to past its round end.
+            let front = -CAP - 1.0 + (long + 2.0) * f as f32 / 90.0;
             let stir = Stir {
                 seed,
                 length,
@@ -253,21 +256,29 @@ fn the_push_s_front_is_where_it_is_put() {
                 progress: Stir::progress_at(length, front),
                 seek: 0,
             };
+            if stir.step() == 0 {
+                // Not pushed yet: no strip.
+                continue;
+            }
             let (_, cells) = stirred(gpu, &mut kneader, (key as u64, stir));
+            // The farthest pushed cell, along the word.
             let mut edge = f32::NEG_INFINITY;
             for i in 0..DYE_S as usize {
                 let most = (0..DYE_T as usize)
                     .map(|j| cells[j * DYE_S as usize + i])
                     .fold(0.0f32, f32::max);
                 if most > 0.0 {
-                    edge = i as f32 / DYE_S as f32 * length;
+                    edge = i as f32 / DYE_S as f32 * long - CAP;
                 }
             }
             assert!(
                 edge <= front + BAND,
                 "seed {seed}: pushed at {edge:.2}, its front at {front:.2}"
             );
-            let (a, b) = (column(front - 1.5, length), column(front - 0.5, length));
+            let (a, b) = (
+                column(front + CAP - 1.5, long),
+                column(front + CAP - 0.5, long),
+            );
             if front > 3.0 && front < length - 1.0 && mean(&cells, (a, b.max(a + 1))) > 0.3 {
                 pushed_at += 1;
             }
@@ -313,10 +324,12 @@ fn pushed_word(
 }
 
 /// Nothing of the push lies ahead of its front, as the stage draws it: a
-/// word bent over three notes, pushed frame by frame to fronts along it
-/// with its sparkles and confetti at their thickest and the voice
-/// pressing its hardest, leaning up, is past [`BAND`] beyond its front
-/// the same, pixel for pixel, as its twin pushed alike in a pair whose
+/// word bent over three notes, pushed frame by frame to fronts from before
+/// its round start to past its round end, with its sparkles and confetti
+/// at their thickest and the voice pressing its hardest, leaning up, is
+/// past [`BAND`] beyond its front (each pixel's place along it measured
+/// from its start, its round ends' too) the same, pixel for pixel, as its
+/// twin pushed alike in a pair whose
 /// two doughs are one and with no bits. The two share their clay's shape
 /// (the same swell, press and lean), so all that can differ is the pushed
 /// dough's colour, a sparkle or a chip: past the band nothing may differ
@@ -351,9 +364,10 @@ fn nothing_of_the_push_lies_ahead_of_its_front() {
             (n[0] < 1.6 * r).then_some(n[3] / r)
         })
         .collect();
-    let (mut looked, mut seen) = (0, 0);
+    let (mut looked, mut seen, mut ends) = (0, 0, 0);
     for f in 0..=90 {
-        let front = -1.0 + (length + 1.0) * f as f32 / 90.0;
+        // From before its round start to past its round end.
+        let front = -CAP - 1.0 + (length + 2.0 * CAP + BAND + 2.0) * f as f32 / 90.0;
         let press = (1.0, 1.0, 1.0);
         let pixels = pushed_word(&mut gpu, (&snake, &pair, 1), Some(front), press);
         let twin = pushed_word(&mut gpu, (&snake, &plain, 2), Some(front), (0.0, 1.0, 1.0));
@@ -364,13 +378,8 @@ fn nothing_of_the_push_lies_ahead_of_its_front() {
             let Some(a) = *a else { continue };
             let off = (0..3).map(|c| pixels[k][c].abs_diff(twin[k][c])).max();
             let off = off.unwrap_or(0);
-            // A round end shows the strip mirrored back from the end
-            // (`dough_along`): as far inside it as it lies past.
-            let a = if a > length {
-                2.0 * length - a
-            } else {
-                a.abs()
-            };
+            // Its place along the word as measured from its start, on its
+            // round ends too (before 0, past its length).
             if a > front + BAND {
                 assert!(
                     off <= 2,
@@ -379,12 +388,14 @@ fn nothing_of_the_push_lies_ahead_of_its_front() {
                     twin[k]
                 );
                 looked += 1;
+                ends += usize::from(a < 0.0 || a > length);
             } else if a < front - 2.0 && off > 60 {
                 seen += 1;
             }
         }
     }
     assert!(looked > 100_000, "{looked}");
+    assert!(ends > 10_000, "the round ends looked at: {ends}");
     assert!(seen > 50_000, "the push not seen behind its front: {seen}");
 }
 
@@ -920,9 +931,9 @@ fn a_bent_string_has_no_seam() {
 }
 /// No seam along a round end: as the push nears and reaches a word's end,
 /// each pixel of the end's cap shows the dough of the strip just inside the
-/// end at the same height (the cap reads its dough mirrored back into the
-/// strip at its own place across, not off the strip's top or bottom edge,
-/// which split the cap along its middle as it filled).
+/// end at the same height (the cap reads its dough at its own place across,
+/// not off the strip's top or bottom edge, which split the cap along its
+/// middle as it filled).
 #[test]
 fn a_round_end_fills_like_the_strip_before_it() {
     let Some(mut gpu) = offscreen() else {
@@ -971,6 +982,133 @@ fn a_round_end_fills_like_the_strip_before_it() {
                 "sung {progress}, {dy} across: the cap {cap:?}, the strip {strip:?}"
             );
         }
+    }
+}
+
+/// How far each pixel of `pixels` is from the old dough to the new (0 to
+/// 1, about): its colour between its twins' (`old`: the same word in the
+/// old dough alone, `new`: in the new alone; the same clay and light).
+fn share_of(pixels: &[[u8; 3]], old: &[[u8; 3]], new: &[[u8; 3]]) -> Vec<f32> {
+    (0..pixels.len())
+        .map(|k| {
+            let f = |p: [u8; 3]| p.map(f32::from);
+            let (p, a, b) = (f(pixels[k]), f(old[k]), f(new[k]));
+            let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+            let dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+            let v = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+            (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / dd.max(1.0)
+        })
+        .collect()
+}
+
+/// A word's round ends take the new dough only as the push reaches them,
+/// from the line on: a straight word pushed in quarter half widths from
+/// short of its end to past its round end's tip shows, at each step, none
+/// of the new dough anywhere along it past [`BAND`] beyond the front (its
+/// round end's tip too), and the new dough's share, over each quarter half
+/// width along the word through its last stretch and its round end, falls
+/// (or holds) from the push's front on toward the tip, never rising again
+/// ahead of it. Each pixel's place along the word is measured from its
+/// start, past the end along the end's axis. Sung through, the round end
+/// has taken the new dough. The same at the round start, the push coming
+/// from before it.
+#[test]
+fn a_round_end_takes_the_new_dough_only_from_the_line_on() {
+    let Some(mut gpu) = offscreen() else {
+        return;
+    };
+    // Classic's yellow into cerulean: the two doughs far apart.
+    let pair = jodeldiplom::themes::dough::built_in("classic").pairs[6].clone();
+    let one = |c: Srgb| Pair {
+        unsung: c,
+        pushed: c,
+        chips: Vec::new(),
+    };
+    let (old, new) = (one(pair.unsung), one(pair.pushed));
+    let snake = Snake::through(&[(60.0, 500.0, 70.0)], (60.0, 500.0), 19.0);
+    let r = snake.radius;
+    let length = snake.along(snake.points[snake.points.len() - 1].0) / r;
+    let mut paths = Vec::new();
+    snake.put(&mut paths);
+    // Where along the word each pixel well inside it lies (half widths).
+    let along: Vec<Option<f32>> = (0..SIZE.0 * SIZE.1)
+        .map(|k| {
+            let p = ((k % SIZE.0) as f32 + 0.5, (k / SIZE.0) as f32 + 0.5);
+            let n = jodeldiplom::gui::stage::shapes::snake::nearest(&paths, p, 2.0 * r);
+            (n[0] < 0.85 * r).then_some(n[3] / r)
+        })
+        .collect();
+    const STEP: f32 = 0.25;
+    // Each end: the fronts swept over it, and the stretch looked at.
+    let ends = [
+        (-CAP - 1.5, BAND + 1.0, -1.2, 3.0),
+        (
+            length - 3.0,
+            length + 1.2 + BAND + 1.0,
+            length - 4.0,
+            length + 1.2,
+        ),
+    ];
+    let mut tips = Vec::new();
+    for (e, &(first, last, from, to)) in ends.iter().enumerate() {
+        let bins = ((to - from) / STEP).ceil() as usize;
+        let mut f = 0;
+        loop {
+            let front = first + STEP * f as f32;
+            if front > last {
+                break;
+            }
+            f += 1;
+            let none = (0.0, 0.0, 0.0);
+            let pixels = pushed_word(&mut gpu, (&snake, &pair, 1), Some(front), none);
+            let lo = pushed_word(&mut gpu, (&snake, &old, 2), Some(front), none);
+            let hi = pushed_word(&mut gpu, (&snake, &new, 3), Some(front), none);
+            let share = share_of(&pixels, &lo, &hi);
+            let (mut sum, mut n) = (vec![0.0f32; bins], vec![0usize; bins]);
+            for (k, a) in along.iter().enumerate() {
+                let Some(a) = *a else { continue };
+                if a > front + BAND {
+                    assert!(
+                        share[k].abs() < 0.03,
+                        "front {front:.2}: {a:.2} along has {:.2} of the new dough",
+                        share[k]
+                    );
+                }
+                if (from..to).contains(&a) {
+                    let b = (((a - from) / STEP) as usize).min(bins - 1);
+                    sum[b] += share[k];
+                    n[b] += 1;
+                }
+            }
+            let mean: Vec<f32> = (0..bins).map(|b| sum[b] / n[b].max(1) as f32).collect();
+            // From the front on toward the tip: never more of the new dough
+            // further on (but for the kneading's wisps).
+            let at = |b: usize| from + STEP * b as f32;
+            for b in 0..bins - 1 {
+                if at(b) >= front - 0.5 && n[b] > 0 && n[b + 1] > 0 {
+                    assert!(
+                        mean[b + 1] <= mean[b] + 0.05,
+                        "end {e}, front {front:.2}: {:.2} at {:.2} along, {:.2} at {:.2}",
+                        mean[b],
+                        at(b),
+                        mean[b + 1],
+                        at(b + 1)
+                    );
+                }
+            }
+            if front + STEP > last {
+                dump(&format!("end-{e}-through"), &pixels, SIZE);
+                // The round end, sung through.
+                let cap: Vec<f32> = (0..bins)
+                    .filter(|&b| n[b] > 0 && (at(b) < -0.25 || at(b) > length + 0.25))
+                    .map(|b| mean[b])
+                    .collect();
+                tips.push(cap.iter().sum::<f32>() / cap.len().max(1) as f32);
+            }
+        }
+    }
+    for (e, tip) in tips.iter().enumerate() {
+        assert!(*tip > 0.5, "end {e}: its round end, sung through: {tip:.2}");
     }
 }
 

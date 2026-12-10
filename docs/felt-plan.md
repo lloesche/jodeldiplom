@@ -141,9 +141,13 @@ wgpu.
   creases inside every bend, a facet of light at each point (the seam
   test catches it). A pixel's place along the word is its share of the
   line as drawn now, laid on the strip at the length the strip was
-  stirred at (a word drawn at another size keeps its dough), mirrored
-  back into the strip past the word's ends (no column drawn out across a
-  round cap); `t` is the signed distance over the swollen half width.
+  stirred at (a word drawn at another size keeps its dough); its round
+  ends lie on the strip too, which reaches `CAP` past each end of the line
+  (further than the string at its most swollen), so every pixel's place is
+  measured from the word's start, round ends and all, and nothing ahead of
+  the push's front reads dough pushed behind it; `t` is the offset across
+  the line (across the end's axis on a round end) over the swollen half
+  width.
   The clay is the menus' own (`clay_surface`, `cast_shade`,
   `surface_out` in `plate/surface.wgsl` and `plate/shape.wgsl`, shared
   with the plates; its shade dropped along the distance's slope), with a
