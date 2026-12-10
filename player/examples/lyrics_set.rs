@@ -15,8 +15,9 @@
 //! cargo run --release -p jodeldiplom --example lyrics_set -- MODEL.safetensors ROOT [--asr PACKED] VARIANT...
 //! ```
 //!
-//! With `--asr`, a song without `glimpses.tsv` is heard in glimpses by that
-//! recogniser (on the GPU) and they are kept there.
+//! With `--asr`, a song without `parts.tsv` or `glimpses.tsv` is heard by
+//! that recogniser (on the GPU), as the player hears it, in parts or in
+//! glimpses, and they are kept there.
 //!
 //! A variant is `TAG` or `TAG:SETTING=VALUE,...`: the aligner's default
 //! settings with those changed (`window_penalty`, `opening_pull`,
@@ -175,7 +176,21 @@ fn main() {
             .collect();
         lyrics.lines.retain(|l| !l.words.is_empty());
         lyrics.drop_times();
-        let parts = read_parts(&dir.join("parts.tsv")).unwrap_or_default();
+        let kept = dir.join("parts.tsv");
+        let parts = match (read_parts(&kept), &asr) {
+            (Some(p), _) => p,
+            (None, Some(asr)) => match asr.transcribe(&voice) {
+                Ok(t) => {
+                    let _ = durable::write_atomic(&kept, parts_text(&t.parts).as_bytes());
+                    t.parts
+                }
+                Err(e) => {
+                    println!("{name}: no transcript: {e}");
+                    Vec::new()
+                }
+            },
+            (None, None) => Vec::new(),
+        };
         let kept = dir.join("glimpses.tsv");
         let glimpses = match (read_parts(&kept), &asr) {
             // Those kept, where the voice is heard (as the player hears
