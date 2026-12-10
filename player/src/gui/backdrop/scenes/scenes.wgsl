@@ -25,7 +25,9 @@ struct Scene {
     // The theme's grade: its contrast, how bright; the lift; unused.
     curve: vec4<f32>,
     // Drawn from its Gaussians: the share of their texture the window
-    // shows; how far their holes show magenta (the Story tab's); unused.
+    // shows; how far their holes show magenta (the Story tab's); how far
+    // the quality's marks tint bad pixels orange (the Story tab's);
+    // unused.
     splat: vec4<f32>,
     // The picture blurred far away under the Gaussians' holes: the middle
     // seen, the share of it the window sees (0: none, the picture as it
@@ -38,6 +40,9 @@ struct Scene {
 @group(0) @binding(2) var soft: sampler;
 // The Gaussians drawn: their colour premultiplied, what they cover.
 @group(0) @binding(3) var splats: texture_2d<f32>;
+// The quality's marks: how bad each pixel is (red), the whole picture at
+// zoom 1 as the Story tab's viewer frames it (`quality.rs`).
+@group(0) @binding(4) var marks: texture_2d<f32>;
 
 @fragment
 fn fs(o: Out) -> @location(0) vec4<f32> {
@@ -76,7 +81,12 @@ fn fs_splats(o: Out) -> @location(0) vec4<f32> {
     // The Story tab shows where they leave a hole in magenta (splat.y).
     let under = mix(seen, vec3<f32>(1.0, 0.0, 1.0), scene.splat.y);
     let s = textureSample(splats, soft, (o.uv - vec2<f32>(0.5)) * scene.splat.x + vec2<f32>(0.5));
-    let col = decode3(s.rgb + (1.0 - clamp(s.a, 0.0, 1.0)) * under);
+    var col = decode3(s.rgb + (1.0 - clamp(s.a, 0.0, 1.0)) * under);
+    // The Story tab tints the bad pixels orange (splat.z).
+    if scene.splat.z > 0.0 {
+        let bad = textureSample(marks, soft, o.uv).r;
+        col = mix(col, vec3<f32>(1.0, 0.3, 0.0), QUALITY_TINT * bad * scene.splat.z);
+    }
     let shaded = col * vignette(o.uv.x, o.uv.y);
     return vec4<f32>(finish(shaded, scene.tint, scene.curve, o.pos.xy), 1.0);
 }

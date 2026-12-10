@@ -1478,8 +1478,8 @@ like the wind, and a jolly deep voice calls the tiers. **Spring** is its
 spring: the tiers in mint, lilac, peach, sky and buttercup; blossom
 petals drifting over the backdrop on a breeze (the near ones felt), turning and tumbling,
 pollen motes floating and twinkling, the highlights blooming softly, the
-picture between them as it is; the fire from fresh
-green to gold; the marquee's bulbs felt flower buds, closed in their
+picture between them as it is; the fire in blossom
+pinks, cherry to pale; the marquee's bulbs felt flower buds, closed in their
 sepals until the chase lights them and they open into felt flowers round
 clay hearts; the coins pastel clay eggs and felt blossoms; felt
 butterflies (stitched wings, clay bodies) fluttering across at the top,

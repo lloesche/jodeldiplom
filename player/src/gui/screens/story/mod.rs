@@ -23,6 +23,7 @@ use iced::{Alignment, ContentFit, Element, Fill, FillPortion, Padding, Size, Wid
 
 use super::list;
 use crate::core::keymap::{self, Context, Op};
+use crate::core::story_limits::{Axis, THRESHOLD};
 use crate::core::story_tab::WIDEST;
 use crate::core::story_tab::{self, StoryAction, View};
 use crate::core::{Action, State};
@@ -405,14 +406,7 @@ fn viewer<'a>(state: &State, picture: Size, stage: &StageView) -> Element<'a, Me
         .map_or(String::new(), |ms| format!("read in {ms:.0} ms"));
     // Inside the game's turn: as the game can show it.
     let within = c.turn().abs() <= 1.0 + 1e-4 && c.pitch == 0.0 && c.pan == [0.0; 2];
-    let camera = format!(
-        "turn {:+.2} (±1 = ±{WIDEST}°)   tip {:+.1}°   across {:+.2}, {:+.2}   in {:+.2}",
-        c.turn(),
-        c.pitch,
-        c.pan[0],
-        c.pan[1],
-        c.dolly
-    );
+    let camera = camera_line(state);
     let key = |op| keymap::hint(Context::Story, op);
     let button = |label: &'static str, op: Op, a: StoryAction| {
         Element::from(widgets::ghost(label).small().key(key(op)).on_press(act(a)))
@@ -432,6 +426,24 @@ fn viewer<'a>(state: &State, picture: Size, stage: &StageView) -> Element<'a, Me
         button("Widest right", Op::StoryWidest(1), StoryAction::Widest(1)),
         Space::new().width(Fill),
         toggle("Holes", tab.holes, Op::StoryHoles, StoryAction::Holes),
+        Element::from(
+            widgets::ghost("Quality")
+                .small()
+                .active(tab.quality)
+                .on_press(act(StoryAction::Quality))
+        ),
+        Element::from(
+            widgets::ghost("Safe")
+                .small()
+                .active(tab.safe)
+                .on_press(act(StoryAction::Safe))
+        ),
+        Element::from(
+            widgets::ghost("Measure")
+                .small()
+                .active(tab.measuring.is_some())
+                .on_press(act(StoryAction::Measure))
+        ),
     ]
     .spacing(space::S)
     .align_y(Alignment::Center);
@@ -446,12 +458,6 @@ fn viewer<'a>(state: &State, picture: Size, stage: &StageView) -> Element<'a, Me
                 .small()
                 .active(m.playing)
                 .on_press(act(StoryAction::Play))
-        ),
-        Element::from(
-            widgets::ghost("Backdrop")
-                .small()
-                .active(m.backdrop)
-                .on_press(act(StoryAction::Backdrop))
         ),
         Space::new().width(Fill),
         plain("Zoom -", StoryAction::Zoom(-1)),
@@ -469,6 +475,10 @@ fn viewer<'a>(state: &State, picture: Size, stage: &StageView) -> Element<'a, Me
         text(format!("{:.1} ms a frame", r.frame_ms))
             .size(size::LABEL)
             .color(look::dim_ink()),
+        text(score_line(state))
+            .size(size::LABEL)
+            .font(look::font::numbers())
+            .color(look::ink()),
         Space::new().width(Fill),
         text(camera)
             .size(size::LABEL)
@@ -477,15 +487,102 @@ fn viewer<'a>(state: &State, picture: Size, stage: &StageView) -> Element<'a, Me
     ]
     .spacing(space::L)
     .align_y(Alignment::Center);
+    let limits = row![text(limits_line(state))
+        .size(size::LABEL)
+        .font(look::font::numbers())
+        .color(look::dim_ink())];
     column![
         shown,
         numbers,
+        limits,
         controls,
         trial,
         caption("drag: turn about the middle depth   right-drag: move across   wheel: in and out"),
     ]
     .spacing(space::S)
     .boxed()
+}
+
+/// The camera as the readout tells it: its turn against the game's widest,
+/// tip, move across and in; each held at the scene's limit marked so
+/// while Safe holds it there.
+fn camera_line(state: &State) -> String {
+    let tab = &state.story_tab;
+    let c = tab.camera;
+    let limits = story_tab::limits(state).filter(|_| tab.safe);
+    let at = |axis: Axis| {
+        if limits.is_some_and(|l| l.held(&c, axis)) {
+            " (limit)"
+        } else {
+            ""
+        }
+    };
+    format!(
+        "turn {:+.2}{} (±1 = ±{WIDEST}°)   tip {:+.1}°{}   across {:+.2}{}, {:+.2}{}   in {:+.2}{}",
+        c.turn(),
+        at(Axis::Turn),
+        c.pitch,
+        at(Axis::Tip),
+        c.pan[0],
+        at(Axis::Across),
+        c.pan[1],
+        at(Axis::Upright),
+        c.dolly,
+        at(Axis::In),
+    )
+}
+
+/// The frame's bad share as the readout tells it, where Quality is on.
+fn score_line(state: &State) -> String {
+    let tab = &state.story_tab;
+    match (tab.quality, tab.readout.score) {
+        (false, _) => String::new(),
+        (true, None) => "bad: measuring...".to_owned(),
+        (true, Some(s)) => {
+            let rest = story_tab::limits(state).map_or(String::new(), |l| {
+                format!(" (rest {:.1} %)", 100.0 * l.rest)
+            });
+            format!("bad {:.1} %{rest}", 100.0 * s)
+        }
+    }
+}
+
+/// The scene's limits as the tab tells them, each way of each move (the
+/// turn against the game's widest), or that they are not measured yet.
+fn limits_line(state: &State) -> String {
+    let tab = &state.story_tab;
+    let measured = match &tab.limits {
+        Some((k, l, ms)) if story_tab::scene_key(state).as_ref() == Some(k) => Some((l, ms)),
+        _ => None,
+    };
+    let Some((l, ms)) = measured else {
+        return if tab.measuring.is_some() {
+            "limits: measuring...".to_owned()
+        } else {
+            "limits: not measured (Measure)".to_owned()
+        };
+    };
+    let (turn, tip, across, upright, dolly) = (
+        l.of(Axis::Turn),
+        l.of(Axis::Tip),
+        l.of(Axis::Across),
+        l.of(Axis::Upright),
+        l.of(Axis::In),
+    );
+    format!(
+        "limits: turn {:+.2} / {:+.2}   tip {:+.1}° / {:+.1}°   across {:+.3} / {:+.3}   down {:+.3} / up {:+.3}   out {:+.2} / in {:+.2}   (bad +{:.0} % over the picture's own; {ms:.0} ms)",
+        turn.0 / WIDEST,
+        turn.1 / WIDEST,
+        tip.0,
+        tip.1,
+        across.0,
+        across.1,
+        upright.0,
+        upright.1,
+        dolly.0,
+        dolly.1,
+        100.0 * THRESHOLD,
+    )
 }
 
 /// What the pointer does over the viewer: the main button's drag turns

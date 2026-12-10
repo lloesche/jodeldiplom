@@ -1,5 +1,5 @@
 //! Spring. The tiers in mint, lilac, peach, sky and buttercup; the
-//! count-in in blossom pink. The fire burns from fresh green to gold (the
+//! count-in in blossom pink. The fire burns in blossom pinks, cherry to pale (the
 //! screen's edges, the lane's flames, the line sung), the marquee's bulbs
 //! are flower buds opening as they are lit, the coins pastel eggs and
 //! blossoms, the flight butterflies. Petals and pollen drift over the
@@ -27,13 +27,15 @@ pub static SPRING: Theme = Theme {
         [1.0, 0.9, 0.35],
     ]),
     accent: Some([1.0, 0.6, 0.78]),
-    // Fresh green at its coolest to gold and a pale white-gold hot.
+    // Blossom: deep cherry at its coolest, cherry pink, blossom pink, pale
+    // blossom and a pink-white hot. The letters sung take the middle three,
+    // all light enough to read on the lyrics' dark felt.
     fire: Ramp([
-        [0.08, 0.32, 0.04],
-        [0.3, 0.8, 0.14],
-        [0.64, 0.95, 0.24],
-        [1.0, 0.86, 0.28],
-        [1.0, 0.98, 0.78],
+        [0.4, 0.04, 0.18],
+        [0.96, 0.36, 0.62],
+        [1.0, 0.56, 0.76],
+        [1.0, 0.76, 0.87],
+        [1.0, 0.95, 0.97],
     ]),
     // Blossom pink, glowing peach; the buds' leaves (the socket's) and
     // sepals (the rim's) fresh greens.

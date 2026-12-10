@@ -110,6 +110,11 @@ impl SplatScene {
         }
     }
 
+    /// What tells it from other scenes' Gaussians on the GPU.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
     /// Whether it is all sent over.
     pub fn ready(&self) -> bool {
         self.sent >= self.cloud.splats.len() * SPLAT_BYTES as usize
@@ -168,7 +173,11 @@ pub struct SplatStage {
 
 /// The types and the view the Gaussians' shaders share, then `source`.
 fn with_types(source: &str) -> String {
-    format!("{}{source}", include_str!("splats.wgsl"))
+    format!(
+        "{}{}{source}",
+        include_str!("splats.wgsl"),
+        super::quality::wgsl()
+    )
 }
 
 impl SplatStage {
@@ -272,6 +281,24 @@ impl SplatStage {
             .map_or(&self.clear.depth_view, |t| &t.depth_view)
     }
 
+    /// The sums beside what [`SplatStage::view`] shows: the depth's, how
+    /// much of a sliver ([`super::quality`]: where the camera measures
+    /// them), what they cover; changes with it.
+    pub fn sums_view(&self) -> &wgpu::TextureView {
+        self.target
+            .as_ref()
+            .map_or(&self.clear.sums_view, |t| &t.sums_view)
+    }
+
+    /// What a frame works in grown to draw `scene` (held by another
+    /// stage: [`SplatStage::hold`] grows it for its own).
+    pub fn fit(&mut self, device: &wgpu::Device, scene: &SplatScene) {
+        let n = scene.count();
+        if self.work.as_ref().is_none_or(|w| w.capacity < n) {
+            self.work = Some(self.work(device, n.div_ceil(GROW).max(1) * GROW));
+        }
+    }
+
     /// Changes whenever [`SplatStage::view`] does.
     pub fn generation(&self) -> u64 {
         self.generation
@@ -305,15 +332,18 @@ impl SplatStage {
     }
 
     /// The texture drawn into, for reading it back.
-    #[cfg(test)]
     pub fn texture(&self) -> Option<&wgpu::Texture> {
         self.target.as_ref().map(|t| &t.texture)
     }
 
     /// The depth drawn, for reading it back.
-    #[cfg(test)]
     pub fn depth_texture(&self) -> Option<&wgpu::Texture> {
         self.target.as_ref().map(|t| &t.depth)
+    }
+
+    /// The sums drawn, for reading them back.
+    pub fn sums_texture(&self) -> Option<&wgpu::Texture> {
+        self.target.as_ref().map(|t| &t._sums)
     }
 
     /// Whether it holds what a frame works in.

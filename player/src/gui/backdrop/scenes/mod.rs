@@ -166,7 +166,9 @@ pub struct SceneLook {
     pub curve: [f32; 4],
     /// Drawn from its Gaussians: the share of their texture the window
     /// shows; how far where they leave a hole shows magenta (0 to 1: the
-    /// Story tab's look at them, else 0); unused.
+    /// Story tab's look at them, else 0); how far the bad pixels the
+    /// quality's measure marked show orange (the same, its Quality:
+    /// [`crate::gui::backdrop::splats::quality`]); unused.
     pub splat: [f32; 4],
     /// Where the Gaussians leave a hole, the picture blurred far away
     /// instead ([`super::skybox`]): the middle the window sees of it and

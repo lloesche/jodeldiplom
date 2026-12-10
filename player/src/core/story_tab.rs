@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::keymap::Op;
+use super::story_limits::Limits;
 use super::{Effect, Side, State, StoryFact};
 use crate::gui::backdrop::scenes::ARC_DEGREES;
 use crate::work::moods::panel::Panel;
@@ -125,17 +126,15 @@ pub const MOVE_ZOOM: (f32, f32, f32) = (1.0, 1.3, 0.05);
 pub const MOVE_STRENGTH: (f32, f32, f32) = (1.0, 3.0, 0.25);
 
 /// The viewer playing the scene's 3D Ken Burns over and over, to try how
-/// it could look (the game's is never touched by it): whether it plays,
-/// whether a blurred backdrop of the picture fills where the Gaussians
-/// leave a hole ([`crate::gui::backdrop::skybox`]), the zoom the scene is
+/// it could look (the game's is never touched by it; where the Gaussians
+/// leave a hole the tab always shows the picture blurred far away,
+/// [`crate::gui::backdrop::skybox`]): whether it plays, the zoom the scene is
 /// drawn at ([`MOVE_ZOOM`]: the game's 1.3 at the most) and how far the
 /// camera travels and turns against the game's ([`MOVE_STRENGTH`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Move {
     /// Whether the move plays.
     pub playing: bool,
-    /// Whether the blurred backdrop fills the holes.
-    pub backdrop: bool,
     /// The zoom.
     pub zoom: f32,
     /// The travel and turn, times the game's.
@@ -146,7 +145,6 @@ impl Default for Move {
     fn default() -> Move {
         Move {
             playing: false,
-            backdrop: false,
             zoom: MOVE_ZOOM.1,
             strength: MOVE_STRENGTH.0,
         }
@@ -182,7 +180,14 @@ pub struct Readout {
     pub frame_ms: f32,
     /// Why none are drawn (none: they are).
     pub note: Option<&'static str>,
+    /// The frame's bad share at the camera (none: Quality is off, or not
+    /// measured yet: [`super::story_limits`]).
+    pub score: Option<f32>,
 }
+
+/// A scene of a song as a maker's Gaussians show it: its song, its place
+/// in the story, the maker.
+pub type SceneKey = (PathBuf, usize, Maker);
 
 /// The Story tab.
 #[derive(Clone, Debug, Default)]
@@ -208,6 +213,17 @@ pub struct StoryTab {
     pub held: Option<Held>,
     /// What the viewer measured.
     pub readout: Readout,
+    /// Whether the bad pixels show orange (and the frame's bad share is
+    /// measured, [`Readout::score`]).
+    pub quality: bool,
+    /// Whether the camera is held to the scene's limits, each move on its
+    /// own (measured first where they are not).
+    pub safe: bool,
+    /// The scene's limits as measured last, and how long that took,
+    /// milliseconds.
+    pub limits: Option<(SceneKey, Limits, f32)>,
+    /// The scene whose limits are asked to be measured.
+    pub measuring: Option<SceneKey>,
     /// The song whose moods were asked to be read, and whether they were
     /// heard this run then (heard since, they are read again).
     pub moods_asked: Option<(PathBuf, bool)>,
@@ -242,8 +258,6 @@ pub enum StoryAction {
     Holes,
     /// The scene's move played or not ([`Move`]).
     Play,
-    /// The move's blurred backdrop on or off.
-    Backdrop,
     /// The move's zoom a step up (1) or down (-1).
     Zoom(i8),
     /// The move's strength a step up (1) or down (-1).
@@ -252,6 +266,14 @@ pub enum StoryAction {
     Song(i32),
     /// What the viewer measured.
     Readout(Readout),
+    /// The bad pixels shown or not ([`StoryTab::quality`]).
+    Quality,
+    /// The camera held to the scene's limits or not ([`StoryTab::safe`]).
+    Safe,
+    /// The scene's limits measured.
+    Measure,
+    /// A scene's limits measured, in so many milliseconds.
+    Limits(SceneKey, Limits, f32),
 }
 
 /// Whether the tab shows.
@@ -263,6 +285,31 @@ pub fn shows(state: &State) -> bool {
 /// draws them then).
 pub fn viewer_shows(state: &State) -> bool {
     shows(state) && state.story_tab.view.maker().is_some() && inspected(state).is_some()
+}
+
+/// The scene the viewer shows (none: no maker's Gaussians shown).
+pub fn scene_key(state: &State) -> Option<SceneKey> {
+    let maker = state.story_tab.view.maker()?;
+    Some((song(state)?.to_path_buf(), state.story_tab.scene, maker))
+}
+
+/// The limits of the scene the viewer shows, where they were measured.
+pub fn limits(state: &State) -> Option<&Limits> {
+    let key = scene_key(state)?;
+    match &state.story_tab.limits {
+        Some((k, l, _)) if *k == key => Some(l),
+        _ => None,
+    }
+}
+
+/// The camera held to the scene's limits where it is to be and they are
+/// measured.
+fn hold_safe(state: &mut State) {
+    if state.story_tab.safe {
+        if let Some(l) = limits(state).copied() {
+            state.story_tab.camera = l.clamp(state.story_tab.camera);
+        }
+    }
 }
 
 /// Whether the queued song at `path` has its story made.
@@ -367,6 +414,10 @@ fn step_view(state: &mut State, by: i32) {
 
 /// What the pointer and the window do on the tab.
 pub fn act(state: &mut State, what: StoryAction) {
+    if matches!(what, StoryAction::Measure) {
+        state.story_tab.measuring = scene_key(state);
+        return;
+    }
     let tab = &mut state.story_tab;
     match what {
         StoryAction::Scene(k) => {
@@ -409,14 +460,23 @@ pub fn act(state: &mut State, what: StoryAction) {
         }
         StoryAction::Holes => tab.holes = !tab.holes,
         StoryAction::Play => tab.moving.playing = !tab.moving.playing,
-        StoryAction::Backdrop => tab.moving.backdrop = !tab.moving.backdrop,
         StoryAction::Zoom(by) => tab.moving.zoom = stepped(tab.moving.zoom, by, MOVE_ZOOM),
         StoryAction::Strength(by) => {
             tab.moving.strength = stepped(tab.moving.strength, by, MOVE_STRENGTH);
         }
         StoryAction::Song(by) => step_song(state, by),
+        StoryAction::Measure => {}
         StoryAction::Readout(r) => tab.readout = r,
+        StoryAction::Quality => tab.quality = !tab.quality,
+        StoryAction::Safe => tab.safe = !tab.safe,
+        StoryAction::Limits(key, limits, ms) => {
+            if tab.measuring.as_ref() == Some(&key) {
+                tab.measuring = None;
+            }
+            tab.limits = Some((key, limits, ms));
+        }
     }
+    hold_safe(state);
 }
 
 /// What a key does on the tab; whether it was the tab's.
@@ -443,6 +503,13 @@ pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
     if !shows(state) {
         state.story_tab.held = None;
         return;
+    }
+    // Held to the scene's limits: measured first where they are not.
+    if state.story_tab.safe && limits(state).is_none() {
+        let key = scene_key(state);
+        if state.story_tab.measuring != key {
+            state.story_tab.measuring = key;
+        }
     }
     let Some(song) = song(state).map(Path::to_path_buf) else {
         return;

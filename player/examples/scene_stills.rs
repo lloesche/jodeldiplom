@@ -27,8 +27,8 @@
 //! With each scene's plan it prints how much depth its move shows
 //! ([`splats::parallax`]); `all` for `SCENE_INDEX` prints that for every
 //! scene of the song and draws nothing (no GPU). `--move ZOOM,STRENGTH`
-//! draws the Story tab's move instead ([`skybox`]), its backdrop off and
-//! on, at its start, middle and end, into `OUT_DIR/move-<off|on>-<moment>.png`.
+//! draws the Story tab's move instead ([`skybox`]) at its start, middle and
+//! end, into `OUT_DIR/move-<moment>.png`.
 //!
 //! ```text
 //! cargo run --release -p jodeldiplom --example scene_stills -- SONG_FOLDER SCENE_INDEX|all OUT_DIR [--size WxH] [--maker sharp|infinisplat] [--move ZOOM,STRENGTH]
@@ -459,8 +459,8 @@ fn main() {
         }
     }
 
-    // `--move ZOOM,STRENGTH`: the Story tab's move instead, with its
-    // backdrop off and on, at its start, middle and end.
+    // `--move ZOOM,STRENGTH`: the Story tab's move instead, at its start,
+    // middle and end.
     if let Some(asked) = after("--move") {
         let (zoom, strength) = asked.split_once(',').expect("--move ZOOM,STRENGTH");
         let (zoom, strength): (f32, f32) = (
@@ -468,36 +468,32 @@ fn main() {
             strength.parse().expect("STRENGTH"),
         );
         let cloud = cloud.as_ref().expect("its Gaussians");
-        for backdrop in [false, true] {
-            for (name, e) in [("start", 0.0), ("middle", 0.5), ("end", 0.999)] {
-                let moving = Move {
-                    playing: true,
-                    backdrop,
-                    zoom,
-                    strength,
-                };
-                let (picture, splats) =
-                    skybox::drawn((scene, index), cloud, (e, window), (moving, false));
-                let f = SceneFrame {
-                    drawn: (index, picture),
-                    splats: Some(splats),
-                    ..frames[0].clone()
-                };
-                gpu.set_backdrop(Some(&with(f)), w, h);
-                let pixels = gpu.show_frame(w, h).expect("a frame");
-                let on = if backdrop { "on" } else { "off" };
-                let file = out.join(format!("move-{on}-{name}.png"));
-                write_png(&file, &image_of(&pixels, (w, h)));
-                println!(
-                    "  move zoom {zoom:.2} x{strength:.2} backdrop {on} {name}: {}, {}",
-                    if gpu.scene_from_gaussians() {
-                        "from Gaussians"
-                    } else {
-                        "as the picture"
-                    },
-                    file.display()
-                );
-            }
+        for (name, e) in [("start", 0.0), ("middle", 0.5), ("end", 0.999)] {
+            let moving = Move {
+                playing: true,
+                zoom,
+                strength,
+            };
+            let (picture, splats) =
+                skybox::drawn((scene, index), cloud, (e, window), (moving, false));
+            let f = SceneFrame {
+                drawn: (index, picture),
+                splats: Some(splats),
+                ..frames[0].clone()
+            };
+            gpu.set_backdrop(Some(&with(f)), w, h);
+            let pixels = gpu.show_frame(w, h).expect("a frame");
+            let file = out.join(format!("move-{name}.png"));
+            write_png(&file, &image_of(&pixels, (w, h)));
+            println!(
+                "  move zoom {zoom:.2} x{strength:.2} {name}: {}, {}",
+                if gpu.scene_from_gaussians() {
+                    "from Gaussians"
+                } else {
+                    "as the picture"
+                },
+                file.display()
+            );
         }
         return;
     }

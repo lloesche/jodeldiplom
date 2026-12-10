@@ -61,6 +61,7 @@ pub mod spotlights;
 pub mod summer;
 pub mod theme_shader;
 pub mod viewer;
+pub mod viewer_quality;
 
 use std::sync::Arc;
 
@@ -488,6 +489,30 @@ impl Visualiser {
             cover: 0.0,
             loading: None,
         }
+    }
+
+    /// The GPU's `answer` to what the Story tab's viewer asked it to
+    /// measure.
+    pub fn viewer_answered(&mut self, answer: splats::quality::Answer) {
+        self.viewer.answered(answer);
+    }
+
+    /// What the Story tab's viewer asks the GPU to measure (none:
+    /// nothing).
+    pub fn viewer_ask(&self) -> Option<splats::quality::Ask> {
+        self.viewer.quality_ask()
+    }
+
+    /// The scene's limits the Story tab's viewer had measured, to tell it
+    /// (once).
+    pub fn viewer_limits(
+        &mut self,
+    ) -> Option<(
+        crate::core::story_tab::SceneKey,
+        crate::core::story_limits::Limits,
+        f32,
+    )> {
+        self.viewer.take_limits()
     }
 
     /// What the Story tab's viewer measured, to tell it (once).

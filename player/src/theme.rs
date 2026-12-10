@@ -33,7 +33,7 @@
 //! sleigh bells, a celesta, carolers and a jolly deep voice.
 //! [`SPRING`] is its spring: petals and pollen drifting over a pastel
 //! backdrop, butterflies, buds opening for bulbs, eggs and blossoms for
-//! coins, fire from fresh green to gold, flowers round the diploma's seal,
+//! coins, fire in blossom pinks, flowers round the diploma's seal,
 //! and birdsong, wind chimes and a harp.
 //! [`SUMMER`] is a beach party: an orange-teal grade, the sun flaring in a
 //! corner and heat shimmering low over the backdrop, beach balls bouncing
@@ -851,7 +851,7 @@ mod tests {
     }
 
     /// Spring looks and sounds its own: every tier its own colour, the
-    /// fire from green to gold, buds for bulbs, eggs and blossoms for
+    /// fire in blossom pinks (the letters sung light enough to read), buds for bulbs, eggs and blossoms for
     /// coins, butterflies, its petals over the backdrop with a light grade,
     /// a flower wreath on the diploma, and its own sounds for every moment
     /// the table names, none another theme's.
@@ -861,10 +861,14 @@ mod tests {
             assert_ne!(SPRING.color(t), t.spec().color, "{}", t.name());
         }
         let r = SPRING.fire.0;
+        // Pink throughout: red most, green least.
         assert!(
-            r[1][1] > r[1][0] && r[3][0] > r[3][2],
-            "green to gold: {r:?}"
+            r.iter().all(|c| c[0] >= c[2] && c[2] > c[1]),
+            "blossom pinks: {r:?}"
         );
+        // The stops the sung letters take, light enough to read.
+        let luma = |c: &[f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        assert!(r[1..4].iter().all(|c| luma(c) > 0.5), "readable: {r:?}");
         let dressed = (SPRING.bulb, SPRING.coins.dress.name, SPRING.flight);
         assert_eq!(dressed, (BulbShape::Bud, "eggs", Flight::Butterflies));
         assert_eq!(SPRING.diploma.trim, Trim::Flowers);

@@ -302,6 +302,16 @@ impl Painter {
         self.backdrop.probe((&self.device, &self.queue), camera, at);
     }
 
+    /// What the Story tab's viewer `ask`s of a scene's Gaussians measured
+    /// ([`super::backdrop::gpu::BackdropPass::measure`]; none: they are not
+    /// all on the GPU yet).
+    pub(super) fn measure(
+        &mut self,
+        ask: &super::backdrop::splats::quality::Ask,
+    ) -> Option<super::backdrop::splats::quality::Answer> {
+        self.backdrop.measure((&self.device, &self.queue), ask)
+    }
+
     /// The scene's depths read back last.
     pub(super) fn depths(&mut self) -> Option<&super::backdrop::splats::depth::Depths> {
         self.backdrop.depths()

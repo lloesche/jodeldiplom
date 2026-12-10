@@ -42,6 +42,8 @@ pub struct Viewer {
     /// The scene whose move plays ([`super::skybox`]) and for how long it
     /// has, seconds (none: none plays).
     played: Option<((usize, Maker), f32)>,
+    /// What it asks the GPU to measure ([`super::viewer_quality`]).
+    quality: super::viewer_quality::Asking,
 }
 
 impl Viewer {
@@ -79,6 +81,10 @@ impl Viewer {
             ms
         };
         let cloud = read.clone().flatten();
+        let still = cloud.as_ref().filter(|_| !tab.moving.playing);
+        let subjects = &inspected.story.scenes[index].subjects;
+        self.quality
+            .step(tab, story_tab::scene_key(state), (still, subjects));
         let waits = match &read {
             Some(Some(_)) => None,
             Some(None) => Some(Wait::NoneMade),
@@ -94,6 +100,7 @@ impl Viewer {
                     Some(Wait::Reading) => Some("reading them..."),
                     None => None,
                 },
+                score: self.quality.score(),
             },
             now,
         );
@@ -121,7 +128,24 @@ impl Viewer {
 
     /// Whether a scene's move plays (its frames change by themselves).
     pub fn moving(&self) -> bool {
-        self.played.is_some()
+        self.played.is_some() || self.quality.waits()
+    }
+
+    /// What it asks the GPU to measure, waiting for the answer.
+    pub fn quality_ask(&self) -> Option<super::splats::quality::Ask> {
+        self.quality.ask()
+    }
+
+    /// The GPU's `answer` to what it asked.
+    pub fn answered(&mut self, answer: super::splats::quality::Answer) {
+        self.quality.answered(answer);
+    }
+
+    /// The scene's limits measured, to tell the tab (once).
+    pub fn take_limits(
+        &mut self,
+    ) -> Option<(story_tab::SceneKey, crate::core::story_limits::Limits, f32)> {
+        self.quality.take_limits()
     }
 
     /// `r` to tell the tab: at once where its count or note changed, else
@@ -212,13 +236,24 @@ pub fn drawn(
         splat: [0.0; 4],
         sky: [0.0; 4],
     };
-    let splats = cloud.map(|cloud| SplatFrame {
-        cloud: Arc::clone(cloud),
-        camera: free_shot(cloud, free, (extent, window)),
-        look: SceneLook {
-            splat: [1.0, if tab.holes { 1.0 } else { 0.0 }, 0.0, 0.0],
-            ..picture
-        },
+    // Where the Gaussians leave a hole, the picture blurred far away.
+    let splats = cloud.map(|cloud| {
+        let camera = free_shot(cloud, free, (extent, window));
+        let sky = super::skybox::sky(&camera, cloud.focal, 1.0);
+        SplatFrame {
+            cloud: Arc::clone(cloud),
+            camera,
+            look: SceneLook {
+                splat: [
+                    1.0,
+                    f32::from(u8::from(tab.holes)),
+                    f32::from(u8::from(tab.quality)),
+                    0.0,
+                ],
+                sky,
+                ..picture
+            },
+        }
     });
     (picture, splats)
 }

@@ -506,7 +506,18 @@ impl Paint {
             place.size
         };
         let drawn = stage.scene_drawn();
+        if let Some(answer) = stage.take_answer() {
+            self.backdrop.viewer_answered(answer);
+        }
         let backdrop = (self.backdrop).frame((app, song, drawn), heard, size, backdrop_dt);
+        // What the Story tab's viewer asks the GPU to measure, and the
+        // limits it had measured.
+        stage.ask_quality(self.backdrop.viewer_ask());
+        if let Some((key, limits, ms)) = self.backdrop.viewer_limits() {
+            app.dispatch(Action::Story(crate::core::story_tab::StoryAction::Limits(
+                key, limits, ms,
+            )));
+        }
         if tab {
             let small = self.backdrop.picture(app.art());
             if let Some(r) = self.readout.step((backdrop.as_ref(), &small), drawing) {

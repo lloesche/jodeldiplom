@@ -18,7 +18,10 @@
 // texture sums each Gaussian's depth (read back from its sort key) the
 // same way, so that over what they cover it holds their depth weighted by
 // how much each shows: one over the other, the depth of the surface seen
-// (`depth.wgsl` divides it out).
+// (`depth.wgsl` divides it out). Where the view measures the frame's
+// quality (`widen.y`), its second channel sums how much of a sliver each
+// Gaussian is the same way (`quality`'s `sliver_of`): the share of what a
+// pixel shows that slivers draw.
 
 struct View {
     // The scene to camera turn, a row each, the move in the fourth.
@@ -29,7 +32,10 @@ struct View {
     k: vec4<f32>,
     // The texture's width and height, how many Gaussians; unused.
     size: vec4<u32>,
-    // What every Gaussian is widened by, pixels squared; unused.
+    // What every Gaussian is widened by, pixels squared; whether the
+    // draw measures how much of a sliver each is (1, else 0: `quality`);
+    // the least spread a sliver is measured against, pixels squared;
+    // unused.
     widen: vec4<f32>,
 };
 

@@ -141,7 +141,8 @@ fn apart(a: &Shown, b: &Shown) -> f32 {
 /// On the GPU, a wall of Gaussians made of a picture: the preview is the
 /// viewer's frame at [`PREVIEW_CAMERA`] (within a hundredth of a level on
 /// average), its picture's shape [`size_of`] wide; the picture behind at
-/// half its size leaves the frame's corners black.
+/// half its size leaves the frame's corners to the picture blurred far
+/// away, never black.
 #[test]
 fn the_preview_is_the_viewer_s_frame_at_its_camera() {
     let Some(mut gpu) = offscreen() else {
@@ -173,7 +174,7 @@ fn the_preview_is_the_viewer_s_frame_at_its_camera() {
     assert!(off < 0.01, "{off}");
     let corner = preview.rgb[0];
     assert!(
-        corner.iter().all(|&c| c < 8),
+        corner.iter().any(|&c| c > 8),
         "black past the picture: {corner:?}"
     );
     let middle = preview.luma[(window.1 / 2 * window.0 + window.0 / 2) as usize];

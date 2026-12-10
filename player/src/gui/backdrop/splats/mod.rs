@@ -44,6 +44,7 @@
 
 pub mod depth;
 pub mod gpu;
+pub mod quality;
 pub mod sort;
 pub mod view;
 
@@ -114,7 +115,10 @@ pub struct SplatCamera {
     /// as they are drawn); unused.
     pub size: [u32; 4],
     /// What every Gaussian is widened by ([`LOW_PASS`] at the texture's
-    /// resolution); unused.
+    /// resolution); whether the draw measures slivers (1, else 0:
+    /// [`quality`], off in the game's frames); the least spread a sliver is
+    /// measured against ([`LOW_PASS`] at the texture's own resolution);
+    /// unused.
     pub widen: [f32; 4],
 }
 
@@ -563,5 +567,7 @@ pub fn free_shot(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_quality;
 #[cfg(test)]
 mod tests_view;

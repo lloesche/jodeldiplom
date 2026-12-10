@@ -20,6 +20,7 @@ use iced::{wgpu, Element, Event, Fill, Point, Rectangle, Size, Widget as _};
 use super::backdrop::gpu::SceneDrawn;
 use super::backdrop::music::Song;
 use super::backdrop::splats::depth::Depths;
+use super::backdrop::splats::quality::{Answer, Ask};
 use super::backdrop::splats::view::SceneCamera;
 use super::backdrop::BackdropFrame;
 use super::present::Painter;
@@ -68,6 +69,10 @@ struct Shared {
     /// until asked otherwise, and the depths read last.
     asked: Vec<[f32; 2]>,
     depths: Option<Depths>,
+    /// What the Story tab's viewer asks the GPU to measure of a scene's
+    /// Gaussians (none: nothing), and the last answer.
+    quality: Option<Ask>,
+    answer: Option<Answer>,
 }
 
 /// Karaoke mode's stage, shared with the frames iced draws.
@@ -100,6 +105,8 @@ impl Default for StageView {
             scene: None,
             asked: Vec::new(),
             depths: None,
+            quality: None,
+            answer: None,
         })))
     }
 }
@@ -247,6 +254,18 @@ impl StageView {
     /// asked, none back yet, or no scene shows).
     pub fn depths(&self) -> Option<Depths> {
         self.lock().depths.clone()
+    }
+
+    /// The GPU measures `ask` of a scene's Gaussians (the Story tab's
+    /// viewer: [`super::backdrop::splats::quality`]) before its next frame
+    /// is drawn, once (none: nothing).
+    pub fn ask_quality(&self, ask: Option<Ask>) {
+        self.lock().quality = ask;
+    }
+
+    /// The answer to the last ask measured, once.
+    pub fn take_answer(&self) -> Option<Answer> {
+        self.lock().answer.take()
     }
 
     /// Whether the stage's passes are made (they are made on a thread of
@@ -471,6 +490,15 @@ impl shader::Primitive for Frame {
         // Late: what was submitted before the last frame had not got
         // through the GPU by now, kept from it by other work.
         shared.behind = done.load(Ordering::Acquire) < handed;
+        // What the Story tab's viewer asked measured before the frame that
+        // shows its marks; once, where the Gaussians are all on the GPU.
+        let answered = shared.answer.map(|a| a.id);
+        if let Some(ask) = shared.quality.as_ref().filter(|a| Some(a.id) != answered) {
+            if let Some(answer) = painter.measure(ask) {
+                shared.answer = Some(answer);
+                shared.quality = None;
+            }
+        }
         // The stage stays as it is until the next frame stepped; what it
         // had to send is sent once.
         painter.prepare(

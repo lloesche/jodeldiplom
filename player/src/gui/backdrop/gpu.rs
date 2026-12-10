@@ -571,6 +571,17 @@ impl BackdropPass {
         self.scenes.stage_mut().probe(gpu, camera, at);
     }
 
+    /// What the Story tab's viewer `ask`s of a scene's Gaussians measured
+    /// on the GPU, waiting for it, where they are all sent over (none: not
+    /// yet): [`super::splats::quality`].
+    pub fn measure(
+        &mut self,
+        gpu: (&wgpu::Device, &wgpu::Queue),
+        ask: &super::splats::quality::Ask,
+    ) -> Option<super::splats::quality::Answer> {
+        self.scenes.measure(gpu, ask)
+    }
+
     /// The scene's depths read back last ([`BackdropPass::probe`]).
     pub fn depths(&mut self) -> Option<&super::splats::depth::Depths> {
         self.scenes.stage_mut().depths()

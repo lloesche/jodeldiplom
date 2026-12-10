@@ -118,11 +118,7 @@ pub fn drawn(
         camera: shot.camera,
         look: SceneLook {
             splat: [shown, if holes { 1.0 } else { 0.0 }, 0.0, 0.0],
-            sky: if moving.backdrop {
-                sky(&shot.camera, cloud.focal, shown)
-            } else {
-                [0.0; 4]
-            },
+            sky: sky(&shot.camera, cloud.focal, shown),
             ..picture
         },
     };

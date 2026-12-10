@@ -46,6 +46,7 @@ pub mod singing;
 pub mod sliders;
 pub mod stems;
 pub mod story;
+pub mod story_limits;
 pub mod story_tab;
 pub mod sync;
 pub mod synth_tab;

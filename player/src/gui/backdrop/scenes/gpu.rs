@@ -18,6 +18,7 @@ use super::super::gpu::{
     full_screen, levels, sampler_entry, texture, texture_entry, Stretch, Upload,
 };
 use super::super::splats::gpu::{SplatScene, SplatStage};
+use super::super::splats::quality::{Answer, Ask, Measurer};
 use super::super::splats::SplatCamera;
 use super::{SceneFrame, SceneLook};
 use crate::work::scenes::cloud::Cloud;
@@ -31,20 +32,23 @@ const LOOK_BYTES: u64 = std::mem::size_of::<SceneLook>() as u64;
 /// their picture is shown ([`super::look`]), and `scenes.wgsl`.
 pub fn shader(linear: bool) -> String {
     format!(
-        "const LINEAR: f32 = {};\nconst SKY_BLUR: f32 = {:?};\nconst SKY_TAPS: i32 = {};\n{}{}{}{}",
+        "const LINEAR: f32 = {};\nconst SKY_BLUR: f32 = {:?};\nconst SKY_TAPS: i32 = {};\nconst QUALITY_TINT: f32 = {:?};\n{}{}{}{}{}",
         if linear { "1.0" } else { "0.0" },
         super::super::skybox::BLUR,
         super::super::skybox::TAPS,
+        super::super::splats::quality::TINT,
         super::super::look::SCREEN,
         super::look::wgsl(),
         super::look::FINISH,
+        super::super::splats::quality::wgsl(),
         include_str!("scenes.wgsl")
     )
 }
 
 /// A scene on the GPU: which (its story's id, its place in it), its
 /// picture's texture, its numbers and what its shader reads (once all are there,
-/// with the Gaussians' texture of that [`SplatStage::generation`]), its
+/// with the Gaussians' texture of that [`SplatStage::generation`] and the
+/// quality's marks of that [`Measurer::generation`]), its
 /// Gaussians where it has them (and those the device refused), and whether
 /// it is drawn from them (once all were sent over).
 struct Held {
@@ -52,7 +56,7 @@ struct Held {
     index: usize,
     picture: Option<wgpu::Texture>,
     uniforms: wgpu::Buffer,
-    bind: Option<(u64, wgpu::BindGroup)>,
+    bind: Option<((u64, u64), wgpu::BindGroup)>,
     splats: Option<SplatScene>,
     refused: Option<Arc<Cloud>>,
     from_gaussians: bool,
@@ -129,8 +133,9 @@ impl Held {
 }
 
 /// The scenes' pipelines (a scene drawn from its Gaussians, and as its
-/// picture alone for the Story tab's viewer, both by one layout), the scenes on the GPU, and the stage
-/// that draws Gaussians.
+/// picture alone for the Story tab's viewer, both by one layout), the scenes on the GPU, the stage
+/// that draws Gaussians, and what measures their quality for the Story
+/// tab (made the first time it asks; its marks, or a clear texel).
 pub struct ScenePass {
     pipeline: wgpu::RenderPipeline,
     splat_pipeline: wgpu::RenderPipeline,
@@ -138,6 +143,8 @@ pub struct ScenePass {
     sampler: wgpu::Sampler,
     held: Vec<Held>,
     stage: SplatStage,
+    measurer: Option<Measurer>,
+    unmarked: wgpu::TextureView,
 }
 
 impl ScenePass {
@@ -160,7 +167,13 @@ impl ScenePass {
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("jodeldiplom scenes"),
-            entries: &[look, texture_entry(1), sampler_entry(2), texture_entry(3)],
+            entries: &[
+                look,
+                texture_entry(1),
+                sampler_entry(2),
+                texture_entry(3),
+                texture_entry(4),
+            ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("jodeldiplom scenes"),
@@ -194,13 +207,46 @@ impl ScenePass {
             sampler,
             held: Vec::new(),
             stage: SplatStage::new(device, queue),
+            measurer: None,
+            unmarked: device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("jodeldiplom scenes unmarked"),
+                    size: wgpu::Extent3d {
+                        width: 1,
+                        height: 1,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default()),
         }
     }
 
-    /// Every scene dropped, and all the Gaussians' stage works in.
+    /// Every scene dropped, and all the Gaussians' stage works in (and
+    /// what measured their quality).
     pub fn clear(&mut self) {
         self.held.clear();
         self.stage.clear();
+        self.measurer = None;
+    }
+
+    /// What `ask` asks of its Gaussians measured, where a scene held has
+    /// them all sent over (none: not yet).
+    pub fn measure(
+        &mut self,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        ask: &Ask,
+    ) -> Option<Answer> {
+        let scene = (self.held.iter())
+            .filter_map(|h| h.splats.as_ref())
+            .find(|s| s.is(&ask.cloud) && s.ready())?;
+        let measurer = (self.measurer).get_or_insert_with(|| Measurer::new(device, queue));
+        Some(measurer.answer((device, queue), scene, ask))
     }
 
     /// The stage that draws the Gaussians (their depth, read back).
@@ -271,13 +317,18 @@ impl ScenePass {
             self.stage
                 .render((device, queue), encoder, scene, &s.camera);
         }
-        let generation = self.stage.generation();
+        let marked = self.measurer.as_ref();
+        let generation = (
+            self.stage.generation(),
+            marked.map_or(0, |m| m.generation() + 1),
+        );
         if held.bind.as_ref().is_none_or(|(g, _)| *g != generation) {
+            let marks = marked.and_then(Measurer::marks).unwrap_or(&self.unmarked);
             let made = bind(
                 device,
                 (&self.layout, &self.sampler),
                 held,
-                self.stage.view(),
+                (self.stage.view(), marks),
             );
             held.bind = made.map(|b| (generation, b));
         }
@@ -326,13 +377,13 @@ fn send(
 }
 
 /// What `held`'s shader reads (by `layout`, with `sampler`): its numbers,
-/// its picture, the Gaussians' texture `splats`; none until its picture is
-/// sent over.
+/// its picture, the Gaussians' texture `splats`, the quality's `marks`;
+/// none until its picture is sent over.
 fn bind(
     device: &wgpu::Device,
     (layout, sampler): (&wgpu::BindGroupLayout, &wgpu::Sampler),
     held: &Held,
-    splats: &wgpu::TextureView,
+    (splats, marks): (&wgpu::TextureView, &wgpu::TextureView),
 ) -> Option<wgpu::BindGroup> {
     let picture = (held.picture.as_ref()?).create_view(&wgpu::TextureViewDescriptor::default());
     fn entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
@@ -355,6 +406,7 @@ fn bind(
                 resource: wgpu::BindingResource::Sampler(sampler),
             },
             entry(3, splats),
+            entry(4, marks),
         ],
     }))
 }

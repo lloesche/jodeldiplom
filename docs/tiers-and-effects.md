@@ -387,7 +387,7 @@ turned), in its colours.
   more, brighter on the beat; the highlights bloom (a petal turned to the
   light glows round itself, each mote has a halo, a soft morning glow lies
   in the top left corner); between them the picture as it is, under a
-  light pink grade. The fire runs from fresh green to gold. The marquee's bulbs are
+  light pink grade. The fire burns in blossom pinks, deep cherry to pale. The marquee's bulbs are
   felt flower buds (`fx::buds`: closed in their sepals unlit, opening
   into five felt petals round a clay heart as the chase lights them, two
   felt leaves under each, glowing softly). The coins are pastel clay eggs
