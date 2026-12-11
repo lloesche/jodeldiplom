@@ -240,6 +240,17 @@ pub struct KaraokeState {
     /// A paused song goes on at this time ([`State::now_ms`]), after the
     /// count-in that shows until then.
     pub resume_at: Option<u64>,
+    /// Whether a paused song goes on after a count-in ([`start`]), else at
+    /// once. The one record of it: set as the engine pauses a song playing
+    /// outside Edit Mode (the game's pause, or one on a tab), cleared as it
+    /// plays again ([`play_state_told`]), as Edit Mode comes on ([`edit`]) and by any
+    /// seek or scrub's hand-back ([`seeked`], [`scrub::handed_back`]); also
+    /// by a stop (only ever set on a paused song).
+    pub count_in_on_resume: bool,
+    /// [`KaraokeState::count_in_on_resume`] as it was when the output
+    /// device changed under a paused song, put back as the new engine says
+    /// it paused ([`restarting_paused`]).
+    pub count_in_kept: Option<bool>,
     /// Where the mode's controls are by the pointer ([`controls`]).
     pub controls: controls::Controls,
     /// When the pointer last moved over the mode, or the mode came
@@ -539,8 +550,9 @@ pub(crate) fn apply_mode(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> boo
     match op {
         Op::Back => leave(state, fx),
         Op::KaraokeNext | Op::Accept | Op::Open => start(state, fx),
-        // Space pauses a song playing; anything else is Next (never a
-        // song going on without its count-in).
+        // Space pauses a song playing; anything else is Next (a song from
+        // its start never without its count-in; a paused one goes on as
+        // [`start`] says).
         Op::PlayPause => {
             if pausable(state) {
                 fx.push(Effect::Engine(Command::Pause));
@@ -694,7 +706,9 @@ pub(crate) fn leave(state: &mut State, fx: &mut Vec<Effect>) {
 
 /// Next: the song the mode is about ([`song_index`]: the one held, else
 /// the queue's current one) plays from its start after its count-in; a
-/// paused song goes on after the same count-in. A song still being
+/// paused song goes on after the same count-in where the game paused it
+/// ([`KaraokeState::count_in_on_resume`]), else at once (paused in Edit
+/// Mode, Edit Mode come on since, or a seek since). A song still being
 /// prepared waits: it starts as soon as it is ([`start_when_ready`]).
 fn start(state: &mut State, fx: &mut Vec<Effect>) {
     if state.karaoke.countdown.is_some() || state.karaoke.resume_at.is_some() {
@@ -714,8 +728,12 @@ fn start(state: &mut State, fx: &mut Vec<Effect>) {
         // on whatever its preparation does now (its analysis or story
         // being made again is for its next time).
         PlayState::Paused if !held => {
-            state.karaoke.resume_at =
-                Some(state.now_ms + (COUNT as f64 * COUNT_STEP * 1000.0) as u64);
+            if state.karaoke.count_in_on_resume {
+                state.karaoke.resume_at =
+                    Some(state.now_ms + (COUNT as f64 * COUNT_STEP * 1000.0) as u64);
+            } else {
+                fx.push(Effect::Engine(Command::Resume));
+            }
         }
         _ => {
             let Some(index) = song else {
@@ -771,16 +789,57 @@ pub(crate) fn track_started(state: &mut State, index: usize) {
     result::track_started(state);
 }
 
-/// The engine paused or stopped (space, the stage's pause, a failure):
-/// a count-in it started is given up, from the intro or the 3-2-1 alike,
-/// so the stage shows Next or Resume, and Resume brings a count-in of its
-/// own ([`start`]). Only once its track started: the engine's words come
-/// in the order of the commands, so a pause or stop told before that is
-/// of what played before Next, and Next's count-in stays.
-pub(crate) fn paused_or_stopped(state: &mut State) {
-    if state.karaoke.countdown.is_some_and(|c| c.started) {
-        state.karaoke.countdown = None;
+/// The engine says it is `new` now, `was` before: the one hook for its
+/// play state.
+///
+/// - Paused or stopped (space, the stage's pause, a failure): a count-in
+///   it started is given up, from the intro or the 3-2-1 alike, so the
+///   stage shows Next or Resume. Only once its track started: the engine's
+///   words come in the order of the commands, so a pause or stop told
+///   before that is of what played before Next, and Next's count-in stays.
+/// - Paused from playing outside Edit Mode (space or the controls' pause,
+///   in the mode or on a tab, or a pause during a scrub): Resume is to
+///   count in ([`start`]); in Edit Mode it goes on at once. A device
+///   restart's own pause puts the mark back as it was before
+///   ([`restarting_paused`]). The only place
+///   [`KaraokeState::count_in_on_resume`] is set.
+/// - Playing again (a resume, a new track) or stopped: nothing is left to
+///   count in for (the mark is only ever on a paused song).
+pub(crate) fn play_state_told(state: &mut State, was: PlayState, new: PlayState) {
+    let k = &mut state.karaoke;
+    let given_up = matches!(new, PlayState::Paused | PlayState::Stopped);
+    if given_up && k.countdown.is_some_and(|c| c.started) {
+        k.countdown = None;
     }
+    match new {
+        PlayState::Paused => {
+            if let Some(kept) = k.count_in_kept.take() {
+                k.count_in_on_resume = kept;
+            } else if was == PlayState::Playing {
+                k.count_in_on_resume = k.edit.is_none();
+            }
+        }
+        PlayState::Playing => k.count_in_on_resume = false,
+        PlayState::Stopped => {
+            k.count_in_on_resume = false;
+            k.count_in_kept = None;
+        }
+    }
+}
+
+/// The output device changes under a paused song: the new engine plays it,
+/// seeks and pauses it again, and that pause is not the game's. The mark
+/// ([`KaraokeState::count_in_on_resume`]) is kept as it is until the
+/// engine says it paused ([`play_state_told`]).
+pub(crate) fn restarting_paused(state: &mut State) {
+    state.karaoke.count_in_kept = Some(state.karaoke.count_in_on_resume);
+}
+
+/// The engine went on from elsewhere in the song (a seek, from its word
+/// of it; a scrub's hand-back, from [`scrub::handed_back`]): a paused song
+/// then goes on at once, with no count-in.
+pub(crate) fn seeked(state: &mut State) {
+    state.karaoke.count_in_on_resume = false;
 }
 
 /// The engine failed and stopped (whatever track it was at: one a file
@@ -809,7 +868,7 @@ pub(crate) fn tick(state: &mut State, fx: &mut Vec<Effect>) {
         // Heard past the count, once its track started (before, the
         // position is of what played before Next). Another track, a stop
         // or a failure is the engine's word ([`track_started`],
-        // [`paused_or_stopped`], [`failed`]).
+        // [`play_state_told`], [`failed`]).
         if countdown.started && countdown.over(state.playing.position) {
             state.karaoke.countdown = None;
         }

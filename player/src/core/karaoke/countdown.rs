@@ -39,7 +39,7 @@ pub struct Countdown {
     pub title: f64,
     /// Whether the engine has started its track (told as a track started,
     /// after Next sent it): a pause or a stop from then on is of this
-    /// playback and gives the count-in up (`karaoke::paused_or_stopped`);
+    /// playback and gives the count-in up (`karaoke::play_state_told`);
     /// one before is of what played before Next.
     pub started: bool,
 }

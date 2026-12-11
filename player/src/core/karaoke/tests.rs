@@ -39,6 +39,51 @@ fn the_title_fades_before_the_count_and_the_music_waits_for_it() {
     assert_eq!(far.at(17.0).map(|(n, _)| n), Some(3));
 }
 
+/// Only a song playing that pauses is marked to count in: Paused told
+/// again (a seek or a scrub's word while paused) or after a stop is no
+/// pause of a song playing.
+#[test]
+fn a_count_in_on_resume_comes_from_a_pause_of_a_song_playing_only() {
+    use PlayState::{Paused, Stopped};
+    let mut state = State::new("/m".into(), crate::config::Config::default());
+    state.screen = Screen::Karaoke;
+    play_state_told(&mut state, Paused, Paused);
+    play_state_told(&mut state, Stopped, Paused);
+    assert!(!state.karaoke.count_in_on_resume);
+}
+
+/// A device change under a paused song (the new engine plays, seeks and
+/// pauses it again) leaves the mark as it was: no count-in brought back
+/// after a seek, none taken from a game pause.
+#[test]
+fn a_device_change_keeps_the_count_in_on_resume_as_it_was() {
+    use crate::core::{update, Action};
+    use jodel_playback::Event;
+    for before in [false, true] {
+        let mut state = State::new("/m".into(), crate::config::Config::default());
+        state.screen = Screen::Karaoke;
+        state.playing.state = PlayState::Paused;
+        state.karaoke.count_in_on_resume = before;
+        restarting_paused(&mut state);
+        for event in [
+            Event::State(PlayState::Playing),
+            Event::Seeked {
+                index: 0,
+                seconds: 30.0,
+            },
+            Event::State(PlayState::Paused),
+        ] {
+            update(&mut state, Action::Engine(event));
+        }
+        assert_eq!(state.karaoke.count_in_on_resume, before);
+        assert_eq!(state.karaoke.count_in_kept, None);
+        // The next pause of a song playing is the game's again.
+        update(&mut state, Action::Engine(Event::State(PlayState::Playing)));
+        update(&mut state, Action::Engine(Event::State(PlayState::Paused)));
+        assert!(state.karaoke.count_in_on_resume);
+    }
+}
+
 /// The backdrop key: `b` in the mode turns its backdrop through every
 /// maker's Gaussians in turn ([`Maker::ALL`]), then the first maker's
 /// again: SHARP's and InfiniSplat's, nothing else. The help names it; a key

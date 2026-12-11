@@ -984,6 +984,9 @@ impl App {
                 self.engine_command(Command::Seek(position));
             }
             if was == PlayState::Paused {
+                // This pause is the device's, not the game's: Resume counts
+                // in only as it would have before.
+                core::karaoke::restarting_paused(&mut self.state);
                 self.engine_command(Command::Pause);
             }
         }

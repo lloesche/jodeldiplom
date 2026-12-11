@@ -420,7 +420,8 @@ fn idle_from(state: &mut State, what: impl Fn(&Doing) -> bool) {
 }
 
 /// Edit Mode on, on the song the mode is about, its lyrics as shown: the
-/// song paused where it plays (a paused song's count-in called off), the
+/// song paused where it plays (a paused song's count-in called off, and
+/// none when it goes on), the
 /// run of the game not sung whole. Not without lyrics to edit (said).
 fn enter(state: &mut State, fx: &mut Vec<Effect>) {
     let Some(path) = song_path(state).map(Path::to_path_buf) else {
@@ -439,6 +440,9 @@ fn enter(state: &mut State, fx: &mut Vec<Effect>) {
     let at = clock_ms(state);
     let k = &mut state.karaoke;
     k.resume_at = None;
+    // Edit Mode is for listening: no count-in from here on, its own pause
+    // or after it ([`super::play_state_told`]).
+    k.count_in_on_resume = false;
     k.run_edited = true;
     k.edit = Some(Box::new(EditMode {
         editor: LyricEditor::open(path, &shown),

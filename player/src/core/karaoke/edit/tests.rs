@@ -155,6 +155,26 @@ fn home_pauses_the_song_and_turns_edit_mode_on_and_off() {
     assert_eq!(Scope::shown(&s), None);
 }
 
+/// Edit Mode is for listening: coming on it drops a game pause's count-in,
+/// its own pause (by `home` or in it) sets none, and none is left after it.
+#[test]
+fn edit_mode_leaves_no_count_in_on_resume() {
+    let mut s = state();
+    s.karaoke.count_in_on_resume = true;
+    op(&mut s, Op::KaraokeEdit);
+    assert!(!s.karaoke.count_in_on_resume, "dropped as it comes on");
+    // The engine's word of `home`'s pause.
+    s.playing.state = PlayState::Playing;
+    update(
+        &mut s,
+        Action::Engine(jodel_playback::Event::State(PlayState::Paused)),
+    );
+    assert!(!s.karaoke.count_in_on_resume, "home's pause sets none");
+    op(&mut s, Op::KaraokeEdit);
+    assert!(!on(&s));
+    assert!(!s.karaoke.count_in_on_resume, "none after it");
+}
+
 /// In Edit Mode `enter` (and Next's other keys) starts no song, with or
 /// without a question; `N` and `P` wait for it to be left, a question open
 /// or not; undo and redo with a question open only call it off.

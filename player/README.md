@@ -1113,7 +1113,8 @@ backing line not sung there, the long one at 141–180 s with its backing.
 
 A song's lyrics are fixed by hand in Karaoke mode itself, while it is
 sung: **Edit Mode** (`home`; `core::karaoke::edit`, its model
-`core::lyric_edit`). `home` pauses the song where it plays, lays a fog over
+`core::lyric_edit`). `home` pauses the song where it plays (`space` goes
+on at once there and after, no count-in), lays a fog over
 the backdrop and slides in, along the top, a band of felt ("Edit Mode",
 whether its edits are saved, undo, redo, Revert, Save and Done) and under
 it the voice stem's waveform with its melody and its words, scrolling with
@@ -1862,8 +1863,10 @@ and written as `♪` in our timing file; it is not sung, and the mode
 shows one `♪` through each long pause. Only whole: heard from less than
 three seconds before the words (the mode entered there, a seek), there
 is none. A song's end holds the next one for Next; `N` skips to the
-next one, held the same way; `space` pauses, and a paused song goes on
-after the same count-in: nothing plays in the mode without one. The
+next one, held the same way; `space` pauses, and a song paused in the
+game goes on after the same count-in. A song paused in Edit Mode (or by
+entering it), one paused before Edit Mode came on, and one sought or
+scrubbed while paused go on at once, for quick listening. The
 words light up a little before they are sung, `karaoke_lead` in the
 settings file (200 ms by default), so they can be read first; lines move
 up into their places as the song goes on. The controls (a band of felt

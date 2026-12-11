@@ -452,9 +452,10 @@ really found, as its workers tell it: never a progress they did not tell.
   the seek keys do nothing there; the controls' seek bar seeks, except
   while a song is held for Next or counting in. Nothing plays in the mode
   without a count-in: `space` pauses a song playing and is Next
-  otherwise, and a paused song goes on at Next only after the same
-  count-in, whatever its preparation does then (its analysis or story
-  made again is for its next time). Next's button says what it does:
+  otherwise, and a song the game paused goes on at Next only after the
+  same count-in (one paused in Edit Mode or before Edit Mode came on, or
+  sought since, goes on at once: K5c), whatever its preparation does then (its analysis
+  or story made again is for its next time). Next's button says what it does:
   "Start" on entering the mode, "Resume" for a song paused, "Next" after a
   song. A song played to its end (the game on; sought on or not, the
   last of the queue too, nothing scored too) shows its result while the
@@ -635,6 +636,29 @@ really found, as its workers tell it: never a progress they did not tell.
   seek, another song, a pause ended) less than three seconds before the
   words, there is none. Never two counts at once.
   - `a_long_break_counts_in_again_whole_or_not_at_all`
+- **K5c.** Resume counts in only after a pause in the game. A song playing
+  that pauses outside Edit Mode (`space`, the controls' pause, a pause
+  during a scrub; a pause outside the mode, on a tab, too) is marked to
+  count in when it goes on; nothing else marks it, and a change of the
+  output device under a paused song (played, sought and paused again)
+  leaves the mark as it was. Resume (`space`, `enter`, the button) then
+  brings its "3", "2", "1" (`space` during it keeps the song paused, the
+  mark kept); without the mark it goes on at once. The song playing again
+  or stopping clears the mark, and so do Edit Mode coming on (its own
+  pause by `home` included) and any seek or scrub (the seek bar, a
+  scrub's hand-back): a pause in
+  Edit Mode goes on at once, in it and after it is left, and a pause in
+  the game, then a seek or a scrub, goes on at once from there. The
+  scoring is as for any pause (nothing is heard meanwhile; a seek or a
+  scrub as K4b), and a run Edit Mode was on in is not sung whole anyway.
+  - `a_game_pause_counts_in_on_resume`
+  - `a_seek_or_scrub_after_a_game_pause_resumes_at_once`
+  - `edit_mode_pauses_and_resumes_without_a_count_in`
+  - `edit_mode_after_a_game_pause_drops_its_count_in`
+  - `a_game_pause_still_counts_in_after_leaving_the_mode_and_coming_back`
+  - `edit_mode_leaves_no_count_in_on_resume` (unit)
+  - `a_count_in_on_resume_comes_from_a_pause_of_a_song_playing_only` (unit)
+  - `a_device_change_keeps_the_count_in_on_resume_as_it_was` (unit)
 - **K6.** The microphone is open while the Karaoke tab or the mode shows,
   or the Mixer tab with its MIC strip selected, and closed elsewhere (the
   Mixer tab alone does not open it). It is listened to, to hear the singer, and never
@@ -1398,7 +1422,8 @@ really found, as its workers tell it: never a progress they did not tell.
     `a_word_s_pitch_is_set_and_cleared`,
     `lyrics_put_back_select_the_word_they_change` (`core::lyric_edit`)
 - **K27.** Edit Mode, in Karaoke mode: `home` pauses the song where it
-  plays and turns it on, `home`, `esc` or Done turn it off; with edits not
+  plays and turns it on (`space` there and after it goes on at once, no
+  count-in: K5c), `home`, `esc` or Done turn it off; with edits not
   saved it asks first (Save, Discard, Keep editing; `enter` Saves). On, a
   fog lies over the backdrop, a band of felt along the top says "Edit
   Mode" and whether its edits are saved (undo, redo, Revert, Save, Done),

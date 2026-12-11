@@ -607,7 +607,7 @@ fn engine_event(state: &mut State, event: Event) {
     match event {
         Event::QueueChanged { queue, current } => queue::engine_changed(state, queue, current),
         Event::State(new) => {
-            playing.state = new;
+            let was = std::mem::replace(&mut playing.state, new);
             // Played on, at its own speed (positions say more; a scrub's
             // speed is its own).
             if new == PlayState::Playing && !playing.scrubbing {
@@ -620,9 +620,7 @@ fn engine_event(state: &mut State, event: Event) {
                 playing.position = 0.0;
                 playing.clipped = 0;
             }
-            if matches!(new, PlayState::Paused | PlayState::Stopped) {
-                karaoke::paused_or_stopped(state);
-            }
+            karaoke::play_state_told(state, was, new);
         }
         Event::TrackStarted(start) => {
             let start = *start;
@@ -656,6 +654,7 @@ fn engine_event(state: &mut State, event: Event) {
         }
         Event::Seeked { index, seconds } => {
             karaoke::scrub::ended(state);
+            karaoke::seeked(state);
             let playing = &mut state.playing;
             if playing.track.as_ref().is_some_and(|t| t.index == index) {
                 playing.position = seconds;

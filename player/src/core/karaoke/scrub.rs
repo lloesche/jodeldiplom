@@ -93,8 +93,10 @@ pub(crate) fn heard(state: &mut State) {
 }
 
 /// The engine's scrub handed back at `seconds`: the song goes on from
-/// there, as after a seek.
+/// there, as after a seek (a paused song goes on at once, no count-in:
+/// [`super::seeked`]).
 pub(crate) fn handed_back(state: &mut State, seconds: f64) {
+    super::seeked(state);
     state.playing.scrubbing = false;
     state.playing.position = seconds;
     state.playing.forget_anchor();

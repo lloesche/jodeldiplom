@@ -1925,3 +1925,164 @@ fn edit_mode_scrubs_and_moves_the_voice_as_the_mode_does() {
     assert_eq!(scrubs(&fx), [None]);
     assert!(karaoke::edit::on(&state), "still on");
 }
+
+/// Karaoke mode with the song Next started counted in and playing, heard
+/// at 30 s.
+fn sung_on() -> State {
+    let mut state = tab();
+    op(&mut state, Op::KaraokeEnter);
+    op(&mut state, Op::PlayPause);
+    counted_in(&mut state);
+    let index = state.playing.track.as_ref().unwrap().index;
+    heard(&mut state, index, 30.0);
+    state
+}
+
+/// Space pauses the song playing, and the engine says so.
+fn space_pauses(state: &mut State) {
+    assert_eq!(engine(&op(state, Op::PlayPause)), [&Command::Pause]);
+    engine_paused(state);
+}
+
+/// Space on the paused song: it goes on at once (true), or after its
+/// count-in (false; nothing sent yet).
+fn space_resumes_at_once(state: &mut State) -> bool {
+    let fx = op(state, Op::PlayPause);
+    if state.karaoke.resume_at.is_some() {
+        assert!(engine(&fx).is_empty(), "{fx:?}");
+        return false;
+    }
+    assert_eq!(engine(&fx), [&Command::Resume]);
+    true
+}
+
+/// The engine's word that the song plays again.
+fn engine_playing(state: &mut State) {
+    update(state, Action::Engine(Event::State(PlayState::Playing)));
+    tick(state);
+}
+
+/// A pause in the game counts in on resume; once the song plays again
+/// (after it), the next pause is asked anew. Space during the count-in
+/// keeps it paused, and the resume after still counts in.
+#[test]
+fn a_game_pause_counts_in_on_resume() {
+    let mut state = sung_on();
+    space_pauses(&mut state);
+    assert!(state.karaoke.count_in_on_resume);
+    assert!(!space_resumes_at_once(&mut state), "its count-in");
+    // Space again during it: still paused, its count-in kept for next time.
+    let fx = op(&mut state, Op::PlayPause);
+    assert!(engine(&fx).is_empty() && state.karaoke.resume_at.is_none());
+    assert!(!space_resumes_at_once(&mut state), "counted in again");
+    let at = state.karaoke.resume_at.unwrap();
+    let fx = update(&mut state, Action::Tick(at));
+    assert_eq!(engine(&fx), [&Command::Resume]);
+    engine_playing(&mut state);
+    assert!(!state.karaoke.count_in_on_resume, "the resume clears it");
+    space_pauses(&mut state);
+    assert!(!space_resumes_at_once(&mut state));
+}
+
+/// A pause in the game, then a seek (the seek bar) or a scrub (handed back
+/// where it got to): the song goes on at once from there.
+#[test]
+fn a_seek_or_scrub_after_a_game_pause_resumes_at_once() {
+    // The seek bar.
+    let mut state = sung_on();
+    space_pauses(&mut state);
+    let fx = update(&mut state, Action::SeekTo(0.5));
+    let Some(&&Command::Seek(seconds)) = engine(&fx).first() else {
+        panic!("a seek: {fx:?}");
+    };
+    let index = state.playing.track.as_ref().unwrap().index;
+    update(&mut state, Action::Engine(Event::Seeked { index, seconds }));
+    assert!(space_resumes_at_once(&mut state));
+    assert_eq!(state.karaoke.resume_at, None);
+
+    // A scrub while paused, handed back.
+    let mut state = sung_on();
+    space_pauses(&mut state);
+    let index = state.playing.track.as_ref().unwrap().index;
+    assert_eq!(scrubs(&op(&mut state, Op::KaraokeScrub(-1))).len(), 1);
+    update(
+        &mut state,
+        Action::Engine(Event::Scrubbing {
+            index,
+            seconds: 30.0,
+        }),
+    );
+    update(&mut state, Action::Released(Op::KaraokeScrub(-1)));
+    update(
+        &mut state,
+        Action::Engine(Event::Scrubbed {
+            index,
+            seconds: 25.0,
+        }),
+    );
+    // Paused still (the engine says so again): no count-in for it.
+    update(&mut state, Action::Engine(Event::State(PlayState::Paused)));
+    assert!(space_resumes_at_once(&mut state));
+}
+
+/// In Edit Mode the song pauses and goes on at once (home's pause and
+/// space's alike), and still after leaving it; a pause in the game after
+/// that counts in again.
+#[test]
+fn edit_mode_pauses_and_resumes_without_a_count_in() {
+    let mut state = sung_on();
+    // Home pauses the song playing.
+    let fx = op(&mut state, Op::KaraokeEdit);
+    assert!(karaoke::edit::on(&state));
+    assert_eq!(engine(&fx), [&Command::Pause]);
+    engine_paused(&mut state);
+    assert!(space_resumes_at_once(&mut state), "after home's pause");
+    engine_playing(&mut state);
+    space_pauses(&mut state);
+    assert!(space_resumes_at_once(&mut state), "after space's pause");
+    engine_playing(&mut state);
+    // Paused in Edit Mode, then left: still at once.
+    space_pauses(&mut state);
+    op(&mut state, Op::KaraokeEdit);
+    assert!(!karaoke::edit::on(&state));
+    assert!(space_resumes_at_once(&mut state), "after leaving it");
+    engine_playing(&mut state);
+    // The game's pause again: its count-in.
+    space_pauses(&mut state);
+    assert!(!space_resumes_at_once(&mut state));
+}
+
+/// A pause in the game, then Edit Mode on and off: the song goes on at
+/// once.
+#[test]
+fn edit_mode_after_a_game_pause_drops_its_count_in() {
+    let mut state = sung_on();
+    space_pauses(&mut state);
+    let fx = op(&mut state, Op::KaraokeEdit);
+    assert!(karaoke::edit::on(&state));
+    assert!(engine(&fx).is_empty(), "paused already: {fx:?}");
+    op(&mut state, Op::KaraokeEdit);
+    assert!(!karaoke::edit::on(&state));
+    assert!(space_resumes_at_once(&mut state));
+}
+
+/// A pause in the game is kept out of the mode: `esc`, then back in where
+/// the song is (shift), Resume counts in. The same for a pause on the tab.
+#[test]
+fn a_game_pause_still_counts_in_after_leaving_the_mode_and_coming_back() {
+    let mut state = sung_on();
+    space_pauses(&mut state);
+    op(&mut state, Op::Back);
+    assert_eq!(state.screen, Screen::Main);
+    op(&mut state, Op::KaraokeEnterHere);
+    assert_eq!(state.screen, Screen::Karaoke);
+    assert!(!space_resumes_at_once(&mut state), "its count-in");
+
+    // Paused on the tab, then into the mode where it is.
+    let mut state = sung_on();
+    op(&mut state, Op::Back);
+    assert_eq!(engine(&op(&mut state, Op::PlayPause)), [&Command::Pause]);
+    engine_paused(&mut state);
+    op(&mut state, Op::KaraokeEnterHere);
+    assert!(!space_resumes_at_once(&mut state), "its count-in");
+}
