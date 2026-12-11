@@ -1,12 +1,20 @@
-// The speech recogniser's kernels (Qwen3-ASR-0.6B), compiled after
-// shared.wgsl: they share its bindings (src, aux, dst, p) and helpers
+// The speech recogniser's kernels (Qwen3-ASR, any of its sizes), compiled
+// after shared.wgsl: they share its bindings (src, aux, dst, p) and helpers
 // (linear_id, gelu, the sums of common.wgsl, the tiles keys and vals and
-// their readers), and add the 4-bit weights, `qw`.
+// their readers), and add the quantised weights, `qw`. The model's sizes
+// come first, as constants (`asr::header`): QA_CONV the convolutions'
+// channels, QA_ENC the encoder's width, QA_DIM the decoder's, QA_FF its
+// feed-forward's, QA_HEADS its query heads, QA_Q their width (heads of
+// 128), QA_KV a position's keys' (or values'), QA_QKV a row's queries,
+// keys and values.
 //
-// A 4-bit matrix ([n][k], a row an output) is groups of 32 values along
-// its rows, each 5 u32s: four of nibbles (value j in word j / 8, bits
-// 4·(j % 8)), then the scale (low half) and offset (high half) as halves;
-// a value is offset + nibble · scale (jodel_lyrics::asr::quant).
+// A matrix at 4 to 6 bits ([n][k], a row an output) is groups of 32 values
+// along its rows, each bits + 1 u32s: four of nibbles (value j's low bits
+// in word j / 8, bits 4·(j % 8)), at 5 and 6 bits hb = bits - 4 words of
+// high bits (value j's at bit hb·j of them), then the scale (low half) and
+// offset (high half) as halves; a value is offset + level · scale
+// (jodel_lyrics::asr::quant). A kernel's flags carry hb at bit 10 (none
+// at 4 bits).
 
 @group(0) @binding(4) var<storage, read> qw: array<u32>;
 
@@ -17,13 +25,29 @@ fn qa_small(v: vec4<u32>) -> vec4<f32> {
     return bitcast<vec4<f32>>(v | vec4<u32>(0x4B000000u)) - vec4<f32>(8388608.0);
 }
 
+// High bits a value of a matrix whose flags are `flags` (0 at 4 bits).
+fn qa_high_bits(flags: u32) -> u32 {
+    return (flags >> 10u) & 3u;
+}
+
+// Value j's level in the group of `hb` high bits a value from qw[base].
+fn qa_level(base: u32, hb: u32, j: u32) -> u32 {
+    var level = (qw[base + j / 8u] >> (4u * (j % 8u))) & 15u;
+    if (hb != 0u) {
+        let at = hb * j;
+        level |= ((qw[base + 4u + at / 32u] >> (at % 32u)) & ((1u << hb) - 1u)) << 4u;
+    }
+    return level;
+}
+
 // ---- dst[c_off + r*ldc + c] (+)= Σk src[a_off + r*lda + k] · W[c][k]
-// (+ aux[bias_off + c]), then GELU if asked. W 4-bit at qw[w_off]. f0 m,
+// (+ aux[bias_off + c]), then GELU if asked. W quantised at qw[w_off]. f0 m,
 // f1 n, f2 k (whole groups), f3 a_off, f4 lda, f5 w_off, f6 c_off, f7 ldc,
 // f8 bias_off, f9 flags (1: add the bias, 2: add to dst, 4: GELU, 8: the
 // matrix at 8 bits: groups of 9 u32s, 8 of bytes, value j in word j / 4,
 // bits 8·(j % 4), then the scale and offset; 16: at 16 bits, groups of 16
-// u32s of two halves, value j in word j / 2, the low half first). Tiles
+// u32s of two halves, value j in word j / 2, the low half first; the high
+// bits of 5 and 6 bits from bit 10: qa_high_bits). Tiles
 // of 128 × 64 through k a group (32) at a time, held as vectors of four
 // rows and of four columns, the next group preloaded into registers while
 // one is multiplied; each invocation keeps 8 rows × 4 columns, each output's
@@ -55,9 +79,10 @@ fn qa_w_at(c: u32, groups: u32, g: u32, j: u32) -> f32 {
         let so = unpack2x16float(qw[base + 8u]);
         return so.y + f32((qw[base + j / 4u] >> (8u * (j % 4u))) & 255u) * so.x;
     }
-    let base = p.f5 + (c * groups + g) * 5u;
-    let so = unpack2x16float(qw[base + 4u]);
-    return so.y + f32((qw[base + j / 8u] >> (4u * (j % 8u))) & 15u) * so.x;
+    let hb = qa_high_bits(p.f9);
+    let base = p.f5 + (c * groups + g) * (5u + hb);
+    let so = unpack2x16float(qw[base + 4u + hb]);
+    return so.y + f32(qa_level(base, hb, j)) * so.x;
 }
 
 // An invocation's share of a group's tiles (in registers, apart, so no
@@ -227,7 +252,7 @@ fn qa_store(r: u32, c0: u32, v: vec4<f32>) {
 }
 
 // ---- The first convolution (one input channel), then GELU:
-// dst[((img·bo + b)·so + s)·480 + c] = gelu(aux[b_off + c] + Σ taps
+// dst[((img·bo + b)·so + s)·QA_CONV + c] = gelu(aux[b_off + c] + Σ taps
 // aux[w_off + c·9 + 3kb + ks] · src[(img·128 + 2b + kb - 1)·width + 2s + ks - 1])
 // (zero outside), img counted from f5. f0 images, f1 width (steps in), f2
 // so (steps out), f3 w_off, f4 b_off, f5 first image; 64 bands out.
@@ -235,11 +260,11 @@ fn qa_store(r: u32, c0: u32, v: vec4<f32>) {
 fn qa_conv1(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     let i = linear_id(gid, groups);
     let so = p.f2;
-    if (i >= p.f0 * 64u * so * 480u) {
+    if (i >= p.f0 * 64u * so * QA_CONV) {
         return;
     }
-    let c = i % 480u;
-    let rest = i / 480u;
+    let c = i % QA_CONV;
+    let rest = i / QA_CONV;
     let s = rest % so;
     let b = (rest / so) % 64u;
     let img = rest / (so * 64u);
@@ -260,21 +285,21 @@ fn qa_conv1(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgrou
     dst[i] = gelu(sum);
 }
 
-// ---- The windows of a 3×3 convolution with stride 2 over 480 channels
-// side by side: dst[r·4320 + (3kb + ks)·480 + c] = src[((img·bands + ib)·steps
-// + is)·480 + c] (zero outside), r = (img·bo + b)·so + s, ib = 2b + kb - 1,
+// ---- The windows of a 3×3 convolution with stride 2 over QA_CONV channels
+// side by side: dst[r·9·QA_CONV + (3kb + ks)·QA_CONV + c] = src[((img·bands
+// + ib)·steps + is)·QA_CONV + c] (zero outside), r = (img·bo + b)·so + s, ib = 2b + kb - 1,
 // is = 2s + ks - 1. f0 images, f1 bands, f2 steps, f3 bo, f4 so.
 @compute @workgroup_size(256)
 fn qa_patches(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     let i = linear_id(gid, groups);
     let bo = p.f3;
     let so = p.f4;
-    if (i >= p.f0 * bo * so * 4320u) {
+    if (i >= p.f0 * bo * so * 9u * QA_CONV) {
         return;
     }
-    let c = i % 480u;
-    let tap = (i / 480u) % 9u;
-    let r = i / 4320u;
+    let c = i % QA_CONV;
+    let tap = (i / QA_CONV) % 9u;
+    let r = i / (9u * QA_CONV);
     let s = r % so;
     let b = (r / so) % bo;
     let img = r / (so * bo);
@@ -282,43 +307,43 @@ fn qa_patches(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgr
     let is = i32(2u * s + tap % 3u) - 1;
     var v = 0.0;
     if (ib >= 0 && u32(ib) < p.f1 && is >= 0 && u32(is) < p.f2) {
-        v = src[((img * p.f1 + u32(ib)) * p.f2 + u32(is)) * 480u + c];
+        v = src[((img * p.f1 + u32(ib)) * p.f2 + u32(is)) * QA_CONV + c];
     }
     dst[i] = v;
 }
 
-// ---- Each step's 16 bands side by side: dst[(img·so + s)·7680 + b·480 +
-// c] = src[((img·16 + b)·so + s)·480 + c]. f0 images, f1 so.
+// ---- Each step's 16 bands side by side: dst[(img·so + s)·16·QA_CONV +
+// b·QA_CONV + c] = src[((img·16 + b)·so + s)·QA_CONV + c]. f0 images, f1 so.
 @compute @workgroup_size(256)
 fn qa_flatten(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     let i = linear_id(gid, groups);
     let so = p.f1;
-    if (i >= p.f0 * so * 7680u) {
+    if (i >= p.f0 * so * 16u * QA_CONV) {
         return;
     }
-    let c = i % 480u;
-    let b = (i / 480u) % 16u;
-    let row = i / 7680u;
+    let c = i % QA_CONV;
+    let b = (i / QA_CONV) % 16u;
+    let row = i / (16u * QA_CONV);
     let s = row % so;
     let img = row / so;
-    dst[i] = src[((img * 16u + b) * so + s) * 480u + c];
+    dst[i] = src[((img * 16u + b) * so + s) * QA_CONV + c];
 }
 
 // ---- The pieces' steps into the encoder's rows, with their positions:
 // image first + img (of a sequence's `per`, its steps `len` rows apart
 // from the next's), step s to row (seq·len + j·so + s), as
-// dst[row·896 + d] = src[(img·so + s)·896 + d] + aux[pos_off + s·896 + d],
+// dst[row·QA_ENC + d] = src[(img·so + s)·QA_ENC + d] + aux[pos_off + s·QA_ENC + d],
 // for the steps kept (all but each sequence's last image's past `keep`).
 // f0 images, f1 so, f2 keep, f3 first, f4 pos_off, f5 per, f6 len.
 @compute @workgroup_size(256)
 fn qa_place(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     let i = linear_id(gid, groups);
     let so = p.f1;
-    if (i >= p.f0 * so * 896u) {
+    if (i >= p.f0 * so * QA_ENC) {
         return;
     }
-    let d = i % 896u;
-    let row = i / 896u;
+    let d = i % QA_ENC;
+    let row = i / QA_ENC;
     let s = row % so;
     let img = p.f3 + row / so;
     let seq = img / p.f5;
@@ -326,7 +351,7 @@ fn qa_place(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgrou
     if (j + 1u == p.f5 && s >= p.f2) {
         return;
     }
-    dst[(seq * p.f6 + j * so + s) * 896u + d] = src[i] + aux[p.f4 + s * 896u + d];
+    dst[(seq * p.f6 + j * so + s) * QA_ENC + d] = src[i] + aux[p.f4 + s * QA_ENC + d];
 }
 
 // ---- LayerNorm, src to dst (eps 1e-5), a workgroup a row (wid.x +
@@ -360,11 +385,12 @@ fn qa_layernorm(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup
     }
 }
 
-// ---- The encoder's attention, 14 heads of 64, within windows: src
-// queries, keys and values side by side [step][2688]; dst [step][896]. A
+// ---- The encoder's attention, heads of 64 (QA_ENC / 64), within windows:
+// src queries, keys and values side by side [step][3·QA_ENC]; dst
+// [step][QA_ENC]. A
 // query attends to the keys of its window (steps from ⌊q / window⌋·window,
 // window long), within its sequence (wid.z, len steps each). f0 len, f1
-// window. Workgroups (queries / 64, 14, sequences); tiles of
+// window. Workgroups (queries / 64, heads, sequences); tiles of
 // 32 keys over the workgroup's windows, an online softmax.
 @compute @workgroup_size(64)
 fn qa_enc_attention(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id) wid: vec3<u32>) {
@@ -380,7 +406,7 @@ fn qa_enc_attention(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workg
     var q = h64_zero();
     var st = soft64();
     if (valid) {
-        q = h64_scale(src64((o + qp) * 2688u + h * 64u), 0.125);
+        q = h64_scale(src64((o + qp) * 3u * QA_ENC + h * 64u), 0.125);
     }
     // The keys any query here may see.
     let last = min(first + 63u, len - 1u);
@@ -395,9 +421,9 @@ fn qa_enc_attention(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workg
             var key = vec4<f32>(0.0);
             var value = vec4<f32>(0.0);
             if (kp < len) {
-                let at = (o + kp) * 2688u + 896u + h * 64u + 4u * (slot % 16u);
+                let at = (o + kp) * 3u * QA_ENC + QA_ENC + h * 64u + 4u * (slot % 16u);
                 key = src4(at);
-                value = src4(at + 896u);
+                value = src4(at + QA_ENC);
             }
             keys[slot] = key;
             vals[slot] = value;
@@ -430,7 +456,7 @@ fn qa_enc_attention(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workg
         workgroupBarrier();
     }
     if (valid) {
-        store64((o + qp) * 896u + h * 64u, h64_div(st.acc, st.total));
+        store64((o + qp) * QA_ENC + h * 64u, h64_div(st.acc, st.total));
     }
 }
 
@@ -513,14 +539,14 @@ fn qa_copy(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroup
     dst[at] = src[p.f2 + r * p.f3 + j];
 }
 
-// ---- The decoder's attention, causal, 16 query heads on 8 key/value
-// heads of 128: src queries [row][4096] (columns 0..2048); aux the layer's
-// cache from cache_off, of f4 positions: keys [1024][position] (each of a
-// key's values the positions' side by side), then values
-// [position][1024]; dst [row][2048]. Row r is position start + r and sees
+// ---- The decoder's attention, causal, QA_HEADS query heads of 128, two on
+// each key/value head: src queries [row][QA_QKV] (columns 0..QA_Q); aux the
+// layer's cache from cache_off, of f4 positions: keys [QA_KV][position]
+// (each of a key's values the positions' side by side), then values
+// [position][QA_KV]; dst [row][QA_Q]. Row r is position start + r and sees
 // positions 0..=start + r. f0 rows, f1 start, f2 cache_off, f3 the next
 // sequence's cache after (sequence wid.z: rows from wid.z·rows), f4
-// positions. Workgroups (rows / 64, 16, sequences); tiles of 8 positions,
+// positions. Workgroups (rows / 64, QA_HEADS, sequences); tiles of 8 positions,
 // an online softmax. A query is two invocations (its row's at lid.x % 64,
 // its half of the head at lid.x / 64), each with its half of the query
 // and of the weighted values (H64, in registers): each half's dot
@@ -546,7 +572,7 @@ fn qa_dec_attention(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workg
     var q = h64_zero();
     var st = soft64();
     if (valid) {
-        q = h64_scale(src64((o + r) * 4096u + h * 128u + half * 64u), inverseSqrt(128.0));
+        q = h64_scale(src64((o + r) * QA_QKV + h * 128u + half * 64u), inverseSqrt(128.0));
     }
     let seen = start + min(first + 64u, rows);
     for (var k0 = 0u; k0 < seen; k0 += 8u) {
@@ -558,7 +584,7 @@ fn qa_dec_attention(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workg
                 let d = kv * 128u + 4u * (slot % 32u);
                 let at = cache + d * p.f4 + kp;
                 keys[slot] = vec4<f32>(aux[at], aux[at + p.f4], aux[at + 2u * p.f4], aux[at + 3u * p.f4]);
-                vals[slot] = aux4(cache + p.f4 * 1024u + kp * 1024u + d);
+                vals[slot] = aux4(cache + p.f4 * QA_KV + kp * QA_KV + d);
             }
         }
         workgroupBarrier();
@@ -586,53 +612,60 @@ fn qa_dec_attention(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workg
         workgroupBarrier();
     }
     if (valid) {
-        store64((o + r) * 2048u + h * 128u + half * 64u, h64_div(st.acc, st.total));
+        store64((o + r) * QA_Q + h * 128u + half * 64u, h64_div(st.acc, st.total));
     }
 }
 
-// ---- SwiGLU: dst[r·3072 + j] = silu(src[r·6144 + j]) · src[r·6144 +
-// 3072 + j]. f0 rows.
+// ---- SwiGLU: dst[r·QA_FF + j] = silu(src[r·2·QA_FF + j]) · src[r·2·QA_FF +
+// QA_FF + j]. f0 rows.
 @compute @workgroup_size(256)
 fn qa_swiglu(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     let i = linear_id(gid, groups);
-    if (i >= p.f0 * 3072u) {
+    if (i >= p.f0 * QA_FF) {
         return;
     }
-    let r = i / 3072u;
-    let j = i % 3072u;
-    let g = src[r * 6144u + j];
-    dst[i] = g / (1.0 + exp(-g)) * src[r * 6144u + 3072u + j];
+    let r = i / QA_FF;
+    let j = i % QA_FF;
+    let g = src[r * 2u * QA_FF + j];
+    // exp held below 87 (gpu/README rule 2): silu is 0 there either way.
+    dst[i] = g / (1.0 + exp(min(-g, 87.0))) * src[r * 2u * QA_FF + QA_FF + j];
 }
 
-// ---- Token embeddings: dst[(row0 + r)·1024 + d] = the 4-bit table's row
+// Value d of row `id` of the embeddings' table at qw[w_off], held at
+// `bits` (4, 5, 6, 8 or 16), rows of QA_DIM.
+fn qa_table(w_off: u32, bits: u32, id: u32, d: u32) -> f32 {
+    let g = id * (QA_DIM / 32u) + d / 32u;
+    let j = d % 32u;
+    if (bits == 16u) {
+        let v = unpack2x16float(qw[w_off + g * 16u + j / 2u]);
+        return select(v.x, v.y, (j & 1u) == 1u);
+    }
+    if (bits == 8u) {
+        let base = w_off + g * 9u;
+        let so = unpack2x16float(qw[base + 8u]);
+        let q = (qw[base + j / 4u] >> (8u * (j % 4u))) & 255u;
+        return so.y + f32(q) * so.x;
+    }
+    let hb = bits - 4u;
+    let base = w_off + g * (5u + hb);
+    let so = unpack2x16float(qw[base + 4u + hb]);
+    return so.y + f32(qa_level(base, hb, j)) * so.x;
+}
+
+// ---- Token embeddings: dst[(row0 + r)·QA_DIM + d] = the table's row
 // u32(src[id_off + r]) (in sequences of f5 rows, f6 ids apart: row r's id
 // at id_off + ⌊r / f5⌋·f6 + r % f5; f5 0: one). f0 rows, f1 id_off, f2
-// w_off, f3 row0, f4 its bits
-// (4, 8 or 16).
+// w_off, f3 row0, f4 its bits (4, 5, 6, 8 or 16).
 @compute @workgroup_size(256)
 fn qa_embed(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     let i = linear_id(gid, groups);
-    if (i >= p.f0 * 1024u) {
+    if (i >= p.f0 * QA_DIM) {
         return;
     }
-    let r = i / 1024u;
-    let d = i % 1024u;
+    let r = i / QA_DIM;
+    let d = i % QA_DIM;
     let id = u32(src[p.f1 + select(r, (r / p.f5) * p.f6 + r % p.f5, p.f5 != 0u)]);
-    let j = d % 32u;
-    if (p.f4 == 16u) {
-        let v = unpack2x16float(qw[p.f2 + (id * 32u + d / 32u) * 16u + j / 2u]);
-        dst[(p.f3 + r) * 1024u + d] = select(v.x, v.y, (j & 1u) == 1u);
-    } else if (p.f4 == 8u) {
-        let base = p.f2 + (id * 32u + d / 32u) * 9u;
-        let so = unpack2x16float(qw[base + 8u]);
-        let q = (qw[base + j / 4u] >> (8u * (j % 4u))) & 255u;
-        dst[(p.f3 + r) * 1024u + d] = so.y + f32(q) * so.x;
-    } else {
-        let base = p.f2 + (id * 32u + d / 32u) * 5u;
-        let so = unpack2x16float(qw[base + 4u]);
-        let nib = (qw[base + j / 8u] >> (4u * (j % 8u))) & 15u;
-        dst[(p.f3 + r) * 1024u + d] = so.y + f32(nib) * so.x;
-    }
+    dst[(p.f3 + r) * QA_DIM + d] = qa_table(p.f2, p.f4, id, d);
 }
 
 // ---- Calibration: each input column's sum of squares added up, dst[s_off +

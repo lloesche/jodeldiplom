@@ -98,10 +98,13 @@ fn each_network_takes_about_what_its_shapes_say() {
             GpuSpeech::new(&jodel_lyrics::speech::Wav2Vec2::open(&speech)?)
         });
     }
-    if let Some(asr) = needs::model_in(&models, "qwen3-asr-0.6b-q4.jdlasr") {
-        holds("speech recogniser", GpuAsr::footprint(bytes(&asr)), || {
-            GpuAsr::new(&jodel_lyrics::asr::packed::PackedModel::open(&asr)?)
-        });
+    if let Some(asr) = needs::model_in(&models, "qwen3-asr-1.7b.jdlasr") {
+        let dims = jodel_lyrics::asr::packed::PackedModel::dims_of(&asr).unwrap();
+        holds(
+            "speech recogniser",
+            GpuAsr::footprint(bytes(&asr), &dims),
+            || GpuAsr::new(&jodel_lyrics::asr::packed::PackedModel::open(&asr)?),
+        );
     }
     if let Some(depth) = needs::model_in(&models, "da3-small.safetensors") {
         let d = SafeTensors::open(&depth).unwrap();

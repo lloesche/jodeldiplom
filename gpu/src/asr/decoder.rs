@@ -16,10 +16,8 @@
 //! rows with it. While calibrating, which counts the matrices' inputs, a
 //! step goes through the prompt's kernels instead ([`Inner::unfused_ops`]).
 
-use jodel_lyrics::asr::{DIM, FF, HEAD, HEADS, KV_HEADS, VOCAB};
-
-use super::ops::{each, matmul, matmul_cut, per_row, rows, After, Before, Mul, Op, BLOCKS};
-use super::{Buf, Inner, Kernel, Shape, KV, PARTS, QKV_DEC};
+use super::ops::{blocks, each, matmul, matmul_cut, per_row, rows, After, Before, Mul, Op};
+use super::{parts, Buf, Inner, Kernel, Shape};
 use crate::engine::params;
 
 impl Inner {
@@ -46,9 +44,10 @@ impl Inner {
 
     /// The decoder's layers for a step, fused (see the module's doc).
     pub(super) fn fused_ops(&self, ops: &mut Vec<Op>, shape: &Shape, pos: usize) {
-        let b = shape.pieces;
+        let (b, d) = (shape.pieces, &self.d);
+        let (dim, ff, kv) = (d.dim, d.ff, d.kv());
         let seq = shape.cache();
-        let parts = b * seq;
+        let chunk_at = b * seq;
         let chunks = (pos + 1).div_ceil(128);
         for (l, layer) in self.tensors.dec.iter().enumerate() {
             rows(
@@ -56,7 +55,7 @@ impl Inner {
                 &Mul::dense(
                     Buf::X,
                     Buf::QkvD,
-                    (b, QKV_DEC, DIM),
+                    (b, d.qkv(), dim),
                     layer.qkv,
                     None,
                     After::Store,
@@ -68,7 +67,7 @@ impl Inner {
                 buffers: [Buf::QkvD, Buf::Small, Buf::Cache, Buf::Spare],
                 params: params(&[
                     pos,
-                    l * shape.positions * KV,
+                    l * shape.positions * kv,
                     seq,
                     shape.positions,
                     0,
@@ -76,19 +75,19 @@ impl Inner {
                     layer.q_norm,
                     layer.k_norm,
                     self.tensors.rope,
-                    parts,
+                    chunk_at,
                 ]),
-                groups: [b as u32, KV_HEADS as u32, chunks as u32],
+                groups: [b as u32, d.kv_heads as u32, chunks as u32],
                 cost: crate::pace::Cost::UNESTIMATED,
             });
             rows(
                 ops,
                 &Mul {
-                    from: (Buf::Cache, parts, PARTS),
+                    from: (Buf::Cache, chunk_at, parts(d)),
                     ..Mul::dense(
                         Buf::Cache,
                         Buf::X,
-                        (b, DIM, HEADS * HEAD),
+                        (b, dim, d.heads * d.head),
                         layer.o,
                         None,
                         After::Add,
@@ -99,11 +98,11 @@ impl Inner {
             rows(
                 ops,
                 &Mul {
-                    to: (Buf::Act, 0, FF),
+                    to: (Buf::Act, 0, ff),
                     ..Mul::dense(
                         Buf::X,
                         Buf::Act,
-                        (b, 2 * FF, DIM),
+                        (b, 2 * ff, dim),
                         layer.gate_up,
                         None,
                         After::SwiGlu,
@@ -113,7 +112,7 @@ impl Inner {
             );
             rows(
                 ops,
-                &Mul::dense(Buf::Act, Buf::X, (b, DIM, FF), layer.down, None, After::Add),
+                &Mul::dense(Buf::Act, Buf::X, (b, dim, ff), layer.down, None, After::Add),
                 Before::Plain,
             );
         }
@@ -124,7 +123,8 @@ impl Inner {
     /// from 0; a step: one): each matrix's input written out (what
     /// calibrating counts), the keys and values into the cache.
     pub(super) fn unfused_ops(&self, ops: &mut Vec<Op>, shape: &Shape, start: usize, n: usize) {
-        let b = shape.pieces;
+        let (b, d) = (shape.pieces, &self.d);
+        let (dim, ff, kv, qkv, q) = (d.dim, d.ff, d.kv(), d.qkv(), d.heads * d.head);
         let rows = b * n;
         let seq = shape.cache();
         let rope = self.tensors.rope;
@@ -134,14 +134,14 @@ impl Inner {
                 Kernel::RmsNorm,
                 [Buf::X, Buf::Small, Buf::Xn],
                 rows,
-                &[rows, DIM, layer.norm, 0, DIM],
+                &[rows, dim, layer.norm, 0, dim],
             );
             matmul(
                 ops,
                 &Mul::dense(
                     Buf::Xn,
                     Buf::QkvD,
-                    (rows, QKV_DEC, DIM),
+                    (rows, qkv, dim),
                     layer.qkv,
                     None,
                     After::Store,
@@ -152,45 +152,26 @@ impl Inner {
                 ops,
                 Kernel::HeadNormRope,
                 [Buf::Small, Buf::Small, Buf::QkvD],
-                rows * HEADS,
-                &[rows, QKV_DEC, 0, HEADS, layer.q_norm, start, rope, n],
+                rows * d.heads,
+                &[rows, qkv, 0, d.heads, layer.q_norm, start, rope, n],
             );
             each(
                 ops,
                 Kernel::HeadNormRope,
                 [Buf::Small, Buf::Small, Buf::QkvD],
-                rows * KV_HEADS,
-                &[
-                    rows,
-                    QKV_DEC,
-                    HEADS * HEAD,
-                    KV_HEADS,
-                    layer.k_norm,
-                    start,
-                    rope,
-                    n,
-                ],
+                rows * d.kv_heads,
+                &[rows, qkv, q, d.kv_heads, layer.k_norm, start, rope, n],
             );
             // The keys as qa_dec_attention keeps them (each of a key's
             // values the positions' side by side), then the values.
-            let (cache, positions) = (l * shape.positions * KV, shape.positions);
-            let width = KV / 2;
+            let (cache, positions) = (l * shape.positions * kv, shape.positions);
+            let width = kv / 2;
             each(
                 ops,
                 Kernel::Copy,
                 [Buf::QkvD, Buf::Small, Buf::Cache],
                 rows * width,
-                &[
-                    rows,
-                    width,
-                    HEADS * HEAD,
-                    QKV_DEC,
-                    cache + start,
-                    1,
-                    n,
-                    seq,
-                    positions,
-                ],
+                &[rows, width, q, qkv, cache + start, 1, n, seq, positions],
             );
             each(
                 ops,
@@ -200,8 +181,8 @@ impl Inner {
                 &[
                     rows,
                     width,
-                    HEADS * HEAD + width,
-                    QKV_DEC,
+                    q + width,
+                    qkv,
                     cache + positions * width + start * width,
                     width,
                     n,
@@ -212,7 +193,7 @@ impl Inner {
                 kernel: Kernel::DecAttention,
                 buffers: [Buf::QkvD, Buf::Cache, Buf::AttnD, Buf::Spare],
                 params: params(&[n, start, cache, seq, positions]),
-                groups: [n.div_ceil(64) as u32, HEADS as u32, b as u32],
+                groups: [n.div_ceil(64) as u32, d.heads as u32, b as u32],
                 cost: crate::pace::Cost::UNESTIMATED,
             });
             // Long matrices cut in parts (their sums in `Gu`, unused
@@ -222,7 +203,7 @@ impl Inner {
                 &Mul::dense(
                     Buf::AttnD,
                     Buf::X,
-                    (rows, DIM, HEADS * HEAD),
+                    (rows, dim, q),
                     layer.o,
                     None,
                     After::Add,
@@ -235,14 +216,14 @@ impl Inner {
                 Kernel::RmsNorm,
                 [Buf::X, Buf::Small, Buf::Xn],
                 rows,
-                &[rows, DIM, layer.post_norm, 0, DIM],
+                &[rows, dim, layer.post_norm, 0, dim],
             );
             matmul(
                 ops,
                 &Mul::dense(
                     Buf::Xn,
                     Buf::Gu,
-                    (rows, 2 * FF, DIM),
+                    (rows, 2 * ff, dim),
                     layer.gate_up,
                     None,
                     After::Store,
@@ -253,7 +234,7 @@ impl Inner {
                 ops,
                 Kernel::SwiGlu,
                 [Buf::Gu, Buf::Small, Buf::Act],
-                rows * FF,
+                rows * ff,
                 &[rows],
             );
             matmul_cut(
@@ -261,7 +242,7 @@ impl Inner {
                 &Mul::dense(
                     Buf::Act,
                     Buf::X,
-                    (rows, DIM, FF),
+                    (rows, dim, ff),
                     layer.down,
                     None,
                     After::Add,
@@ -283,23 +264,24 @@ impl Inner {
         (last, stride): (usize, usize),
         place: usize,
     ) {
-        let b = shape.pieces;
+        let (b, d) = (shape.pieces, &self.d);
+        let (dim, blocks) = (d.dim, blocks(d));
         per_row(
             ops,
             Kernel::RmsNorm,
             [Buf::X, Buf::Small, Buf::Last],
             b,
-            &[b, DIM, self.tensors.norm, last * DIM, stride * DIM],
+            &[b, dim, self.tensors.norm, last * dim, stride * dim],
         );
         rows(
             ops,
             &Mul::dense(
                 Buf::Last,
                 Buf::Logits,
-                (b, VOCAB, DIM),
+                (b, d.vocab, dim),
                 self.tensors.head,
                 None,
-                After::Argmax { stride: 2 * BLOCKS },
+                After::Argmax { stride: 2 * blocks },
             ),
             Before::Plain,
         );
@@ -307,11 +289,11 @@ impl Inner {
             kernel: Kernel::ArgmaxEmbed,
             buffers: [Buf::Best, Buf::Small, Buf::Tokens, Buf::X],
             params: params(&[
-                BLOCKS,
+                blocks,
                 place,
                 shape.positions,
                 self.tensors.embed.at,
-                self.tensors.embed.format.bits(),
+                self.tensors.embed.format.bits() as usize,
             ]),
             groups: [b as u32, 1, 1],
             cost: crate::pace::Cost::UNESTIMATED,

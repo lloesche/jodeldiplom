@@ -1,4 +1,4 @@
-// The fused kernels: a few rows through a 4-bit matrix (`qa_rows`, also
+// The fused kernels: a few rows through a quantised matrix (`qa_rows`, also
 // the encoder's when a piece has one row) and the rest of the decoder's
 // steps for a batch of sequences, a row each (compiled after shared.wgsl
 // and asr.wgsl: their bindings, `qw` and helpers). A row's
@@ -7,7 +7,7 @@
 // time, a kernel each):
 // - a matrix's output column: each of 32 lanes adds up its groups of 32
 //   values (lane, lane + 32, ...), each group as its products' sum times
-//   the scale plus its inputs' sum times the offset (at 4 and 8 bits; the
+//   the scale plus its inputs' sum times the offset (at 4 to 8 bits; the
 //   products alone at 16), then the lanes in a tree (16 apart, then 8, 4,
 //   2, 1);
 // - the attention: in chunks of 128 positions, each chunk's largest score,
@@ -34,6 +34,15 @@ fn st_hi(w: u32) -> vec4<f32> {
     return qa_small(vec4<u32>(w >> 16u, w >> 20u, w >> 24u, w >> 28u) & vec4<u32>(15u));
 }
 
+// The levels of four values whose nibbles are `lo` (in their places):
+// their high bits (`hb` a value, from bit `at` of the word `hw`) above
+// them, as values.
+fn st_levels(lo: vec4<u32>, hw: u32, at: u32, hb: u32) -> vec4<f32> {
+    let m = vec4<u32>((1u << hb) - 1u);
+    let high = vec4<u32>(hw >> at, hw >> (at + hb), hw >> (at + 2u * hb), hw >> (at + 3u * hb)) & m;
+    return qa_small((lo & vec4<u32>(15u)) | (high << vec4<u32>(4u)));
+}
+
 fn st_bytes(w: u32) -> vec4<f32> {
     return qa_small(vec4<u32>(w, w >> 8u, w >> 16u, w >> 24u) & vec4<u32>(255u));
 }
@@ -43,7 +52,7 @@ fn st_halves(a: u32, b: u32) -> vec4<f32> {
 }
 
 // A group's inputs added up as a column adds them beside the products (at
-// 4 and 8 bits; none at 16).
+// 4 to 8 bits; none at 16).
 fn st_total(fmt: u32, x: X8) -> f32 {
     var total = 0.0;
     if (fmt == 8u) {
@@ -65,11 +74,12 @@ fn st_total(fmt: u32, x: X8) -> f32 {
 }
 
 // Group g of column c of the matrix at w_off (f5; `groups` a column) in
-// the format `fmt` (8: 8 bits, 16: halves, else 4 bits) for qa_rows's
+// the format `fmt` (8: 8 bits, 16: halves, else 4 bits and `hb` high bits
+// a value: qa_high_bits) for qa_rows's
 // rows, added to `s` (a row each) as a column adds a group: a word at a
 // time, each row's inputs from workgroup memory (st_staged's places), its
 // total from st_tot.
-fn st_group(fmt: u32, s: vec4<f32>, rows: u32, c: u32, groups: u32, g: u32, lane: u32) -> vec4<f32> {
+fn st_group(fmt: u32, hb: u32, s: vec4<f32>, rows: u32, c: u32, groups: u32, g: u32, lane: u32) -> vec4<f32> {
     let x = lane * 8u;
     var out = s;
     if (fmt == 16u) {
@@ -110,12 +120,24 @@ fn st_group(fmt: u32, s: vec4<f32>, rows: u32, c: u32, groups: u32, g: u32, lane
             }
         }
     } else {
-        let b = p.f5 + (c * groups + g) * 5u;
-        so = unpack2x16float(qw[b + 4u]);
+        let b = p.f5 + (c * groups + g) * (5u + hb);
+        so = unpack2x16float(qw[b + 4u + hb]);
         for (var q = 0u; q < 4u; q++) {
             let word = qw[b + q];
-            let n0 = st_lo(word);
-            let n1 = st_hi(word);
+            var n0 = vec4<f32>(0.0);
+            var n1 = vec4<f32>(0.0);
+            if (hb == 0u) {
+                n0 = st_lo(word);
+                n1 = st_hi(word);
+            } else {
+                // Values 8q.. of the group: their high bits from bit 8q·hb
+                // of the high words.
+                let at = 8u * q * hb;
+                let hw = qw[b + 4u + at / 32u];
+                let sh = at % 32u;
+                n0 = st_levels(vec4<u32>(word, word >> 4u, word >> 8u, word >> 12u), hw, sh, hb);
+                n1 = st_levels(vec4<u32>(word >> 16u, word >> 20u, word >> 24u, word >> 28u), hw, sh + 4u * hb, hb);
+            }
             let a0 = x + ((2u * q + lane) & 7u);
             let a1 = x + ((2u * q + 1u + lane) & 7u);
             d.x += dot(st_x[a0], n0) + dot(st_x[a1], n1);
@@ -232,6 +254,7 @@ fn qa_rows(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id) 
     let r0 = wid.x * 4u;
     let rows = min(p.f0 - r0, 4u);
     let fmt = select(select(4u, 8u, (p.f9 & 8u) != 0u), 16u, (p.f9 & 16u) != 0u);
+    let hb = qa_high_bits(p.f9);
     let norm = (p.f9 & 32u) != 0u;
     let swiglu = (p.f9 & 64u) != 0u;
     let rounds = max(p.f9 >> 16u, 1u);
@@ -296,7 +319,7 @@ fn qa_rows(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id) 
         }
         let c = st_column(0u, slot, rounds, wid.y);
         if (c < p.f1) {
-            s = st_group(fmt, s, rows, c, groups, j + lane, lane);
+            s = st_group(fmt, hb, s, rows, c, groups, j + lane, lane);
         }
         workgroupBarrier();
         j += 32u;
@@ -308,12 +331,12 @@ fn qa_rows(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id) 
         let c0 = st_column(pair, slot, rounds, wid.y);
         var s0 = select(vec4<f32>(0.0), s, pair == 0u);
         if (c0 < p.f1 && j + lane < groups) {
-            s0 = st_group(fmt, s0, rows, c0, groups, j + lane, lane);
+            s0 = st_group(fmt, hb, s0, rows, c0, groups, j + lane, lane);
         }
         let c1 = st_column(pair + 1u, slot, rounds, wid.y);
         var s1 = vec4<f32>(0.0);
         if (pair + 1u < rounds && c1 < p.f1 && j + lane < groups) {
-            s1 = st_group(fmt, s1, rows, c1, groups, j + lane, lane);
+            s1 = st_group(fmt, hb, s1, rows, c1, groups, j + lane, lane);
         }
         for (var half = 0u; half < 2u; half++) {
             let round = pair + half;
@@ -337,7 +360,7 @@ fn qa_rows(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id) 
                     let col = (wid.y * rounds + round) * 4u + jj;
                     if (r < rows && col < p.f1 / 2u) {
                         let g = st_eight(264u + jj * 8u, 1u)[r];
-                        dst[p.f6 + (r0 + r) * p.f7 + col] = g / (1.0 + exp(-g)) * st_eight(264u + (4u + jj) * 8u, 1u)[r];
+                        dst[p.f6 + (r0 + r) * p.f7 + col] = g / (1.0 + exp(min(-g, 87.0))) * st_eight(264u + (4u + jj) * 8u, 1u)[r];
                     }
                 }
             } else if (t < 32u) {
@@ -408,11 +431,11 @@ fn qa_rows(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id) 
 // qa_head_norm_rope), the key and value into the cache (by the chunk with
 // pos), and the chunk's part of each query head's attention (qa_rows puts
 // the chunks together). src the rows' queries, keys and values
-// [row][4096]; dst the caches, a row's `seq` apart, each layer's of
-// `positions` (qa_dec_attention's layout: keys [1024][position], each of a
+// [row][QA_QKV]; dst the caches, a row's `seq` apart, each layer's of
+// `positions` (qa_dec_attention's layout: keys [QA_KV][position], each of a
 // key's values the positions' side by side, so that neighbouring
 // invocations read neighbouring positions; then values
-// [position][1024]), and the chunks at part_off, [row][head][8][130] (the
+// [position][QA_KV]), and the chunks at part_off, [row][head][8][130] (the
 // chunk's largest score, its sum of exp(score - largest) and its values
 // so weighted). f0 pos, f1 cache_off (the layer's), f2 seq, f3 positions,
 // f6 q_norm_off, f7 k_norm_off, f8 rope_off, f9 part_off.
@@ -436,7 +459,7 @@ fn sd_key4(keys: u32, j: u32, d: u32) -> vec4<f32> {
 // after), so what is read there is whatever the write left, and `select`
 // discards it.
 fn sd_value(vals: u32, jj: u32, pos: u32, own: f32, i: u32) -> f32 {
-    return select(dst[vals + jj * 1024u + i], own, jj == pos);
+    return select(dst[vals + jj * QA_KV + i], own, jj == pos);
 }
 
 // sd_value of the four positions from jj.
@@ -452,12 +475,12 @@ fn qa_dec_attend(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgrou
     let kv = wid.y;
     let chunk = wid.z;
     let pos = p.f0;
-    let qo = row * 4096u;
+    let qo = row * QA_QKV;
     sd_v[t] = src[qo + kv * 256u + t];
     if (t < 128u) {
-        sd_v[256u + t] = src[qo + 2048u + kv * 128u + t];
+        sd_v[256u + t] = src[qo + QA_Q + kv * 128u + t];
     } else {
-        sd_v[256u + t] = src[qo + 3072u + kv * 128u + t - 128u];
+        sd_v[256u + t] = src[qo + QA_Q + QA_KV + kv * 128u + t - 128u];
     }
     workgroupBarrier();
     // The two query heads and the key normed (one invocation each), then
@@ -488,12 +511,12 @@ fn qa_dec_attend(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgrou
     workgroupBarrier();
     let layer = p.f1 + row * p.f2;
     let keys = layer + kv * 128u * p.f3;
-    let vals = layer + p.f3 * 1024u + kv * 128u;
+    let vals = layer + p.f3 * QA_KV + kv * 128u;
     if (chunk == pos / 128u) {
         if (t < 128u) {
             dst[keys + t * p.f3 + pos] = sd_v[256u + t];
         } else {
-            dst[vals + pos * 1024u + t - 128u] = sd_v[384u + t - 128u];
+            dst[vals + pos * QA_KV + t - 128u] = sd_v[384u + t - 128u];
         }
     }
     // A query head a half of the workgroup: a position, then a value, an
@@ -592,7 +615,7 @@ fn qa_dec_attend(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgrou
     for (; q < count; q++) {
         acc += sd_red[256u + base + q] * sd_value(vals, first + q, pos, own, i);
     }
-    let out = p.f9 + ((row * 16u + 2u * kv + hb) * 8u + chunk) * 130u;
+    let out = p.f9 + ((row * QA_HEADS + 2u * kv + hb) * 8u + chunk) * 130u;
     if (i == 0u) {
         dst[out] = m;
         dst[out + 1u] = sd_red[base];
@@ -603,8 +626,8 @@ fn qa_dec_attend(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgrou
 // ---- Each row's next token, the first of its largest logits (from
 // qa_rows's largest of each workgroup: src [row][f0][value, column]): its
 // id to dst[wid.x·f2 + f1] and its embedding (as qa_embed) to
-// dst2[wid.x·1024..]. f0 the workgroups a row, f1 the token's place, f2
-// places a row, f3 w_off, f4 its bits (4, 8 or 16).
+// dst2[wid.x·QA_DIM..]. f0 the workgroups a row, f1 the token's place, f2
+// places a row, f3 w_off, f4 its bits (4, 5, 6, 8 or 16).
 var<workgroup> qa_best: array<f32, 256>;
 var<workgroup> qa_at: array<u32, 256>;
 
@@ -637,23 +660,7 @@ fn qa_argmax_embed(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgr
     if (lid.x == 0u) {
         dst[wid.x * p.f2 + p.f1] = f32(id);
     }
-    for (var d = lid.x; d < 1024u; d += 256u) {
-        let j = d % 32u;
-        var v = 0.0;
-        if (p.f4 == 16u) {
-            let h = unpack2x16float(qw[p.f3 + (id * 32u + d / 32u) * 16u + j / 2u]);
-            v = select(h.x, h.y, (j & 1u) == 1u);
-        } else if (p.f4 == 8u) {
-            let b = p.f3 + (id * 32u + d / 32u) * 9u;
-            let so = unpack2x16float(qw[b + 8u]);
-            let q = (qw[b + j / 4u] >> (8u * (j % 4u))) & 255u;
-            v = so.y + f32(q) * so.x;
-        } else {
-            let b = p.f3 + (id * 32u + d / 32u) * 5u;
-            let so = unpack2x16float(qw[b + 4u]);
-            let nib = (qw[b + j / 8u] >> (4u * (j % 8u))) & 15u;
-            v = so.y + f32(nib) * so.x;
-        }
-        dst2[wid.x * 1024u + d] = v;
+    for (var d = lid.x; d < QA_DIM; d += 256u) {
+        dst2[wid.x * QA_DIM + d] = qa_table(p.f3, p.f4, id, d);
     }
 }

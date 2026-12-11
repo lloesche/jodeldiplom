@@ -19,7 +19,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use jodel_lyrics::asr::{loop_start, text, DIM};
+use jodel_lyrics::asr::{loop_start, text};
 
 use super::ops::{each, Op};
 use super::{Buf, Inner, Kernel, Shape, MAX_NEW, STEPS_A_READ};
@@ -150,7 +150,7 @@ impl Inner {
         features: &[&[f32]],
         frames: usize,
     ) -> Result<Vec<Option<Vec<u32>>>, String> {
-        let shape = Shape::with_room(features.len(), frames, self.new_at_once);
+        let shape = Shape::with_room(&self.d, features.len(), frames, self.new_at_once);
         let (b, cap, r) = (shape.pieces, shape.positions, shape.rows);
         let (t0, prompts) = (Instant::now(), self.paces.prompt.tally());
         let steps_before = self.paces.steps.tally();
@@ -256,17 +256,18 @@ impl Inner {
         );
         let mut ops = self.encoder_ops(shape);
         let rows = b * r;
+        let dim = self.d.dim;
         each(
             &mut ops,
             Kernel::Embed,
             [Buf::Tokens, Buf::Small, Buf::X],
-            rows * DIM,
+            rows * dim,
             &[
                 rows,
                 0,
                 self.tensors.embed.at,
                 0,
-                self.tensors.embed.format.bits(),
+                self.tensors.embed.format.bits() as usize,
                 r,
                 cap,
             ],
@@ -279,16 +280,16 @@ impl Inner {
             &mut ops,
             Kernel::Copy,
             [Buf::Audio, Buf::Small, Buf::X],
-            b * shape.steps * DIM,
+            b * shape.steps * dim,
             &[
                 b * shape.steps,
-                DIM,
+                dim,
                 0,
-                DIM,
-                audio_at * DIM,
-                DIM,
+                dim,
+                audio_at * dim,
+                dim,
                 shape.steps,
-                r * DIM,
+                r * dim,
             ],
         );
         self.prompt_ops(&mut ops, shape);

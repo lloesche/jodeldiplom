@@ -97,7 +97,11 @@ impl SpeechTimer {
         let (on_disk, read) = (Arc::clone(&models), Arc::clone(&models));
         let told = unreadable.clone();
         let asr = Arc::new(Kept::new(
-            move || bytes_of(&on_disk.asr_now()).map(GpuAsr::footprint),
+            move || {
+                let at = on_disk.asr_now();
+                let dims = jodel_lyrics::asr::packed::PackedModel::dims_of(&at).ok()?;
+                bytes_of(&at).map(|bytes| GpuAsr::footprint(bytes, &dims))
+            },
             Box::new(move || {
                 let packed = jodel_lyrics::asr::packed::PackedModel::open(&read.asr_now());
                 let asr = GpuAsr::new(&told.report(ASR_FILE, packed)?)?;
@@ -389,12 +393,10 @@ pub fn voice_pitch(voice: &[f32]) -> Pitch {
     }
 }
 
-/// What made a transcript's text: the speech recogniser, as packed.
+/// What made a transcript's text: the speech recogniser setup gets
+/// ([`super::models::SHIPPED`]).
 pub fn asr_maker() -> Maker {
-    Maker::new(
-        "qwen3-asr-0.6b-q4",
-        u32::from(jodel_lyrics::asr::packed::VERSION),
-    )
+    super::models::SHIPPED.maker()
 }
 
 /// The voice of `path`, mono at 16 kHz ([`voice`]), and whether it was

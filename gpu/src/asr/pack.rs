@@ -6,40 +6,21 @@
 use std::collections::HashMap;
 
 use jodel_lyrics::asr::packed::{PackedModel, Tensor};
-use jodel_lyrics::asr::{
-    piece_steps, sinusoids, ENC_DIM, ENC_LAYERS, HEAD, LAYERS, PIECE, ROPE_BASE,
-};
+use jodel_lyrics::asr::quant::Format;
+use jodel_lyrics::asr::{piece_steps, sinusoids, PIECE};
 
 use crate::engine::{rotary, Angles, Freqs};
 
-/// How a matrix's values are held.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Format {
-    /// Groups of 32 at 4 bits, a half-precision scale and offset each.
-    Q4,
-    /// The same at 8 bits.
-    Q8,
-    /// Halves.
-    F16,
-}
-
-impl Format {
-    /// The kernels' flag for it ([`super::ops`]).
-    pub(super) fn flag(self) -> usize {
-        match self {
-            Format::Q4 => 0,
-            Format::Q8 => 8,
-            Format::F16 => 16,
-        }
-    }
-
-    /// Its bits a value.
-    pub(super) fn bits(self) -> usize {
-        match self {
-            Format::Q4 => 4,
-            Format::Q8 => 8,
-            Format::F16 => 16,
-        }
+/// The kernels' flag for a matrix's format (`asr.wgsl`: 8 at 8 bits, 16
+/// halves; at 5 and 6 bits its high bits, 1 or 2, from bit 10 up; 4 bits
+/// none).
+pub(super) fn flag(format: Format) -> usize {
+    match format {
+        Format::Q4 => 0,
+        Format::Q5 => 1 << 10,
+        Format::Q6 => 2 << 10,
+        Format::Q8 => 8,
+        Format::F16 => 16,
     }
 }
 
@@ -115,9 +96,9 @@ pub(super) fn pack(model: &PackedModel, rope: usize) -> Result<Packed, String> {
                 small.extend_from_slice(v);
                 continue;
             }
-            Tensor::Q4 { data, cols, .. } => (data, cols, Format::Q4),
-            Tensor::Q8 { data, cols, .. } => (data, cols, Format::Q8),
-            Tensor::F16 { data, cols, .. } => (data, cols, Format::F16),
+            Tensor::Matrix {
+                format, cols, data, ..
+            } => (data, cols, *format),
         };
         held.insert(
             name.clone(),
@@ -129,13 +110,14 @@ pub(super) fn pack(model: &PackedModel, rope: usize) -> Result<Packed, String> {
         matrices.push((name.clone(), weights.len(), *cols));
         weights.extend_from_slice(data);
     }
+    let d = &model.dims;
     let positions = small.len();
-    small.extend(sinusoids(piece_steps(PIECE), ENC_DIM));
+    small.extend(sinusoids(piece_steps(PIECE), d.enc_dim));
     let rope_at = small.len();
     let freqs = Freqs {
-        base: ROPE_BASE,
-        dim: HEAD,
-        turned: HEAD / 2,
+        base: d.rope_base(),
+        dim: d.head,
+        turned: d.head / 2,
     };
     small.extend(rotary(0..rope, freqs, Angles::F64));
     let v = |name: &str| {
@@ -151,7 +133,7 @@ pub(super) fn pack(model: &PackedModel, rope: usize) -> Result<Packed, String> {
     };
     let with_bias =
         |name: &str| Ok::<_, String>((m(&format!("{name}.w"))?, v(&format!("{name}.b"))?));
-    let enc = (0..ENC_LAYERS)
+    let enc = (0..d.enc_layers)
         .map(|l| {
             let n = |what: &str| format!("enc{l}.{what}");
             Ok(EncLayer {
@@ -164,7 +146,7 @@ pub(super) fn pack(model: &PackedModel, rope: usize) -> Result<Packed, String> {
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    let dec = (0..LAYERS)
+    let dec = (0..d.layers)
         .map(|l| {
             let n = |what: &str| format!("dec{l}.{what}");
             Ok(DecLayer {
@@ -179,7 +161,8 @@ pub(super) fn pack(model: &PackedModel, rope: usize) -> Result<Packed, String> {
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    let embed = m("embed")?;
+    // Tied, the embeddings are the head.
+    let embed = m(if d.tied { "head" } else { "embed" })?;
     let layout = Layout {
         conv1: (v("conv1.w")?, v("conv1.b")?),
         conv2: with_bias("conv2")?,
@@ -193,8 +176,7 @@ pub(super) fn pack(model: &PackedModel, rope: usize) -> Result<Packed, String> {
         embed,
         dec,
         norm: v("norm")?,
-        // A tied head is the embeddings.
-        head: m("head").unwrap_or(embed),
+        head: m("head")?,
         rope: rope_at,
     };
     Ok(Packed {

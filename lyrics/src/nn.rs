@@ -7,7 +7,7 @@ use std::ops::Range;
 
 use jodel_tensors::fast;
 use jodel_tensors::kernels::{par_rows, transposed};
-use jodel_tensors::SafeTensors;
+use jodel_tensors::Tensors;
 
 /// The LayerNorm's epsilon (both models').
 const LN_EPS: f32 = 1e-5;
@@ -40,7 +40,7 @@ impl Linear {
 
     /// `{name}.weight` (`[outputs][inputs]`) and `{name}.bias` of `t`.
     pub(crate) fn load(
-        t: &SafeTensors,
+        t: &dyn Tensors,
         name: &str,
         inputs: usize,
         outputs: usize,
@@ -52,7 +52,7 @@ impl Linear {
 
     /// `{name}.weight` (`[outputs][inputs]`) of `t`, a layer without a bias.
     pub(crate) fn load_unbiased(
-        t: &SafeTensors,
+        t: &dyn Tensors,
         name: &str,
         inputs: usize,
         outputs: usize,
@@ -91,7 +91,7 @@ pub(crate) struct LayerNorm {
 }
 
 impl LayerNorm {
-    pub(crate) fn load(t: &SafeTensors, name: &str, dim: usize) -> Result<LayerNorm, String> {
+    pub(crate) fn load(t: &dyn Tensors, name: &str, dim: usize) -> Result<LayerNorm, String> {
         Ok(LayerNorm {
             weight: t.get(&format!("{name}.weight"), &[dim])?,
             bias: t.get(&format!("{name}.bias"), &[dim])?,
@@ -165,7 +165,7 @@ pub(crate) fn tap_major(raw: &[f32], inputs: usize, outputs: usize) -> Vec<f32> 
 impl Conv {
     /// `{name}.weight` (`[outputs][inputs][3][3]`) and `{name}.bias` of `t`.
     pub(crate) fn load(
-        t: &SafeTensors,
+        t: &dyn Tensors,
         name: &str,
         inputs: usize,
         outputs: usize,

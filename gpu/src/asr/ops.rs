@@ -5,15 +5,32 @@
 //! as [`Before`] says) and the kernels with a workgroup or an invocation a
 //! row.
 
+use jodel_lyrics::asr::Dims;
+
 use super::pack::Matrix;
-use super::{Buf, Kernel, VOCAB};
+use super::{Buf, Kernel};
 pub(super) use crate::engine::After;
 use crate::engine::{self, params, spread, ARGMAX, PARAM_WORDS, SWIGLU};
 
-/// Rounds of eight columns a workgroup of the head (`qa_rows`).
+/// Rounds of eight columns a workgroup of the head (`qa_rows`), where its
+/// inputs fit in workgroup memory at once ([`STAGED`]; one round else).
 const HEAD_ROUNDS: usize = 8;
-/// The head's workgroups a row, each with its largest value.
-pub(super) const BLOCKS: usize = VOCAB.div_ceil(8 * HEAD_ROUNDS);
+
+/// The head's rounds a workgroup for rows of `dim` values.
+fn head_rounds(dim: usize) -> usize {
+    if dim <= STAGED {
+        HEAD_ROUNDS
+    } else {
+        1
+    }
+}
+
+/// The head's workgroups a row, each with its largest value: the 0.6B's
+/// 2,374 (eight rounds of eight columns), the 1.7B's 18,992 (its rows of
+/// 2,048 values take one round).
+pub(super) fn blocks(d: &Dims) -> usize {
+    d.vocab.div_ceil(8 * head_rounds(d.dim))
+}
 /// Workgroups enough to keep the GPU busy: `qa_rows` takes more columns a
 /// workgroup while it keeps as many.
 const ENOUGH_WORKGROUPS: usize = 128;
@@ -50,7 +67,7 @@ impl engine::Matrix for Matrix {
     }
 
     fn flag(self) -> usize {
-        self.format.flag()
+        super::pack::flag(self.format)
     }
 }
 
@@ -123,8 +140,8 @@ fn tiled(ops: &mut Vec<Op>, mul: &Mul, per_piece: usize, parts: Option<Buf>) {
 
 /// `mul` through `qa_rows`, its rows as `before` says: four rows a
 /// workgroup, its columns eight at a time, in as many rounds a workgroup as
-/// still leave the GPU enough workgroups (the head's always
-/// [`HEAD_ROUNDS`]: its workgroups are [`BLOCKS`]).
+/// still leave the GPU enough workgroups (the head's as [`blocks`] counts
+/// them).
 pub(super) fn rows(ops: &mut Vec<Op>, mul: &Mul, before: Before) {
     let (before_flag, norm, chunks) = match before {
         Before::Plain => (0, 0, 0),
@@ -148,8 +165,7 @@ pub(super) fn rows(ops: &mut Vec<Op>, mul: &Mul, before: Before) {
     let row_blocks = m.div_ceil(4);
     let rounds = if flags & ARGMAX != 0 {
         // More than a round only with the rows in workgroup memory at once.
-        assert!(k <= STAGED, "the head takes at most {STAGED} inputs");
-        HEAD_ROUNDS
+        head_rounds(k)
     } else if k > STAGED {
         1
     } else {

@@ -119,7 +119,7 @@ Work agreed on but not started, roughly in the order it was raised.
   across songs and judge whether to drop or fade the Gaussians there.
 - **SHARP in 8 GB.** It takes 1.31 GB of weights (f16 on tensor cores;
   2.62 GB in f32) and 4.47 GB working (5.78 GB), tight on an 8 GB card. Pack its weights to
-  8 bits on the user's machine (as Qwen3-ASR's are packed to 4), keep the
+  8 bits on the user's machine (as Qwen3-ASR's are packed to 5), keep the
   full-precision run to measure what 8 bits cost.
 - **SHARP's and InfiniSplat's colours** are kept as sRGB bytes and
   blended so; their own renderers blend in linear light. Compare on real

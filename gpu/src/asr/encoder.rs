@@ -2,12 +2,10 @@
 //! through the convolutions a few at a time, then the layers over all
 //! their steps, each piece's attention within its own windows.
 
-use jodel_lyrics::asr::{
-    mel, piece_steps, CONV, DIM, ENC_DIM, ENC_FF, ENC_HEADS, PIECE, WINDOW_PIECES,
-};
+use jodel_lyrics::asr::{mel, piece_steps, BANDS, PIECE, WINDOW_PIECES};
 
 use super::ops::{each, matmul, matmul_cut, per_row, After, Mul, Op};
-use super::{Buf, Inner, Kernel, Shape, BANDS, CONV_BATCH, PATCH, QKV_ENC};
+use super::{Buf, Inner, Kernel, Shape, CONV_BATCH};
 use crate::engine::params;
 
 impl Inner {
@@ -37,6 +35,8 @@ impl Inner {
     /// other.
     pub(super) fn encoder_ops(&self, shape: &Shape) -> Vec<Op> {
         let t = &self.tensors;
+        let d = &self.d;
+        let (conv, enc, patch) = (d.conv, d.enc_dim, 9 * d.conv);
         let mut ops = Vec::new();
         let (frames, width, b) = (shape.frames, shape.width, shape.pieces);
         let images = b * shape.images;
@@ -54,14 +54,14 @@ impl Inner {
                 &mut ops,
                 Kernel::Conv1,
                 [Buf::Pieces, Buf::Small, Buf::Conv1],
-                n * 64 * s1 * CONV,
+                n * 64 * s1 * conv,
                 &[n, width, s1, t.conv1.0, t.conv1.1, first],
             );
             each(
                 &mut ops,
                 Kernel::Patches,
                 [Buf::Conv1, Buf::Small, Buf::Patches],
-                n * 32 * s2 * PATCH,
+                n * 32 * s2 * patch,
                 &[n, 64, s1, 32, s2],
             );
             let (w, bias) = t.conv2;
@@ -70,7 +70,7 @@ impl Inner {
                 &Mul::dense(
                     Buf::Patches,
                     Buf::Conv2,
-                    (n * 32 * s2, CONV, PATCH),
+                    (n * 32 * s2, conv, patch),
                     w,
                     Some(bias),
                     After::Gelu,
@@ -81,7 +81,7 @@ impl Inner {
                 &mut ops,
                 Kernel::Patches,
                 [Buf::Conv2, Buf::Small, Buf::Patches],
-                n * BANDS * s3 * PATCH,
+                n * BANDS * s3 * patch,
                 &[n, 32, s2, BANDS, s3],
             );
             let (w, bias) = t.conv3;
@@ -90,7 +90,7 @@ impl Inner {
                 &Mul::dense(
                     Buf::Patches,
                     Buf::Conv3,
-                    (n * BANDS * s3, CONV, PATCH),
+                    (n * BANDS * s3, conv, patch),
                     w,
                     Some(bias),
                     After::Gelu,
@@ -101,7 +101,7 @@ impl Inner {
                 &mut ops,
                 Kernel::Flatten,
                 [Buf::Conv3, Buf::Small, Buf::Flat],
-                n * s3 * BANDS * CONV,
+                n * s3 * BANDS * conv,
                 &[n, s3],
             );
             // Cut in parts (its sums in `Conv1`, read before).
@@ -110,7 +110,7 @@ impl Inner {
                 &Mul::dense(
                     Buf::Flat,
                     Buf::ConvOut,
-                    (n * s3, ENC_DIM, BANDS * CONV),
+                    (n * s3, enc, BANDS * conv),
                     t.conv_out,
                     None,
                     After::Store,
@@ -122,7 +122,7 @@ impl Inner {
                 &mut ops,
                 Kernel::Place,
                 [Buf::ConvOut, Buf::Small, Buf::Hidden],
-                n * s3 * ENC_DIM,
+                n * s3 * enc,
                 &[n, s3, keep, first, t.positions, shape.images, steps],
             );
         }
@@ -133,7 +133,7 @@ impl Inner {
                 Kernel::LayerNorm,
                 [Buf::Hidden, Buf::Small, Buf::Normed],
                 rows,
-                &[rows, ENC_DIM, layer.ln.0, layer.ln.1],
+                &[rows, enc, layer.ln.0, layer.ln.1],
             );
             let (w, bias) = layer.qkv;
             matmul(
@@ -141,7 +141,7 @@ impl Inner {
                 &Mul::dense(
                     Buf::Normed,
                     Buf::Qkv,
-                    (rows, QKV_ENC, ENC_DIM),
+                    (rows, 3 * enc, enc),
                     w,
                     Some(bias),
                     After::Store,
@@ -152,7 +152,7 @@ impl Inner {
                 kernel: Kernel::EncAttention,
                 buffers: [Buf::Qkv, Buf::Small, Buf::Attn, Buf::Spare],
                 params: params(&[steps, window]),
-                groups: [steps.div_ceil(64) as u32, ENC_HEADS as u32, b as u32],
+                groups: [steps.div_ceil(64) as u32, d.enc_heads as u32, b as u32],
                 cost: crate::pace::Cost::UNESTIMATED,
             });
             let (w, bias) = layer.o;
@@ -161,7 +161,7 @@ impl Inner {
                 &Mul::dense(
                     Buf::Attn,
                     Buf::Hidden,
-                    (rows, ENC_DIM, ENC_DIM),
+                    (rows, enc, enc),
                     w,
                     Some(bias),
                     After::Add,
@@ -173,7 +173,7 @@ impl Inner {
                 Kernel::LayerNorm,
                 [Buf::Hidden, Buf::Small, Buf::Normed],
                 rows,
-                &[rows, ENC_DIM, layer.fln.0, layer.fln.1],
+                &[rows, enc, layer.fln.0, layer.fln.1],
             );
             let (w, bias) = layer.up;
             matmul(
@@ -181,7 +181,7 @@ impl Inner {
                 &Mul::dense(
                     Buf::Normed,
                     Buf::Up,
-                    (rows, ENC_FF, ENC_DIM),
+                    (rows, d.enc_ff, enc),
                     w,
                     Some(bias),
                     After::Gelu,
@@ -195,7 +195,7 @@ impl Inner {
                 &Mul::dense(
                     Buf::Up,
                     Buf::Hidden,
-                    (rows, ENC_DIM, ENC_FF),
+                    (rows, enc, d.enc_ff),
                     w,
                     Some(bias),
                     After::Add,
@@ -209,7 +209,7 @@ impl Inner {
             Kernel::LayerNorm,
             [Buf::Hidden, Buf::Small, Buf::Normed],
             rows,
-            &[rows, ENC_DIM, t.post.0, t.post.1],
+            &[rows, enc, t.post.0, t.post.1],
         );
         let (w, bias) = t.proj1;
         matmul(
@@ -217,7 +217,7 @@ impl Inner {
             &Mul::dense(
                 Buf::Normed,
                 Buf::Attn,
-                (rows, ENC_DIM, ENC_DIM),
+                (rows, enc, enc),
                 w,
                 Some(bias),
                 After::Gelu,
@@ -230,7 +230,7 @@ impl Inner {
             &Mul::dense(
                 Buf::Attn,
                 Buf::Audio,
-                (rows, DIM, ENC_DIM),
+                (rows, d.dim, enc),
                 w,
                 Some(bias),
                 After::Store,

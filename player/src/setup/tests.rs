@@ -1161,12 +1161,17 @@ fn downloads_cut_off_that_no_model_needs_are_removed() {
 }
 
 /// A file an earlier player got and this one no longer reads (the story's
-/// vision tower, the scenes' matte model) is removed from the store after setup, read-only or not.
+/// vision tower, the scenes' matte model, the recogniser not shipped) is
+/// removed from the store after setup, read-only or not.
 #[test]
 fn a_retired_model_s_file_is_removed() {
     let (manifest, work) = fake();
     let (_dir, places, work) = set_up("retired", &manifest, work);
-    let retired: Vec<PathBuf> = (crate::work::story_models::RETIRED.iter())
+    let shipped = crate::work::lyrics::models::SHIPPED.file;
+    let other = (crate::work::lyrics::models::RECOGNISERS.iter()).find(|r| r.file != shipped);
+    assert!(super::retired().contains(&other.unwrap().file));
+    assert!(!super::retired().contains(&shipped));
+    let retired: Vec<PathBuf> = (super::retired().iter())
         .map(|f| places.store.join(f))
         .collect();
     for file in &retired {

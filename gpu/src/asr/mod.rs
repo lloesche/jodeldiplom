@@ -1,6 +1,9 @@
-//! The speech recogniser of [`jodel_lyrics::asr`] (Qwen3-ASR-0.6B) on the
-//! GPU, its large weights at 4 bits (`asr.wgsl` and `fused.wgsl` with
-//! `shared.wgsl`'s helpers): the encoder over the whole voice at once, then
+//! The speech recogniser of [`jodel_lyrics::asr`] (Qwen3-ASR, of whatever
+//! sizes its packed file gives: the player's 1.7B, the 0.6B) on the GPU,
+//! its large weights quantised as the file holds them (4, 5, 6 or 8 bits or
+//! halves; `asr.wgsl` and `fused.wgsl` with `shared.wgsl`'s helpers, the
+//! model's sizes put first as constants: [`header`]): the encoder over the
+//! whole voice at once, then
 //! the decoder with a cache of keys and values, a token a step, the next
 //! one chosen on the GPU (the steps go a few at a time between reads).
 //!
@@ -28,9 +31,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use jodel_lyrics::asr::packed::PackedModel;
-use jodel_lyrics::asr::{
-    mel, text, transcribe_parts, Transcript, CONV, DIM, ENC_DIM, HEAD, HEADS, KV_HEADS, VOCAB,
-};
+use jodel_lyrics::asr::{mel, text, transcribe_parts, Dims, Transcript};
 
 pub use self::batch::Hearing;
 use self::calibration::Stats;
@@ -70,14 +71,39 @@ const MOST_CACHE: u64 = 1 << 29;
 /// 128 × 32 and 32 × 64 values (`qa_rows` takes 22.9 KB).
 const WORKGROUP_MEMORY: u32 = (128 + 64) * 32 * 4;
 
-const QKV_ENC: usize = 3 * ENC_DIM;
-const QKV_DEC: usize = (HEADS + 2 * KV_HEADS) * HEAD;
-const KV: usize = 2 * KV_HEADS * HEAD;
-const PATCH: usize = 9 * CONV;
-const BANDS: usize = 16;
 /// A row's attention chunks (`qa_dec_attend`): 8 for each head, each its
 /// largest score, its sum, and 128 values.
-const PARTS: usize = HEADS * 8 * 130;
+fn parts(d: &Dims) -> usize {
+    d.heads * 8 * 130
+}
+
+/// Whether the kernels take a recogniser of sizes `d`: heads of 64 in the
+/// encoder (`h64` registers), of 128 in the decoder, two query heads on
+/// each key and value head (`qa_dec_attend`); the rest follows the sizes.
+fn supported(d: &Dims) -> Result<(), String> {
+    if d.enc_head() != 64 || d.head != 128 || d.heads != 2 * d.kv_heads {
+        return Err(format!("a recogniser the GPU's kernels do not take: {d:?}"));
+    }
+    Ok(())
+}
+
+/// The model's sizes as the kernels' constants (`asr.wgsl`'s first
+/// comment names them).
+fn header(d: &Dims) -> String {
+    [
+        ("QA_CONV", d.conv),
+        ("QA_ENC", d.enc_dim),
+        ("QA_DIM", d.dim),
+        ("QA_FF", d.ff),
+        ("QA_HEADS", d.heads),
+        ("QA_Q", d.heads * d.head),
+        ("QA_KV", d.kv_heads * d.head),
+        ("QA_QKV", d.qkv()),
+    ]
+    .iter()
+    .map(|(name, v)| format!("const {name}: u32 = {v}u;\n"))
+    .collect()
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Kernel {
@@ -150,16 +176,17 @@ impl Kernels for Kernel {
     }
 }
 
-/// The kernels' source: the shared helpers, the recogniser's kernels, the
-/// fused ones.
-fn source() -> String {
-    shared_source(&[include_str!("asr.wgsl"), include_str!("fused.wgsl")])
+/// The kernels' source for a recogniser of sizes `d`: the shared helpers,
+/// its sizes, the recogniser's kernels, the fused ones.
+fn source(d: &Dims) -> String {
+    let sizes = header(d);
+    shared_source(&[&sizes, include_str!("asr.wgsl"), include_str!("fused.wgsl")])
 }
 
 /// The buffers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Buf {
-    /// The 4-bit matrices (u32).
+    /// The quantised matrices (u32).
     Weights,
     /// Biases, norms, the first convolution, positions, the rotary table.
     Small,
@@ -196,6 +223,8 @@ enum Buf {
 }
 
 struct Inner {
+    /// The recogniser's sizes.
+    d: Dims,
     program: Program<Kernel>,
     buffers: HashMap<Buf, wgpu::Buffer>,
     room: Room,
@@ -219,7 +248,7 @@ struct Inner {
 /// Why a use cannot be made: one before panicked.
 const FAILED: &str = "the GPU speech recogniser failed before";
 
-/// Qwen3-ASR-0.6B on the GPU.
+/// Qwen3-ASR on the GPU.
 pub struct GpuAsr {
     name: String,
     vocab: text::Vocab,
@@ -233,13 +262,13 @@ impl OnDevice for GpuAsr {
 }
 
 impl GpuAsr {
-    /// What the recogniser takes on the GPU, from its shapes, its packed
-    /// file of `packed` bytes (its weights, at most): its weights and the
-    /// room for the pieces it hears together, the parameters and what it
-    /// reads back through, kept while it is set up; and its weights once
-    /// more while they go up.
-    pub fn footprint(packed: u64) -> Footprint {
-        let room = Room::new(MOST_AT_ONCE, MOST_CACHE, 0);
+    /// What a recogniser of sizes `d` takes on the GPU, from its shapes,
+    /// its packed file of `packed` bytes (its weights, at most): its
+    /// weights and the room for the pieces it hears together, the
+    /// parameters and what it reads back through, kept while it is set up;
+    /// and its weights once more while they go up.
+    pub fn footprint(packed: u64, d: &Dims) -> Footprint {
+        let room = Room::new(d, MOST_AT_ONCE, MOST_CACHE, 0);
         let floats: usize = room.buffers().map(|(_, n)| n).sum::<usize>() + 2 * room.staging;
         Footprint {
             resident: packed + floats as u64 * 4 + MAX_OPS as u64 * PARAM_STRIDE,
@@ -301,19 +330,19 @@ impl GpuAsr {
         })
     }
 
-    /// The encoder's output for one piece (`[steps][1024]`), for checks.
+    /// The encoder's output for one piece (`[steps][dim]`), for checks.
     pub fn audio(&self, voice: &[f32]) -> Result<Vec<f32>, String> {
         let (features, frames) = mel::features(voice, 8);
         if frames == 0 || frames > longest() {
             return Err(format!("{frames} frames"));
         }
         self.using(|inner| {
-            let shape = Shape::new(1, frames);
+            let shape = Shape::new(&inner.d, 1, frames);
             inner.upload(&[&features], &shape);
             let ops = inner.encoder_ops(&shape);
             inner.run(
                 &ops,
-                Some((Buf::Audio, 0, shape.steps * DIM)),
+                Some((Buf::Audio, 0, shape.steps * inner.d.dim)),
                 Phase::Prompt,
             )
         })
@@ -348,7 +377,7 @@ impl GpuAsr {
                     let n = if inner.stats.on {
                         1
                     } else {
-                        inner.room.at_once(frames).min(left.len())
+                        inner.room.at_once(&inner.d, frames).min(left.len())
                     };
                     let now = &left[..n];
                     let chosen: Vec<&[f32]> = now.iter().map(|&i| &features[i].0[..]).collect();
@@ -381,7 +410,9 @@ impl Inner {
         limits: &wgpu::Limits,
         model: &PackedModel,
     ) -> Result<Inner, String> {
-        let alone = Shape::new(1, longest());
+        let d = model.dims;
+        supported(&d)?;
+        let alone = Shape::new(&d, 1, longest());
         if alone.positions > MOST_POSITIONS {
             return Err(format!("{} positions", alone.positions));
         }
@@ -393,8 +424,8 @@ impl Inner {
         }
         let packed = pack(model, alone.positions)?;
         let stats = Stats::new(&packed.matrices);
-        let program = Program::new(device, queue, limits, "jodel-gpu asr", &source());
-        let room = Room::new(MOST_AT_ONCE, MOST_CACHE.min(program.most()), stats.len);
+        let program = Program::new(device, queue, limits, "jodel-gpu asr", &source(&d));
+        let room = Room::new(&d, MOST_AT_ONCE, MOST_CACHE.min(program.most()), stats.len);
         let mut all: Vec<(Buf, usize)> = room.buffers().collect();
         all.push((Buf::Small, packed.small.len()));
         all.push((Buf::Stats, stats.len));
@@ -405,6 +436,7 @@ impl Inner {
         let recorded = program.recording(MAX_OPS);
         let staging = [program.staging(room.staging), program.staging(room.staging)];
         Ok(Inner {
+            d,
             program,
             buffers,
             room,

@@ -292,8 +292,8 @@ everything in the old one moves there (`store/mover.rs`), with a bar on the row:
 **Setup.** Most of what the player needs is inside it; some models are too
 big for that: the speech model that times karaoke's words
 (`wav2vec2-base-960h`, 378 MB) and the speech recogniser that checks
-fetched lyrics belong to the song (Qwen3-ASR-0.6B, packed at 4 bits to
-589 MB); and where the machine has a usable GPU (they run nowhere else)
+fetched lyrics belong to the song (Qwen3-ASR-1.7B, packed at 5 bits, its head at 4, to
+1.49 GB); and where the machine has a usable GPU (they run nowhere else)
 karaoke story mode's depth model for its scenes (137 MB) and its
 models (14.4 GB): its language model, Gemma 4 E4B-it at 4 bits (Unsloth's
 Q4_K_M GGUF, 4.98 GB), and its image model, FLUX.2 [klein] 4B at 8 bits
@@ -987,7 +987,7 @@ times they come with (LRC line times, Enhanced LRC word times, LRCLIB's
 synced lyrics) are dropped and never kept. Every line and word is timed
 by us, against the voice: with the speech model
 (`facebook/wav2vec2-base-960h`, Apache 2.0, 378 MB, got by setup with the
-speech recogniser, `qwen3-asr-0.6b-q4.jdlasr`, `jodel_gpu::GpuAsr`), the song's voice is
+speech recogniser, `qwen3-asr-1.7b.jdlasr`, `jodel_gpu::GpuAsr`), the song's voice is
 separated on the GPU and the whole text aligned to it at once
 (`jodel_gpu::GpuSpeech`, about a second a song; without a GPU
 `jodel_lyrics::speech` on half the processor's threads, about half a
@@ -1025,7 +1025,9 @@ the player says so everywhere: the Karaoke tab names them `heard from the
 voice by machine learning (no trusted source)` in orange with a warning
 line under them, Karaoke mode shows the warning under the song's title as
 it starts, and the queue's `¶` is lit orange rather than yellow. They are
-cached marked as heard (`[source:transcribed qwen3-asr-0.6b-q4 2]`). A
+cached marked as heard (`[source:transcribed qwen3-asr-1.7b 3]`: the
+recogniser setup gets, `models::SHIPPED`, whose name every song's timing
+also records: a song timed by another is timed again). A
 song in which too little is heard to make lines of is kept as having no
 words.
 

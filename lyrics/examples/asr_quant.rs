@@ -48,7 +48,8 @@ fn main() {
         if scheme != "full" {
             let symmetric = scheme.contains('s');
             let (bits, group) = scheme.split_once(['s', 'a']).unwrap();
-            model.round_weights(bits.parse().unwrap(), group.parse().unwrap(), symmetric);
+            let bits: u32 = bits.parse().unwrap();
+            model.round_weights(|_| bits, group.parse().unwrap(), symmetric);
         }
         for (name, voice) in &clips {
             let t = Instant::now();

@@ -40,7 +40,7 @@ What it does:
   be fixed by hand.
 - **Lyrics and karaoke**: lyrics looked up on LRCLIB, every line and word
   timed by our own forced alignment (wav2vec2), checked against what is
-  sung by a speech recogniser (Qwen3-ASR, packed at 4 bits); a fullscreen
+  sung by a speech recogniser (Qwen3-ASR 1.7B, packed by us at 5 bits); a fullscreen
   karaoke mode with a count-in, the voice turned down, and the microphone
   echo-cancelled and scored, never played.
 
@@ -173,9 +173,10 @@ are our own.
 
 Two speech models are not in the repository; the player's setup downloads
 them from Hugging Face and checks their SHA-256s: `facebook/wav2vec2-base-960h`
-(Apache 2.0) for the word timing, and `Qwen/Qwen3-ASR-0.6B` (at a fixed
-revision) for the speech recogniser, which setup packs at 4 bits into
-`qwen3-asr-0.6b-q4.jdlasr` in the data folder. Nor is the model that
+(Apache 2.0) for the word timing, and `Qwen/Qwen3-ASR-1.7B` (Apache 2.0,
+at a fixed revision) for the speech recogniser, which setup packs (each
+matrix at the bits it needs) into `qwen3-asr-1.7b.jdlasr` in the data
+folder. Nor is the model that
 finds the depth of a karaoke story's scenes for the game's background,
 downloaded the same way at a fixed revision: `depth-anything/DA3-SMALL`
 (Depth Anything 3 Small, Apache 2.0) as `da3-small.safetensors`. Nor are

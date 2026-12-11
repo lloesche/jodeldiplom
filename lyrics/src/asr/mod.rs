@@ -1,30 +1,35 @@
-//! A speech recogniser on the CPU: `Qwen/Qwen3-ASR-0.6B` (Apache 2.0),
-//! from its `model.safetensors`. It writes what is sung, in any of 30
-//! languages, as text: not a replacement for fetched lyrics (it gets about
-//! a third of a song's words wrong), but enough to tell whether fetched
-//! lyrics fit a recording and where their lines are.
+//! A speech recogniser on the CPU: Qwen3-ASR (Apache 2.0, by Alibaba's
+//! Qwen team; the player's is `Qwen/Qwen3-ASR-1.7B`, the 0.6B reads the
+//! same way), from its checkpoint (`model.safetensors`, or its shards and
+//! their index) and `config.json`, which gives every size ([`Dims`]). It
+//! writes what is sung, in any of 30 languages, as text: not a replacement
+//! for fetched lyrics (it gets a quarter to a third of a song's words
+//! wrong), but enough to tell whether fetched lyrics fit a recording and
+//! where their lines are.
 //!
-//! The network, as the checkpoint has it:
+//! The network, as the checkpoint has it (the 1.7B's sizes, the 0.6B's in
+//! brackets):
 //!
 //! 1. **Features** ([`mel`]): 128 log-mels, 100 frames a second.
 //! 2. **The audio encoder**, on pieces of one second (100 frames; the last
 //!    one zero-padded to that):
 //!    - three 3×3 convolutions with stride 2 (480 channels, GELU each),
 //!      13 steps a piece of 16 bands, flattened (7,680) and projected to
-//!      896, plus sinusoidal positions 0–12 within the piece;
-//!    - 18 transformer layers, the norm before each part (attention with
-//!      14 heads of 64 within windows of 8 pieces, 104 steps; a
-//!      feed-forward of 3,584 with GELU);
-//!    - a LayerNorm, 896 → 896 with GELU, then 896 → 1,024.
-//! 3. **The text decoder** (Qwen3's 0.6B): the prompt ([`text::prompt`])
-//!    with the audio's steps in place of its audio tokens; 28 layers, the
-//!    RMS norm before each part: attention with 16 query heads and 8
-//!    key/value heads of 128 (each RMS-normed), rotary positions (base
-//!    10⁶); a SwiGLU feed-forward of 3,072. Greedy decoding to its end
-//!    token.
+//!      1,024 (896), plus sinusoidal positions 0–12 within the piece;
+//!    - 24 (18) transformer layers, the norm before each part (attention
+//!      with 16 (14) heads of 64 within windows of 8 pieces, 104 steps; a
+//!      feed-forward of 4,096 (3,584) with GELU);
+//!    - a LayerNorm, the width to itself with GELU, then to the decoder's.
+//! 3. **The text decoder** (Qwen3's): the prompt ([`text::prompt`]) with
+//!    the audio's steps in place of its audio tokens; 28 layers of 2,048
+//!    (1,024), the RMS norm before each part: attention with 16 query
+//!    heads and 8 key/value heads of 128 (each RMS-normed), rotary
+//!    positions (base 10⁶); a SwiGLU feed-forward of 6,144 (3,072). Greedy
+//!    decoding to its end token.
 //!
 //! [`Qwen3Asr`] is the reference for the GPU's version.
 
+mod dims;
 pub mod mel;
 pub mod packed;
 mod parts;
@@ -32,64 +37,39 @@ pub mod quant;
 pub mod text;
 mod weights;
 
+pub use dims::{Dims, DIMS_WORDS};
 pub use parts::{
     loop_start, parts_of, transcribe_parts, Part, Transcript, PART_LEAST, PART_SECONDS,
 };
+pub use weights::{checkpoint, checkpoint_shapes};
 
 use std::convert::Infallible;
 use std::path::Path;
 
 use crate::nn::{attend, dot, gelu, halved, rms_norm, Conv, Heads, LayerNorm, Linear};
 use jodel_tensors::kernels::{par_rows, processors};
-use jodel_tensors::SafeTensors;
+use jodel_tensors::Tensors;
 
-/// Channels of the encoder's convolutions.
-pub const CONV: usize = 480;
-/// Width of the encoder's steps.
-pub const ENC_DIM: usize = 896;
-/// The encoder's attention heads.
-pub const ENC_HEADS: usize = 14;
-/// Width of an encoder head.
-pub const ENC_HEAD: usize = ENC_DIM / ENC_HEADS;
-/// Width of the encoder's feed-forward.
-pub const ENC_FF: usize = 3584;
-/// The encoder's layers.
-pub const ENC_LAYERS: usize = 18;
 /// Frames of features a piece.
 pub const PIECE: usize = 100;
 /// Pieces an attention window of the encoder.
 pub const WINDOW_PIECES: usize = 8;
 /// The encoder's sinusoidal positions (more than a piece needs).
 pub const MAX_POSITIONS: usize = 1500;
-/// Width of the decoder's tokens.
-pub const DIM: usize = 1024;
-/// The decoder's query heads.
-pub const HEADS: usize = 16;
-/// The decoder's key and value heads.
-pub const KV_HEADS: usize = 8;
-/// Width of a decoder head.
-pub const HEAD: usize = 128;
-/// Width of the decoder's feed-forward.
-pub const FF: usize = 3072;
-/// The decoder's layers.
-pub const LAYERS: usize = 28;
-/// Tokens of the vocabulary.
-pub const VOCAB: usize = 151_936;
-/// The base of the decoder's rotary positions.
-pub const ROPE_BASE: f64 = 1e6;
 
 /// The bands of the encoder's steps, after the convolutions.
-const BANDS: usize = piece_steps(mel::MELS);
+pub const BANDS: usize = piece_steps(mel::MELS);
 
 /// The projection of the encoder's flattened steps as the checkpoint has it
-/// (`[896][channel·16 + band]`), its inputs band-major instead, as the
-/// steps are flattened: `[896][band·480 + channel]`.
-fn band_major(raw: &[f32]) -> Vec<f32> {
+/// (`[outputs][channel·16 + band]`), its inputs band-major instead, as the
+/// steps are flattened: `[outputs][band·channels + channel]`.
+fn band_major(raw: &[f32], conv: usize) -> Vec<f32> {
     let mut rows = vec![0.0f32; raw.len()];
-    for o in 0..ENC_DIM {
-        for c in 0..CONV {
+    let width = conv * BANDS;
+    for o in 0..raw.len() / width {
+        for c in 0..conv {
             for b in 0..BANDS {
-                rows[o * CONV * BANDS + b * CONV + c] = raw[o * CONV * BANDS + c * BANDS + b];
+                rows[o * width + b * conv + c] = raw[o * width + c * BANDS + b];
             }
         }
     }
@@ -131,29 +111,32 @@ struct DecoderLayer {
     down: Linear,
 }
 
-/// Qwen3-ASR-0.6B on the CPU.
+/// Qwen3-ASR on the CPU.
 pub struct Qwen3Asr {
+    d: Dims,
     conv1: Conv,
     conv2: Conv,
     conv3: Conv,
-    /// `[band·480 + channel][896]`: the flattened steps' projection.
+    /// `[band·channels + channel][enc_dim]`: the flattened steps'
+    /// projection.
     conv_out: Linear,
     positions: Vec<f32>,
     encoder: Vec<EncoderLayer>,
     post_norm: LayerNorm,
     proj1: Linear,
     proj2: Linear,
-    /// `[token][1024]`.
+    /// `[token][dim]`.
     embed: Vec<f32>,
     decoder: Vec<DecoderLayer>,
     norm: Vec<f32>,
-    /// `[token][1024]`.
-    head: Vec<f32>,
+    /// `[token][dim]`; none where it is the embeddings (tied).
+    head: Option<Vec<f32>>,
     vocab: text::Vocab,
     threads: usize,
 }
 
-/// The decoder's keys and values so far, a layer each: `[position][8·128]`.
+/// The decoder's keys and values so far, a layer each:
+/// `[position][kv_heads·head]`.
 pub struct Cache {
     keys: Vec<Vec<f32>>,
     values: Vec<Vec<f32>>,
@@ -161,10 +144,10 @@ pub struct Cache {
 }
 
 impl Cache {
-    fn new() -> Cache {
+    fn new(layers: usize) -> Cache {
         Cache {
-            keys: vec![Vec::new(); LAYERS],
-            values: vec![Vec::new(); LAYERS],
+            keys: vec![Vec::new(); layers],
+            values: vec![Vec::new(); layers],
             len: 0,
         }
     }
@@ -187,75 +170,85 @@ pub fn sinusoids(length: usize, dim: usize) -> Vec<f32> {
 }
 
 impl Qwen3Asr {
-    /// The model in the folder `dir`: `model.safetensors`, `vocab.json`,
-    /// `tokenizer_config.json`.
+    /// The model in the folder `dir`: its checkpoint ([`checkpoint`]),
+    /// `config.json`, `vocab.json`, `tokenizer_config.json`.
     pub fn open(dir: &Path) -> Result<Qwen3Asr, String> {
-        let t = SafeTensors::open(&dir.join("model.safetensors"))?;
-        Qwen3Asr::load(&t, text::Vocab::open(dir)?)
+        let d = Dims::open(dir)?;
+        let t = checkpoint(dir, &d)?;
+        Qwen3Asr::load(t.as_ref(), d, text::Vocab::open(dir)?)
     }
 
-    /// The model from its tensors and vocabulary.
-    pub fn load(t: &SafeTensors, vocab: text::Vocab) -> Result<Qwen3Asr, String> {
+    /// The model of sizes `d` from its tensors and vocabulary.
+    pub fn load(t: &dyn Tensors, d: Dims, vocab: text::Vocab) -> Result<Qwen3Asr, String> {
         let a = "thinker.audio_tower";
+        let (conv, enc) = (d.conv, d.enc_dim);
         let conv_out = Linear::from_rows(
-            &band_major(&t.get(&format!("{a}.conv_out.weight"), &[ENC_DIM, CONV * BANDS])?),
-            ENC_DIM,
-            CONV * BANDS,
+            &band_major(
+                &t.get(&format!("{a}.conv_out.weight"), &[enc, conv * BANDS])?,
+                conv,
+            ),
+            enc,
+            conv * BANDS,
             None,
         );
         let mut encoder = Vec::new();
-        for l in 0..ENC_LAYERS {
+        for l in 0..d.enc_layers {
             let n = format!("{a}.layers.{l}");
             let linear = |name: &str, inputs, outputs| {
                 Linear::load(t, &format!("{n}.{name}"), inputs, outputs)
             };
             encoder.push(EncoderLayer {
-                norm: LayerNorm::load(t, &format!("{n}.self_attn_layer_norm"), ENC_DIM)?,
-                q: linear("self_attn.q_proj", ENC_DIM, ENC_DIM)?,
-                k: linear("self_attn.k_proj", ENC_DIM, ENC_DIM)?,
-                v: linear("self_attn.v_proj", ENC_DIM, ENC_DIM)?,
-                o: linear("self_attn.out_proj", ENC_DIM, ENC_DIM)?,
-                final_norm: LayerNorm::load(t, &format!("{n}.final_layer_norm"), ENC_DIM)?,
-                up: linear("fc1", ENC_DIM, ENC_FF)?,
-                down: linear("fc2", ENC_FF, ENC_DIM)?,
+                norm: LayerNorm::load(t, &format!("{n}.self_attn_layer_norm"), enc)?,
+                q: linear("self_attn.q_proj", enc, enc)?,
+                k: linear("self_attn.k_proj", enc, enc)?,
+                v: linear("self_attn.v_proj", enc, enc)?,
+                o: linear("self_attn.out_proj", enc, enc)?,
+                final_norm: LayerNorm::load(t, &format!("{n}.final_layer_norm"), enc)?,
+                up: linear("fc1", enc, d.enc_ff)?,
+                down: linear("fc2", d.enc_ff, enc)?,
             });
         }
         let m = "thinker.model";
+        let (dim, q, kv) = (d.dim, d.heads * d.head, d.kv_heads * d.head);
         let mut decoder = Vec::new();
-        for l in 0..LAYERS {
+        for l in 0..d.layers {
             let n = format!("{m}.layers.{l}");
             let linear = |name: &str, inputs, outputs| {
                 Linear::load_unbiased(t, &format!("{n}.{name}"), inputs, outputs)
             };
-            let weight = |name: &str, dim| t.get(&format!("{n}.{name}.weight"), &[dim]);
+            let weight = |name: &str, len| t.get(&format!("{n}.{name}.weight"), &[len]);
             decoder.push(DecoderLayer {
-                norm: weight("input_layernorm", DIM)?,
-                q: linear("self_attn.q_proj", DIM, HEADS * HEAD)?,
-                k: linear("self_attn.k_proj", DIM, KV_HEADS * HEAD)?,
-                v: linear("self_attn.v_proj", DIM, KV_HEADS * HEAD)?,
-                o: linear("self_attn.o_proj", HEADS * HEAD, DIM)?,
-                q_norm: weight("self_attn.q_norm", HEAD)?,
-                k_norm: weight("self_attn.k_norm", HEAD)?,
-                post_norm: weight("post_attention_layernorm", DIM)?,
-                gate: linear("mlp.gate_proj", DIM, FF)?,
-                up: linear("mlp.up_proj", DIM, FF)?,
-                down: linear("mlp.down_proj", FF, DIM)?,
+                norm: weight("input_layernorm", dim)?,
+                q: linear("self_attn.q_proj", dim, q)?,
+                k: linear("self_attn.k_proj", dim, kv)?,
+                v: linear("self_attn.v_proj", dim, kv)?,
+                o: linear("self_attn.o_proj", q, dim)?,
+                q_norm: weight("self_attn.q_norm", d.head)?,
+                k_norm: weight("self_attn.k_norm", d.head)?,
+                post_norm: weight("post_attention_layernorm", dim)?,
+                gate: linear("mlp.gate_proj", dim, d.ff)?,
+                up: linear("mlp.up_proj", dim, d.ff)?,
+                down: linear("mlp.down_proj", d.ff, dim)?,
             });
         }
         Ok(Qwen3Asr {
-            conv1: Conv::load(t, &format!("{a}.conv2d1"), 1, CONV)?,
-            conv2: Conv::load(t, &format!("{a}.conv2d2"), CONV, CONV)?,
-            conv3: Conv::load(t, &format!("{a}.conv2d3"), CONV, CONV)?,
+            d,
+            conv1: Conv::load(t, &format!("{a}.conv2d1"), 1, conv)?,
+            conv2: Conv::load(t, &format!("{a}.conv2d2"), conv, conv)?,
+            conv3: Conv::load(t, &format!("{a}.conv2d3"), conv, conv)?,
             conv_out,
-            positions: sinusoids(MAX_POSITIONS, ENC_DIM),
+            positions: sinusoids(MAX_POSITIONS, enc),
             encoder,
-            post_norm: LayerNorm::load(t, &format!("{a}.ln_post"), ENC_DIM)?,
-            proj1: Linear::load(t, &format!("{a}.proj1"), ENC_DIM, ENC_DIM)?,
-            proj2: Linear::load(t, &format!("{a}.proj2"), ENC_DIM, DIM)?,
-            embed: t.get(&format!("{m}.embed_tokens.weight"), &[VOCAB, DIM])?,
+            post_norm: LayerNorm::load(t, &format!("{a}.ln_post"), enc)?,
+            proj1: Linear::load(t, &format!("{a}.proj1"), enc, enc)?,
+            proj2: Linear::load(t, &format!("{a}.proj2"), enc, dim)?,
+            embed: t.get(&format!("{m}.embed_tokens.weight"), &[d.vocab, dim])?,
             decoder,
-            norm: t.get(&format!("{m}.norm.weight"), &[DIM])?,
-            head: t.get("thinker.lm_head.weight", &[VOCAB, DIM])?,
+            norm: t.get(&format!("{m}.norm.weight"), &[dim])?,
+            head: match d.tied {
+                true => None,
+                false => Some(t.get("thinker.lm_head.weight", &[d.vocab, dim])?),
+            },
             vocab,
             threads: processors(),
         })
@@ -276,7 +269,7 @@ impl Qwen3Asr {
         mel::features(voice, self.threads)
     }
 
-    /// The steps entering the encoder's first layer (`[steps][896]`):
+    /// The steps entering the encoder's first layer (`[steps][enc_dim]`):
     /// the convolutions over each piece, and the positions within it.
     pub fn embed_audio(&self, features: &[f32], frames: usize) -> Vec<f32> {
         let pieces = frames.div_ceil(PIECE);
@@ -284,7 +277,8 @@ impl Qwen3Asr {
         // audio is shorter).
         let width = frames.min(PIECE);
         let per = piece_steps(width);
-        let mut out = Vec::with_capacity(audio_steps(frames) * ENC_DIM);
+        let (conv, enc) = (self.d.conv, self.d.enc_dim);
+        let mut out = Vec::with_capacity(audio_steps(frames) * enc);
         // A few pieces at a time keeps the patches small.
         for first in (0..pieces).step_by(8) {
             let batch = (pieces - first).min(8);
@@ -305,14 +299,14 @@ impl Qwen3Asr {
             let (h, b2, s2) = self.conv2.forward(&h, (batch, b1, s1), self.threads);
             let (h, b3, s3) = self.conv3.forward(&h, (batch, b2, s2), self.threads);
             debug_assert_eq!(s3, per);
-            // Each step's bands side by side: [piece][step][band·480].
-            let mut flat = vec![0.0f32; batch * s3 * b3 * CONV];
+            // Each step's bands side by side: [piece][step][band·channels].
+            let mut flat = vec![0.0f32; batch * s3 * b3 * conv];
             for p in 0..batch {
                 for s in 0..s3 {
                     for b in 0..b3 {
-                        let from = ((p * b3 + b) * s3 + s) * CONV;
-                        let to = ((p * s3 + s) * b3 + b) * CONV;
-                        flat[to..to + CONV].copy_from_slice(&h[from..from + CONV]);
+                        let from = ((p * b3 + b) * s3 + s) * conv;
+                        let to = ((p * s3 + s) * b3 + b) * conv;
+                        flat[to..to + conv].copy_from_slice(&h[from..from + conv]);
                     }
                 }
             }
@@ -321,8 +315,8 @@ impl Qwen3Asr {
                 let start = (first + p) * PIECE;
                 let keep = piece_steps((frames - start).min(PIECE));
                 for s in 0..keep {
-                    let row = &mut e[(p * s3 + s) * ENC_DIM..][..ENC_DIM];
-                    for (v, pos) in row.iter_mut().zip(&self.positions[s * ENC_DIM..]) {
+                    let row = &mut e[(p * s3 + s) * enc..][..enc];
+                    for (v, pos) in row.iter_mut().zip(&self.positions[s * enc..]) {
                         *v += pos;
                     }
                     out.extend_from_slice(row);
@@ -335,16 +329,16 @@ impl Qwen3Asr {
     /// One encoder layer, in place; attention within windows of `window`
     /// steps.
     fn encoder_layer(&self, l: &EncoderLayer, h: &mut [f32], window: usize) {
-        let steps = h.len() / ENC_DIM;
+        let steps = h.len() / self.d.enc_dim;
         let mut x = h.to_vec();
         l.norm.apply(&mut x);
         let q = l.q.forward(&x, self.threads);
         let k = l.k.forward(&x, self.threads);
         let v = l.v.forward(&x, self.threads);
         let heads = Heads {
-            query: ENC_HEADS,
-            kv: ENC_HEADS,
-            width: ENC_HEAD,
+            query: self.d.enc_heads,
+            kv: self.d.enc_heads,
+            width: self.d.enc_head(),
         };
         let within = |t: usize| {
             let from = t / window * window;
@@ -379,11 +373,11 @@ impl Qwen3Asr {
         h
     }
 
-    /// The audio's steps for the decoder (`[steps][1024]`) from the
+    /// The audio's steps for the decoder (`[steps][dim]`) from the
     /// features.
     pub fn encode(&self, features: &[f32], frames: usize) -> Vec<f32> {
         let h = self.embed_audio(features, frames);
-        let mut h = self.encoder_layers(h, frames, ENC_LAYERS);
+        let mut h = self.encoder_layers(h, frames, self.d.enc_layers);
         self.post_norm.apply(&mut h);
         let mut h = self.proj1.forward(&h, self.threads);
         gelu(&mut h);
@@ -393,32 +387,33 @@ impl Qwen3Asr {
     /// The prompt's embeddings with the audio's steps in place of its
     /// audio tokens.
     pub fn embed_prompt(&self, ids: &[u32], audio: &[f32]) -> Vec<f32> {
-        let mut out = Vec::with_capacity(ids.len() * DIM);
+        let dim = self.d.dim;
+        let mut out = Vec::with_capacity(ids.len() * dim);
         let mut next = 0;
         for &id in ids {
-            if id == text::AUDIO_PAD && (next + 1) * DIM <= audio.len() {
-                out.extend_from_slice(&audio[next * DIM..(next + 1) * DIM]);
+            if id == text::AUDIO_PAD && (next + 1) * dim <= audio.len() {
+                out.extend_from_slice(&audio[next * dim..(next + 1) * dim]);
                 next += 1;
             } else {
-                out.extend_from_slice(&self.embed[id as usize * DIM..][..DIM]);
+                out.extend_from_slice(&self.embed[id as usize * dim..][..dim]);
             }
         }
         out
     }
 
-    /// Rotary positions on each `HEAD`-wide head of `x` (rows from
+    /// Rotary positions on each `width`-wide head of `x` (rows from
     /// position `start`): each half's pair turned by `position ·
-    /// base^(-2i/128)`.
-    fn rotate(x: &mut [f32], heads: usize, start: usize) {
-        let half = HEAD / 2;
-        let rows = x.len() / (heads * HEAD);
+    /// base^(-2i/width)`.
+    fn rotate(x: &mut [f32], (heads, width): (usize, usize), base: f64, start: usize) {
+        let half = width / 2;
+        let rows = x.len() / (heads * width);
         for r in 0..rows {
             let p = (start + r) as f64;
             for i in 0..half {
-                let a = p / ROPE_BASE.powf(2.0 * i as f64 / HEAD as f64);
+                let a = p / base.powf(2.0 * i as f64 / width as f64);
                 let (sin, cos) = (a.sin() as f32, a.cos() as f32);
                 for h in 0..heads {
-                    let v = &mut x[(r * heads + h) * HEAD..][..HEAD];
+                    let v = &mut x[(r * heads + h) * width..][..width];
                     let (a0, a1) = (v[i], v[i + half]);
                     v[i] = a0 * cos - a1 * sin;
                     v[i + half] = a1 * cos + a0 * sin;
@@ -439,8 +434,9 @@ impl Qwen3Asr {
         let v = l.v.forward(&x, self.threads);
         rms_norm(&mut q, &l.q_norm);
         rms_norm(&mut k, &l.k_norm);
-        Self::rotate(&mut q, HEADS, start);
-        Self::rotate(&mut k, KV_HEADS, start);
+        let (d, base) = (&self.d, self.d.rope_base());
+        Self::rotate(&mut q, (d.heads, d.head), base, start);
+        Self::rotate(&mut k, (d.kv_heads, d.head), base, start);
         cache.keys[li].extend_from_slice(&k);
         cache.values[li].extend_from_slice(&v);
         let (keys, values) = (&cache.keys[li], &cache.values[li]);
@@ -451,9 +447,9 @@ impl Qwen3Asr {
             keys,
             values,
             Heads {
-                query: HEADS,
-                kv: KV_HEADS,
-                width: HEAD,
+                query: d.heads,
+                kv: d.kv_heads,
+                width: d.head,
             },
             causal,
             self.threads,
@@ -478,31 +474,33 @@ impl Qwen3Asr {
     /// `x` (embeddings, rows from the cache's length on) through the
     /// decoder; the logits of its last row.
     pub fn decode(&self, mut x: Vec<f32>, cache: &mut Cache) -> Vec<f32> {
-        let rows = x.len() / DIM;
-        for li in 0..LAYERS {
+        let dim = self.d.dim;
+        let rows = x.len() / dim;
+        for li in 0..self.d.layers {
             self.decoder_layer(li, &mut x, cache);
         }
         cache.len += rows;
-        let mut last = x[(rows - 1) * DIM..].to_vec();
+        let mut last = x[(rows - 1) * dim..].to_vec();
         rms_norm(&mut last, &self.norm);
-        let mut logits = vec![0.0f32; VOCAB];
+        let mut logits = vec![0.0f32; self.d.vocab];
+        let head = self.head.as_deref().unwrap_or(&self.embed);
         par_rows(&mut logits, 1, self.threads, |t, v| {
-            v[0] = dot(&last, &self.head[t * DIM..][..DIM]);
+            v[0] = dot(&last, &head[t * dim..][..dim]);
         });
         logits
     }
 
     /// A fresh cache.
     pub fn cache(&self) -> Cache {
-        Cache::new()
+        Cache::new(self.d.layers)
     }
 
     /// The logits of the first token the model writes for `voice`.
     pub fn first_logits(&self, voice: &[f32]) -> Vec<f32> {
         let (features, frames) = self.features(voice);
         let audio = self.encode(&features, frames);
-        let ids = text::prompt(audio.len() / DIM);
-        self.decode(self.embed_prompt(&ids, &audio), &mut Cache::new())
+        let ids = text::prompt(audio.len() / self.d.dim);
+        self.decode(self.embed_prompt(&ids, &audio), &mut self.cache())
     }
 
     /// The tokens written for one part of a voice, greedily, at most `max`,
@@ -513,8 +511,9 @@ impl Qwen3Asr {
             return Vec::new();
         }
         let audio = self.encode(&features, frames);
-        let prompt = text::prompt(audio.len() / DIM);
-        let mut cache = Cache::new();
+        let dim = self.d.dim;
+        let prompt = text::prompt(audio.len() / dim);
+        let mut cache = self.cache();
         let mut logits = self.decode(self.embed_prompt(&prompt, &audio), &mut cache);
         let mut ids = Vec::new();
         while ids.len() < max {
@@ -527,7 +526,7 @@ impl Qwen3Asr {
                 ids.truncate(keep);
                 break;
             }
-            let x = self.embed[id as usize * DIM..][..DIM].to_vec();
+            let x = self.embed[id as usize * dim..][..dim].to_vec();
             logits = self.decode(x, &mut cache);
         }
         ids
@@ -574,11 +573,12 @@ mod tests {
 
     #[test]
     fn rotation_keeps_lengths_and_does_nothing_at_zero() {
+        const HEAD: usize = 128;
         let mut x: Vec<f32> = (0..2 * HEAD).map(|i| (i as f32 * 0.37).sin()).collect();
         let before = x.clone();
-        Qwen3Asr::rotate(&mut x[..HEAD], 1, 0);
+        Qwen3Asr::rotate(&mut x[..HEAD], (1, HEAD), 1e6, 0);
         assert_eq!(&x[..HEAD], &before[..HEAD]);
-        Qwen3Asr::rotate(&mut x[HEAD..], 1, 7);
+        Qwen3Asr::rotate(&mut x[HEAD..], (1, HEAD), 1e6, 7);
         let len = |v: &[f32]| v.iter().map(|a| a * a).sum::<f32>();
         assert!((len(&x[HEAD..]) - len(&before[HEAD..])).abs() < 1e-4);
     }

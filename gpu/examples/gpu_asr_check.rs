@@ -1,6 +1,7 @@
-//! Checks the GPU's Qwen3-ASR (4-bit weights) against the CPU's (the
-//! weights rounded the same way) and the official model's tokens: the
-//! encoder's output, then the words, and how long each took.
+//! Checks the GPU's Qwen3-ASR, the checkpoint in `MODEL_DIR` packed at 4
+//! bits unweighted, against the CPU's (its weights rounded the same way)
+//! and the official model's tokens: the encoder's output, then the words,
+//! and how long each took.
 //!
 //! ```text
 //! cargo run --release -p jodel-gpu --example gpu_asr_check -- MODEL_DIR REF_DIR...
@@ -44,7 +45,7 @@ fn main() {
     let packed = PackedModel::from_checkpoint(Path::new(&args[0]), |_| 4, None, |_, _| {});
     let gpu = GpuAsr::new(&packed.unwrap()).unwrap();
     println!("{}: loaded in {:.2?}", gpu.name(), started.elapsed());
-    cpu.round_weights(4, 32, false);
+    cpu.round_weights(|_| 4, 32, false);
     for dir in &args[1..] {
         let dir = PathBuf::from(dir);
         let voice = read(&dir.join("wav.f32"));

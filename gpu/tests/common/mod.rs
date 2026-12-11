@@ -9,7 +9,7 @@ use jodel_lyrics::asr::packed::PackedModel;
 /// folder's; `None` where it is not (with a note, or a failure:
 /// `jodel_testkit::needs::missing`).
 pub fn model() -> Option<PackedModel> {
-    let file = jodel_testkit::needs::model("JODEL_ASR_MODEL", "qwen3-asr-0.6b-q4.jdlasr")?;
+    let file = jodel_testkit::needs::model("JODEL_ASR_MODEL", "qwen3-asr-1.7b.jdlasr")?;
     Some(PackedModel::open(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display())))
 }
 

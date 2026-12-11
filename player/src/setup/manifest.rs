@@ -72,7 +72,7 @@ pub enum Source {
     /// repository).
     Folder(Vec<(String, Part)>),
     /// One file made here from a checkpoint's files, downloaded as a
-    /// folder beside it, then packed at [`super::PACK_BITS`] bits; checked
+    /// folder beside it, then packed; checked
     /// sound ([`Check::Sound`]), not against a sum.
     Pack {
         /// About how long the packed file is, in bytes.
@@ -307,19 +307,15 @@ fn player_needs(gpu: bool) -> Vec<Need> {
             download(models::MODEL_URL, models::MODEL_BYTES, models::MODEL_SHA256),
         ),
         need(
-            models::ASR_FILE,
+            models::SHIPPED.file,
             "the speech recogniser",
-            "Qwen3-ASR 0.6B by Alibaba's Qwen team",
+            models::SHIPPED.credit,
             "It listens to the singing to check that lyrics found online belong to the song.",
             Source::Pack {
-                about: models::ASR_ABOUT,
-                mark: models::asr_mark(),
-                parts: parts(models::ASR_BASE, &models::ASR_PARTS),
-                why: format!(
-                    "Packed at {} bits, with our calibration from 1,000 songs, it keeps its \
-                     accuracy in a third of the memory: 589 MB instead of 1.9 GB.",
-                    super::PACK_BITS
-                ),
+                about: models::SHIPPED.about,
+                mark: models::packed_stamp(),
+                parts: parts(models::SHIPPED.base, models::SHIPPED.parts),
+                why: models::SHIPPED.why.to_owned(),
             },
         ),
     ];

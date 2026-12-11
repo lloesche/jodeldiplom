@@ -517,11 +517,19 @@ to 3e-5 and with the authors' PyTorch output to 5e-4.
 
 ## The speech recogniser
 
-`GpuAsr` runs `jodel_lyrics::asr`'s Qwen3-ASR-0.6B with its large weights at
-4 bits (`jodel_lyrics::asr::quant`: groups of 32 along each output's inputs,
-a half-precision scale and offset a group), about 0.5 GB on the GPU
-against 1.9 GB as the checkpoint holds them. The log-mels come from the
-processor.
+`GpuAsr` runs `jodel_lyrics::asr`'s Qwen3-ASR, the player's 1.7B (the 0.6B
+runs the same way: every width, head and layer count comes from the packed
+file, which carries the checkpoint's `config.json` sizes, and the kernels
+take them as constants put before their source, `asr::header`), its large
+weights quantised (`jodel_lyrics::asr::quant`: groups of 32 along each
+output's inputs at 4, 5, 6 or 8 bits, or halves, a half-precision scale and
+offset a group, each matrix as the packer chose; at 5 and 6 bits a group
+is the 4-bit nibbles and one or two words of each value's high bits, so the
+kernels read 4, 5 and 6 bits one way, `qa_level`, the high bits' count in
+the flags from bit 10). The kernels take heads of 64 in the encoder and of
+128 in the decoder, two query heads on each key and value head (both
+models'); anything else is refused when it is set up. The log-mels come
+from the processor.
 - The encoder runs over the whole voice in one list of dispatches: the
   three convolutions as patches through a 4-bit `qa_matmul` (tiles of
   128 × 64; four pieces of a second at a time), the steps placed with their
@@ -568,9 +576,19 @@ processor.
 
 The voice is heard in parts of at most 30 s, each cut at the quietest moment from 20 s on (jodel_lyrics::asr::parts_of), each on its own. In one pass over minutes the decoder loops (oh oh oh… up to its limit) or stops early. A part's tokens also stop when the last 32 repeat a cycle of four or fewer (loop_start). Each part keeps its start and end.
 
-Each group's scale and offset are fitted by least squares over a spread of scales around its range, as llama.cpp's k-quants do. That halves the words changed against full precision on test clips (52 % to 24 %, most of it the loops of non-English clips). JODEL_ASR_8BIT=enc,conv,proj,embed,head,dec (any of them) holds those matrices at 8 bits instead (9 u32s a group). All at 8 bits changes 2.5 % of the words, as the CPU's 8-bit rounding does.
+Each group's scale and offset are fitted by least squares over a spread of scales around its range, as llama.cpp's k-quants do, at every bit count (8 bits too), each column's error weighted by the calibration statistics' mean square of its input. On the 0.6B at 4 bits that halved the words changed against full precision on test clips (52 % to 24 %, most of it the loops of non-English clips). `JODEL_ASR_BITS` (`quant::bits_by`: `6`, or `dec:5,head:4,...` by prefix) packs the research tools' checkpoints at other bits.
 
-On an RTX 5080:
+The weights go up as one storage buffer, and `wgpu` binds at most 2 GiB on every backend: the 1.7B fits at up to 6 bits (1.78 GB), not at 8 (2.29 GB) nor as halves (4.1 GB), which are refused when it is set up.
+
+The player's pack of the 1.7B (`quant::shipped_bits`): 5 bits, the head (tied to the embeddings, kept once, the embeddings read from it) at 4; 1.49 GB. On the 39 queue songs with the reference Python model's bf16 transcripts, the median word error rate against LRCLIB's text is 17.9 % (bf16 18.8 %; all at 6 bits 18.5 %, all at 4 bits 18.2 % but its German songs' mean 36.8 % against 18.7 %); on 142 of the bake-off's songs 24.0 % (bf16 23.0 %, all at 6 bits 23.5 %, at 5 bits 23.7 %), the songs' differences from bf16 a median of 0 and a mean of -0.5 points (better on 27 songs by more than 2 points, worse on 31). Rounding the decoder's feed-forward or attention to 4 bits tips the 1.7B into writing German singing as English for whole parts (bf16 does that now and then too); the head at 4 bits changes 1 % of the words 6 bits write; the encoder at 4 bits as well (1.45 GB) raised the bake-off's mean by 2.6 points.
+
+On an RTX 5080, the 1.7B as the player packs it: a song's parts take
+4.5 s and its glimpses 7.1 s (the 39 queue songs, 4.3 minutes on average;
+at most 11.9 s and 15.3 s), a step 4.3 ms alone and 21 ms for 16 glimpses
+together; the longest dispatch 3.1 ms (a 3 s glimpse batch's prompt
+through gate and up); 2.3 GB of the GPU's memory at most while it hears;
+from its packed file it starts in 3.4 s (`asr_pack` packs it in 38 s).
+The 0.6B's, before:
 - **Speed:** a part of about 24 s takes 82 ms for the encoder and prompt
   (111 ms before the long matrices were cut in parts and the prompt's
   attention held its head in registers), then 1.75 ms a step (2.3 ms

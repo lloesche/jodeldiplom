@@ -8,8 +8,8 @@
 //! cargo run --release -p jodel-lyrics --example asr_check -- MODEL_DIR REF_DIR...
 //! ```
 //!
-//! `MODEL_DIR` holds `model.safetensors`, `vocab.json` and
-//! `tokenizer_config.json`. Each `REF_DIR` holds `wav.f32`,
+//! `MODEL_DIR` holds the checkpoint (`model.safetensors`, or its shards and
+//! their index), `config.json`, `vocab.json` and `tokenizer_config.json`. Each `REF_DIR` holds `wav.f32`,
 //! `mel_filters.f32`, `features.f32`, `conv.f32`, `layer0.f32`,
 //! `audio.f32`, `logits0.f32` (raw little-endian f32) and `meta.json`
 //! (with `generated_ids`).

@@ -137,7 +137,7 @@ fn pins(name: &str) -> Option<Vec<&'static str>> {
         "sharp" => vec![scenes::camera::SHARP.sha256],
         "infinisplat" => vec![scenes::camera::INFINISPLAT.sha256],
         "speech" => vec![speech::MODEL_SHA256],
-        "recogniser" => sums(&speech::ASR_PARTS),
+        "recogniser" => speech::SHIPPED.pins.to_vec(),
         _ => return None,
     })
 }
@@ -157,19 +157,22 @@ fn weights(name: &str) -> Option<Digest> {
         "faces" => return Some(Digest::Xxh3(Hash::of(crate::work::scenes::FACES_WEIGHTS))),
         // Packed here from its checkpoint: the checkpoint's sums and the
         // packing's version.
-        "recogniser" => {
-            let mark = crate::work::lyrics::models::asr_mark();
-            let bytes = ViewBytes::new(&WEIGHTS)
-                .text("packed", &mark)
-                .texts("files", &pins(name)?);
-            return Some(bytes.digest());
-        }
+        "recogniser" => return Some(recogniser_digest(&crate::work::lyrics::models::SHIPPED)),
         _ => {}
     }
     match &pins(name)?[..] {
         [one] => Digest::sha256(one),
         many => Some(ViewBytes::new(&WEIGHTS).texts("files", many).digest()),
     }
+}
+
+/// The `recogniser` weights' fingerprint every song's word timing records
+/// for the recogniser `r`: its generation's mark and its pinned sums.
+pub fn recogniser_digest(r: &crate::work::lyrics::models::Recogniser) -> Digest {
+    ViewBytes::new(&WEIGHTS)
+        .text("packed", &r.song_mark())
+        .texts("files", r.pins)
+        .digest()
 }
 
 /// What a view's fingerprint is now: `Some`, absent (`None`), or not to be
@@ -466,4 +469,26 @@ pub fn title_artist(song: &Song) -> ViewBytes {
 /// The bytes of the song's sung lines: their text and order, no times.
 pub fn sung_lines(song: &Song) -> ViewBytes {
     ViewBytes::new(&SUNG_LINES).texts("lines", &lines(song))
+}
+
+#[cfg(test)]
+mod recogniser_tests {
+    use super::*;
+    use crate::work::lyrics::models::QWEN3_ASR_06B;
+
+    /// The 0.6B as the songs recorded it: the fingerprint the code before
+    /// the 1.7B wrote into every song's word timing (`pieces/word-timing.txt`:
+    /// `input model:recogniser weights/1 xxh3=8a5de194…`), and the maker of
+    /// the texts it heard; so shipping it again times no song again.
+    #[test]
+    fn the_0_6b_keeps_the_songs_record() {
+        assert_eq!(
+            recogniser_digest(&QWEN3_ASR_06B).to_string(),
+            "xxh3=8a5de194eca462ff3ac3756000b2ade9"
+        );
+        assert_eq!(
+            QWEN3_ASR_06B.maker(),
+            jodel_lyrics::Maker::new("qwen3-asr-0.6b-q4", 2)
+        );
+    }
 }

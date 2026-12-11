@@ -51,12 +51,14 @@
 //!   its `model.safetensors`, giving the CTC emissions [`ctc`] aligns.
 //!   It matches PyTorch's logits to about 1e-4 of their range; the GPU's
 //!   version (`jodel_gpu::GpuSpeech`) matches it as closely, 25 times as fast.
-//! - [`asr`]: a speech recogniser on the CPU, `Qwen3-ASR-0.6B` from its
-//!   `model.safetensors`: what is sung, as text. It gets about a third of
-//!   a song's words wrong, so it does not replace fetched lyrics, but it
-//!   tells whether they fit the recording and where their lines are. It
-//!   matches the official model's logits to about 1e-5 and writes the same
-//!   tokens. [`asr::quant`] is its 4-bit weights' format, which the GPU's
+//! - [`asr`]: a speech recogniser on the CPU, Qwen3-ASR (the player's
+//!   1.7B; the 0.6B reads the same way, every size from its `config.json`)
+//!   from its checkpoint: what is sung, as text. It gets a quarter to a
+//!   third of a song's words wrong, so it does not replace fetched lyrics,
+//!   but it tells whether they fit the recording and where their lines
+//!   are. It matched the official 0.6B's logits to about 1e-5 and wrote
+//!   the same tokens. [`asr::quant`] is its quantised weights' format (4,
+//!   5, 6 or 8 bits, a matrix each as the packer chose), which the GPU's
 //!   version (`jodel_gpu::GpuAsr`) runs on, 20 times as fast.
 //!
 //! [`LyricsSource`] (text for a track) leaves room for other sources.

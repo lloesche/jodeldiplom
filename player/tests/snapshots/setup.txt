@@ -1,16 +1,16 @@
 [title] Getting the player ready
 [dim] This happens once. The player needs these files and checks each download against a checksum built into it. Once they are here it never needs the network for them again.
 [done] Downloading the word-timing model (wav2vec2 by Meta, 378 MB)
-[working] Downloading the speech recogniser (Qwen3-ASR 0.6B by Alibaba's Qwen team, 1.88 GB)
+[working] Downloading the speech recogniser (Qwen3-ASR 1.7B by Alibaba's Qwen team (Apache 2.0), 4.70 GB)
   [dim] It listens to the singing to check that lyrics found online belong to the song.
-  [bar accent] 43 %
-  [dim] 807 MB of 1.88 GB
-[to do] Packing the speech recogniser at 4 bits, then checking it
-[to do] Removing the download (1.88 GB)
+  [bar accent] 39 %
+  [dim] 1.81 GB of 4.70 GB
+[to do] Packing the speech recogniser, then checking it
+[to do] Removing the download (4.70 GB)
 [to do] Downloading the depth model (Depth Anything 3 Small by ByteDance Seed, 137 MB)
 [to do] Downloading the story's language model (Gemma 4 E4B by Google DeepMind, at 4 bits by Unsloth, 4.98 GB)
 [folded to do] 7 more to come
-[label] All of it: 5 %
-[bar good] 5 %
+[label] All of it: 8 %
+[bar good] 8 %
 [faint] Quitting keeps what is downloaded whole for the next start.
 [button] Quit (Q)

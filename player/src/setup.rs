@@ -165,12 +165,13 @@ pub trait Work: Send + Sync {
     fn memory(&self) -> Option<u64>;
 }
 
-/// The memory packing takes at its height (the checkpoint read in f32, and
-/// what it is packed into), with room for the rest of the system.
+/// The computer's memory setup asks for before it packs the recogniser
+/// (the gate is on its total memory). Packing the 1.7B peaked at 4.8 GB of
+/// the packer's own memory (a tensor read in f32 at a time, the packed
+/// model and its bytes); its working set reached 8.2 GB, about 4.7 GB of it
+/// the checkpoint's mapped pages, which the system can reclaim. The rest
+/// is room for the rest of the system.
 pub const PACK_MEMORY: u64 = 7_500_000_000;
-
-/// The bits each weight of a packed checkpoint is held in.
-pub const PACK_BITS: u32 = 4;
 
 /// The player's: from the web, packed by [`jodel_lyrics::asr::packed`].
 pub struct Real;
@@ -192,11 +193,20 @@ impl Work for Real {
         to: &Path,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<(), String> {
-        use jodel_lyrics::asr::packed::PackedModel;
-        let statistics = jodel_lyrics::asr::quant::Statistics::built_in();
-        let packed = PackedModel::from_checkpoint(
-            parts,
-            |_| PACK_BITS,
+        use jodel_lyrics::asr::{checkpoint, packed::PackedModel, quant, text, Dims};
+        let dims = Dims::open(parts)?;
+        let statistics = quant::Statistics::built_in(&dims).ok_or_else(|| {
+            format!(
+                "{}: no calibration statistics built in for a recogniser of its sizes",
+                parts.display()
+            )
+        })?;
+        let tensors = checkpoint(parts, &dims)?;
+        let packed = PackedModel::from_tensors(
+            tensors.as_ref(),
+            dims,
+            text::Vocab::open(parts)?,
+            crate::work::lyrics::models::SHIPPED.bits,
             Some(&statistics),
             |done, all| progress(done as u64, all as u64),
         )?;
@@ -331,10 +341,7 @@ fn step_of(task: &Task, manifest: &[Need]) -> Step {
             )
         }
         Task::Pack(i) => (
-            format!(
-                "Packing {} at {PACK_BITS} bits, then checking it",
-                need(*i).title
-            ),
+            format!("Packing {}, then checking it", need(*i).title),
             need(*i)
                 .packed()
                 .map(|(_, why)| why.to_owned())
@@ -505,9 +512,9 @@ fn forget_partials(manifest: &[Need], places: &Places) {
 }
 
 /// Removes the files of the store an earlier player got and this one no
-/// longer reads ([`crate::work::story_models::RETIRED`]), where they are.
+/// longer reads ([`retired`]), where they are.
 fn forget_retired(places: &Places) {
-    for file in crate::work::story_models::RETIRED {
+    for file in retired() {
         let path = places.store.join(file);
         if crate::store::mover::locate(&path).is_file() {
             crate::trace::note(format_args!(
@@ -517,6 +524,16 @@ fn forget_retired(places: &Places) {
             remove(&path);
         }
     }
+}
+
+/// The files of the store an earlier player got and this one no longer
+/// reads: the models retired ([`crate::work::story_models::RETIRED`]) and
+/// the packed recognisers not shipped
+/// ([`crate::work::lyrics::models::retired_recognisers`]).
+pub fn retired() -> Vec<&'static str> {
+    let mut all = crate::work::story_models::RETIRED.to_vec();
+    all.extend(crate::work::lyrics::models::retired_recognisers());
+    all
 }
 
 /// The player's own start, its steps (after the files') told as they go.

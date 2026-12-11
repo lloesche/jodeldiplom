@@ -209,7 +209,7 @@ fn main() {
     }
     if wanted("asr") {
         let packed =
-            jodel_lyrics::asr::packed::PackedModel::open(&models.join("qwen3-asr-0.6b-q4.jdlasr"))
+            jodel_lyrics::asr::packed::PackedModel::open(&models.join("qwen3-asr-1.7b.jdlasr"))
                 .unwrap();
         let asr = GpuAsr::new(&packed).unwrap();
         drop(packed);
