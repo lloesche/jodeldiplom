@@ -556,6 +556,14 @@ pub fn transition_state(cols: u16, rows: u16) -> State {
             Some(waveform(252.0, 100.0, 2.0, 30.0)),
         ))),
     );
+    // Both told ready by the analysis's worker, their stems and their
+    // loudness kept.
+    for path in &state.queue.paths[1..3] {
+        let jobs = state.ready.entry(path.clone()).or_default();
+        if !jobs.contains(&jodeldiplom::core::Job::Rhythm) {
+            jobs.push(jodeldiplom::core::Job::Rhythm);
+        }
+    }
     // The tab's lyrics asked for already (as the first update would).
     state.karaoke.lyrics_wanted = jodeldiplom::core::karaoke::lyrics_wanted(&state);
     // The engine told of the stems for the tab (as the first update would).

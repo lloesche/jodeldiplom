@@ -12,7 +12,10 @@
 //! falls back over the release, and an attack stage after it that
 //! follows the release stage's output over the attack. Smoothing the
 //! reduction, not the level, keeps the attack and release times what they
-//! say whatever the ratio.
+//! say whatever the ratio. A signal can be heard at a level
+//! ([`Compressor::hear_at`]: the host's, the lowest own level of the
+//! voices sounding): detected as that much louder or quieter, it is reduced as it
+//! would be at 0, so the level comes out whole, as if set after it.
 //!
 //! The limiter holds the audio back by [`LOOKAHEAD`] (and two samples
 //! more) so its gain can be down before a peak arrives. For each sample it
@@ -86,6 +89,8 @@ pub struct Compressor {
     held: f32,
     reduction: f32,
     rate: f32,
+    /// The level the signal is heard at ([`Compressor::hear_at`]), dB.
+    at: f32,
 }
 
 impl Compressor {
@@ -98,9 +103,19 @@ impl Compressor {
             held: 0.0,
             reduction: 0.0,
             rate: rate.hz(),
+            at: 0.0,
         };
         c.set(CompressorSettings::default());
         c
+    }
+
+    /// From the next sample on, the signal comes in `db` from the level
+    /// its settings are for (a sound set that much lower or higher): it is
+    /// detected as that much higher or lower, so its reduction is what it
+    /// would be at that level and the signal comes out `db` from there, as
+    /// a level after the compressor would put it. Not finite: as 0.
+    pub fn hear_at(&mut self, db: f32) {
+        self.at = if db.is_finite() { db } else { 0.0 };
     }
 
     /// Its settings now.
@@ -142,7 +157,7 @@ impl Compressor {
         let makeup = self.settings.makeup;
         let (a, r) = (self.attack, self.release);
         for (l, rr) in left.iter_mut().zip(right.iter_mut()) {
-            let level = 20.0 * maths::log10(l.abs().max(rr.abs()).max(1e-6));
+            let level = 20.0 * maths::log10(l.abs().max(rr.abs()).max(1e-6)) - self.at;
             let want = level - self.curve(level);
             self.held = want.max(r * self.held + (1.0 - r) * want);
             self.reduction = a * self.reduction + (1.0 - a) * self.held;

@@ -261,16 +261,28 @@ pub fn store(song: &Path, analysis: &Analysis, waveform: &Waveform) -> std::io::
 
 /// The analysis by `recipe` kept whole in the song's folder `song` (read
 /// once, without its waveform: the waveform there, and with stems the
-/// stems themselves beside it, [`crate::store::stems::is_kept`]); while the
+/// stems themselves beside it and their loudness, [`ready`]); while the
 /// data folder moves, in either place ([`crate::store::mover::locate`]).
 /// An error where it cannot be read now.
 pub fn stored_now(song: &Path, recipe: &RhythmRecipe) -> io::Result<Option<Analysis>> {
     let Some(analysis) = analysis_kept(song, recipe)? else {
         return Ok(None);
     };
-    let whole = waveform_kept(song, recipe)?.is_some()
-        && (!recipe.stems || crate::store::stems::is_kept(song));
+    let whole = waveform_kept(song, recipe)?.is_some() && ready(song, recipe)?;
     Ok(whole.then_some(analysis))
+}
+
+/// Whether the song in its folder `song`, its analysis by `recipe` kept,
+/// is ready as far as the analysis's worker goes: nothing more without
+/// stems; with them, the stems kept ([`crate::store::stems::is_kept`]) and
+/// their loudness as the karaoke plays them beside them
+/// ([`crate::work::loudness::standing`]). An error where the loudness
+/// cannot be read now: neither ready nor owed (nothing measured for it).
+pub fn ready(song: &Path, recipe: &RhythmRecipe) -> io::Result<bool> {
+    if !recipe.stems {
+        return Ok(true);
+    }
+    Ok(crate::store::stems::is_kept(song) && crate::work::loudness::standing(song)?.is_some())
 }
 
 /// [`stored_now`], none where it cannot be read now.
@@ -285,6 +297,7 @@ pub fn stored(song: &Path, recipe: &RhythmRecipe) -> Option<Analysis> {
 /// again for them. The analysis's threads' alone.
 pub fn adopt(song: &Path, recipe: &RhythmRecipe) -> io::Result<()> {
     crate::store::stems::adopt(song)?;
+    crate::work::loudness::adopt(song)?;
     let world = SongWorld::of(song).recipe(recipe);
     let reads = |b: &[u8]| Waveform::from_bytes(b).is_some();
     let how = "beats.wave kept before manifests";
@@ -452,10 +465,12 @@ mod tests {
         let song = crate::store::song::Songs::open(old.songs())
             .folder(&track)
             .unwrap();
-        // The stems first, as an analysis keeps them, then the analysis.
+        // The stems first, as an analysis keeps them, their loudness, then
+        // the analysis.
         let stems = crate::store::stems::writing(&song);
         let keeping = crate::store::stems::Keeping::create(&stems, &track, 44_100, "a test");
         keeping.expect("made").finish().unwrap();
+        crate::work::loudness::Feed::new().keep(&song);
         store(&song, &a, &wave).unwrap();
         let settings = dir.join("settings");
         crate::store::mover::begin(&settings, &[(old.0.clone(), new.0.clone())]).unwrap();

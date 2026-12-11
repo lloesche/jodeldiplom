@@ -126,7 +126,7 @@ fn no_karaoke_for_a_song_until_it_is_fully_prepared() {
     assert_eq!(
         tab.enter.why.as_deref(),
         Some(
-            "still being prepared: its analysis, waveforms and stems: \
+            "still being prepared: its analysis, waveforms, stems and loudness: \
              listening for the key…; its lyrics, found or heard, and timed; its story"
         )
     );
@@ -590,4 +590,37 @@ fn the_game_waits_for_the_story_and_says_where_it_is() {
     // Made: sung.
     ready(&mut state, StoryFact::Made);
     assert_eq!(karaoke::not_singable(&state, song), None);
+}
+
+/// K1b: with stems separated, an analysis read in for the track playing
+/// is not the song prepared: its stems' step (the stems and their
+/// loudness kept, the game's sounds following it) is done only once the
+/// worker tells it; then it can be sung.
+#[test]
+fn an_analysis_read_in_waits_for_its_stems_and_loudness() {
+    let mut state = common::transition_state(120, 40);
+    state.side = Side::Karaoke;
+    state.preparing = vec![Job::Rhythm, Job::Lyrics];
+    common::singable(&mut state);
+    let song = karaoke::song_index(&state).unwrap();
+    let path = state.queue.paths[song].clone();
+    assert!(matches!(
+        state.rhythm.get(&path),
+        Some(jodeldiplom::core::Rhythm::Ready(_))
+    ));
+    state.ready.insert(path.clone(), vec![Job::Lyrics]);
+    let why = Tab::of(&state).enter.why.unwrap_or_default();
+    assert!(
+        why.contains("its analysis, waveforms, stems and loudness"),
+        "{why}"
+    );
+    update(
+        &mut state,
+        Action::Ready {
+            path,
+            job: Job::Rhythm,
+            facts: None,
+        },
+    );
+    assert_eq!(Tab::of(&state).enter.why, None);
 }

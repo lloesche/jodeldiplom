@@ -194,7 +194,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         Action::Lyrics(path, answer) => karaoke::lyrics_arrived(state, path, answer),
         Action::KaraokeEdit(what) => karaoke::edit::act(state, what, &mut fx),
         Action::Working { path, job, on } => {
-            super::prep::working(state, &path, on);
+            super::prep::working(state, &path, job, on);
             work::working(state, path, job, on);
         }
         Action::Heard { path, part } => {

@@ -189,6 +189,16 @@ fn stems_adopted_whole() {
     for ((name, _), old) in before.iter().zip(legacy) {
         std::fs::rename(song.join(name), song.join(old)).unwrap();
     }
+    // The loudness measured as the stems were read, kept before manifests
+    // too.
+    let loudness = commit::read(&song, crate::store::pieces::registry::LOUDNESS)
+        .unwrap()
+        .unwrap();
+    std::fs::rename(
+        song.join(&loudness.outputs[0].name),
+        song.join(crate::store::song::LOUDNESS),
+    )
+    .unwrap();
     std::fs::remove_dir_all(song.join(crate::store::song::PIECES)).unwrap();
     assert_eq!(
         commit::sweep(
@@ -284,8 +294,10 @@ fn pruned_stems_keep_the_analysis_waveforms_and_loudness() {
     stems(&crate::store::stems::writing(&song), &track, 0.5);
     analysed(&track, &song);
     let songs = crate::store::song::Songs::open(dir.join("songs"));
-    crate::work::loudness::loudness_of(Some(&songs), &track).unwrap();
-    assert!(crate::work::loudness::load(&song).is_some());
+    assert!(
+        crate::work::loudness::standing(&song).unwrap().is_some(),
+        "measured as the stems kept were read"
+    );
     crate::store::stems::prune(songs.dir(), 0);
     assert!(!manifest_path(&song, STEMS).exists(), "pruned");
     assert!(
@@ -293,9 +305,67 @@ fn pruned_stems_keep_the_analysis_waveforms_and_loudness() {
         "the analysis and waveforms stand"
     );
     assert!(
-        crate::work::loudness::load(&song).is_some(),
+        crate::work::loudness::standing(&song).unwrap().is_some(),
         "the loudness stands"
     );
+}
+
+/// Stems kept before their loudness was part of their step (analysed, no
+/// loudness): the song is not whole, its stems' step owed again for the
+/// loudness alone; measured from the stems kept, it is whole, nothing
+/// separated nor analysed again.
+#[test]
+fn stems_kept_without_loudness_owe_it_alone() {
+    use crate::store::pieces::registry::LOUDNESS;
+    let (_dir, track, song) = a_song("pieces-loudness-owed");
+    stems(&crate::store::stems::writing(&song), &track, 0.5);
+    analysed(&track, &song);
+    assert!(stored(&song, &recipe()).is_some());
+    let kept = [STEMS, WAVEFORMS, ANALYSIS, STEM_OUTLINES].map(|id| manifest(&song, id));
+    std::fs::remove_file(manifest_path(&song, LOUDNESS)).unwrap();
+    assert!(!ready(&song, &recipe()).unwrap());
+    assert!(stored(&song, &recipe()).is_none(), "owed again");
+    assert!(kept_now(&song).is_some(), "the analysis stands");
+    let no_stems = RhythmRecipe {
+        stems: false,
+        ..recipe()
+    };
+    assert!(ready(&song, &no_stems).unwrap());
+    assert!(owed::only_loudness(&song, &no_stems).is_none());
+    assert!(
+        owed::only_loudness(&song, &recipe()).is_some(),
+        "owed alone"
+    );
+    let told = std::cell::RefCell::new(Vec::new());
+    crate::work::loudness::measure_kept(&song, &|h| told.borrow_mut().push(h)).unwrap();
+    assert_eq!(told.into_inner(), [Heard::Measuring, Heard::Stems]);
+    assert!(stored(&song, &recipe()).is_some());
+    assert!(owed::only_loudness(&song, &recipe()).is_none());
+    assert_eq!(
+        [STEMS, WAVEFORMS, ANALYSIS, STEM_OUTLINES].map(|id| manifest(&song, id)),
+        kept
+    );
+}
+
+/// The loudness's manifest not read now (held): neither ready nor owed,
+/// an error up to the worker (never measured again, nothing written over
+/// it); read again, it stands as it was.
+#[test]
+fn a_loudness_not_read_now_is_never_measured_again() {
+    use crate::store::pieces::registry::LOUDNESS;
+    let (_dir, track, song) = a_song("pieces-loudness-held");
+    stems(&crate::store::stems::writing(&song), &track, 0.5);
+    analysed(&track, &song);
+    let file = manifest_path(&song, LOUDNESS);
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir_all(&file).unwrap();
+    assert!(ready(&song, &recipe()).is_err());
+    assert!(stored_now(&song, &recipe()).is_err(), "not now");
+    assert!(owed::only_loudness(&song, &recipe()).is_none(), "not owed");
+    std::fs::remove_dir(&file).unwrap();
+    durable::write_atomic(&file, text.as_bytes()).unwrap();
+    assert!(ready(&song, &recipe()).unwrap());
 }
 
 /// A manifest damaged (cut in half): taken as none, never "not now" for

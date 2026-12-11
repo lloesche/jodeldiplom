@@ -224,7 +224,11 @@ pub(crate) fn heard(state: &mut State, path: PathBuf, part: &Heard) {
             let facts = state.facts.entry(path).or_default();
             facts.gaussians = Some(g.clone().after(facts.gaussians.as_ref()));
         }
-        Heard::Separating(_) | Heard::Beats(_) | Heard::Lyrics(_) | Heard::Story(_) => {}
+        Heard::Separating(_)
+        | Heard::Measuring
+        | Heard::Beats(_)
+        | Heard::Lyrics(_)
+        | Heard::Story(_) => {}
     }
 }
 
@@ -328,8 +332,8 @@ pub fn still_to_do(state: &State, path: &Path) -> Vec<Job> {
 }
 
 /// What `job` gets ready for `path`, in the words the queue's icons are
-/// told by (its analysis and waveforms, and its stems where they are
-/// separated; its lyrics; its story), with where it is: the step a worker
+/// told by (its analysis and waveforms, and its stems and their loudness
+/// where they are separated; its lyrics; its story), with where it is: the step a worker
 /// is at now ([`prep::doing`]), or for the story, where it stands
 /// ([`prep::StoryStand::status`]: "its story: drawing scene 4 of 23…").
 pub fn job_words(state: &State, path: &Path, job: Job) -> String {
@@ -337,7 +341,7 @@ pub fn job_words(state: &State, path: &Path, job: Job) -> String {
         Job::Rhythm => {
             let stems = state.prepared.recipe.as_ref().is_some_and(|r| r.stems);
             let what = if stems {
-                "its analysis, waveforms and stems"
+                "its analysis, waveforms, stems and loudness"
             } else {
                 "its analysis and waveforms"
             };
@@ -356,8 +360,8 @@ pub fn job_words(state: &State, path: &Path, job: Job) -> String {
 }
 
 /// Whether `job` is done for `path`: told by its worker, or known here
-/// already (an analysis wanted, lyrics shown with their words timed), and
-/// no worker at it now.
+/// already (an analysis wanted and read in, where no stems are separated;
+/// lyrics shown with their words timed), and no worker at it now.
 pub fn job_done(state: &State, path: &Path, job: Job) -> bool {
     if state
         .working
@@ -371,14 +375,18 @@ pub fn job_done(state: &State, path: &Path, job: Job) -> bool {
         .get(path)
         .is_some_and(|jobs| jobs.contains(&job));
     match job {
-        Job::Rhythm => {
-            state.prepared.recipe.is_none()
-                || told
-                || matches!(
-                    state.rhythm.get(path),
-                    Some(Rhythm::Ready(_) | Rhythm::Failed)
-                )
-        }
+        // With stems, only as told: the stems and their loudness kept too
+        // (an analysis read in for the track playing may come before them).
+        Job::Rhythm => match &state.prepared.recipe {
+            None => true,
+            Some(recipe) => {
+                told || match state.rhythm.get(path) {
+                    Some(Rhythm::Failed) => true,
+                    Some(Rhythm::Ready(_)) => !recipe.stems,
+                    _ => false,
+                }
+            }
+        },
         // As the worker told it; else as what it delivered shows.
         Job::Lyrics => told || karaoke::lyrics_answered(state, path),
         Job::Story => told,

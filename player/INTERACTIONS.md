@@ -1362,37 +1362,53 @@ really found, as its workers tell it: never a progress they did not tell.
     (`gui::backdrop::splats`)
   - `the_backdrop_key_cycles_every_maker_s_gaussians` (`core::karaoke`)
   - `the_game_is_silent_with_its_notes_hidden` (sfx)
-- **K25.** The game's sounds follow the sung song's loudness as the
-  karaoke plays it (measured once and kept): a louder song's higher, a
-  quieter one's lower, 0.27 dB a LU from −13.8 LUFS, 4 dB either way at
-  most, before the synth's compressor and limiter (nothing clips); a song
-  not measured yet as at −13.8 LUFS. Within a song the level follows
-  the passage heard by the same law (its short-term loudness, held to
-  the song's loudness range, at most 0.45 dB over the song's whole
-  level), lower in a quiet intro or bridge, never pulled to the clamp by
-  silence. Each sound takes its level once, as it starts, where the song
-  is heard then (seeks included), and keeps it while it sounds: no
-  sound's level changes while it plays. The
+- **K25.** The game's sounds support the song and never overtake it:
+  each follows the loudness of the music it is heard over (the sung
+  song as the karaoke plays it, measured as the song was prepared) one
+  for one, a dB down for each LU the music is under −11 LUFS short-term,
+  never over their full level (0 dB) however loud the music, never under
+  −20 dB (near silence, silence). So a word's pop sits about 11 LU under
+  the music in a quiet verse as in a loud chorus (Fast Car's verses as
+  Joyride). The music a sound sits on is the quietest of the 3 s before
+  it and the 3 s after it: down already at a drop into a quiet bridge,
+  up only once a loud part is under way. Each sound takes its level
+  once, as it starts, where the song is heard then (seeks included), and
+  keeps it while it sounds: no sound's level changes while it plays; the
+  level lands in full on loud sounds and soft ones alike (the synth's
+  compressor hears each as at its full level). A song is ready to sing
+  only once its loudness is measured (in the step that takes it apart;
+  stems kept before owe that step again for it alone, never separated
+  again); while it is not read in yet, the sounds are at −20 dB. The
   result after a song takes the song's whole level: its paper, pen, stamps and tunes
   are the same synth's, each the same every time and timed inside to
   what the stage draws (the rustle to the sheet's front, the pen to the
   signature's stroke, a stamp as it lands). The Effects strip's fader is
-  the user's own on top (0 dB: as calibrated).
+  the user's own on top (0 dB: as set).
   - `each_sound_takes_the_song_s_level`,
-    `no_sound_changes_level_while_it_sounds`,
-    `the_songs_set_by_ear_land_near_their_settings_in_order`,
+    `every_sound_drops_by_its_full_level`,
+    `no_sound_changes_level_while_it_sounds` (`sfx::conductor`)
+  - `the_sounds_keep_a_fixed_distance_under_the_music_and_never_go_over_0_db`,
+    `the_songs_numbers_land_a_pop_about_ten_lu_under_the_music`,
     `a_quiet_intro_takes_the_sounds_lower`,
-    `a_quiet_bridge_takes_the_sounds_lower`,
-    `silence_does_not_drive_the_level_to_the_clamp`,
-    `every_level_is_the_law_s_for_its_window`
-    (`sfx::conductor`)
+    `a_quiet_bridge_takes_the_sounds_lower_before_it_starts`,
+    `silence_takes_the_sounds_to_the_floor`,
+    `a_loud_chorus_takes_the_sounds_no_higher_than_0_db`,
+    `every_level_is_the_rule_s_for_the_quietest_of_its_passage`
+    (`sfx::conductor::calibration`)
   - `every_sheet_sound_is_heard_and_ends`, `the_rustle_follows_the_sheet`,
     `the_signature_follows_its_stroke`,
     `a_stamp_lands_on_the_sheet_when_drawn` (`sfx::conductor`)
   - `the_bus_level_comes_before_the_limiter`,
-    `a_note_s_own_level_is_set_as_it_starts` (synth)
-  - `a_song_is_measured_once_and_kept`,
-    `a_loudness_of_the_old_version_is_measured_again` (`work::loudness`)
+    `a_note_s_own_level_is_set_as_it_starts` (synth),
+    `a_level_heard_at_lands_after_the_compressor` (synth, `bus`)
+  - `the_stems_kept_are_measured_with_the_voice_as_the_karaoke_plays_it`,
+    `the_stems_fed_as_separated_measure_as_kept`,
+    `an_old_or_file_loudness_is_measured_again`,
+    `the_reader_reads_the_course_kept` (`work::loudness`)
+  - `stems_kept_without_loudness_owe_it_alone`,
+    `a_loudness_not_read_now_is_never_measured_again` (`work::rhythm`)
+  - `the_stems_step_follows_what_is_told_and_never_sticks` (`core::prep`)
+  - `an_analysis_read_in_waits_for_its_stems_and_loudness` (`karaoke_ready`)
 - **K26.** A song's lyrics edited by hand (Edit Mode's, K27) are the
   user's own, kept beside the lyrics' cache and never forgotten with it,
   read where they are while the data folder moves; a file of the first

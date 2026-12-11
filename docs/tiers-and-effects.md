@@ -268,12 +268,16 @@ brass, a choir's "aah", pads, glitter, a riser, the register's clack and
 ching, the slam's drums, and the diploma's paper, pen and stamps. An atom
 is one synth patch. Their levels set them against each other; the synth's
 bus (compressor, then a limiter at -1 dBFS) lifts them together and keeps
-a pile of them from clipping. The sounds follow each song's loudness as the
-karaoke plays it (`sfx/conductor/calibration.rs`), so the sounds sit the
-same over a loud song and a quiet one, and within a song by the same law
-over its passages (lower in a quiet intro): each sound takes its level
-as it starts and keeps it while it sounds; the Effects strip's fader is
-the user's on top.
+a pile of them from clipping. The sounds support the song and never
+overtake it: each follows the loudness of the music it is heard over
+(`sfx/conductor/calibration.rs`) one for one, a dB down for every LU the
+music is under -11 LUFS short-term, never above their full level, never
+under -20 dB; so a word's pop sits about 11 LU under the music in a quiet
+verse as in a loud chorus, and the big moments about 4 LU under. Each
+sound takes its level as it starts (the quietest music of the 3 s around
+it) and keeps it while it sounds; the level lands in full on every sound
+(the compressor hears each as at its full level); the Effects strip's
+fader is the user's on top.
 
 ### The craft behind it
 

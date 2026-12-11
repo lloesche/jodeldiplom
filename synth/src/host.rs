@@ -23,7 +23,11 @@
 //! The bus: each voice goes dry into the two sides and, by its patch's
 //! sends, into a chorus (stereo, its chorused return alone), a tempo-synced
 //! delay (stereo) and a hall (mono in, stereo out), whose returns are
-//! added. Last, a gentle compressor, the bus's level (0 dB at the start,
+//! added. Last, a gentle compressor (hearing the bus as at the lowest own
+//! level of the voices sounding, [`NoteOn::level`]: a note's own level
+//! lands in full, as if set after it; a voice at a higher level sounding
+//! with it is heard louder than it is, so it is only ever reduced as much
+//! or more, never less), the bus's level (0 dB at the start,
 //! gliding to one a planner sets: [`Command::Level`]) and a look-ahead
 //! limiter (ceiling -1 dBFS) keep stacked sounds from turning harsh or
 //! clipping, however high the level; the limiter holds the output back by
@@ -112,10 +116,11 @@ struct Start {
     note: NoteOn,
     /// How long it is held, seconds.
     gate: f32,
-    /// Its detune, semitones; its gain (velocity, level, headroom); the
-    /// LFO's starting phase.
+    /// Its detune, semitones; its gain (velocity, level, headroom); its own
+    /// level ([`NoteOn::level`], dB, finite); the LFO's starting phase.
     detune: f32,
     gain: f32,
+    own: f32,
     lfo: u32,
 }
 
@@ -162,6 +167,8 @@ struct Sounding {
     /// are, sliding there over its patch's slide (a mono retrigger's).
     slide: [f32; 2],
     gain: f32,
+    /// Its note's own level ([`NoteOn::level`], dB).
+    own: f32,
     /// Its gains left and right.
     pan: [f32; 2],
     /// Seconds since it started, and how long it is held.
@@ -476,6 +483,7 @@ impl Synth {
             gate: length.map_or(p.gate, |n| n as f32 / self.rate.hz()),
             detune,
             gain: note.velocity.clamp(0.0, 1.0) * maths::db_gain(level) * HEADROOM,
+            own,
             lfo,
         };
         self.queue(Waiting {
@@ -635,6 +643,12 @@ impl Synth {
             .process([send_l, send_r], &mut bus.left, &mut bus.right);
         self.hall
             .process(&bus.reverb, &mut bus.left, &mut bus.right);
+        // The compressor hears the bus as at the lowest own level of the
+        // voices sounding (the last ones' while only tails ring): each
+        // reduced as at its full level, or more, never less.
+        if let Some(own) = (self.voices.iter().flatten().map(|v| v.own)).reduce(f32::min) {
+            self.compressor.hear_at(own);
+        }
         self.compressor.process(&mut bus.left, &mut bus.right);
         self.level.process(&mut bus.left, &mut bus.right);
         self.limiter.process(&mut bus.left, &mut bus.right);
@@ -646,6 +660,7 @@ impl Synth {
     /// of the block.
     fn start(&mut self, (patch_id, tag): (u16, Tag), cue: &Start, offset: usize, bus: &mut Bus) {
         let offset = offset.min(BLOCK - 1);
+
         let play = Play {
             rate: self.rate,
             tempo: self.tempo,
@@ -681,6 +696,7 @@ impl Synth {
             v.glide = cue.note.glide;
             v.detune = cue.detune;
             v.gain = cue.gain;
+            v.own = cue.own;
             v.pan = pan;
             v.t = 0.0;
             v.gate = cue.gate;
@@ -707,6 +723,7 @@ impl Synth {
             glide: cue.note.glide,
             slide: [0.0; 2],
             gain: cue.gain,
+            own: cue.own,
             pan,
             t: 0.0,
             gate: cue.gate,

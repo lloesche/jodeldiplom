@@ -9,8 +9,9 @@
 //! ([`jodel_output::mixer::Effects::live`]), heard there at the level its
 //! own bus sets ([`conductor::LEVEL`]), each sound taking its own level as
 //! it starts from the sung song's loudness as the karaoke plays it, where
-//! the song is heard then ([`conductor::calibration`]; the result after it
-//! and a preparation's sound, the song's as a whole); each frame drawn
+//! the song is heard then, never over that bus level
+//! ([`conductor::calibration`]; the result after it and a preparation's
+//! sound, the song's as a whole); each frame drawn
 //! it is told the music clock (the song's beat grid about where it is
 //! heard, and the next sung lines, [`conductor::Clock`]) and, as a song
 //! comes, its key (the analysis's, shifted as the song is heard). A
@@ -407,15 +408,16 @@ impl Sfx {
     }
     /// The level the sounds take that start at `heard` seconds into the
     /// sung song (none: the song as a whole, its result after it), set on
-    /// the conductor ([`conductor::calibration`]): its course there as
-    /// measured, as at the reference until it is. With no song sung the
+    /// the conductor ([`conductor::calibration`]): its course there, as
+    /// measured when the song was prepared; at the floor while it is not
+    /// read in yet (too quiet is never a problem). With no song sung the
     /// last one's stays (a preparation's sound after it).
     fn level_at(&mut self, state: &State, heard: Option<f64>) {
         let Some(song) = state.karaoke.singing.song() else {
             return;
         };
         let level = match (state.karaoke.loudness.get(song), heard) {
-            (None, _) => 0.0,
+            (None, _) => conductor::calibration::FLOOR,
             (Some(course), Some(t)) => course.at(t),
             (Some(course), None) => course.whole(),
         };

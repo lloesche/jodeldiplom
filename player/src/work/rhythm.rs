@@ -8,7 +8,10 @@
 //! [`RhythmRecipe`] asking for them, and a GPU), the same decode also goes
 //! as stereo at 44.1 kHz through the separator on the GPU
 //! ([`jodel_gpu::GpuSeparator`]), chunk by chunk, and the cues listen to the
-//! stems. One [`RhythmWorker`] thread analyses the files it is asked for,
+//! stems; their loudness as the karaoke plays them is measured as they come
+//! and kept beside them before they are told ([`crate::work::loudness`]: a
+//! song whose stems were kept without it owes it alone, read from them,
+//! nothing analysed again). One [`RhythmWorker`] thread analyses the files it is asked for,
 //! in the order asked, and answers with [`Action::Rhythm`]; it first looks
 //! for the GPU, if it is told how ([`GpuLookup`]), and says what it found
 //! ([`Action::Gpu`]). Results are kept
@@ -45,9 +48,12 @@ mod report;
 pub use report::{describe, recent, remember, Timings, RECENT_KEPT};
 mod feeding;
 mod kept;
+mod owed;
 #[cfg(test)]
 mod tests_pieces;
-pub use kept::{adopt, cache_key, from_text, kept, load, store, stored, stored_now, to_text};
+pub use kept::{
+    adopt, cache_key, from_text, kept, load, ready, store, stored, stored_now, to_text,
+};
 pub(crate) use kept::{beats_text, parse_beats};
 
 /// The seconds of a track the key is found from (a long mix is not held
@@ -172,8 +178,10 @@ impl Feeding {
     /// The stems thread started: `gpu` separates what it is sent, under
     /// the calling thread's cut (a background thread where that is one),
     /// each chunk told to `report` with the stems' waveforms so far (the
-    /// song `lane_frames` long in the waveform's frames); once the whole
-    /// file came, the stems are kept by `writer` (none: not kept) and told.
+    /// song `lane_frames` long in the waveform's frames) and measured for
+    /// the loudness the karaoke plays ([`crate::work::loudness::Feed`]);
+    /// once the whole file came, the stems are kept by `writer` (none: not
+    /// kept), then their loudness beside them, and told.
     /// At each second it takes, it stops where its job was cut
     /// ([`jodel_gpu::pace::checkpoint`]), or where it was told to.
     fn start(
@@ -195,9 +203,14 @@ impl Feeding {
             let mut splitter = Splitter::overlapped(gpu.for_job());
             let mut parts = PartsBuilder::new();
             let mut voice = VoiceFeed::new();
+            // Only stems kept have their loudness kept.
+            let mut loudness = writer.is_some().then(crate::work::loudness::Feed::new);
             let mut take = |b: &jodel_rhythm::stems::StemBlock| {
                 parts.take(b);
                 voice.take(b);
+                if let Some(feed) = loudness.as_mut() {
+                    feed.take(&b.stems);
+                }
                 if let Some(w) = writer.as_mut() {
                     if w.push(b.stems).is_err() {
                         writer = None;
@@ -224,7 +237,11 @@ impl Feeding {
             }
             splitter.finish(&mut take)?;
             if let Some(w) = writer {
-                let _ = w.finish();
+                let song = w.song();
+                // The loudness made of the stems as kept: once they are.
+                if let (Ok(()), Some(song), Some(feed)) = (w.finish(), song, loudness) {
+                    feed.keep(&song);
+                }
             }
             if let Some(report) = &report {
                 report(Heard::Stems);
@@ -409,10 +426,14 @@ fn listen_now(
         (StereoFeed::new(rate), feeding)
     });
     let (mut feed, feeding) = match kept {
-        Some(file) => (
-            None,
-            Some(Feeding::kept(file, (report.clone(), lane_frames))),
-        ),
+        Some(file) => {
+            // Their loudness measured on the way where it is owed.
+            let song = (keep.as_deref().and_then(Path::parent))
+                .filter(|song| matches!(crate::work::loudness::standing(song), Ok(None)))
+                .map(Path::to_path_buf);
+            let told = (report.clone(), lane_frames);
+            (None, Some(Feeding::kept(file, song, told)))
+        }
         None => stems.unzip(),
     };
     let mut put = |left, right| {
@@ -733,9 +754,10 @@ fn load_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Songs>) {
         let read = read.and_then(Result::ok).flatten();
         if lane == Ask::Now {
             if let Some((analysis, waveform)) = read {
-                // Ready once its stems are kept too (else getting it ready
-                // ahead separates them).
-                let whole = !recipe.stems || song.is_some_and(crate::store::stems::is_kept);
+                // Ready once its stems and their loudness are kept too
+                // (else getting it ready ahead separates them, or measures
+                // the loudness of those kept).
+                let whole = song.map_or(!recipe.stems, |s| ready(s, &recipe).unwrap_or(false));
                 let facts = analysis.clone();
                 let found = rhythmed(analysis, waveform, song);
                 if !outbox.send(Action::Rhythm(path.clone(), recipe, Ok(found)))
@@ -797,6 +819,16 @@ fn analyse(
             });
         })
     };
+    // Only the stems' loudness owed ([`owed`]): measured alone, nothing
+    // analysed nor separated again; not measured now, not ready (owed
+    // still), the analysis as it is.
+    if let Some((song, found)) = stems.and_then(|s| Some((s, owed::only_loudness(s, recipe)?))) {
+        drop(input);
+        let measured = owed::measure(song, &report);
+        let told =
+            working(false) && (!measured || tell_ready(path, Some(&found.0), Some(song), outbox));
+        return told.then_some(Ok(found));
+    }
     let result = match listen_reporting(path, recipe, keep, Some(report), input) {
         Ok(listened) => {
             if let Some(e) = &listened.stems_failed {
@@ -891,7 +923,11 @@ fn analyse_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Songs>)
             match song.and_then(|s| load(s, &recipe)) {
                 Some(found) => {
                     drop(input);
-                    tell_ready(&path, Some(&found.0), song, outbox).then_some(Some(Ok(found)))
+                    // Ready once its stems and their loudness are kept too
+                    // (getting it ready ahead sees to them).
+                    let whole = song.is_some_and(|s| ready(s, &recipe).unwrap_or(false));
+                    (!whole || tell_ready(&path, Some(&found.0), song, outbox))
+                        .then_some(Some(Ok(found)))
                 }
                 None => analyse((&path, input), &recipe, outbox, cache, song).map(Some),
             }

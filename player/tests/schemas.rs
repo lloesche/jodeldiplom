@@ -591,7 +591,7 @@ fn shine_files_are_pinned() {
 /// A song's loudness kept: pinned, read back the same.
 #[test]
 fn loudness_files_are_pinned() {
-    use jodeldiplom::work::loudness::{self, Measured, Played};
+    use jodeldiplom::work::loudness::{self, Measured};
     let measured = Measured {
         lufs: Some(-14.96),
         short: [
@@ -600,9 +600,7 @@ fn loudness_files_are_pinned() {
         .into_iter()
         .chain([f64::NEG_INFINITY])
         .collect(),
-        from: Played::Stems {
-            voice_db: f64::NEG_INFINITY,
-        },
+        voice_db: f64::NEG_INFINITY,
     };
     let kept = pinned(
         &cache::LOUDNESS,

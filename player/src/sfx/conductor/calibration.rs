@@ -1,100 +1,75 @@
-//! The game's sounds calibrated to the song's loudness: a loud song
-//! takes them a little higher, a quiet one a little lower, so they sit
-//! the same over each; and within a song, a quiet passage takes them a
-//! little lower than the loud ones, by the same law ([`Course`]).
+//! The game's sounds kept under the song: each sound's level follows the
+//! loudness of the music it is heard over, one for one, so the sounds keep
+//! the same distance under the music in a quiet verse as in a loud
+//! chorus, and in a quiet song as in a loud one. They support the song and
+//! never overtake it: too quiet is never a problem, too loud always is, so
+//! every choice here goes down.
 //!
-//! The song's loudness is what the karaoke plays of it (ITU-R BS.1770,
-//! LUFS: [`crate::work::loudness`]), integrated over the whole song and,
-//! passage by passage, its short-term loudness (EBU Tech 3341: a window
-//! of 3 s, every 100 ms). The sounds' level is [`super::LEVEL`] at
-//! [`REFERENCE`], and moves by [`SLOPE`] dB for each LU the song (or the
-//! passage) is louder or quieter, at most [`MOST`] dB either way; a song
-//! not measured yet (or silent) is taken as at the reference. Each sound
-//! takes its level as it starts and keeps it while it sounds
-//! ([`super::Conductor::set_level`]). The Effects strip's fader is the
-//! user's own on top (a bus level): at 0 dB, as calibrated.
+//! The music's loudness is what the karaoke plays of the song (its stems,
+//! the voice at the Karaoke tab's default level: ITU-R BS.1770, LUFS,
+//! [`crate::work::loudness`]), measured as the song is prepared: its
+//! integrated loudness over the whole song and its short-term loudness
+//! over time (EBU Tech 3341: a window of 3 s, every 100 ms).
 //!
-//! Fitted by ear: six songs set to sound right over them on the Effects
-//! strip (at the old bus level, 8 dB), from -22.2 to -9.4 LUFS as played
-//! (their instrumentals), the strip from -7 to -3 dB. [`REFERENCE`] is
-//! their mean; the level there (their settings' mean, -4.67 dB) is folded
-//! into [`super::LEVEL`]. [`SLOPE`] is their least-squares slope (0.05 its
-//! standard error, R² 0.87; against the full mixes' loudness 0.28, R²
-//! 0.84): the sounds follow a little over a quarter of the song's change.
-//! One line fits them all, the quietest (a dynamic master 8 LU under the
-//! reference) within 0.1 dB of its setting; the one song off it, by 0.9
-//! dB, is a loud one set higher; the six off it by [`UP`] dB as a root
-//! mean square. They were set as a bus level after the synth's
-//! compressor; a sound's own level comes before it, the same step for all
-//! but the biggest sounds, which its knee takes a little of
-//! ([`super::LEVEL`]).
+//! The rule ([`level`]): a passage at [`REFERENCE`] or louder takes the
+//! sounds at [`super::LEVEL`] (0 dB, their full level, never more); a
+//! quieter one takes them as many dB down as it is LU quieter, down to
+//! [`FLOOR`]. The reference is set from the songs whose sounds sat right
+//! (pop and dance masters around -11.5 LUFS short-term as played): there
+//! a word's pop (about -21.9 LUFS momentary at 0 dB, its clinks with it)
+//! sits about 11 LU under the music, and so it does over every passage the
+//! rule reaches; louder passages take the sounds no higher, so there they
+//! sit further under. The floor is a safety net for near silence (a break,
+//! a fade's tail, a line sung over nothing): never quieter than that, so a
+//! sound is still there, and never louder than the rule (silence is not
+//! held up to the song's quieter passages: that would lift the sounds
+//! over the music where it is quietest).
 //!
-//! Within a song the same line holds (one law across and within songs:
-//! a passage is heard against its music as a song is), on its short-term
-//! loudness ([`Course::of`]):
-//!
-//! - At a moment, the short-term loudness then: the window of the 3 s
-//!   up to it, as a meter reads it live. A 3 s window is smooth by itself
-//!   (a beat or a breath moves it little), and a sound takes it once, as
-//!   it starts, so nothing smooths it further.
-//! - Held to the song's own range: a window is taken no quieter than the
-//!   low end of the song's loudness range and no louder than its high
-//!   end (EBU Tech 3342, [`jodel_rhythm::loudness::range`]: the 10th and
-//!   95th percentiles of the windows over its gate, -70 LUFS and 20 LU
-//!   under their mean). Silence and near silence (a break, a silent
-//!   start, a fade's tail) are under that gate, not the programme: they
-//!   take the low end's level, the song's quietest passages', never the
-//!   clamp's; so does the quietest tenth, which Tech 3342 counts as
-//!   outliers.
-//! - Up, the level is never more than [`UP`] over the song's whole one
-//!   ([`trim`]): the loud passages already sounded right when the songs
-//!   were set by ear (each set over the whole song, its loud parts heard
-//!   the most, and the integrated loudness gates its quiet ones out), so
-//!   they rise no further than the fit's own scatter. Down, the law's
-//!   numbers hold to [`MOST`], the clamp across songs.
+//! A sound takes its level as it starts and keeps it while it sounds
+//! ([`super::Conductor::set_level`], carried on each of its notes, the
+//! synth's compressor hearing it as at 0 dB so the level lands in full on
+//! loud sounds and soft ones alike). The music it sits on is the passage
+//! around it ([`Course::of`]): the quietest of the short-term windows
+//! ending from its start to [`AHEAD`] later, so the 3 s before it and the
+//! 3 s after it both count and a sound at a sudden drop (a chorus into a
+//! quiet bridge) is already down for the quiet part, while one at a sudden
+//! rise waits for the loud part to be under way. The Effects strip's fader
+//! is the user's own on top (a bus level): at 0 dB, as set here.
 //!
 //! A sound is given the course's level at the moment of the song it is
 //! heard at (`crate::sfx`: a seek too, the course read where the song is
-//! then); the result after the song, the song's whole level.
+//! then); the result after the song takes the song's whole level (its
+//! integrated loudness by the same rule).
 
-use jodel_rhythm::loudness::{range, SHORT_TERM, STEP};
+use jodel_rhythm::loudness::{SHORT_TERM, STEP};
 
-/// The loudness the sounds' level is set for, LUFS as played.
-pub const REFERENCE: f64 = -13.81;
+/// The music's loudness at which (and over which) the sounds play at their
+/// full level, LUFS short-term as played.
+pub const REFERENCE: f64 = -11.0;
 
-/// How far the sounds' level follows the song's loudness, dB a LU.
-pub const SLOPE: f64 = 0.27;
+/// The lowest the sounds go, dB from [`super::LEVEL`]: music 20 LU under
+/// the reference (-31 LUFS) or quieter, and silence.
+pub const FLOOR: f32 = -20.0;
 
-/// The most the level moves either way, dB: a song 15 LU from the
-/// reference (-29 or 1 LUFS, a quiet classical track or one past any a
-/// master gets to) is as far as it goes.
-pub const MOST: f64 = 4.0;
+/// How far after a sound's start the music it sits on is read, seconds: a
+/// short-term window's length, so the passage read spans the 3 s before
+/// the sound and the 3 s after it.
+pub const AHEAD: f64 = SHORT_TERM;
 
-/// How far over the song's whole level a loud passage takes the sounds,
-/// dB: the six songs set by ear sit off the fitted line by 0.45 dB as a
-/// root mean square (`the_songs_set_by_ear_land_near_their_settings_in_order`
-/// works it out), so a passage up to that much higher is within what the
-/// fit itself cannot tell apart.
-pub const UP: f64 = 0.45;
-
-/// The sounds' level for a song of loudness `lufs` (none: not measured, or
-/// silent), dB from [`super::LEVEL`].
-pub fn trim(lufs: Option<f64>) -> f32 {
-    let Some(l) = lufs.filter(|l| l.is_finite()) else {
-        return 0.0;
-    };
-    law(l, MOST) as f32
-}
-
-/// The law: the level for loudness `l`, LUFS, at most `up` dB and at
-/// least [`MOST`] down, dB from [`super::LEVEL`].
-fn law(l: f64, up: f64) -> f64 {
-    (SLOPE * (l - REFERENCE)).clamp(-MOST, up)
+/// The sounds' level over music of loudness `lufs` (LUFS; minus infinity:
+/// silence), dB from [`super::LEVEL`]: as far under 0 as the music is
+/// under [`REFERENCE`], never over 0, never under [`FLOOR`] (not a number:
+/// the floor).
+pub fn level(lufs: f64) -> f32 {
+    if lufs.is_nan() {
+        return FLOOR;
+    }
+    ((lufs - REFERENCE).min(0.0) as f32).max(FLOOR)
 }
 
 /// The sounds' level over a song as it plays, dB from [`super::LEVEL`]: a
 /// value a short-term window ([`STEP`] apart), each from the moment its
-/// window ends; its level as a whole ([`trim`]) where there is none.
+/// window ends; its level as a whole where there is none.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Course {
     /// The song's level as a whole.
@@ -104,38 +79,29 @@ pub struct Course {
 }
 
 impl Course {
-    /// A course at the level of a song of loudness `lufs` throughout (none:
-    /// not measured, or silent: at the reference).
-    pub fn flat(lufs: Option<f64>) -> Course {
-        Course {
-            whole: trim(lufs),
-            levels: Vec::new(),
-        }
-    }
-
     /// The course of a song of integrated loudness `lufs` (none: silent)
     /// and short-term loudness `short` (LUFS, one a [`STEP`] from its
-    /// start, [`jodel_rhythm::loudness::Meter::short_term`]); flat where it
-    /// has no short-term value over the gates.
+    /// start, [`jodel_rhythm::loudness::Meter::short_term`]; minus
+    /// infinity: silence): at each window's end the [`level`] of the
+    /// quietest window ending from then to [`AHEAD`] later (the last ones,
+    /// of those there are). With no short-term values: the whole's
+    /// throughout.
     pub fn of(lufs: Option<f64>, short: &[f64]) -> Course {
-        if lufs.is_none_or(|l| !l.is_finite()) {
-            return Course::flat(lufs);
-        }
-        let Some((low, high)) = range(short) else {
-            return Course::flat(lufs);
-        };
-        let whole = trim(lufs);
-        let up = (f64::from(whole) + UP).min(MOST);
-        // Silence (minus infinity) and all under the range's gate are
-        // under its low end: taken at it.
-        let levels = (short.iter())
-            .map(|&l| law(l.clamp(low, high), up) as f32)
+        let whole = lufs.map_or(FLOOR, level);
+        let each: Vec<f32> = short.iter().map(|&l| level(l)).collect();
+        let ahead = (AHEAD / STEP).round() as usize;
+        let levels = (0..each.len())
+            .map(|k| {
+                let end = (k + ahead + 1).min(each.len());
+                each[k..end].iter().copied().fold(0.0, f32::min)
+            })
             .collect();
         Course { whole, levels }
     }
 
-    /// The song's level as a whole, dB ([`trim`]): after it, and where it
-    /// was not measured over time.
+    /// The song's level as a whole, dB ([`level`] of its integrated
+    /// loudness; silent: the floor): after it, and where it has no
+    /// short-term values.
     pub fn whole(&self) -> f32 {
         self.whole
     }
@@ -158,7 +124,8 @@ impl Course {
         self.levels.get(x as usize).copied().unwrap_or(last)
     }
 
-    /// The level as each window ends, dB, in order (none: flat).
+    /// The level as each window ends, dB, in order (none: the whole's
+    /// throughout).
     pub fn levels(&self) -> &[f32] {
         &self.levels
     }

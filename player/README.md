@@ -209,7 +209,7 @@ fingerprint is what it says, and read as empty when it cannot be read
 (or is of another version, or has a line amiss or cut off: said in the
 trace); deleting it costs only reading songs again (`--clean-cache`
 forgets it too; `--diag` shows how many songs it knows).A song not known is read once and hashed as its bytes come in; only where
-its preparation's work (its analysis, its loudness) runs on it are the
+its preparation's work (its analysis) runs on it are the
 bytes kept, up to 512 MB, and decoded from (a larger song is hashed as it
 streams by, and decoded from the disk), going with the work and dropped
 when it no longer needs them: none are ever kept for a song in the queue
@@ -1936,40 +1936,48 @@ The arrow keys go through the strips drawn.
   (the Synth tab's) as the theme swaps them (`swaps.toml`); the sound
   conductor (`sfx::conductor`) plays it, keeping where a jingle may land
   and what the streak holds. With the notes hidden (no bubbles shown) the
-  game's own are not played, the result's are. They follow the song's
-  loudness: a loud song takes them a little higher, a quiet one a little
-  lower, so they sit the same over each (below). Its fader is the user's
-  own on top, 0 dB as calibrated; it and the mute are kept in the
+  game's own are not played, the result's are. They support the song and
+  never overtake it: they follow the music's loudness one for one, so
+  they keep the same distance under it in a quiet verse as in a loud
+  chorus, never louder than their full level (below). Its fader is the
+  user's own on top, 0 dB as set; it and the mute are kept in the
   settings (`karaoke_effects`, `karaoke_effects_mute`); down to −∞ or
   muted, none is played. While one sounds, the output is mixed; the
   microphone's echo canceller hears them as it hears the song.
-  - *The calibration*: the song's loudness is what the karaoke plays of
-    it (its stems with the voice at the Karaoke tab's default, the
-    instrumental; the file as it is where no stems are kept), integrated
-    over the whole song as ITU-R BS.1770 has it (K-weighted, gated at
-    −70 LUFS and 10 LU under the rest), and over time (below). It is measured once, on a thread
-    of its own, as a song is first sung with the game on, and kept in
-    the song's folder (`loudness.txt`; measured again
-    when its stems come, or the voice's default changes). The sounds are
-    set for −13.8 LUFS, and move 0.27 dB for every LU the song is
-    louder or quieter, 4 dB either way at most, before the synth's
-    compressor and limiter (so nothing clips); a song not measured yet is taken as at
-    −13.8 LUFS.
-    Fitted on six songs set by ear, from −22.2 to −9.4 LUFS as played:
-    each lands within 1 dB of its setting, five within 0.6.
-  - *Within a song* the same law follows the passage being played: the
-    song's short-term loudness (EBU Tech 3341, 3 s windows every 100 ms,
-    measured in the same pass and kept beside the integrated value),
-    each window standing for its middle. A window is held to the song's
-    loudness range (EBU Tech 3342's 10th to 95th percentile), so silence
-    and fades take the level of the song's quietest passages, never the
-    4 dB clamp; a loud passage lifts the sounds at most 0.45 dB over the
-    song's whole level (the fit's own scatter). Each sound (a pop, a
-    jingle, a call) takes its level once, as it starts, from the 3 s up
-    to where the song is heard then (seeks included), and keeps it while
-    it sounds: no sound's level ever changes while it plays, and the
+  - *The music's loudness* is what the karaoke plays of the song (its
+    stems with the voice at the Karaoke tab's default, the
+    instrumental), integrated over the whole song as ITU-R BS.1770 has
+    it (K-weighted, gated at −70 LUFS and 10 LU under the rest) and over
+    time: its short-term loudness (EBU Tech 3341, 3 s windows every 100
+    ms). It is measured as the song is prepared, in the step that takes
+    it apart (as its stems are separated, the stems icon's step), and
+    kept in the song's folder (`loudness.txt`); a song is ready to sing
+    only once it is. A song whose stems were kept before (by an older
+    player) owes that step again for its loudness alone: the stems kept
+    are read through for it, never separated again; so does one whose
+    voice default changed.
+  - *The rule*: music at −11 LUFS short-term or louder takes the sounds
+    at their full level (a word's pop peaking about −11.5 dBFS), never
+    higher; quieter music takes them as many dB down as it is LU
+    quieter, down to −20 dB (music at −31 LUFS or quieter, and
+    silence). So a word's pop (about −21.9 LUFS momentary at full
+    level) sits about 11 LU under the music wherever it is under −11
+    LUFS, and further under where it is louder; the big moments (about
+    −15.4 LUFS) about 4 LU under. The reference was set from the songs
+    whose sounds sat right (pop and dance masters, about −11.5 LUFS
+    short-term as played: their pops 10 LU under). The level lands in
+    full on every sound: the synth's compressor hears each sound as at
+    its full level, as if the level came after it.
+  - *Where a sound is heard*: each sound (a pop, a jingle, a call) takes
+    its level once, as it starts, from the quietest of the 3 s windows
+    ending from where the song is heard then to 3 s later (so the 3 s
+    before it and the 3 s after it both count: a sound at a drop into a
+    quiet bridge is already down; seeks included), and keeps it while it
+    sounds: no sound's level ever changes while it plays, and the
     synth's bus is not moved for it. The result after a song and a
-    preparation's sound take the song's whole level.
+    preparation's sound take the song's whole level (its integrated
+    loudness by the same rule). While a song's loudness is not read in
+    yet, the sounds are at −20 dB.
 - **PLAYER** and **PREVIEW**: the name on a scribble strip (lit when
   selected), what the strip carries (the format; the player's LEAD row,
   lit while the track on air is heard, and while a transition mixes, or
@@ -2411,7 +2419,7 @@ story is not made shows its moods alone.
 | `work::moods` | a song's moods over time by CLAP2-S's audio tower on the GPU (`jodel_gpu::clap`), the first step of the story's rounds: windows of 10 s every 5 s scored against the mood words' table (`words.txt`, made by `examples/clap_words.rs`), kept in the song's folder (`moods.txt`); `work::moods::panel` for the Story tab |
 | `work::picture` | the picture tools the story scenes are taken apart with: float planes, masks, depth as nearness, the palette, and their codecs |
 | `work::art` | cover decoding and fitting |
-| `work::loudness` | each song's loudness as the karaoke plays it (ITU-R BS.1770, `jodel_rhythm::loudness`), measured once on a thread of its own and kept (`loudness.txt` in the song's folder), for the game's sounds to follow (`sfx::conductor::calibration`) |
+| `work::loudness` | each song's loudness as the karaoke plays it (ITU-R BS.1770, `jodel_rhythm::loudness`): measured from its stems as they are separated (or the stems kept read through, where only it is owed), kept (`loudness.txt` in the song's folder), and read in as the song is sung, for the game's sounds to follow (`sfx::conductor::calibration`) |
 | `work::shine` | the original singer's phrases for the song in Karaoke mode, measured on a thread of their own and kept (`shine.txt` in the song's folder) |
 | `work::download` | the files the setup fetches, checked against their length and SHA-256 before they are put in place |
 | `work::story` | the karaoke story's plan: a unit of work for the language model (Gemma 4 E4B, its thinking on, each token drawn with a seed at a temperature of 0.6) from a song's timed lyrics in two steps, each a chat of its own (`core::story::ask`: the lines split into scenes, then a picture's prompt a scene), each answer read forgivingly (`core::story::repair`) and checked (`core::story::read_split`, `read_board`), a failed try asked again with another seed, three tries in all, else no story; every try kept in the song's model log beside its plan (`work::story::log`), the plan kept (`story.txt` in the song's folder), the model behind a `Writer` (`StoryModel` in `work::story::talk`, or a fake in the tests); `core::story` the plan's types, the two steps' words and JSON, the answers' checks and the scenes' times; `work::story::draw` the image model's two units of work (the prompts encoded, then the pictures painted, each kept by what made it, and the scenes described), `work::story::worker` the story's step of every queued song's preparation: the thread that runs the four in rounds by model over the songs wanted (the plan, the prompts, the pictures, the scenes taken apart), each turn a job of the GPU's stages (`Stage::StoryPlan`, `Stage::StoryEncode`, `Stage::StoryDraw`, `Stage::Scenes`) told to the app as `Job::Story`, the models held in `Kept`s registered there |

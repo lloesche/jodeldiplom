@@ -88,8 +88,9 @@ pub(crate) struct MicSession {
     echo_recording: Option<jodel_output::EchoRecording>,
     /// The original singer's phrases, worked out for the shine.
     shine: crate::work::shine::ShineWorker,
-    /// The songs' loudness as played, measured for the game's sounds.
-    loudness: crate::work::loudness::LoudnessWorker,
+    /// The songs' loudness as played, as measured when each was prepared,
+    /// read in for the game's sounds.
+    loudness: crate::work::loudness::LoudnessReader,
 }
 
 impl MicSession {
@@ -119,7 +120,7 @@ impl MicSession {
             kept: None,
             echo_recording: None,
             shine: crate::work::shine::ShineWorker::new(songs.cloned(), Arc::clone(&notify)),
-            loudness: crate::work::loudness::LoudnessWorker::new(songs.cloned(), notify),
+            loudness: crate::work::loudness::LoudnessReader::new(songs.cloned(), notify),
         }
     }
 
@@ -195,8 +196,10 @@ impl MicSession {
             }
         }
         while let Some(found) = self.loudness.take() {
-            state.karaoke.loudness.insert(found.path, found.course);
-            any = true;
+            if let Some(course) = found.course {
+                state.karaoke.loudness.insert(found.path, course);
+                any = true;
+            }
         }
         any
     }
@@ -406,8 +409,8 @@ impl MicSession {
             singing.prepare(&path, &lyrics, &waveform);
         }
         // The song's loudness as played, for the game's sounds (the game
-        // on): read or measured off this thread, set as it comes
-        // ([`MicSession::pump`]).
+        // on): measured as the song was prepared, read in off this thread,
+        // set as it comes ([`MicSession::pump`]).
         if game && !karaoke.loudness.contains_key(&path) {
             self.loudness.want(&path);
         }

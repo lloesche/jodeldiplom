@@ -7,8 +7,9 @@
 //!   scenes taken apart ([`story`]), the song playing's scenes made ready
 //!   for the karaoke background ([`scenes`]; the picture tools in
 //!   [`picture`]), the cover art decoded ([`art`]), each song's loudness
-//!   ([`loudness`]) and the original singer's phrases ([`shine`]) as the
-//!   karaoke sings it, and the files the setup fetches ([`download`]).
+//!   ([`loudness`]: measured as its stems are separated, read in as the
+//!   karaoke sings it) and the original singer's phrases ([`shine`]) as
+//!   the karaoke sings it, and the files the setup fetches ([`download`]).
 //!   Each keeps what it makes in the data folder. Their work on the GPU
 //!   goes by model, each model's jobs in a queue of its own ([`stages`]),
 //!   a song's voice taken from its kept stems or separated there
@@ -17,7 +18,7 @@
 //!   the two [`Lanes`] a worker is asked in (wanted now, and to get ready
 //!   ahead), a [`Job`] that runs once on a thread of its own, tells how it
 //!   stands, and waits for a retry after a failure, and a thread doing the
-//!   last thing asked of it ([`Latest`]: the shine's, the loudness's);
+//!   last thing asked of it ([`Latest`]: the shine's, the loudness's reader);
 //!   their results come back to the app through the [`outbox`].
 
 pub mod art;

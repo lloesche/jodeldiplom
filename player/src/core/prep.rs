@@ -9,8 +9,11 @@
 //!
 //! - the analysis: the key once the file is decoded ([`Heard::Key`]), the
 //!   stems as each chunk is separated ([`Heard::Separating`]: each stem's
-//!   waveform so far, binned over the song) and once all are
-//!   ([`Heard::Stems`]), the beat once decided ([`Heard::Beats`]: a
+//!   waveform so far, binned over the song) and once all are, kept, and
+//!   their loudness as the karaoke plays them measured ([`Heard::Stems`];
+//!   a song whose stems were kept before the loudness was part of the
+//!   step has it measured alone, [`Heard::Measuring`] then
+//!   [`Heard::Stems`]), the beat once decided ([`Heard::Beats`]: a
 //!   stretch of the song's waveform from a downbeat, with its beats);
 //! - the lyrics ([`Heard::Lyrics`]): looked up on LRCLIB, found (and
 //!   where), heard from the voice, their words being timed, timed (the
@@ -95,6 +98,38 @@ impl Separating {
             share: (done as f32 / frames as f32).min(1.0),
             peaks,
         }
+    }
+}
+
+/// Where a song's stems step stands, as its worker told it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum StemsStep {
+    /// Not begun (or left off: the analysis's worker stopped before the
+    /// stems were kept).
+    #[default]
+    Pending,
+    /// The stems being separated: those so far ([`Heard::Separating`]).
+    Separating(Arc<Separating>),
+    /// The stems kept being measured for their loudness alone
+    /// ([`Heard::Measuring`]).
+    Measuring,
+    /// The stems separated (or read) and kept, their loudness with them
+    /// ([`Heard::Stems`]): the last stems told so far, if they were.
+    Kept(Option<Arc<Separating>>),
+}
+
+impl StemsStep {
+    /// The stems separated so far, or all of them once kept, as last told.
+    pub fn so_far(&self) -> Option<&Arc<Separating>> {
+        match self {
+            StemsStep::Separating(s) | StemsStep::Kept(Some(s)) => Some(s),
+            StemsStep::Pending | StemsStep::Measuring | StemsStep::Kept(None) => None,
+        }
+    }
+
+    /// Whether the stems are kept.
+    pub fn kept(&self) -> bool {
+        matches!(self, StemsStep::Kept(_))
     }
 }
 
@@ -688,10 +723,8 @@ pub const LAST_STEP: u32 = 4;
 pub struct SongPrep {
     /// The key, once looked for: what was found.
     pub key: Option<Option<Key>>,
-    /// The stems separated so far, while they are.
-    pub separating: Option<Arc<Separating>>,
-    /// Whether every stem is separated.
-    pub stems: bool,
+    /// Where its stems step stands.
+    pub stems: StemsStep,
     /// The beat, once decided.
     pub beats: Option<Arc<BeatsFound>>,
     /// The lyrics' step under way last told (looking, hearing, timing).
@@ -762,12 +795,20 @@ fn found(prep: &mut Prep, path: &Path, now: u64, found: Found) {
     prep.found_at = Some(now);
 }
 
-/// [`crate::core::Action::Working`]: a worker started (`on`) on `path`:
-/// its preparation is kept from now.
-pub(crate) fn working(state: &mut State, path: &Path, on: bool) {
+/// [`crate::core::Action::Working`]: a worker started (`on`) `job` on
+/// `path`: its preparation is kept from now. The analysis's worker
+/// stopped with its stems step under way (cut, or failed before the
+/// stems were kept): that step is not under way any more.
+pub(crate) fn working(state: &mut State, path: &Path, job: Job, on: bool) {
     if on {
         let now = state.now_ms;
         state.prep.entry(path, now);
+    } else if job == Job::Rhythm {
+        if let Some((_, song)) = state.prep.songs.iter_mut().find(|(p, _)| p == path) {
+            if matches!(song.stems, StemsStep::Separating(_) | StemsStep::Measuring) {
+                song.stems = StemsStep::Pending;
+            }
+        }
     }
 }
 
@@ -786,11 +827,14 @@ pub(crate) fn heard(state: &mut State, path: &Path, part: &Heard) {
             }
         }
         Heard::Separating(so_far) => {
-            prep.entry(path, now).separating = Some(Arc::clone(so_far));
+            prep.entry(path, now).stems = StemsStep::Separating(Arc::clone(so_far));
+        }
+        Heard::Measuring => {
+            prep.entry(path, now).stems = StemsStep::Measuring;
         }
         Heard::Stems => {
             let song = prep.entry(path, now);
-            song.stems = true;
+            song.stems = StemsStep::Kept(song.stems.so_far().cloned());
             song.stems_at = Some(now);
             found(prep, path, now, Found::Stems);
         }
@@ -832,12 +876,16 @@ pub(crate) fn heard(state: &mut State, path: &Path, part: &Heard) {
 
 /// The step `job` is at for `song` while a worker is at it: the analysis
 /// listening for the key, then taking the song apart (while its stems are
-/// separated), then finding the beat; the lyrics' and the story's step
-/// last told.
+/// separated and their loudness measured), then finding the beat; or,
+/// for the stems kept owing their loudness alone, measuring it; the
+/// lyrics' and the story's step last told.
 pub fn step_of(job: Job, song: Option<&SongPrep>) -> Step {
     match job {
         Job::Rhythm => match song {
-            Some(s) if s.key.is_some() && s.separating.is_some() && !s.stems => Step::Stems,
+            Some(s) if s.stems == StemsStep::Measuring => Step::Loudness,
+            Some(s) if s.key.is_some() && matches!(s.stems, StemsStep::Separating(_)) => {
+                Step::Stems
+            }
             Some(s) if s.key.is_some() => Step::Beat,
             _ => Step::Key,
         },
@@ -861,8 +909,12 @@ pub fn doing(state: &State, path: &Path, job: Job) -> Option<Step> {
 pub enum Step {
     /// Listening for the key (the file decoded).
     Key,
-    /// Taking the song apart (its stems separated).
+    /// Taking the song apart (its stems separated, their loudness
+    /// measured as they come).
     Stems,
+    /// Measuring the loudness of the stems kept, alone (the stems step
+    /// owed again for it).
+    Loudness,
     /// Finding the beat.
     Beat,
     /// Looking up the words.
@@ -896,6 +948,7 @@ impl Step {
         match self {
             Step::Key => "listening for the key…".into(),
             Step::Stems => "taking the song apart…".into(),
+            Step::Loudness => "measuring its loudness…".into(),
             Step::Beat => "finding the beat…".into(),
             Step::Looking => "looking up the words…".into(),
             Step::Hearing => "listening for the words…".into(),
@@ -936,6 +989,40 @@ mod tests {
             of: 3,
             picture: Arc::new(image::RgbaImage::new(2, 2)),
         })
+    }
+
+    /// The stems step as told: separating (once the key is in), its
+    /// loudness alone measured (its own caption), kept (the stems so far
+    /// kept for the result); the analysis's worker stopping before the
+    /// stems are kept leaves no step under way (never stuck as measuring),
+    /// another job's stopping changes nothing.
+    #[test]
+    fn the_stems_step_follows_what_is_told_and_never_sticks() {
+        let mut state = State::new("/music".into(), crate::config::Config::default());
+        let path = PathBuf::from("/music/a.flac");
+        let step = |state: &State| step_of(Job::Rhythm, state.prep.song(&path));
+        working(&mut state, &path, Job::Rhythm, true);
+        heard(&mut state, &path, &Heard::Measuring);
+        assert_eq!(step(&state), Step::Loudness);
+        assert_eq!(Step::Loudness.caption(), "measuring its loudness…");
+        working(&mut state, &path, Job::Lyrics, false);
+        assert_eq!(step(&state), Step::Loudness);
+        working(&mut state, &path, Job::Rhythm, false);
+        assert_eq!(state.prep.song(&path).unwrap().stems, StemsStep::Pending);
+        assert_eq!(step(&state), Step::Key);
+        let so_far = Arc::new(Separating {
+            share: 0.5,
+            peaks: [[0; BINS]; 4],
+        });
+        heard(&mut state, &path, &Heard::Key(None));
+        heard(&mut state, &path, &Heard::Separating(Arc::clone(&so_far)));
+        assert_eq!(step(&state), Step::Stems);
+        heard(&mut state, &path, &Heard::Stems);
+        let song = state.prep.song(&path).unwrap();
+        assert_eq!(song.stems, StemsStep::Kept(Some(so_far)));
+        assert_eq!(step(&state), Step::Beat);
+        working(&mut state, &path, Job::Rhythm, false);
+        assert!(state.prep.song(&path).unwrap().stems.kept(), "kept stays");
     }
 
     /// The preparation is kept for the last songs told of only; a story

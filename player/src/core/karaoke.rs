@@ -281,10 +281,12 @@ pub struct KaraokeState {
     pub result: Option<Arc<result::Shown>>,
     /// How many results were shown (the last one's id).
     pub results: u64,
-    /// The songs' loudness as the karaoke plays them, as measured: the
-    /// course the game's sounds follow over each (flat at the reference:
-    /// silent, or not read; [`crate::sfx::conductor::calibration::Course`]);
-    /// one not here yet is taken as at the reference.
+    /// The songs' loudness as the karaoke plays them, as measured when
+    /// each was prepared and read in as it is sung: the course the game's
+    /// sounds follow over each
+    /// ([`crate::sfx::conductor::calibration::Course`]); while one is not
+    /// here, the sounds are at the floor
+    /// ([`crate::sfx::conductor::calibration::FLOOR`]).
     pub loudness: HashMap<PathBuf, Arc<crate::sfx::conductor::calibration::Course>>,
     /// The best scores sung, by song (its key).
     pub bests: crate::store::scores::Bests,

@@ -242,8 +242,9 @@ song is sung nothing new is loaded but for that song's own work.
 
 In Karaoke mode two more are asked for as a song is sung: the original
 singer's phrases measured from the vocal stem (`work::shine`, the shine's
-yardstick) and the song's loudness as played (`work::loudness`, which the game's
-sounds follow).
+yardstick) and the song's loudness as played read in (`work::loudness`,
+measured as its stems were separated, part of the song's preparation;
+the game's sounds follow it).
 
 ### The game loop
 

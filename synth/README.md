@@ -17,7 +17,7 @@ Each module names the published papers and documentation its technique comes fro
 
 A host plays them on a pool of voices whose size it is given once (128 is fine), in blocks of 32 samples; the engines render at unity level and the host ramps each voice's amplitude. A patch is an engine with its parameters, an ADSR, glides of the pitch and the shape, an LFO (in hertz or in beats), sends to the shared effects, and random spreads drawn from each note's seed. Notes are cued on the frame they start on, to the sample. Nothing allocates once the synth is made, so it can render on an audio thread; rendering offline is the same code.
 
-The bus: the voices go dry into the two sides and, by their sends, into a stereo chorus and ensemble, a tempo-synced delay and a hall (a feedback delay network); last, a gentle compressor and a look-ahead limiter with a ceiling of -1 dBFS keep a pile of sounds from clipping.
+The bus: the voices go dry into the two sides and, by their sends, into a stereo chorus and ensemble, a tempo-synced delay and a hall (a feedback delay network); last, a gentle compressor and a look-ahead limiter with a ceiling of -1 dBFS keep a pile of sounds from clipping. A note's own level (`NoteOn::level`, a planner's level for one sound) lands in full, as if set after the compressor: the compressor hears the bus as at the lowest own level of the voices sounding, so a louder voice beside it is only ever reduced as much or more.
 
 `cargo run --release -p jodel-synth --example patches -- OUT_DIR` renders the demo palette to WAVs in OUT_DIR's `synth`, `synth-physical`, `synth-fm` and `synth-drums`; `--example bench` times a full pool.
 

@@ -261,7 +261,11 @@ pub enum Heard {
     Key(Option<jodel_rhythm::key::Key>),
     /// A chunk of the stems separated: the stems so far.
     Separating(Arc<crate::core::prep::Separating>),
-    /// The stems are separated and kept.
+    /// The stems kept are being measured for their loudness alone (the
+    /// stems' step owed again for it: a song prepared before it was part
+    /// of the step, [`crate::work::loudness`]).
+    Measuring,
+    /// The stems are separated and kept, and their loudness measured.
     Stems,
     /// The beat decided.
     Beats(Arc<crate::core::prep::BeatsFound>),

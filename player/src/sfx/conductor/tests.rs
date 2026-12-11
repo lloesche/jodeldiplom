@@ -6,9 +6,10 @@
 //! sounds up the tiers, the held sounds and the payout stopping with the
 //! streak, held sounds ending by themselves when their release is lost, no
 //! key meaning no pitched layer, the most commands an event sends, the
-//! bus never clipping, the sounds' levels (over a song at the reference
-//! loudness, under its ceiling), the bus's level following the song's
-//! loudness (never faster than its rate, song-wide), and the announcer's call (landing with the slam, in key,
+//! bus never clipping, the sounds' levels (at their full level, under its
+//! ceiling), each sound's own level following the music's loudness (never
+//! over 0 dB, never changing while it sounds, the bus's level never
+//! touched), and the announcer's call (landing with the slam, in key,
 //! under the stinger, ducked under a sung line, only at the rows that
 //! slam).
 
@@ -585,7 +586,13 @@ fn a_pile_of_everything_never_clips_through_the_bus() {
 
 /// The peak of `events` on frame 1 000 through a fresh synth, dBFS.
 fn peak_db(events: &[Event]) -> f32 {
+    peak_db_at(0.0, events)
+}
+
+/// The same, the sounds at level `db`.
+fn peak_db_at(db: f32, events: &[Event]) -> f32 {
     let (mut c, mut s) = playing();
+    c.set_level(db);
     for &e in events {
         c.event(&mut s, 1_000, e);
     }
@@ -597,7 +604,7 @@ fn peak_db(events: &[Event]) -> f32 {
 
 #[test]
 fn the_sounds_sit_on_top_of_a_song_under_the_ceiling() {
-    // Over a song at the reference loudness: a word's pop clearly heard
+    // At their full level (loud music): a word's pop clearly heard
     // yet short; the big ones bold, a few dB under full scale; none over
     // the limiter's ceiling.
     for streak in 1..=4 {
@@ -622,10 +629,39 @@ fn the_sounds_sit_on_top_of_a_song_under_the_ceiling() {
     }
 }
 
-/// The song's loudness sets the level of each sound started (each note
-/// of it carries it), never the synth's bus: a loud song's higher than a
-/// quiet one's, as at the reference before it is known; a pile-up at the
-/// highest level still under the ceiling.
+/// A sound's level lands in full on the synth, as if after its
+/// compressor: the big sounds (in its knee at 0 dB) and a word's pop
+/// (under it) alike come out as many dB lower as their level says, so the
+/// rule's distance under the music holds for every sound. (The top rung's
+/// stinger is left out: at 0 dB the limiter holds its peak at the ceiling,
+/// so lower down it drops by its level from where it would peak unheld,
+/// a little less from the ceiling.)
+#[test]
+fn every_sound_drops_by_its_full_level() {
+    for (what, events) in [
+        ("a word's pop", vec![word(2)]),
+        ("the top phrase's chime", vec![Event::Phrase(Tier::TOP)]),
+        (
+            "the jackpot",
+            vec![Event::Phrase(Tier::TOP), Event::Jackpot],
+        ),
+    ] {
+        let full = peak_db(&events);
+        for db in [-3.0, -10.0, -20.0] {
+            let lower = peak_db_at(db, &events);
+            assert!(
+                (lower - (full + db)).abs() < 0.3,
+                "{what} at {db} dB: {full:.2} then {lower:.2} dBFS"
+            );
+        }
+    }
+}
+
+/// The music's loudness sets the level of each sound started (each note
+/// of it carries it), never the synth's bus: loud music's 0 dB (the most),
+/// quiet music's lower by the rule, silence the floor; a level over 0 dB
+/// is taken as 0, one not a number as the floor; a pile-up at the highest
+/// level still under the ceiling.
 #[test]
 fn each_sound_takes_the_song_s_level() {
     let (mut c, mut out) = conductor();
@@ -640,28 +676,34 @@ fn each_sound_takes_the_song_s_level() {
             })
             .collect()
     };
-    c.set_loudness(None);
     c.event(&mut out, 1_000, Event::Jackpot);
     assert!(!levels(&out).is_empty() && levels(&out).iter().all(|&l| l == 0.0));
-    let loud = calibration::trim(Some(-8.0));
-    let quiet = calibration::trim(Some(-22.0));
-    for (lufs, want) in [(-8.0, loud), (-22.0, quiet)] {
+    let quiet = calibration::level(-22.0);
+    for (lufs, want) in [
+        (-8.0, 0.0),
+        (-22.0, quiet),
+        (f64::NEG_INFINITY, calibration::FLOOR),
+    ] {
         let mut out = Sent::default();
-        c.set_loudness(Some(lufs));
+        c.set_loudness(lufs);
         assert_eq!(c.level(), want);
         c.event(&mut out, 1_000, Event::Jackpot);
         c.event(&mut out, 2_000, word(3));
         assert!(levels(&out).iter().all(|&l| l == want), "{lufs} LUFS");
         assert!(!out.0.iter().any(|c| matches!(c, Command::Level { .. })));
     }
-    assert!(quiet < 0.0 && 0.0 < loud);
+    assert!(calibration::FLOOR < quiet && quiet < 0.0);
     c.set_level(f32::NAN);
+    assert_eq!(c.level(), calibration::FLOOR);
+    c.set_level(6.0);
     assert_eq!(c.level(), 0.0);
+    c.set_level(f32::NEG_INFINITY);
+    assert_eq!(c.level(), calibration::FLOOR);
     // On the synth: a pile at the highest level held at the ceiling, its
     // bus left at 0 dB.
     let (mut c, mut s) = playing();
-    c.set_loudness(Some(10.0));
-    assert_eq!(c.level(), calibration::MOST as f32);
+    c.set_loudness(10.0);
+    assert_eq!(c.level(), 0.0);
     let ceiling = 10f32.powf(-1.0 / 20.0);
     let mut out = vec![0.0; 2 * 960];
     let mut peak = 0.0f32;
@@ -682,8 +724,8 @@ fn each_sound_takes_the_song_s_level() {
 
 /// Song-wide, on the synth: a song of quiet and loud stretches, silences
 /// and spikes, its moments every half second or so, sought back and
-/// forth, the course arriving mid-song (as at the reference before).
-/// Each sound's notes take the law's level where the song is as it
+/// forth, the course arriving mid-song (at the floor before). Each
+/// sound's notes take the rule's level where the song is as it
 /// starts, all of them the same; no note's gain changes while it sounds
 /// (each voice, by its note's number, keeps the gain it started with,
 /// over every block); the bus's level is never touched.
@@ -724,7 +766,11 @@ fn no_sound_changes_level_while_it_sounds() {
             t += seconds;
         }
         if b % 25 == 0 {
-            let want = if b < 500 { 0.0 } else { course.at(t) };
+            let want = if b < 500 {
+                calibration::FLOOR
+            } else {
+                course.at(t)
+            };
             c.set_level(want);
             sent.0.clear();
             let event = match b % 100 {

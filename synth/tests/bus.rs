@@ -2,7 +2,8 @@
 //! sides uncorrelated, and at wet 0 leaves the dry sound bit for bit; the
 //! limiter never lets a sample past its ceiling, by a smooth gain, and
 //! leaves a sound under it as it was; the compressor's gain follows its
-//! static curve and its attack.
+//! static curve and its attack, and a level it hears a signal at lands
+//! after it, in full.
 
 #![allow(
     clippy::disallowed_methods,
@@ -308,6 +309,31 @@ fn the_compressors_gain_follows_its_static_curve() {
     assert!((c.curve(-2.0) - (-18.0 + 16.0 / 4.0)).abs() < 1e-4);
     let mid = -18.0 + (0.25 - 1.0) * 4.0 * 4.0 / 16.0;
     assert!((c.curve(-18.0) - mid).abs() < 1e-4, "{}", c.curve(-18.0));
+}
+
+/// A signal heard at a level (a sound set that much lower) comes out that
+/// much lower than at 0 at every level in, in the knee and over it too: as
+/// if the level were set after the compressor.
+#[test]
+fn a_level_heard_at_lands_after_the_compressor() {
+    let s = CompressorSettings {
+        makeup: 3.0,
+        ..jodel_synth::GENTLE
+    };
+    for at in [-20.0f32, -9.5, -3.0, 0.0] {
+        let mut level = -30.0;
+        while level <= 0.0 {
+            let mut plain = Compressor::new(rate());
+            plain.set(s);
+            let mut heard = Compressor::new(rate());
+            heard.set(s);
+            heard.hear_at(at);
+            let full = steady(&mut plain, level, 0.5);
+            let lower = steady(&mut heard, level + at, 0.5);
+            assert!((lower - (full + at)).abs() < 0.02, "{at} dB at {level}");
+            level += 2.0;
+        }
+    }
 }
 
 #[test]

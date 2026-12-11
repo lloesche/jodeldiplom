@@ -82,7 +82,11 @@ enum Cue {
 fn play(song: &Song, rate: u32, cues: &[(u64, Cue)], seconds: f64) -> Vec<f32> {
     let (mut c, mut synth): (Conductor, Synth) = Conductor::new(rate, song.theme);
     c.set_key(Some(&song.key), 0);
-    c.set_loudness(song.lufs);
+    // No loudness given (the sounds alone, no music): at their full level
+    // here, the conductor's own; the karaoke never plays them so.
+    if let Some(lufs) = song.lufs {
+        c.set_loudness(lufs);
+    }
     let frames = (seconds * f64::from(rate)) as usize / PERIOD * PERIOD;
     let mut out = vec![0.0f32; 2 * frames];
     let mut next = 0;

@@ -28,8 +28,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::core::prep::{
-    self, BeatsFound, Found, Origin, SongPrep, SplatPreview, Step, StoryStand, CAPTION_MS, HOLD_MS,
-    REVEAL_MS,
+    self, BeatsFound, Found, Origin, SongPrep, SplatPreview, StemsStep, Step, StoryStand,
+    CAPTION_MS, HOLD_MS, REVEAL_MS,
 };
 use crate::core::{job_done, list_cursor, readiness, Job, LyricsFacts, Readiness, Side, State};
 
@@ -420,20 +420,21 @@ fn stages(state: &State, path: &Path, song: &SongPrep, now: u64) -> Vec<Stage> {
         None => stage(Kind::Key, Stand::Waiting, "The key", None),
     });
     // The stems, where they are separated.
-    let stems_asked = state.prepared.recipe.as_ref().is_some_and(|r| r.stems)
-        || song.separating.is_some()
-        || song.stems;
+    let stems_asked =
+        state.prepared.recipe.as_ref().is_some_and(|r| r.stems) || song.stems != StemsStep::Pending;
     if stems_asked {
-        out.push(if song.stems {
+        out.push(if song.stems.kept() {
             stage(
                 Kind::Stems,
                 Stand::Found,
                 "Found them: four stems",
                 song.stems_at,
             )
-        } else if let Some(s) = song.separating.as_ref().filter(|_| analysing) {
+        } else if let (StemsStep::Separating(s), true) = (&song.stems, analysing) {
             let line = format!("Taking the song apart… {:.0} %", 100.0 * s.share);
             stage(Kind::Stems, Stand::Running, &line, None)
+        } else if let (StemsStep::Measuring, true) = (&song.stems, analysing) {
+            stage(Kind::Stems, Stand::Running, "Measuring its loudness…", None)
         } else if done(Job::Rhythm) && facts.stems == Some(true) {
             stage(Kind::Stems, Stand::Found, "Found them: four stems", None)
         } else if done(Job::Rhythm) && facts.stems == Some(false) {
@@ -529,8 +530,8 @@ fn hero(
             let scene = matches!(found, Found::Scene { .. });
             !scene || (story.making() && splats.is_none())
         });
-    let separating = song.separating.as_ref().filter(|_| {
-        !song.stems
+    let separating = song.stems.so_far().filter(|_| {
+        !song.stems.kept()
             && state
                 .working
                 .get(path)
@@ -558,7 +559,7 @@ fn hero(
                 ))
             }
             Found::Stems => Some((
-                Hero::Stems(stems_view(song.separating.as_deref()?, 1.0)),
+                Hero::Stems(stems_view(song.stems.so_far()?, 1.0)),
                 headline("Found them: four stems".to_owned()),
             )),
             Found::Words(_) | Found::Timed => {

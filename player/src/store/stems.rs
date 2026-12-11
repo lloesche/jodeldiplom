@@ -231,6 +231,11 @@ impl Keeping {
         self.writer.push(stems)
     }
 
+    /// The song's folder the stems are kept in.
+    pub fn song(&self) -> Option<PathBuf> {
+        self.to.parent().map(Path::to_path_buf)
+    }
+
     /// The file made whole and committed as the song's stems (named by
     /// their hash: [`commit_written`]), then those waiting for it told.
     pub fn finish(self) -> std::io::Result<()> {
@@ -275,6 +280,33 @@ fn wait_kept(path: &Path) {
     let _done = changed
         .wait_while(list, |list| list.iter().any(|p| p == path))
         .unwrap_or_else(|e| e.into_inner());
+}
+
+/// The stems kept in `file` read through from its start, `chunk` frames at
+/// a time, each chunk given to `take` with its first frame (each stem's
+/// left and right); an error where they cannot be read, end early, or
+/// `take` stops (its error).
+pub fn read_through(
+    file: &mut StemFile,
+    chunk: usize,
+    mut take: impl FnMut(u64, &jodel_playback::stems::PerStem<[&[f32]; 2]>) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut at = 0u64;
+    while at < file.frames() {
+        let stems = file
+            .read(at, chunk)
+            .map_err(|e| format!("the stems kept: {e}"))?;
+        let n = stems.0[0][0].len();
+        if n == 0 {
+            return Err("the stems kept end early".into());
+        }
+        let view = jodel_playback::stems::PerStem(std::array::from_fn(|s| {
+            [stems.0[s][0].as_slice(), stems.0[s][1].as_slice()]
+        }));
+        take(at, &view)?;
+        at += n as u64;
+    }
+    Ok(())
 }
 
 /// The stems of the song at `path` kept in its folder `song`, opened
