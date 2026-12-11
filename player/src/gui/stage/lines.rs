@@ -7,7 +7,8 @@
 //! stepping back while it is on ([`still_to_sing`]). They are plain, the
 //! part sung in the theme's accent, on a soft pill of the theme's ground
 //! felt as wide as the widest line shown. Where they are is the lyric band ([`band`]),
-//! which the screen passes keep mostly clear.
+//! which the screen passes keep mostly clear. Each one's box is kept for
+//! Edit Mode, which takes a double click on it ([`super::edit`]).
 
 use iced::Color;
 
@@ -172,6 +173,14 @@ impl Stage {
         for (line, ty, scale, alpha, width) in runs {
             let lw = width * scale;
             let lx = x + (w - lw) / 2.0;
+            // Where Edit Mode takes a press on it (the line sung and the
+            // next, as they stand).
+            if let (Some(id), LineKind::Current | LineKind::Next) = (line.id, line.kind) {
+                if alpha > 0.5 {
+                    let high = big * scale * 1.3;
+                    self.edit_line(id, [lx - pad, ty - pad * 0.25, lx + lw + pad, ty + high]);
+                }
+            }
             // A line running right to left is sung from its right.
             let rtl = crate::gui::bidi::rtl_line(&line.text);
             let split = if line.kind == LineKind::Current {

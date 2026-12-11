@@ -29,12 +29,12 @@
 //!   the engine for a queue built from them, the other end of the step and
 //!   the queue as it plays now ([`super::queue::put_back`]), playback never
 //!   touched.
-//! - The lyrics editor is a scope too: every change of a song's lyrics it
-//!   makes passes through one function ([`super::lyric_edit`]'s
+//! - Karaoke mode's Edit Mode is a scope too: every change of a song's
+//!   lyrics it makes passes through one function ([`super::karaoke::edit`]'s
 //!   `changed`), which notes the lyrics before and after. Its snapshots are
-//!   put back by the editor on their song, written as any change
-//!   ([`super::lyric_edit::put_back`]); a song karaoke is no longer about
-//!   is gone. Revert (every edit of a song forgotten) is a step too.
+//!   put back by Edit Mode on their song as a draft, not saved
+//!   ([`super::karaoke::edit::put_back`]); a song Edit Mode is not on is
+//!   gone. Discard and Revert are steps too.
 //!
 //! A tab's scope is one [`Scope`], its items one [`Item`] and one
 //! [`Snapshot`] variant; the rest is the same for all of them.
@@ -48,7 +48,7 @@ use jodel_looks::Look;
 use jodel_lyrics::Lyrics;
 
 use super::{
-    lyric_edit, queue, sequencer, shader_tab, shown_title, synth_tab, Effect, Screen, Side, State,
+    karaoke, queue, sequencer, shader_tab, shown_title, synth_tab, Effect, Screen, Side, State,
 };
 use crate::instruments::Instrument;
 use crate::jingle::Jingle;
@@ -70,15 +70,18 @@ pub enum Scope {
     /// The queue's order, from the Queue tab and the Browser alike (they
     /// share the pane, and the browser's enqueues are queue edits).
     Queue,
-    /// The lyrics editor: the songs' lyrics it edits.
-    Lyrics,
+    /// Karaoke mode's Edit Mode: a song's lyrics it edits, by its song's
+    /// path's hash ([`Scope::lyrics`]): undo steps through that song only.
+    Lyrics(u64),
 }
 
 impl Scope {
     /// The scope of what the window shows, if it has one.
     pub fn shown(state: &State) -> Option<Scope> {
         match &state.screen {
-            Screen::Lyrics(_) => return Some(Scope::Lyrics),
+            Screen::Karaoke => {
+                return karaoke::edit::edit_mode(state).map(|e| Scope::lyrics(&e.editor.path))
+            }
             Screen::Main => {}
             _ => return None,
         }
@@ -91,12 +94,18 @@ impl Scope {
         }
     }
 
+    /// The scope of the lyrics of the song at `path`.
+    pub fn lyrics(path: &std::path::Path) -> Scope {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        path.hash(&mut h);
+        Scope::Lyrics(h.finish())
+    }
+
     /// What is said of its items an undo or a redo finds gone.
     fn gone(self) -> &'static str {
         match self {
-            Scope::Lyrics => {
-                "are not loaded now (karaoke is not about the song, or is asking for them again)"
-            }
+            Scope::Lyrics(_) => "are not being edited now (Edit Mode is on another song, or off)",
             Scope::Synth | Scope::Sequencer | Scope::Shader | Scope::Queue => {
                 "is no longer in the library"
             }
@@ -115,7 +124,7 @@ pub enum Item {
     Look(String),
     /// The queue.
     Queue,
-    /// A song's lyrics, by the song's path (what the editor edits).
+    /// A song's lyrics, by the song's path (what Edit Mode edits).
     Lyrics(PathBuf),
 }
 
@@ -127,7 +136,7 @@ impl Item {
             Item::Jingle(_) => Scope::Sequencer,
             Item::Look(_) => Scope::Shader,
             Item::Queue => Scope::Queue,
-            Item::Lyrics(_) => Scope::Lyrics,
+            Item::Lyrics(path) => Scope::lyrics(path),
         }
     }
 
@@ -173,8 +182,8 @@ pub enum Snapshot {
         /// The one heard then, by its place.
         current: Option<usize>,
     },
-    /// A song's lyrics as the editor holds them (their text, times and
-    /// marks), by the song's path.
+    /// A song's lyrics as Edit Mode holds them (their text, times, pitches
+    /// and marks), by the song's path.
     Lyrics {
         /// The song.
         path: PathBuf,
@@ -500,9 +509,9 @@ impl History {
     }
 
     /// The item `item` gone: its changes forgotten, a step left empty with
-    /// them (another item made under its name is not it). Also the lyrics
-    /// editor's Revert with nothing to undo to, so no step puts the edits
-    /// back over the lyrics found again.
+    /// them (another item made under its name is not it). Also Edit Mode's
+    /// Revert with nothing to undo to, so no step puts the edits back over
+    /// the lyrics found again.
     pub(crate) fn forgot(&mut self, item: &Item) {
         if let Some(line) = self.timelines.get_mut(&item.scope()) {
             line.retain(|c| c.after.item() != *item);
@@ -600,9 +609,8 @@ impl Written for LookAnswered {
 /// shown by its tab; whether its item is still there (one gone is passed
 /// over). The queue's is laid over the queue as it plays now and asked of
 /// the engine (`fx`: its command, [`queue::put_back`]); a song's lyrics are
-/// put back by the editor, on their song, and written
-/// ([`lyric_edit::put_back`]: gone where karaoke is no longer about the
-/// song).
+/// put back by Edit Mode on their song, a draft
+/// ([`karaoke::edit::put_back`]: gone where Edit Mode is not on the song).
 pub fn restore(state: &mut State, turn: &Turn, fx: &mut Vec<Effect>) -> bool {
     match (&turn.to, &turn.from) {
         (Snapshot::Instrument { name, instrument }, _) => {
@@ -635,7 +643,7 @@ pub fn restore(state: &mut State, turn: &Turn, fx: &mut Vec<Effect>) -> bool {
             queue::put_back(state, (paths, *current), (from, from_at), fx);
         }
         (Snapshot::Lyrics { path, lyrics }, Snapshot::Lyrics { lyrics: from, .. }) => {
-            return lyric_edit::put_back(state, path, (lyrics, from), fx);
+            return karaoke::edit::put_back(state, path, (lyrics, from));
         }
         (Snapshot::Lyrics { .. }, _) => unreachable!("a step's two ends are of one item"),
     }
@@ -658,7 +666,7 @@ fn step(state: &mut State, back: bool, fx: &mut Vec<Effect>) {
     let what = if back { "undo" } else { "redo" };
     let Some(scope) = Scope::shown(state) else {
         let why =
-            "the Synth, Sequencer and Shader tabs, the queue and the lyrics editor keep a history";
+            "the Synth, Sequencer and Shader tabs, the queue and Karaoke mode's Edit Mode keep a history";
         state.info(format!("Nothing to {what} here: {why}"));
         return;
     };

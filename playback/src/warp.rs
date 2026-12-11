@@ -389,21 +389,58 @@ impl Glide {
     }
 }
 
-/// The interpolation kernel at full band, tabulated over `0..=HALF_WIDTH`.
-fn kernel_table() -> Vec<f64> {
-    let n = HALF_WIDTH * TABLE_STEPS;
-    let norm = bessel_i0(BETA);
-    (0..=n + 1)
-        .map(|i| {
-            let x = i as f64 / TABLE_STEPS as f64;
-            let r = x / HALF_WIDTH as f64;
-            if r >= 1.0 {
-                return 0.0;
-            }
-            let window = bessel_i0(BETA * (1.0 - r * r).sqrt()) / norm;
-            CUTOFF * sinc(CUTOFF * x) * window
+/// The interpolation kernel for reading frames at fractional positions: a
+/// Kaiser-windowed sinc at full band, tabulated over `0..=HALF_WIDTH`, its
+/// cutoff scaled down for a reading faster than the input (so nothing
+/// folds back). One table for every reader ([`Kernel::shared`]).
+#[derive(Debug)]
+pub(crate) struct Kernel {
+    table: Vec<f64>,
+}
+
+impl Kernel {
+    /// The one kernel, tabulated once.
+    pub(crate) fn shared() -> &'static Kernel {
+        static KERNEL: std::sync::OnceLock<Kernel> = std::sync::OnceLock::new();
+        KERNEL.get_or_init(|| {
+            let n = HALF_WIDTH * TABLE_STEPS;
+            let norm = bessel_i0(BETA);
+            let table = (0..=n + 1)
+                .map(|i| {
+                    let x = i as f64 / TABLE_STEPS as f64;
+                    let r = x / HALF_WIDTH as f64;
+                    if r >= 1.0 {
+                        return 0.0;
+                    }
+                    let window = bessel_i0(BETA * (1.0 - r * r).sqrt()) / norm;
+                    CUTOFF * sinc(CUTOFF * x) * window
+                })
+                .collect();
+            Kernel { table }
         })
-        .collect()
+    }
+
+    /// The cutoff of a reading moving `speed` input frames an output frame
+    /// (either way): 1 up to speed 1, lower above.
+    pub(crate) fn cutoff(speed: f64) -> f64 {
+        (1.0 / speed.abs().max(1e-6)).min(1.0)
+    }
+
+    /// Input frames it reaches on each side of a position at `cutoff`.
+    pub(crate) fn reach(cutoff: f64) -> f64 {
+        HALF_WIDTH as f64 / cutoff
+    }
+
+    /// Its weight `x` input frames from the position, at `cutoff`.
+    pub(crate) fn weight(&self, x: f64, cutoff: f64) -> f64 {
+        let t = (x * cutoff).abs() * TABLE_STEPS as f64;
+        let i = t as usize;
+        if i + 1 >= self.table.len() {
+            return 0.0;
+        }
+        let f = t - i as f64;
+        cutoff * (self.table[i] + (self.table[i + 1] - self.table[i]) * f)
+    }
 }
 
 /// Reads interleaved frames at continuously changing positions.
@@ -416,7 +453,7 @@ fn kernel_table() -> Vec<f64> {
 #[derive(Clone, Debug)]
 pub struct VarResampler {
     channels: usize,
-    table: Vec<f64>,
+    kernel: &'static Kernel,
     /// Input from frame `base` on, interleaved.
     input: VecDeque<f64>,
     base: u64,
@@ -431,7 +468,7 @@ impl VarResampler {
     pub fn new(channels: usize) -> VarResampler {
         VarResampler {
             channels: channels.max(1),
-            table: kernel_table(),
+            kernel: Kernel::shared(),
             input: VecDeque::new(),
             base: 0,
             made: 0,
@@ -466,18 +503,6 @@ impl VarResampler {
         (position + reach).ceil().max(0.0) as u64
     }
 
-    /// The kernel at `x` input frames from the position, scaled for
-    /// `cutoff` (1 at full band, lower when reading faster).
-    fn kernel(&self, x: f64, cutoff: f64) -> f64 {
-        let t = (x * cutoff).abs() * TABLE_STEPS as f64;
-        let i = t as usize;
-        if i + 1 >= self.table.len() {
-            return 0.0;
-        }
-        let f = t - i as f64;
-        cutoff * (self.table[i] + (self.table[i + 1] - self.table[i]) * f)
-    }
-
     /// Makes up to `frames` output frames onto `out`, frame `k` (counted
     /// over the whole stream) read at input position `position(k)`; stops
     /// early where the input does not reach yet. Returns the frames made.
@@ -492,9 +517,8 @@ impl VarResampler {
         while made < frames {
             let k = self.made;
             let p = position(k);
-            let speed = (position(k + 1) - p).abs().max(1e-6);
-            let cutoff = (1.0 / speed).min(1.0);
-            let reach = HALF_WIDTH as f64 / cutoff;
+            let cutoff = Kernel::cutoff(position(k + 1) - p);
+            let reach = Kernel::reach(cutoff);
             let last = (p + reach).floor() as i64;
             if !self.ended && last >= self.taken() as i64 {
                 break;
@@ -504,7 +528,7 @@ impl VarResampler {
             out.resize(start + ch, 0.0);
             let available = self.taken() as i64;
             for j in first.max(self.base as i64)..=last.min(available - 1) {
-                let w = self.kernel(p - j as f64, cutoff);
+                let w = self.kernel.weight(p - j as f64, cutoff);
                 if w == 0.0 {
                     continue;
                 }

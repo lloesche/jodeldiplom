@@ -325,6 +325,10 @@ struct History { timelines: HashMap<Scope, Timeline> }   // Timeline: Vec<Step> 
 
 ## Stage 4 as built
 
+(Since 2026-12-10 the lyrics editor's screen is gone: Karaoke mode's Edit
+Mode keeps this history, its edits a draft until Save, in
+`core::karaoke::edit`; the model is still `core::lyric_edit`.)
+
 - The editor's own stack is gone (`LyricEditor`'s `undo`/`redo`,
   `Edit::Undo`/`Redo`, `can_undo`/`can_redo`, `dragged`, and the ops
   `LyricsUndo`/`LyricsRedo`).

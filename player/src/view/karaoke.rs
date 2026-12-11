@@ -24,21 +24,36 @@ pub use result::{
     best_words, date_words, plain_lines, result_now, DiplomaWords, ResultShown, DIPLOMA,
 };
 pub use tab::{
-    keys_line, track_id, Control, Enter, Hint, Mic, SliderRow, Switch, Tab, EDIT, ENTER, MEASURE,
+    keys_line, track_id, Control, Enter, Hint, Mic, SliderRow, Switch, Tab, ENTER, MEASURE,
 };
 
-/// The playing song's analysis and its waveform with stems, where the
-/// voice's lane has them to show.
-fn voice_shown(state: &State) -> Option<(&Rhythmed, Arc<jodel_rhythm::waveform::Waveform>)> {
-    let r = lanes::rhythmed(state, Block::Now)?;
+/// The song at queue index `index`'s analysis and its waveform with stems,
+/// where the voice's lane has them to show.
+fn voice_shown(
+    state: &State,
+    index: usize,
+) -> Option<(&Rhythmed, Arc<jodel_rhythm::waveform::Waveform>)> {
+    let r = match state.rhythm.get(state.queue.paths.get(index)?)? {
+        crate::core::Rhythm::Ready(r) => r,
+        _ => return None,
+    };
     let waveform = r.waveform.clone().filter(|w| w.stems.is_some())?;
     Some((r, waveform))
+}
+
+/// The lyrics shown of the song at queue index `index`, once found.
+fn shown_lyrics(state: &State, index: usize) -> Option<Arc<jodel_lyrics::Lyrics>> {
+    match crate::core::karaoke::lyrics_of(state, index)? {
+        crate::core::karaoke::SongLyrics::Found { shown, .. } => Some(Arc::clone(shown)),
+        _ => None,
+    }
 }
 
 /// What the voice's lane says while it has nothing to show (none while it
 /// shows the voice).
 pub fn voice_note(state: &State) -> Option<&'static str> {
-    if voice_shown(state).is_some() {
+    let playing = lanes::index(state, Block::Now);
+    if playing.and_then(|i| voice_shown(state, i)).is_some() {
         return None;
     }
     Some(match (&state.playing.track, &state.gpu) {
@@ -55,13 +70,14 @@ const VOICE_PER: f64 = 6.0;
 /// them race.
 pub const VOICE_TEXT: u16 = 2;
 
-/// The span the voice's lane on the tab shows and where it starts: at the
-/// zoom that leaves out no word of the song's lyrics, each where it is sung
-/// ([`crate::core::lanes::lyrics_per_second`]), with each character `scale`
-/// cells wide, the playhead a third of the way in.
-pub fn voice_window(state: &State, width: u16, heard: f64, scale: u16) -> (f64, f64) {
-    use crate::core::lanes::{fitted_words, lyrics_per_second, Block};
-    let per = lanes::lyrics(state, Block::Now)
+/// The span the voice's lane of the song at queue index `index` shows and
+/// where it starts: at the zoom that leaves out no word of the song's
+/// lyrics, each where it is sung ([`crate::core::lanes::lyrics_per_second`]),
+/// with each character `scale` cells wide, the playhead a third of the way
+/// in.
+pub fn voice_window(state: &State, index: usize, width: u16, heard: f64, scale: u16) -> (f64, f64) {
+    use crate::core::lanes::{fitted_words, lyrics_per_second};
+    let per = shown_lyrics(state, index)
         .and_then(|l| lyrics_per_second(&fitted_words(&l), WordLines::KARAOKE.rows))
         .unwrap_or(VOICE_PER);
     let span = f64::from(width.max(1)) / (per * f64::from(scale.max(1)));
@@ -76,14 +92,33 @@ pub const VOICE_LEAD: f64 = 1.0 / 3.0;
 /// into it; none while it has no stems to show (the tab says why,
 /// [`voice_note`]).
 pub fn voice_plot(state: &State, width: u16, rows: u16, heard: f64) -> Option<WavePlot> {
+    voice_plot_of(
+        state,
+        lanes::index(state, Block::Now)?,
+        (width, rows),
+        heard,
+    )
+}
+
+/// The voice's lane of the song at queue index `index` (the song playing,
+/// or the one Karaoke mode is about: Edit Mode's strip), `width` letters
+/// wide and `rows` letters' lines high: its waveform, its melody and its
+/// words (as shown) round `heard` seconds into it, the playhead there
+/// while it is the track played; none while it has no stems to show.
+pub fn voice_plot_of(
+    state: &State,
+    index: usize,
+    (width, rows): (u16, u16),
+    heard: f64,
+) -> Option<WavePlot> {
     use crate::core::lanes::Lane;
     use crate::view::lanes::lane_color;
     use jodel_playback::Stem;
-    let (r, waveform) = voice_shown(state)?;
+    let (r, waveform) = voice_shown(state, index)?;
     // Larger words where the lane is tall enough for both their lines.
     let lines = WordLines::KARAOKE;
     let scale = VOICE_TEXT.min(rows / lines.rows as u16).max(1);
-    let (start, end) = voice_window(state, width, heard, scale);
+    let (start, end) = voice_window(state, index, width, heard, scale);
     // The whole track's bars: the lane may be scrolled between frames.
     let a = &r.analysis;
     let downbeats = a
@@ -101,13 +136,13 @@ pub fn voice_plot(state: &State, width: u16, rows: u16, heard: f64) -> Option<Wa
         unclear: Vec::new(),
         selection: None,
         shown: None,
-        playhead: state.playing.track.as_ref().map(|_| heard),
+        playhead: (lanes::index(state, Block::Now) == Some(index)).then_some(heard),
         cursor: None,
         cue: None,
         transition: None,
         gain: Vec::new(),
         edit: None,
-        lyrics: lanes::lyrics(state, Block::Now),
+        lyrics: shown_lyrics(state, index),
         text_scale: scale,
         lines,
         follow: Some(VOICE_LEAD),

@@ -174,6 +174,12 @@ WAV, AIFF, CAF and ALAC files to a device's shared output (the system's mixer), 
   frames, an output hop of 512) with identity phase locking around each
   spectral peak and the phases reset at onsets, so the tempo changes and
   the pitch and the drum hits stay.
+- `scrub`: a track read as a record spun by hand: `Speed` (eased over
+  `SCRUB_RAMP` to where it is asked, through zero), `level` (silent at a
+  stand), `tape::Tape` (the stems held around the reading, read at any
+  position through a windowed sinc whose cutoff follows the speed) and
+  `Scrubber` (a frame at each output frame, the position moved on by the
+  speed after it); the engine's `Scrub` command plays it (below).
 - `engine`: `Player` with commands and an event stream (below).
 - `tap`: `SpectrumTap`, a mixer's monitor: the most recent frames the
   device plays, for spectra.
@@ -222,7 +228,8 @@ index, share }` (the track from `share` of its length, its start when the
 length is not known: a preview from a third in), `MakeStems(Never |
 Kept | Separate)` (the stems as parts of an output of lanes: below), and
 `Key { semitones }` (the head on air in another key, its tempo kept:
-**Key shift**, below).
+**Key shift**, below), and `Scrub { speed }` (the playing track scrubbed
+as a record spun by hand: **Scrubbing**, below).
 `Player::on_desk(lead, guest, options)` starts the engine on two heads
 of a desk (`StemDesk::two_heads`), which transitions need: a player on
 one target (`Player::new`) plays everything else as before.
@@ -234,7 +241,7 @@ Events (`Event`), track events in the order they are heard:
 | `QueueChanged { queue, current }` | after `Load`, `Enqueue`, `Remove`, `Move` and `Arrange` (once each) |
 | `State(Playing \| Paused \| Stopped)` | play state changes |
 | `TrackStarted(TrackStart)` | a track starts to be heard: `info` (format, tags, cover), `route`, `output` (`StreamInfo`), `device`, `bit_perfect`, and `head`, the head it plays on (0 the first, 1 a desk's second: a transition's next track); after the `State` of the command that started it (`Playing`, or `Paused` when played or sought while paused), even when due at once, so it never comes with nothing playing; a track that follows by itself has no `State` of its own |
-| `Position { index, head, seconds, frame, output_frame, key }` | each time the output has played `position_interval` more (by frames played, not the wall clock); `output_frame` counts that head's frames; `key` is the key heard there, in semitones |
+| `Position { index, head, seconds, frame, output_frame, key, pace }` | each time the output has played `position_interval` more (by frames played, not the wall clock); `output_frame` counts that head's frames; `key` is the key heard there, in semitones; `pace` how fast the track goes by there (1 playing, 0 paused, a scrub's speed, negative backwards) |
 | `Seeked { index, seconds }` | a seek took effect |
 | `Clipped { index, samples, output_frame }` | the resampler or the source's requantization clipped (the count since the track or the seek started; at most four a second of output) |
 | `TrackEnded { index, finished }` | played to its end, or left |
@@ -243,6 +250,7 @@ Events (`Event`), track events in the order they are heard:
 | `PartsStopped { index, reason }` | the track's stems as parts of the output failed: it has none until they are asked for again |
 | `Transition(Armed \| Started { head, output_frame, origin } \| Finished \| Cancelled { reason })` | a transition was taken, its window began to be heard (at that output frame of that head; the next track's head's frame 0 is that head's `origin`), the next track is back at its own tempo, or it was called off and why |
 | `Jumped { index, seconds }` | a `Jump` is heard: the track plays on from there |
+| `Scrubbing { index, seconds }` / `Scrubbed { index, seconds }` | a `Scrub` is heard from there; its hand-back is heard, the track going on from `seconds` (playing, or paused there) |
 | `Key { semitones }` | the key asked for is the one played from now (heard within about 0.1 s), a change was refused (the key stays: a notice says why), or a track picked put it back at 0 |
 | `QueueEnded` | the last track played out |
 
@@ -257,6 +265,32 @@ lengths are exact); otherwise the samples go to the output as read.
 
 - **Seek**: the source moves to the exact frame and the output is
   flushed.
+- **Scrubbing** (`Scrub { speed: Some(v) }` while held, `None` let go;
+  module `scrub`): the track played as a DJ spins a record, at a speed
+  eased over `SCRUB_RAMP` (0.3 s, an ease in and out) from the one heard
+  (1 playing, 0 paused) through zero to `v` (`SCRUB_SPEED`, 2, either
+  way), and let go back to 1 or to a stand. Plain varispeed: read twice
+  as fast it sounds an octave up, backwards reversed. Only a track whose
+  stems are kept is scrubbed (else a notice says why): its tape is the
+  stems at the separator's rate, held a few seconds either side of where
+  it reads, filled on stem runs' threads (one reading on after what is
+  held, a stretch at a time read before it), so a hold of minutes costs no
+  more. It is read through the interpolation kernel time-warped readings
+  share (`warp::Kernel`, its cutoff falling with the speed: nothing folds
+  down), each frame at a level that fades to silence near a stand (a grab,
+  a turn and a let-go never click); should its feed fall behind, it eases
+  to a stand where the tape ends and goes on once it has more, the output
+  never short. It starts once the tape holds what is heard: the output
+  gives back what it has not played (crossfaded into the scrub's first
+  frames over `switch_fade`) and the scrub writes from there, a tenth of a
+  second ahead of what is heard (a change is heard soon; it waits for the
+  output between), the parts on an output of lanes each stem (main their
+  sum), ended over a mixer's switch before it hands back. Positions
+  meanwhile are where it reads. Handed back playing, the track starts
+  again where the scrub got to, on the frame after its last, the reading
+  crossfaded into it the same way; paused (or a track in another key) it
+  is sought to where the scrub is heard. Let go before it started, nothing
+  happens. Nothing of it runs while there is no scrub.
 - **Gapless**: at the end of a track the next one is opened at once, routed
   to the target's format as it is then, and written into the same output
   with no gap. When that format changed (the system runs the device at

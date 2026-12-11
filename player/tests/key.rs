@@ -166,6 +166,7 @@ fn the_notes_and_the_scoring_follow_the_key_heard() {
             frame: 22_050,
             output_frame: 22_050,
             key,
+            pace: 1.0,
         }))
     };
     update(&mut state, heard(2));

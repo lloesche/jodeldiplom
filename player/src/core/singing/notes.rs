@@ -120,6 +120,41 @@ fn middle(notes: &[(f64, f64)]) -> Option<f64> {
     by.last().map(|n| n.0)
 }
 
+/// The notes of word `k` whose pitch was set by hand, `(from, to)`
+/// (hundredths of a MIDI note at its start and its end: [`jodel_lyrics::WordEdit::pitch`]),
+/// under its letters from `at` on (`n` of them) and over its time `(start,
+/// end)`, each with how long it is heard: one note under all of it where
+/// the two are the same, else a slide, the first half of it on the first,
+/// the second on the second (its string an S from one to the other).
+fn by_hand(
+    (from, to): (f64, f64),
+    (at, n): (f32, f32),
+    (start, end): (f64, f64),
+    k: usize,
+) -> Vec<(Note, f64)> {
+    let note = |(a, b): (f32, f32), (s, e): (f64, f64), cents: f64| {
+        let note = Note {
+            from: a,
+            to: b,
+            height: 0.0,
+            start: s,
+            end: e,
+            cents,
+            word: k,
+            any_pitch: false,
+        };
+        (note, e - s)
+    };
+    if (to - from).abs() < 1.0 {
+        return vec![note((at, at + n), (start, end), from)];
+    }
+    let (half, mid) = (at + n / 2.0, (start + end) / 2.0);
+    vec![
+        note((at, half), (start, mid), from),
+        note((half, at + n), (mid, end), to),
+    ]
+}
+
 /// A word of a line as [`notes_of`] places it.
 struct Placed {
     /// Where it starts in the line's text, in characters.
@@ -146,7 +181,8 @@ struct Placed {
 /// A word's notes go under all of it, end to end, and over all its time.
 /// Every lead word gets a note: one without a pitch of its own one flat
 /// any-pitch note ([`Note::any_pitch`]) under all of it at the line's
-/// middle. A line with no note heard has its middle where the melody is
+/// middle. A word whose pitch was set by hand ([`jodel_lyrics::WordEdit::pitch`])
+/// is sung on that instead of the melody ([`by_hand`]). A line with no note heard has its middle where the melody is
 /// over it, else anywhere in the song, else [`NO_PITCH_MIDDLE`]. None where
 /// it has no lead word.
 ///
@@ -167,7 +203,9 @@ pub fn notes_of(line: &jodel_lyrics::Line, melody: &Melody) -> LineNotes {
         let lead = w.start.is_some() && w.end.is_some() && !w.backing && !w.edit.not_sung;
         let (ws, we) = (w.start.unwrap_or(0.0), w.end.unwrap_or(0.0));
         let mut own: Vec<(Note, f64)> = Vec::new();
-        if lead {
+        if let (true, Some(pitch)) = (lead, w.edit.pitch) {
+            own = by_hand(pitch, (at, n), (ws, we), k);
+        } else if lead {
             for (a, b, c) in melody.notes_between(ws, we) {
                 let (from, to) = (at + char_at(w, a), at + char_at(w, b));
                 // Too short under the letters to read (a note on a quick
@@ -374,6 +412,14 @@ impl Notes {
     /// for no such note.
     pub fn lane_height(&self, l: usize, k: usize, cents: f64) -> Option<f32> {
         Some(self.scales.get(l)?.get(k)?.height(cents))
+    }
+
+    /// How many hundredths of a semitone line `l`'s note `k`'s scale on the
+    /// game's lane puts between the lane's middle and its top (what a drag
+    /// up or down the lane is worth); none for no such note.
+    pub fn lane_reach(&self, l: usize, k: usize) -> Option<f64> {
+        let s = self.scales.get(l)?.get(k)?;
+        Some((s.high - s.low).max(1.0) / 2.0)
     }
 
     /// The key they are in, in semitones from the song's own.

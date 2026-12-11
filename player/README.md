@@ -627,7 +627,7 @@ stays away until it is saved again). The history is in memory, up to 200
 steps a tab; it follows renames, and forgets what was deleted. Save as
 drops the edits it copies at once (`ctrl+z` brings them back, should the
 copy fail to be written). The Synth, Sequencer and Shader tabs keep one,
-and so do the queue and the lyrics editor (below); elsewhere the keys say so. While a text is typed (a search, a name)
+and so do the queue and Karaoke mode's Edit Mode (below); elsewhere the keys say so. While a text is typed (a search, a name)
 `ctrl+z` is no undo, and while a drag is held it waits until you let go.
 
 Holding `ctrl` in the browser previews, as tuning a radio: once it has
@@ -1099,8 +1099,8 @@ was sung, a glimpse when), its backing parts only where they were heard
 too, and held there by the timing. A line put in that the speech model then hears too faintly
 there (its words' mean confidence under 0.3, as weak as the weakest 2.5 %
 of all lines) comes out again. What no line accounts for is marked as
-words missing, what was heard kept only as a hint for the lyrics editor
-(below), and the lines beside it are not stretched over it. On 145 songs
+words missing, what was heard kept only as a hint (never lyrics), and the
+lines beside it are not stretched over it. On 145 songs
 (`--example words_set`, English and German) the lines within 1 s of
 LRCLIB's went from 78.9 % to 79.5 % (English) and from 74.0 % to 74.2 %
 (German), on the songs with repeats from 57.1 % to 60.6 % and from 71.8 %
@@ -1111,80 +1111,82 @@ Kool & the Gang's "Cherish", whose LRCLIB text
 leaves out two choruses, gets both: the short one at 81–99 s without the
 backing line not sung there, the long one at 141–180 s with its backing.
 
-A song's lyrics can be edited by hand (`core::lyric_edit`, on the lyrics
-editor's screen: `e` or Edit lyrics on the Karaoke tab): a word moved, made longer or shorter, marked as
-not to be sung (a backing vocal, an ad-lib), the voice's level set over
-it, a word or a line replaced, put in or taken out, every change undone
-and redone. The edits are the user's own (`lyric-edits.txt` in the song's
-folder, `work::lyrics::edits`): their text is the song's from then on, and the
-song is timed again with them, the words moved by hand held exactly where
-they were set and the rest aligned around them (`jodel_lyrics::ctc`); a
-new aligner keeps them so. A word not to be sung gets no bubble and is
-not scored; in the mode the voice is turned up over it, 6 dB over the
-Voice slider's level and to at least −6 dB, so it is heard even with the
-voice all the way down (smoothed over 50 ms; a level set over a word
-takes its place): the vocals part's automation on the desk, timed on the
-playing head's frames (`core::voice_curve`).
+A song's lyrics are fixed by hand in Karaoke mode itself, while it is
+sung: **Edit Mode** (`home`; `core::karaoke::edit`, its model
+`core::lyric_edit`). `home` pauses the song where it plays, lays a fog over
+the backdrop and slides in, along the top, a band of felt ("Edit Mode",
+whether its edits are saved, undo, redo, Revert, Save and Done) and under
+it the voice stem's waveform with its melody and its words, scrolling with
+the song (the Karaoke tab's voice lane). The word bubbles on the lane take
+the mouse:
 
-The **lyrics editor** shows the song's words as boxes over its voice
-stem's waveform (the whole song's where it has no stems), where they are
-sung, the time across the top and the voice's level over each word under
-it; the word selected, its line, and the bottom bar under it all. A word
-set by hand carries a pin; one not to be sung is dimmed. The song plays
-from the word under it (`space`), the view paging after the playhead
-(until it is moved by hand; `.` follows again), so the timing is heard
-while it is set; the song timed again with each
-change comes back to the open editor. Revert (asked first) forgets every
-edit: the text as found, timed again.
+- drag a bubble's middle across: the word moves in time; up or down: its
+  whole pitch moves by whole semitones;
+- drag either end across (the arrows show over the ends): shorter or
+  longer; up or down: that end's pitch, onto a semitone, the other end
+  as it was: the word a slide (a snake) from its start's pitch to its end's;
+- a click selects a word (ringed in the accent); `del` or `backspace`
+  takes it out of the lyrics;
+- a double click on a bubble writes the word (`enter` keeps it, `esc`
+  leaves it; nothing takes it out, several words put the rest in after
+  it), a double click on the line sung or the next under the lane writes
+  the whole line (its backing words too, words put in or taken out).
 
-Undo in the editor is the player's one history (`ctrl+z`, `ctrl+shift+z`
-or `ctrl+y`; `cmd` on a Mac), one timeline across the songs edited: a
-key's change is a step (held, its repeats are one), a word's drag is one
-once let go of, and a text written is one once kept with enter (typing in
-the field is the field's own, as its `ctrl+z` is). An undo puts the song's
-lyrics back and selects the first word it changes; one that reaches another
-song's change opens the editor on that song (one karaoke is no longer about
-is passed over). Nothing in the editor is ever unsaved: an undo is written
-and timed again like any change. Revert is a step too: reopen the editor
-and undo to get the edits back. "Edited by hand" compares the lyrics with
-the text as found, which the worker delivers with a song's edits where it
-has it; where it does not, the lyrics count as edited and the edits are
-always kept.
+A drag goes the way it first went (across or up and down). A word moved
+or made longer or shorter is set by hand: never across another set by
+hand, never shorter than 50 ms, its unpinned neighbours making room at
+once. A pitch set by hand is the game's note for that word in place of
+the melody's (one note, or a slide's two halves), in the song's own key (a
+key setting moves it as it moves the song). The bubbles and the lines are
+one copy of the lyrics: an edit in either shows in both at once, and the
+song is sung by it at once (while a word is dragged its notes follow it,
+the scoring starting over once it is let go of), but it is a draft until **Save**
+writes it (`lyric-edits.txt` in the song's folder, `work::lyrics::edits`;
+then the lyrics' worker times the song again, the words set by hand held
+exactly where they were set and the rest aligned around them,
+`jodel_lyrics::ctc`; a pitch alone times nothing again). Leaving Edit Mode
+(`home`, `esc` or Done) with edits not saved asks: Save, Discard or Keep
+editing; left any other way (the song gone on to the next, Karaoke mode
+left round its keys) its edits are saved, and said: nothing done is lost.
+`enter` starts no song in Edit Mode, and `N` `P` wait for it to be left.
+**Revert** (asked first) forgets every edit of the song: the text as
+found, timed again. A run of the game Edit Mode was on in is not sung
+whole (no medal, no best), however its scoring starts over; only a new
+run (another song, Next from the start) is.
 
-The editor alone shows where the recogniser's ears changed the song's
-lines (karaoke sings a line put in as any other and shows nothing over a
-stretch of words missing): a line put in where it was heard sung has a
-green plus on its words' boxes and, selected, says "put in: heard sung
-here"; it is taken out as any line (`shift+enter`, its text emptied,
-`enter`). Lines put in as the timing put them in are not edits (the
-lyrics are as found), and come into an editor opened before that timing
-came, its words unedited since; one taken out is an edit, even where what
-is left is the text as found, which timed again would put it back. A stretch where words
-were heard that no line has is a band in the warning's tone over the
-lane, "words missing" at its foot and what was heard there in quotes,
-dim: a hint for whoever types the real words in, never lyrics. The edits
-keep the lines put in as lines of the text and no mark: an edited song is
-timed as its edits say, so the signs and the bands go once the song timed
-again with the first edit comes back.
+Undo in Edit Mode is the player's one history (`ctrl+z`, `ctrl+shift+z`
+or `ctrl+y`; `cmd` on a Mac), the song being edited only, one step a gesture: a drag once let go of, a
+text once kept with enter (typing in the field is the field's own, as its
+`ctrl+z` is), a word taken out. An undo puts the song's draft back (not
+saved) and selects the first word it changes; Discard and Revert are steps
+too, so reopening Edit Mode and undoing brings dropped edits back as a
+draft. "Edited by hand" compares the lyrics with the text as found, which
+the worker delivers with a song's edits where it has it; where it does
+not, the lyrics count as edited and the edits are always kept.
 
-| Key | Lyrics editor |
+The edits are the user's own: their text is the song's from then on. A
+word marked as not to be sung in an edits file (`not-sung`, from an older
+player) gets no bubble and is not scored, and in the mode the voice is
+turned up over it, 6 dB over the Voice slider's level and to at least
+−6 dB (a level set over a word, `voice:`, takes its place): the vocals
+part's automation on the desk, timed on the playing head's frames
+(`core::voice_curve`). Edit Mode itself sets neither. Lines put in as the
+timing put them in where the recogniser heard them are not edits (the
+lyrics are as found); one taken out is an edit, even where what is left is
+the text as found, which timed again would put it back.
+
+| Key | Edit Mode (in Karaoke mode) |
 |---|---|
-| `←` `→` / a click on a word | the word before, the next |
-| `↑` `↓` | the line above, below |
-| `shift+←` `shift+→` / drag the left edge | its start 20 ms earlier, later (set by hand) |
-| `alt+←` `alt+→` / drag the right edge | its end 20 ms earlier, later |
-| `ctrl+←` `ctrl+→` / drag the middle | the whole word 20 ms earlier, later |
-| `space` | play from just before the word, again: pause |
-| `z` | zoom the song to fit its lyrics: the widest view at which every word shows its text whole, round the word (or the playhead followed) |
-| `.` | follow the playhead again (moving the view by hand stops it) |
-| `n` | not to be sung, or to be sung again |
-| `+` `-` `0` | the voice over it in Karaoke mode 3 dB louder, quieter, as the Voice slider |
-| `enter` / a double click, `shift+enter` | write the word, its line (enter keeps it, `esc` leaves it) |
-| `del` | take the word out |
-| `ctrl+z`, `ctrl+shift+z` (`ctrl+y`) | undo the last change to the lyrics (the word it changed selected), redo it (`cmd` on a Mac) |
-| a click off the words, a right click anywhere on the lane | the playhead there (playing on from there, or from there once unpaused) |
-| the wheel, the secondary button dragged | zoom round the pointer, move the view |
-| `esc` / Done | close (every change is kept as it is made) |
+| `home` (in Karaoke mode) | Edit Mode on: the song paused |
+| `home` / `esc` / Done | Edit Mode off (edits not saved: Save, Discard or Keep editing) |
+| drag a word's middle | across: earlier or later; up or down: its pitch |
+| drag a word's end | across: shorter or longer; up or down: that end's pitch (a slide) |
+| a click on a word | select it |
+| `del` / `backspace` | take the word selected out |
+| a double click on a word, on a line under the lane | write the word, the line (`enter` keeps it, `esc` leaves it) |
+| `enter` | the question's first answer: Save, or Revert |
+| `ctrl+z`, `ctrl+shift+z` (`ctrl+y`) | undo the last change (the word it changed selected), redo it (`cmd` on a Mac) |
+| `space` | play or pause as in the mode |
 | Key | Karaoke tab |
 |---|---|
 | `enter` / the button | Karaoke mode |
@@ -1888,9 +1890,11 @@ playback where it is (a count-in under way is called off).
 |---|---|
 | `enter` / `space` / a click on Next | Next (`space` pauses a song playing) |
 | `N` `P` | skip to the song after or before, held for Next |
-| `←` `→` | the voice 1 dB down, up (`shift`: 1 % of its travel) |
+| `↑` `↓` | the voice 1 dB up, down (`shift`: 1 % of its travel) |
+| hold `←` / `→` (`shift` too) | scrub: the song backwards / forward at twice the speed, heard as a record spun by hand (the speed eased over 0.3 s from where it was, through zero, and back when let go); let go, it plays on from where it got to, or stays paused there. Not while a song is held for Next or counts in (as the seek bar), nor for a song whose stems are not kept; the singing is scored as across a seek from where the scrub started to where it ended. In Edit Mode too (it stays on, the song paused where the scrub leaves it) |
 | `i` / `r` | the next microphone / record 30 s for the echo canceller |
 | hold `p` | the demo sings: a perfect singer in place of the microphone, to show the game off ("AUTO" in the corner); that song's score is no best and its singing is not kept |
+| `home` | Edit Mode: the song paused, its lyrics fixed with the mouse (above) |
 | `esc` | back to the tab |
 
 The browser lists folders and files ending in `.flac`, `.wav`, `.aif`,
@@ -2389,7 +2393,7 @@ story is not made shows its moods alone.
 
 | Module | |
 |---|---|
-| `core` | state, `Action`, `update(state, action) -> effects` (its concerns in `core::browse`, `core::queue`, `core::settings`, `core::work` and `core::help`), keymap; no geometry: what the window's size does to the keys and the pointer comes in as `core::Fit`; the Transition tab (`core::transition::tab`, the lanes it shares with Karaoke in `core::lanes`, the view of a stretch of time it shares with the lyrics editor in `core::timeview`), the grid fixes (`core::grid`), the transitions' presets and plans (`core::transition`), the Karaoke tab and mode (`core::karaoke`, its sliders in `core::sliders`), the key the song plays in (`core::key`), the Mixer tab's desk (`core::desk`: its strips, settings, the fader's taper, the meters' ballistics, the actions its widgets send) and the stems on it (`core::stems`: the stem keys as strip mutes on a bar of the head on air, when the engine makes stems, the Karaoke voice's lanes on both heads), a song's preparation as its workers tell it (`core::prep`: the key, the stems so far, the beat, the words, the story as it is planned, written and drawn: `Heard::Story`; the step each job is at, one source for every screen: `core::prep::doing`, `core::job_words`), the songs whose stories are made (`core::stories_wanted`: the queue's, once their lyrics are settled). Pure. |
+| `core` | state, `Action`, `update(state, action) -> effects` (its concerns in `core::browse`, `core::queue`, `core::settings`, `core::work` and `core::help`), keymap; no geometry: what the window's size does to the keys and the pointer comes in as `core::Fit`; the Transition tab (`core::transition::tab`, the lanes it shares with Karaoke in `core::lanes`, the view of a stretch of time in `core::timeview`), the grid fixes (`core::grid`), the transitions' presets and plans (`core::transition`), the Karaoke tab and mode (`core::karaoke`, its sliders in `core::sliders`), the key the song plays in (`core::key`), the Mixer tab's desk (`core::desk`: its strips, settings, the fader's taper, the meters' ballistics, the actions its widgets send) and the stems on it (`core::stems`: the stem keys as strip mutes on a bar of the head on air, when the engine makes stems, the Karaoke voice's lanes on both heads), a song's preparation as its workers tell it (`core::prep`: the key, the stems so far, the beat, the words, the story as it is planned, written and drawn: `Heard::Story`; the step each job is at, one source for every screen: `core::prep::doing`, `core::job_words`), the songs whose stories are made (`core::stories_wanted`: the queue's, once their lyrics are settled). Pure. |
 | `view` | the presentation models the window draws (the list, the info, a song's preparation (`view::prep`: the queue's captions, the right column's view, its story slot), the bottom bar with the spectrum's plot, the Transition tab with `view::lanes`, which the Karaoke tab shares, the Karaoke tab and Karaoke mode's picture, the settings, the help, Now playing) |
 | `app` | the running player: the engine and its desk, background workers, the spectrum (the mixer's monitor), cover; carries out the effects (`app::effects`), answers the window's frames (`app::frame`); the microphone and the singing heard through it (`app::mic`) |
 | `desk_wiring` | the desk the engine plays on: a mixer that holds the device (`jodel_output::mixer`), the player's strip with its stems' strips inside it, the preview's, the engine on two lane inputs of them (its two heads: a transition's next track plays on the other); the Mixer tab's settings made on it, its look for a frame |
@@ -2412,7 +2416,7 @@ story is not made shows its moods alone.
 | `store::cache` | the schemas of what is kept on disk between runs, and their versions |
 | `store::grids` | the beat grids fixed by hand, kept in each song's folder |
 | `themes` | the themes as data (`docs/themes.md`): a folder a theme, the built-in ones embedded from `player/themes/` and the user's in `themes/` in the data folder over them a file at a time, each on its base; its two tables read through the layers (`themes::table`): `themes::events` the jingle each event plays, `themes::swaps` the instruments it swaps; `themes::catalog` every theme with its tables and the libraries' lists as the tabs list them; `themes::migrate` the older layouts taken in once (`core::themes_tab` the Themes tab, `view::themes` its model, `gui::screens::themes` its widgets) |
-| `library` | a library of named things the user makes on top of the built-in ones, one set of rules for both (`library::Collection` read, `library::Library` written whole or not at all, `library::Shelf` as the window lists it): `instruments` (built in from `player/instruments/`, each one to eight layers, every one a patch as the synth writes it as text, in one file) and `jingle` (built in from `player/jingles/`); the writes and the themes' tables on one thread in `store::library`; `core::book` each as edited and kept; `core::header` the Synth and Sequencer tabs' header (New, Save, Save as, As built, Discard edits, Rename, Delete), one flow for both; `core::history` undo and redo, one history with a timeline per tab, each edit noted where the books keep it (the queue's where every change to it passes, `core::queue::edit`, and put back by an arrangement the engine answers, `core::queue::undo`; the lyrics editor's where every change of a song's lyrics passes, `core::lyric_edit`, and put back by the editor on that song) |
+| `library` | a library of named things the user makes on top of the built-in ones, one set of rules for both (`library::Collection` read, `library::Library` written whole or not at all, `library::Shelf` as the window lists it): `instruments` (built in from `player/instruments/`, each one to eight layers, every one a patch as the synth writes it as text, in one file) and `jingle` (built in from `player/jingles/`); the writes and the themes' tables on one thread in `store::library`; `core::book` each as edited and kept; `core::header` the Synth and Sequencer tabs' header (New, Save, Save as, As built, Discard edits, Rename, Delete), one flow for both; `core::history` undo and redo, one history with a timeline per tab, each edit noted where the books keep it (the queue's where every change to it passes, `core::queue::edit`, and put back by an arrangement the engine answers, `core::queue::undo`; Karaoke mode's Edit Mode's where every change of a song's lyrics passes, `core::karaoke::edit`, and put back by Edit Mode on that song, a draft) |
 | `store::looks` | the looks kept on the Shader tab (`looks/` in the data folder), a JSON file each (`core::shader_tab` the tab, `gui::screens::shader` its widgets, `gui::backdrop::song_look` the look over the backdrop on the GPU) |
 | `work::story::inspect` | a song's story read whole for the Story tab, only read: each scene's span, lines and prompts, its picture, depth and Gaussians (`core::story_tab` the tab, `gui::screens::story` its widgets, `gui::backdrop::viewer` its viewer, the backdrop's scene drawing with the tab's camera) |
 | `store::stems` | the tracks' stems kept (`stems.bin` in the song's folder): their files, the store the engine reads them from, pruning to 30 GB |

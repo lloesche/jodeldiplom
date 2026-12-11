@@ -128,19 +128,17 @@ pub fn describe_found(source: &Source, shown: &Lyrics) -> String {
 
 /// The songs whose lyrics are wanted: while the tab or the mode shows, the one
 /// playing (or held), then the next [`SONGS_AHEAD`] in the queue (in the
-/// mode, the one before it after them: previous holds it, ready; the lyrics
-/// editor's song before them while it shows); while the Transition tab
-/// shows, its tracks' ([`crate::core::transition::tab::lyrics_wanted`]).
+/// mode, the one before it after them: previous holds it, ready); while the
+/// Transition tab shows, its tracks'
+/// ([`crate::core::transition::tab::lyrics_wanted`]).
 pub fn lyrics_wanted(state: &State) -> Vec<PathBuf> {
     if let Some(paths) = crate::core::transition::tab::lyrics_wanted(state) {
         return paths;
     }
-    // The lyrics editor's song first, its timing taken as it comes again.
-    let editing = crate::core::lyric_edit::editor(state).map(|e| e.path.clone());
-    if !(state.keys_on(Side::Karaoke) || in_mode(state) || editing.is_some()) {
+    if !(state.keys_on(Side::Karaoke) || in_mode(state)) {
         return Vec::new();
     }
-    let mut out: Vec<PathBuf> = editing.into_iter().collect();
+    let mut out: Vec<PathBuf> = Vec::new();
     if let Some(first) = song_index(state) {
         let ahead = state.queue.paths.iter().skip(first).take(1 + SONGS_AHEAD);
         // In the mode the song before too, kept read in: previous (the
@@ -196,10 +194,10 @@ pub(crate) fn lyrics_arrived(state: &mut State, path: PathBuf, answer: Answer) {
     }
     if state.karaoke.lyrics_wanted.contains(&path) {
         let mut lyrics = SongLyrics::from_answer(answer);
-        // An answer for words other than the editor last wrote (edits since
+        // An answer for words other than Edit Mode last saved (edits since
         // changed or undone, its timing under way): what the song shows
-        // stays, the editor open or not. The answer for them lands the
-        // write: later answers are taken as they come.
+        // stays, Edit Mode on or not. The answer for them lands the write:
+        // later answers are taken as they come.
         let k = &mut state.karaoke;
         if let (
             SongLyrics::Found {
@@ -222,7 +220,7 @@ pub(crate) fn lyrics_arrived(state: &mut State, path: PathBuf, answer: Answer) {
             }
         }
         k.lyrics.insert(path.clone(), lyrics);
-        crate::core::lyric_edit::arrived(state, &path);
+        super::edit::arrived(state, &path);
     }
 }
 

@@ -387,7 +387,11 @@ impl MicSession {
             return;
         };
         let game = state.show().scored;
+        // A word dragged in Edit Mode: its notes follow, the scoring kept.
+        let holding = core::karaoke::edit::holding(state);
         let sung_now = state.karaoke.sung_clock(state.heard());
+        // The song scrubbed: nothing heard is placed in it, as across a seek.
+        let scrubbed = core::karaoke::scrub::scrubbing(state);
         // Estimated even with a delay measured: the singing corrects it
         // ([`crate::core::lag::correction`]).
         let karaoke = &mut state.karaoke;
@@ -396,7 +400,11 @@ impl MicSession {
         // it is used): what its frames are placed by and Keep records.
         let (late, source) = (karaoke.lag.late, karaoke.lag.source);
         let demo = &mut karaoke.demo;
-        singing.prepare(&path, &lyrics, &waveform);
+        if holding && singing.is_of(&path) {
+            singing.renote(&lyrics);
+        } else {
+            singing.prepare(&path, &lyrics, &waveform);
+        }
         // The song's loudness as played, for the game's sounds (the game
         // on): read or measured off this thread, set as it comes
         // ([`MicSession::pump`]).
@@ -421,6 +429,10 @@ impl MicSession {
                 Arc::clone(&lyrics),
                 Arc::clone(&waveform),
             ));
+        }
+        if scrubbed {
+            self.yin = None;
+            return;
         }
         // The singer's pitch comes from one place: the demo key held, the
         // demo, up to the singing's time now (the microphone not listened

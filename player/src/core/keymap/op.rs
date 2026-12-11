@@ -6,7 +6,6 @@ use jodel_playback::Stem;
 
 use super::Context;
 use crate::core::header::Ask;
-use crate::core::lyric_edit::Part;
 
 /// A named operation: what keys, buttons and palette entries do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -129,11 +128,10 @@ pub enum Op {
     TransitionZoomIn,
     /// Transition: more bars shown.
     TransitionZoomOut,
-    /// The widest zoom that leaves out no word of the lyrics: the
-    /// Transition tab's track selected, the lyrics editor's song.
+    /// Transition: the widest zoom that leaves out no word of the lyrics of
+    /// the track selected.
     FitLyrics,
-    /// The view follows the playhead again: the Transition tab's, the
-    /// lyrics editor's.
+    /// Transition: the view follows the playhead again.
     Follow,
     /// Transition: the lyrics on the vocals lane, on or off.
     TransitionLyrics,
@@ -194,6 +192,10 @@ pub enum Op {
     /// Karaoke mode: the demo sings while the key is held
     /// ([`crate::core::singing::Demo`]).
     KaraokeDemo,
+    /// Karaoke mode: the song scrubbed while the key is held, back (-1) or
+    /// forward (1), at twice the speed, as a record spun by hand
+    /// ([`crate::core::karaoke::scrub`]).
+    KaraokeScrub(i8),
     /// Karaoke mode: the scenes drawn from the next maker's Gaussians in
     /// turn ([`crate::core::karaoke::Backdrop`]).
     BackdropSource,
@@ -237,30 +239,10 @@ pub enum Op {
     KeyUp,
     /// The song in its own key again.
     KeyReset,
-    /// The lyrics editor, on the song karaoke is about.
-    LyricsEditor,
-    /// Lyrics editor: the word before.
-    LyricsPrevious,
-    /// Lyrics editor: the next word.
-    LyricsNext,
-    /// Lyrics editor: the word's start, all of it or its end this many
-    /// steps later (negative: earlier).
-    LyricsNudge(Part, i8),
-    /// Lyrics editor: the song played from the word, or paused.
-    LyricsPlay,
-    /// Lyrics editor: the word not to be sung, or to be sung again.
-    LyricsNotSung,
-    /// Lyrics editor: the voice this many steps louder over the word
-    /// (negative: quieter).
-    LyricsLevel(i8),
-    /// Lyrics editor: the voice over the word as the Voice slider has it.
-    LyricsLevelReset,
-    /// Lyrics editor: write the word's text.
-    LyricsWrite,
-    /// Lyrics editor: write its line's text.
-    LyricsWriteLine,
-    /// Lyrics editor: take the word out.
-    LyricsDelete,
+    /// Karaoke mode: Edit Mode on or off (the song paused; leaving it with edits not saved asks first).
+    KaraokeEdit,
+    /// Karaoke mode's Edit Mode: the word selected taken out of the lyrics.
+    KaraokeEditDelete,
     /// Synth: the selected instrument's layer so many on (back, when
     /// negative).
     SynthAtom(i8),
@@ -435,6 +417,8 @@ impl Op {
             Op::KaraokeEnterHere => "Karaoke mode where the song is",
             Op::KaraokeNext => "Karaoke: Next, the song held after a count-in",
             Op::KaraokeDemo => "Karaoke: the demo sings (held)",
+            Op::KaraokeScrub(by) if by < 0 => "Karaoke: the song backwards (held)",
+            Op::KaraokeScrub(_) => "Karaoke: the song forward (held)",
             Op::BackdropSource => "Karaoke: the scenes from SHARP's Gaussians or InfiniSplat's",
             Op::SliderDown => "Slider down",
             Op::SliderUp => "Slider up",
@@ -456,27 +440,8 @@ impl Op {
             Op::KeyDown => "Key: a semitone down",
             Op::KeyUp => "Key: a semitone up",
             Op::KeyReset => "Key: the song's own",
-            Op::LyricsEditor => {
-                "Lyrics: edit the song's words (times, text, not sung, the voice's level)"
-            }
-            Op::LyricsPrevious => "Lyrics: the word before",
-            Op::LyricsNext => "Lyrics: the next word",
-            Op::LyricsNudge(part, by) => match (part, by < 0) {
-                (Part::Start, true) => "Lyrics: its start earlier",
-                (Part::Start, false) => "Lyrics: its start later",
-                (Part::End, true) => "Lyrics: its end earlier",
-                (Part::End, false) => "Lyrics: its end later",
-                (Part::Middle, true) => "Lyrics: the word earlier",
-                (Part::Middle, false) => "Lyrics: the word later",
-            },
-            Op::LyricsPlay => "Lyrics: play from the word",
-            Op::LyricsNotSung => "Lyrics: not to be sung",
-            Op::LyricsLevel(by) if by < 0 => "Lyrics: the voice quieter over the word",
-            Op::LyricsLevel(_) => "Lyrics: the voice louder over the word",
-            Op::LyricsLevelReset => "Lyrics: the voice over the word as the slider",
-            Op::LyricsWrite => "Lyrics: write the word",
-            Op::LyricsWriteLine => "Lyrics: write the line",
-            Op::LyricsDelete => "Lyrics: take the word out",
+            Op::KaraokeEdit => "Karaoke: Edit Mode, to fix the lyrics",
+            Op::KaraokeEditDelete => "Karaoke: Edit Mode, take the word out",
             Op::SynthAtom(_) => "Synth: the instrument's next layer",
             Op::SynthNote(_) => "Synth: play a key",
             Op::SynthOctave(_) => "Synth: the keys an octave down or up",
@@ -594,7 +559,6 @@ impl Op {
             | Op::KaraokeEnter
             | Op::KaraokeEnterHere
             | Op::KaraokeSync
-            | Op::LyricsEditor
             | Op::MicNext
             | Op::DeskEcho
             | Op::KeyDown
@@ -635,18 +599,13 @@ impl Op {
                 (Karaoke, Command)
             }
             Op::KaraokeNext => (KaraokeMode, Command),
-            Op::KaraokeDemo | Op::BackdropSource => (KaraokeMode, Key),
+            Op::KaraokeDemo | Op::KaraokeScrub(_) | Op::BackdropSource | Op::KaraokeEdit => {
+                (KaraokeMode, Key)
+            }
+            Op::KaraokeEditDelete => (KaraokeEdit, Key),
             Op::SyncKeep | Op::SyncAgain => (Sync, Key),
             Op::DeskPrevStrip | Op::DeskNextStrip => (Desk, Move),
             Op::DeskMute | Op::DeskSolo => (Desk, Command),
-            Op::LyricsPrevious | Op::LyricsNext | Op::LyricsNudge(..) => (LyricsEditor, Move),
-            Op::LyricsPlay
-            | Op::LyricsNotSung
-            | Op::LyricsLevel(_)
-            | Op::LyricsLevelReset
-            | Op::LyricsWrite
-            | Op::LyricsWriteLine
-            | Op::LyricsDelete => (LyricsEditor, Key),
             Op::SynthAtom(_) | Op::SynthOctave(_) => (Synth, Move),
             Op::SynthNote(_) => (Synth, Key),
             Op::SynthNew
@@ -680,9 +639,7 @@ impl Op {
     /// The tab or screen whose own operation it is: done only where that
     /// shows, and from anywhere else answered with where it is done.
     /// [`Context::Global`]: done anywhere, or by whatever shows (the moves,
-    /// `enter`, `esc`). The lyrics editor, which takes every key first,
-    /// shares the Transition tab's view keys ([`Op::FitLyrics`],
-    /// [`Op::Follow`]).
+    /// `enter`, `esc`).
     pub fn home(self) -> Context {
         self.meta().0
     }
@@ -707,7 +664,7 @@ pub enum Kind {
     Move,
     /// A key of the place it is pressed in, done to what is there: `enter`,
     /// `esc` and the typing keys, a key held, a bar counted from the one
-    /// heard, a fade's point, the lyrics editor's word, the sync's answer.
+    /// heard, a fade's point, Edit Mode's word, the sync's answer.
     Key,
     /// A command, the palette's.
     Command,

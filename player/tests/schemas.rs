@@ -301,11 +301,13 @@ fn lyrics_files_from_before_the_stanzas_are_still_read() {
     assert!(timed.exists());
 }
 
-/// A song's lyrics as edited by hand: a word moved, one not to be sung,
-/// one with the voice set over it, a break.
+/// A song's lyrics as edited by hand: a word moved and sliding from one
+/// pitch to another, one not to be sung, one with the voice set over it, a
+/// break.
 fn edits() -> Lyrics {
     let mut l = Lyrics::parse_text("Hold me (close)\n♪\nNever let go\n", Source::Lrclib);
     l.lines[0].words[1].pin_to(12.34, 12.9);
+    l.lines[0].words[1].edit.pitch = Some((6200.0, 6500.0));
     l.lines[0].words[2].edit.not_sung = true;
     let w = &mut l.lines[2].words[0];
     w.pin_to(20.0, 20.5);

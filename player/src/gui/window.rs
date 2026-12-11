@@ -436,10 +436,10 @@ impl Gui {
         if matches!(&self.phase, Phase::Running(app) if app.state.quit) {
             return self.leave();
         }
-        // A text to write in the lyrics editor: its field takes the keys,
-        // the text in it selected to be typed over.
+        // A text to write in Edit Mode: its field takes the keys, the text
+        // in it selected to be typed over.
         if !writing && self.writing() {
-            let field = super::screens::lyrics::FIELD;
+            let field = super::screens::karaoke::edit::FIELD;
             return Task::batch([
                 task,
                 iced::widget::operation::focus(field),
@@ -463,10 +463,10 @@ impl Gui {
         state.sequencer.track.filter(|_| shows)
     }
 
-    /// Whether a text is being written in the lyrics editor.
+    /// Whether a text is being written in Karaoke mode's Edit Mode.
     fn writing(&self) -> bool {
         self.app()
-            .is_some_and(|app| crate::core::lyric_edit::screen::writing(&app.state))
+            .is_some_and(|app| crate::core::karaoke::edit::writing(&app.state))
     }
 
     /// The core's `action`, with the clock first.
@@ -505,7 +505,7 @@ impl Gui {
                     window::Event::Resized(size) => self.size = size,
                     window::Event::Rescaled(scale) => self.scale = scale,
                     window::Event::CloseRequested => return self.leave(),
-                    // Ctrl (or the demo key) let go of in another window is
+                    // Ctrl (or the demo key, a scrub key) let go of in another window is
                     // never seen: let go of here.
                     window::Event::Unfocused => {
                         if self.app().is_some_and(|app| app.state.preview.ctrl) {
@@ -513,6 +513,14 @@ impl Gui {
                         }
                         if self.app().is_some_and(|app| app.state.karaoke.demo.held()) {
                             self.act(Action::Released(keymap::Op::KaraokeDemo));
+                        }
+                        if self
+                            .app()
+                            .is_some_and(|app| app.state.karaoke.scrub.is_some())
+                        {
+                            for by in [-1, 1] {
+                                self.act(Action::Released(keymap::Op::KaraokeScrub(by)));
+                            }
                         }
                         if self
                             .app()

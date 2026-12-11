@@ -3,8 +3,8 @@
 //! as the window draws them ([`Gui::view`], with iced's headless renderer:
 //! the widgets iced draws and what the GPU draws itself, Karaoke mode's
 //! stage among it), and for each a `gui-*.txt` with the outline of its
-//! models (none for Karaoke mode); the lyrics editor on a made-up song
-//! whose voice is made from its words. Each screen at 1280 × 800 at scale
+//! models (none for Karaoke mode); Karaoke mode's Edit Mode on a made-up
+//! song whose voice is made from its words (`gui-karaoke-edit*`). Each screen at 1280 × 800 at scale
 //! 1, and as `gui-*-hidpi` at 1512 × 982 at scale 2.
 //! The settings with the theme list open (`gui-settings-themes`); the
 //! Synth tab with a layer added to the brass and the list of layers open
@@ -70,7 +70,6 @@ use jodel_output::SimClock;
 use jodeldiplom::app::{AppOptions, Output};
 use jodeldiplom::core::keymap::Op;
 use jodeldiplom::core::themes_tab::Section;
-use jodeldiplom::core::timeview::TimeView;
 use jodeldiplom::core::{Action, DeviceChoice, Effect, Screen, Side, State};
 use jodeldiplom::gui::window::{Gui, Message};
 use jodeldiplom::theme::Theme;
@@ -178,7 +177,7 @@ impl Shots {
     /// The outline of what shows in a window of `size`: its screen's
     /// models (none for Karaoke mode, a picture).
     fn text(&self, size: Size) -> String {
-        use jodeldiplom::view::{help, lyrics, now, settings};
+        use jodeldiplom::view::{help, now, settings};
         match self.gui.state() {
             Some(s) if s.screen == Screen::NowPlaying => {
                 now::NowPlaying::of(s, s.heard()).to_string()
@@ -186,9 +185,6 @@ impl Shots {
             Some(s) if s.screen == Screen::Settings => settings::Settings::of(s).to_string(),
             Some(s) if s.screen == Screen::Help => help::Page::of(s).to_string(),
             Some(s) if s.screen == Screen::Main => main_outline(s, size),
-            Some(s) if matches!(s.screen, Screen::Lyrics(_)) => lyrics::Editor::of(s)
-                .map(|e| e.to_string())
-                .unwrap_or_default(),
             _ => String::new(),
         }
     }
@@ -462,13 +458,14 @@ fn generated(theme: &'static Theme) -> State {
     state
 }
 
-/// A made-up song for the lyrics editor on the Transition tab's tracks:
-/// two lines sung from 62 s on the playing track, its voice's stem made
-/// from them (each word's attack, its held note with a little vibrato,
-/// its release), and the words as the aligner timed them a little off
-/// the voice in places, the second line's first two a backing vocal; the
-/// editor open on them, the song paused in the first line.
-fn lyrics_song(theme: &'static Theme) -> State {
+/// A made-up song for Karaoke mode's Edit Mode on the Transition tab's
+/// tracks: two lines sung from 62 s on the playing track, its voice's stem
+/// and its melody made from them (each word's attack, its held note with a
+/// little vibrato, its release, a tune up and down a scale), and the words
+/// as the aligner timed them a little off the voice in places, the second
+/// line's first two a backing vocal; Karaoke mode on it, the song paused in
+/// the first line, Edit Mode on (slid in).
+fn edit_song(theme: &'static Theme) -> State {
     use jodel_lyrics::{Lyrics, Source};
     use jodel_rhythm::waveform::FPS;
     use jodeldiplom::core::{Rhythm, Rhythmed};
@@ -532,7 +529,7 @@ fn lyrics_song(theme: &'static Theme) -> State {
     }
     timed.timing.by = Some(jodel_lyrics::Maker::new("ctc:shots", 1));
     timed.timing.detail = jodel_lyrics::Detail::Words;
-    // The voice's stem from what is sung.
+    // The voice's stem and its melody from what is sung.
     let Some(Rhythm::Ready(r)) = state.rhythm.get(&path).cloned() else {
         panic!("the playing track is analysed");
     };
@@ -560,6 +557,17 @@ fn lyrics_song(theme: &'static Theme) -> State {
             *rms = (v * 170.0) as u8;
         }
     }
+    if let Some(melody) = waveform.melody.as_mut() {
+        let tune = [0, 2, 4, 5, 7, 5, 4, 2, 0, 4, 7, 9, 7, 4, 2, 0, 2];
+        for (i, (cents, sure)) in melody.cents.iter_mut().zip(&mut melody.sure).enumerate() {
+            let t = i as f64 / FPS;
+            let k = sung.iter().position(|&(a, b)| t >= a && t < b);
+            (*cents, *sure) = match k {
+                Some(k) => ((6000 + 100 * tune[k % tune.len()]) as u16, 255),
+                None => (0, 0),
+            };
+        }
+    }
     state.rhythm.insert(
         path.clone(),
         Rhythm::Ready(Arc::new(Rhythmed::new(
@@ -575,86 +583,94 @@ fn lyrics_song(theme: &'static Theme) -> State {
             found: None,
         },
     );
+    state.screen = Screen::Karaoke;
     state.karaoke.lyrics_wanted = jodeldiplom::core::karaoke::lyrics_wanted(&state);
     state.playing.state = jodel_playback::PlayState::Paused;
     state.playing.position = 63.1;
     state.drawn_heard = Some(63.1);
-    jodeldiplom::core::update(&mut state, Action::Op(Op::LyricsEditor));
-    if let Screen::Lyrics(editor) = &mut state.screen {
-        (editor.screen.view, editor.screen.span) = (TimeView::held(61.4), 12.0);
-    }
+    jodeldiplom::core::update(&mut state, Action::Op(Op::KaraokeEdit));
+    let slid = state.now_ms + jodeldiplom::core::karaoke::edit::SLIDE_MS;
+    jodeldiplom::core::update(&mut state, Action::Tick(slid));
     state
 }
 
-/// The lyrics editor's shots: a word set by hand, the backing vocal not to
-/// be sung with the voice raised over it, "roll," selected (`lyrics-editor`)
-/// and its end being dragged later onto its voice (`lyrics-editor-drag`);
-/// the second line being written (`lyrics-editor-write`).
-fn lyrics_shots(theme: &'static Theme) -> Vec<(&'static str, State)> {
-    use jodel_lyrics::WordAt;
-    use jodeldiplom::core::lyric_edit::{Change, Edit, LyricsEdit, Part, Selection};
-    let act = |s: &mut State, what: LyricsEdit| {
-        jodeldiplom::core::update(s, Action::LyricsEdit(what));
+/// The song's notes made from its lyrics as shown and its melody, as the
+/// microphone's thread makes them each frame: the stage lays its words out
+/// from them.
+fn sung_notes(state: &mut State) {
+    use jodeldiplom::core::karaoke::{lyrics_of, song_index, SongLyrics};
+    let index = song_index(state).expect("a song");
+    let path = state.queue.paths[index].clone();
+    let Some(SongLyrics::Found { shown, .. }) = lyrics_of(state, index) else {
+        return;
     };
-    let mut base = lyrics_song(theme);
-    for (line, word) in [(1, 0), (1, 1)] {
-        act(
-            &mut base,
-            LyricsEdit::Edit(Edit::Select(Selection::Word(WordAt { line, word }))),
-        );
-        act(
-            &mut base,
-            LyricsEdit::Edit(Edit::Change(Change::NotSung(true))),
-        );
+    let shown = Arc::clone(shown);
+    let waveform = match state.rhythm.get(&path) {
+        Some(jodeldiplom::core::Rhythm::Ready(r)) => r.waveform.clone(),
+        _ => None,
+    };
+    if let Some(waveform) = waveform {
+        state.karaoke.singing.prepare(&path, &shown, &waveform);
     }
-    act(
-        &mut base,
-        LyricsEdit::Edit(Edit::Change(Change::Voice(Some(-3.0)))),
-    );
-    act(
-        &mut base,
-        LyricsEdit::Edit(Edit::Select(Selection::Word(WordAt { line: 0, word: 6 }))),
-    );
-    act(
-        &mut base,
-        LyricsEdit::Edit(Edit::Change(Change::Move(0.04))),
-    );
-    act(
-        &mut base,
-        LyricsEdit::Edit(Edit::Select(Selection::Word(WordAt { line: 0, word: 3 }))),
-    );
-    let mut drag = base.clone();
-    let end = jodeldiplom::core::lyric_edit::editor(&drag)
-        .and_then(|e| e.word())
-        .and_then(|w| w.end)
-        .unwrap_or(0.0);
-    act(
-        &mut drag,
-        LyricsEdit::Hold {
-            word: WordAt { line: 0, word: 3 },
-            part: Part::End,
-            time: end,
-            slop: 0.01,
-        },
-    );
-    act(&mut drag, LyricsEdit::Drag(end + 0.16));
-    let mut write = base.clone();
-    act(
-        &mut write,
-        LyricsEdit::Edit(Edit::Select(Selection::Word(WordAt { line: 1, word: 3 }))),
-    );
-    act(&mut write, LyricsEdit::Write { line: true });
-    act(
-        &mut write,
-        LyricsEdit::Draft("(oh yeah) the lights are low along the river bend".into()),
-    );
-    vec![
-        ("lyrics-editor", base),
-        ("lyrics-editor-drag", drag),
-        ("lyrics-editor-write", write),
-    ]
 }
 
+/// Edit Mode's shots: "home" moved a little later and "roll," sliding up a
+/// fourth, "roll," selected (`karaoke-edit`); "tonight" being written
+/// (`karaoke-edit-word`); the second line being written
+/// (`karaoke-edit-line`); leaving with the edits not saved
+/// (`karaoke-edit-ask`).
+fn edit_shots(theme: &'static Theme) -> Vec<(&'static str, State)> {
+    use jodeldiplom::core::karaoke::edit::EditAct;
+    use jodeldiplom::core::lyric_edit::Part;
+    let act = |s: &mut State, what: EditAct| {
+        jodeldiplom::core::update(s, Action::KaraokeEdit(what));
+    };
+    // `up`: a share of the lane from its middle to its top, as the pointer
+    // gives it.
+    let drag = |s: &mut State, (line, word): (usize, usize), part, (secs, up): (f64, f64)| {
+        act(s, EditAct::Hold { line, word, part });
+        let across = secs != 0.0;
+        act(s, EditAct::Drag { secs, up, across });
+        act(s, EditAct::Drop);
+        sung_notes(s);
+    };
+    let mut base = edit_song(theme);
+    sung_notes(&mut base);
+    drag(&mut base, (0, 6), Part::Middle, (0.08, 0.0));
+    drag(&mut base, (0, 3), Part::End, (0.0, 0.6));
+    let double = |s: &mut State, what: &dyn Fn(&mut State)| {
+        what(s);
+        what(s);
+        sung_notes(s);
+    };
+    let mut word = base.clone();
+    double(&mut word, &|s| {
+        act(
+            s,
+            EditAct::Hold {
+                line: 0,
+                word: 7,
+                part: Part::Middle,
+            },
+        );
+        act(s, EditAct::Drop);
+    });
+    act(&mut word, EditAct::Draft("tonite".into()));
+    let mut line = base.clone();
+    double(&mut line, &|s| act(s, EditAct::PressLine(1)));
+    act(
+        &mut line,
+        EditAct::Draft("(oh yeah) the lights are low along the river bend".into()),
+    );
+    let mut ask = base.clone();
+    jodeldiplom::core::update(&mut ask, Action::Op(Op::KaraokeEdit));
+    vec![
+        ("karaoke-edit", base),
+        ("karaoke-edit-word", word),
+        ("karaoke-edit-line", line),
+        ("karaoke-edit-ask", ask),
+    ]
+}
 fn main() {
     let mut args = std::env::args().skip(1);
     let out = PathBuf::from(args.next().expect("give an output folder"));
@@ -1327,7 +1343,7 @@ fn main() {
             }),
         ]
         .into_iter()
-        .chain(lyrics_shots(theme))
+        .chain(edit_shots(theme))
         .collect()
     };
     let mut shots = Shots {

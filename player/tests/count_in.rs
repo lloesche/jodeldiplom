@@ -89,7 +89,13 @@ fn the_count_in_is_drawn_last_over_the_lane() {
 fn the_count_in_never_draws_over_the_result() {
     let result = |p: &mut KaraokePicture, singing: &mut Singing| {
         let (tally, phrases, notes) = singing.take();
-        let song = SongResult::new("Shine on".into(), &tally, phrases, notes, None.into());
+        let song = SongResult::new(
+            "Shine on".into(),
+            (&tally, false),
+            phrases,
+            notes,
+            None.into(),
+        );
         p.result = Some(ResultShown {
             shown: Arc::new(Shown::new(song, 1, 0)),
             t: 2.0,

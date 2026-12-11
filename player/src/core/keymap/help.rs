@@ -89,7 +89,7 @@ pub fn help_sections() -> Vec<HelpSection> {
         let Some(line) = binding.help_line() else {
             continue;
         };
-        let context = binding.context.help_section();
+        let context = binding.context;
         match sections.iter_mut().find(|(c, _)| *c == context) {
             Some((_, section)) => section.lines.push(line),
             None => sections.push((

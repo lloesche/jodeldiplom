@@ -197,6 +197,8 @@ fn main() -> ExitCode {
             }
             Event::Position(p) => println!("  {:7.2} s  (frame {})", p.seconds, p.frame),
             Event::Seeked { seconds, .. } => println!("  seeked to {seconds:.2} s"),
+            Event::Scrubbing { seconds, .. } => println!("  scrubbing from {seconds:.2} s"),
+            Event::Scrubbed { seconds, .. } => println!("  scrubbed to {seconds:.2} s"),
             Event::Clipped { samples, .. } => println!("  resampler clipped {samples} samples"),
             Event::TrackEnded { index, finished } => println!(
                 "track {} {}",

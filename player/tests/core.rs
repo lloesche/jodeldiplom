@@ -1018,11 +1018,10 @@ fn help_and_palette_come_from_the_keymap() {
         assert!(palette.iter().any(|e| e.op == op), "{op:?}");
     }
     assert!(palette.iter().all(|e| e.op != Op::DeskNextStrip));
-    // No key means two things in one context (anywhere's and playing's,
-    // searched together, as one).
+    // No key means two things in one context.
     for (i, a) in KEYMAP.iter().enumerate() {
         for b in &KEYMAP[i + 1..] {
-            if a.context.help_section() == b.context.help_section() {
+            if a.context == b.context {
                 assert!(
                     a.keys.iter().all(|k| !b.keys.contains(k)),
                     "{a:?} and {b:?} share a key"
@@ -3008,6 +3007,7 @@ fn stems_switch_on_the_next_bar_as_mutes_of_their_strips() {
             frame: (seconds * rate) as u64,
             output_frame,
             key: 0,
+            pace: 1.0,
         }))
     };
     update(&mut state, position(heard, 2_000_000));

@@ -54,7 +54,8 @@
 //! output on the desk, for a transition's next track), `along` (a head
 //! read along a time map), `key` (the head on air in another key, on such
 //! a map), `policy` (which of these may start while another is under way,
-//! and why not), `lanes` (the stems as parts of an output of lanes), and
+//! and why not), `lanes` (the stems as parts of an output of lanes),
+//! `scrub` (the playing track scrubbed, as a record spun by hand), and
 //! `drop` (what is done with, dropped off this thread).
 
 use std::path::PathBuf;
@@ -83,6 +84,7 @@ mod play;
 mod policy;
 mod produce;
 mod queue;
+mod scrub;
 mod segment;
 mod switch;
 mod track;
@@ -157,6 +159,12 @@ struct Engine {
     key_song: Option<PathBuf>,
     /// Zeros for a count-in's writes (never written into).
     silence: Vec<i32>,
+    /// A scrub under way ([`Command::Scrub`]).
+    scrub: Option<Box<scrub::Scrub>>,
+    /// Where a scrub's frames are in the track, until its hand-back is heard.
+    scrub_log: Option<scrub::ScrubLog>,
+    /// A scrub's reading crossfaded into the frames written after it.
+    blend: Option<scrub::Blend>,
 }
 
 impl Engine {
@@ -185,13 +193,23 @@ impl Engine {
             key: 0,
             key_song: None,
             silence: Vec::new(),
+            scrub: None,
+            scrub_log: None,
+            blend: None,
         }
     }
 
     /// Whether there is work to do: a track to write or an output playing
-    /// out, or (paused too) a switch's new route to decode. (A transition's
-    /// next track writes on the turns of the playing one.)
+    /// out, or (paused too) a switch's new route to decode, a scrub's tape
+    /// to fill before it starts. A scrub writing has the head: work while
+    /// it has some ([`Engine::scrub_due`]). (A transition's next track
+    /// writes on the turns of the playing one.)
     fn busy(&self) -> bool {
+        match self.scrub.as_deref() {
+            Some(s) if s.started() => return self.scrub_due(s),
+            Some(_) => return true,
+            None => {}
+        }
         let switching =
             self.head.playing.is_some() && self.head.switch.as_ref().is_some_and(|s| !s.spliced);
         let reading = self.head.playing.is_some() && self.head.moving.reading().is_some();
@@ -267,23 +285,8 @@ impl Engine {
             Command::Remove(index) => self.remove_track(index),
             Command::Move { from, to } => self.move_track(from, to),
             Command::Arrange(paths) => self.arrange(paths),
-            Command::Pause => {
-                if self.paused || self.head.out.is_none() {
-                    return;
-                }
-                if let Some(out) = &mut self.head.out {
-                    if let Err(e) = out.output.pause() {
-                        return self.fail(None, e.into());
-                    }
-                }
-                if let Err(e) = self.pause_parked(true) {
-                    return self.fail(None, e);
-                }
-                self.paused = true;
-                self.report_position(true);
-                self.emit(Event::State(PlayState::Paused));
-            }
-            Command::Resume => self.resume(),
+            Command::Pause => self.set_paused(true),
+            Command::Resume => self.set_paused(false),
             Command::Seek(seconds) => self.seek(seconds),
             Command::Next => {
                 // While a transition is heard, into its next track at once.
@@ -313,6 +316,7 @@ impl Engine {
             Command::JumpWindow { back, ahead } => self.jump_window = (back, ahead),
             Command::MakeStems(make) => self.every_lanes().for_each(|l| l.set_make(make)),
             Command::Key { semitones } => self.set_key(semitones),
+            Command::Scrub { speed } => self.scrub_to(speed),
             #[cfg(feature = "test-support")]
             Command::Along { map, from, tempo } => self.read_along(map, from, tempo),
         }
@@ -324,6 +328,41 @@ impl Engine {
     fn pick(&mut self, index: usize) {
         self.paused = false;
         self.key_picked(index);
+    }
+
+    /// [`Command::Pause`] (`pause`) or [`Command::Resume`]: while a scrub
+    /// writes, what it hands back to ([`Engine::scrub_paused`]); else the
+    /// outputs (a scrub waiting to start then starts from that).
+    fn set_paused(&mut self, pause: bool) {
+        if self.scrub.as_deref().is_some_and(scrub::Scrub::started) {
+            return self.scrub_paused(pause);
+        }
+        if let Some(s) = self.scrub.as_deref_mut() {
+            s.set_play_on(!pause);
+        }
+        if pause {
+            self.pause();
+        } else {
+            self.resume();
+        }
+    }
+
+    /// [`Command::Pause`]: the outputs pause.
+    fn pause(&mut self) {
+        if self.paused || self.head.out.is_none() {
+            return;
+        }
+        if let Some(out) = &mut self.head.out {
+            if let Err(e) = out.output.pause() {
+                return self.fail(None, e.into());
+            }
+        }
+        if let Err(e) = self.pause_parked(true) {
+            return self.fail(None, e);
+        }
+        self.paused = true;
+        self.report_position(true);
+        self.emit(Event::State(PlayState::Paused));
     }
 
     /// [`Command::Resume`]: the outputs paused play on.
@@ -443,6 +482,7 @@ impl Engine {
     /// Drops everything decoded and queued, without closing the output.
     fn clear_timeline(&mut self) {
         self.abandon_transition("playback moved elsewhere");
+        self.drop_scrub();
         self.cues.clear();
         self.drop_underway();
         self.finishing = false;
@@ -506,6 +546,14 @@ impl Engine {
                     self.emit(Event::Jumped { index, seconds });
                     self.report_at(cue.at);
                 }
+                CueEvent::Scrubbing { index, seconds } => {
+                    self.emit(Event::Scrubbing { index, seconds });
+                }
+                CueEvent::Scrubbed { index, seconds } => {
+                    self.scrub_log = None;
+                    self.emit(Event::Scrubbed { index, seconds });
+                    self.report_at(cue.at);
+                }
             }
         }
     }
@@ -514,13 +562,15 @@ impl Engine {
         let Some(heard) = &self.heard else {
             return;
         };
+        let (seconds, frame, pace) = self.position_at(heard, output_frame);
         let event = Position {
             index: heard.index,
             head: self.head.id,
-            seconds: heard.seconds_at(output_frame),
-            frame: heard.frame_at(output_frame),
+            seconds,
+            frame,
             output_frame,
             key: heard.key,
+            pace,
         };
         if let Some(out) = self.head.out.as_mut() {
             out.last_report = Some(output_frame);
@@ -560,6 +610,9 @@ impl Engine {
     /// the track; or, while finishing, let the output play out. A switch
     /// under way takes its turns first ([`Engine::work_switch`]).
     fn work(&mut self) -> Result<(), Error> {
+        if self.scrub.is_some() && self.scrub_turn()? {
+            return Ok(());
+        }
         if self.head.lead > 0 && self.head.playing.is_some() {
             return self.write_lead();
         }

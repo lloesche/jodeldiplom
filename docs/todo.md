@@ -26,19 +26,19 @@ Work agreed on but not started, roughly in the order it was raised.
   each playing a jingle a theme maps, as the game's are.
 - **The text the lyrics edits were made from, in the edits file**
   (undo stage 4's re-review, 2026-12-04): whether a song's lyrics are as
-  found (no edits written, "as found" in the editor) needs the text as
-  found, which the worker takes from the cache (`lyrics.txt`, tags, a
-  sidecar). Where it is outdated or missing the editor treats the song as
+  found (no edits written on Save in Edit Mode) needs the text as found,
+  which the worker takes from the cache (`lyrics.txt`, tags, a sidecar).
+  Where it is outdated or missing Edit Mode treats the song as
   edited and keeps writing its edits, so nothing is lost, but it cannot
   tell. Keep the base text inside `lyric-edits.txt` (a version bump of
-  `LYRIC_EDITS` that still reads version 1) so it never depends on the
+  `LYRIC_EDITS` that still reads versions 1 and 2) so it never depends on the
   cache.
 - **Reading the stanza breaks** (`jodel_lyrics::Line::stanza`, kept since
   2026-12-02 from the text's blank lines; nothing reads them yet), for
   the story's scene cuts or the karaoke: the first reader must carry the
   flag through the edits (`LYRIC_EDITS`, the user's own data: a version
-  bump that still reads version 1), decide what happens when a stanza's
-  first line is deleted in the lyrics editor (the next line starts it, or
+  bump that still reads versions 1 and 2), decide what happens when a stanza's
+  first line is deleted in Edit Mode (the next line starts it, or
   the stanza joins the one before), and know that the found and timed
   lyrics kept before the breaks (`lyrics` 3, `lyrics-timed` 5, read as
   current) cannot tell "no stanzas" from "written before stanzas" until
@@ -48,7 +48,7 @@ Work agreed on but not started, roughly in the order it was raised.
 
 - **Voice without words** (the owner's evidence, from 2026-12-10): where
   the voice stem sings and no word is placed, the timing or the text is
-  wrong. Cases to fix, then keep as checks (bars as the lyrics editor
+  wrong. Cases to fix, then keep as checks (bars as the Transition tab
   numbers them):
   - *My Immortal* (Evanescence): "still · have" (bars 26–27), "have"
     starts at bar 27, not right after "still" (the speech model hears
@@ -68,15 +68,15 @@ Work agreed on but not started, roughly in the order it was raised.
 - **Lines put in where they were heard** (`jodel_lyrics::repeats`,
   2026-12-10), what is left:
   - *Taken out, then the text as found in a later session*: the edits keep
-    no marks, so an editor opened on them cannot tell a line put in from
+    no marks, so Edit Mode begun on them cannot tell a line put in from
     the text's; an edit that leaves exactly the text as found writes no
-    edits, and timed as found the lines come back (shown with their plus;
-    taken out again they stay out). The worker could send the lines the
-    found timing put in (its timing file keeps them) for the editor to
-    compare with.
+    edits, and timed as found the lines come back (taken out again they
+    stay out). The worker could send the lines the found timing put in
+    (its timing file keeps them) for Edit Mode to compare with.
   - *Marks go with the first edit*: an edited song is timed as its edits
-    say, without marks, so the plus and the words-missing bands are gone
-    once the first edit's timing comes back.
+    say, without marks, so the marks are gone once the first edit's
+    timing comes back (nothing shows them since the lyrics editor went,
+    2026-12-10).
   - *A line pulled into a mark*: Juli's "Kurz vor der Sonne" has its rap
     (121.5–148.5 s) rightly marked as words missing, but "Ganz schön
     einsam ist" moved into it (128.2 s).

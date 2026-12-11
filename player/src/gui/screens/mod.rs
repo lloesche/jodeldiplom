@@ -1,7 +1,6 @@
 //! What the window shows, screen by screen, in iced's widgets: the setup
-//! screen ([`setup`]), Now playing ([`now`]), the lyrics editor
-//! ([`lyrics`], its lane over it), the settings ([`settings`]) and the keys
-//! ([`help`]) over the bottom bar
+//! screen ([`setup`]), Now playing ([`now`]), the settings ([`settings`])
+//! and the keys ([`help`]) over the bottom bar
 //! ([`bottom`]), and the main screen laid out in rows and columns from
 //! the window's measures ([`crate::gui::metrics`]): the tabs' header
 //! along the top ([`list::tabs`]), under it the side pane (the browser
@@ -46,7 +45,6 @@ pub mod header;
 pub mod help;
 pub mod karaoke;
 pub mod list;
-pub mod lyrics;
 pub mod now;
 pub mod palette;
 pub mod prep;
@@ -102,9 +100,8 @@ pub(super) fn view<'a>(shown: Shown<'a>, parts: &Parts<'a>) -> Element<'a, Messa
         Screen::NowPlaying => now::view(state, parts.covers),
         Screen::Settings => page(state, settings::view(state), parts),
         Screen::Help => page(state, help::view(state), parts),
-        Screen::Lyrics(_) => lyrics::view(state, parts),
         Screen::Main => main(state, parts),
-        Screen::Karaoke => karaoke::mode::view(state, parts.stage),
+        Screen::Karaoke => karaoke::mode::view(state, parts.stage, parts.lanes),
     };
     let palette = palette::view(state).unwrap_or_else(|| space().boxed());
     stack![screen, palette].boxed()
@@ -334,7 +331,7 @@ pub(super) fn covers(state: &State, size: Size, scale: f32) -> Vec<(u32, u32)> {
                 _ => None,
             }
         }
-        Screen::Settings | Screen::Help | Screen::Karaoke | Screen::Lyrics(_) => None,
+        Screen::Settings | Screen::Help | Screen::Karaoke => None,
     };
     place
         .filter(|p| p.width > 0.0 && p.height > 0.0)
@@ -362,8 +359,8 @@ pub(super) fn prep_card(state: &State, size: Size, scale: f32) -> Option<(u32, u
 
 /// The lanes `state`'s screen shows in a window of `size` at `scale`
 /// pixels a point, painted at `metrics`, `heard` seconds into the playing
-/// track: the Transition tab's, the Karaoke tab's voice lane, the lyrics
-/// editor's.
+/// track: the Transition tab's, the Karaoke tab's voice lane, Karaoke mode's
+/// Edit Mode's strip at the top.
 pub fn lane_spots(
     state: &State,
     size: Size,
@@ -375,8 +372,8 @@ pub fn lane_spots(
     if let Some(room) = transition::Room::of(state, size, scale) {
         spots = transition::spots(state, &room, heard);
     }
-    if let Some(room) = lyrics::Room::of(state, size, scale) {
-        spots = lyrics::spots(state, &room);
+    if let Some(spot) = karaoke::edit::strip(state, size, scale, metrics, heard) {
+        spots.push(spot);
     }
     let m = metrics::main(size, state.side);
     if let (Screen::Main, Some(v)) = (&state.screen, m.voice) {

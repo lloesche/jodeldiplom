@@ -156,17 +156,19 @@ impl From<Option<u32>> for Before {
 impl SongResult {
     /// How `title` was sung, by its `tally` and the `phrases` that shone,
     /// the song having `notes` words on notes and `best` the best before:
-    /// sung whole where most of its words were heard (from its start), and
-    /// only then a medal by the words hit.
+    /// sung whole where most of its words were heard (from its start) and
+    /// Edit Mode was never on during its run (`edited`: Karaoke mode's
+    /// [`crate::core::karaoke::KaraokeState::run_edited`]), and only then a
+    /// medal by the words hit.
     pub fn new(
         title: String,
-        tally: &Tally,
+        (tally, edited): (&Tally, bool),
         phrases: Vec<Shone>,
         notes: usize,
         best: Before,
     ) -> SongResult {
         let (hit, words) = (tally.hit_words, tally.scored_words);
-        let whole = u64::from(words) * 10 >= notes as u64 * 9;
+        let whole = u64::from(words) * 10 >= notes as u64 * 9 && !edited;
         SongResult {
             title,
             points: tally.score,

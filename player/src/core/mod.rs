@@ -176,9 +176,6 @@ pub enum Screen {
     /// Karaoke mode ([`karaoke`]): the lyrics over the cover, fullscreen in
     /// the window.
     Karaoke,
-    /// The lyrics editor ([`lyric_edit`]) on a song, while it is open: its
-    /// words over its voice's waveform, the bottom bar under it.
-    Lyrics(Box<lyric_edit::LyricEditor>),
 }
 
 /// What the list pane shows.
@@ -404,6 +401,12 @@ pub struct Playing {
     /// The key the song plays in, in semitones from its own, as asked
     /// (shown at once; the engine's word on it, [`super::key`]).
     pub key: i8,
+    /// How fast the song goes by as last told, in its seconds a second
+    /// ([`jodel_playback::Position::pace`]): 1 playing, a scrub's speed.
+    pub pace: f64,
+    /// A scrub is heard ([`jodel_playback::Event::Scrubbing`]): the
+    /// positions told are where it reads, no anchor for what follows.
+    pub scrubbing: bool,
 }
 
 impl Default for Playing {
@@ -417,6 +420,8 @@ impl Default for Playing {
             anchors_forgotten: 0,
             clipped: 0,
             key: 0,
+            pace: 1.0,
+            scrubbing: false,
         }
     }
 }
@@ -447,8 +452,9 @@ pub struct Anchor {
 }
 
 impl Playing {
-    /// A position the engine told, of the track heard: where it is, and
-    /// the anchor there.
+    /// A position the engine told, of the track heard: where it is, how
+    /// fast it goes, and the anchor there (none while it is scrubbed: its
+    /// frames are not the song's at a speed).
     pub fn told(&mut self, position: &jodel_playback::Position) {
         if self
             .track
@@ -456,6 +462,10 @@ impl Playing {
             .is_some_and(|t| t.index == position.index)
         {
             self.position = position.seconds;
+            self.pace = position.pace;
+            if self.scrubbing {
+                return;
+            }
             let (head, frame) = (position.head, position.output_frame);
             self.anchor_at(Anchor {
                 index: position.index,

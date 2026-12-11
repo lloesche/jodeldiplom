@@ -7,7 +7,6 @@
 use super::Context::*;
 use super::{Binding, Context, Key, KeyCode as K, Op};
 use crate::core::header::Ask;
-use crate::core::lyric_edit::Part;
 use crate::jingle::cursor::Press;
 
 const fn b(context: Context, keys: &'static [Key], op: Op, help: &'static str) -> Binding {
@@ -27,16 +26,6 @@ const fn alt(code: K) -> Key {
         code,
         ctrl: false,
         alt: true,
-        shift: false,
-    }
-}
-
-/// A key other than a character, with control.
-const fn ctrl(code: K) -> Key {
-    Key {
-        code,
-        ctrl: true,
-        alt: false,
         shift: false,
     }
 }
@@ -65,8 +54,6 @@ const ALT_DOWN: Key = alt(K::Down);
 const ALT_LEFT: Key = alt(K::Left);
 const ALT_RIGHT: Key = alt(K::Right);
 const ALT_ENTER: Key = alt(K::Enter);
-const CTRL_LEFT: Key = ctrl(K::Left);
-const CTRL_RIGHT: Key = ctrl(K::Right);
 
 const fn ch(c: char) -> Key {
     Key::ch(c)
@@ -75,15 +62,14 @@ const fn ch(c: char) -> Key {
 /// Every key binding, in help order.
 #[rustfmt::skip]
 pub const KEYMAP: &[Binding] = &[
-    // Anywhere (playing, the volume, the stems and quitting: in the lyrics
-    // editor too).
-    b(Playback, &[ch(' ')], Op::PlayPause, "play / pause"),
+    // Anywhere (playing, the volume, the stems and quitting).
+    b(Global, &[ch(' ')], Op::PlayPause, "play / pause"),
     b(Global, &[LEFT], Op::SeekBack, "seek back 5 s"),
     b(Global, &[RIGHT], Op::SeekForward, "seek forward 5 s"),
-    b(Playback, &[ch('N'), SHIFT_RIGHT], Op::Skip, "skip to the next track"),
-    b(Playback, &[ch('P'), SHIFT_LEFT], Op::Previous, "previous track"),
+    b(Global, &[ch('N'), SHIFT_RIGHT], Op::Skip, "skip to the next track"),
+    b(Global, &[ch('P'), SHIFT_LEFT], Op::Previous, "previous track"),
     b(Global, &[ch('X')], Op::SkipMix, "what N does: cut, or mix in (by the Transition tab's preset, or the one set in the settings)"),
-    b(Playback, &[ch('S')], Op::Stop, "stop"),
+    b(Global, &[ch('S')], Op::Stop, "stop"),
     b(Global, &[TAB], Op::ToggleSide, "browser / queue / transition / karaoke / mixer / synth / sequencer / themes / shader / story"),
     b(Global, &[SHIFT_TAB], Op::PreviousSide, "the tab before, the other way round"),
     b(Global, &[ch('F')], Op::NowPlaying, "now playing, full screen"),
@@ -91,21 +77,21 @@ pub const KEYMAP: &[Binding] = &[
     b(Global, &[ch('B')], Op::GoAlbum, "go to its album folder"),
     b(Global, &[ch('R')], Op::GoArtist, "go to its artist folder"),
     b(Global, &[ch('M')], Op::ToggleBpm, "tempo and beat pulse on / off"),
-    b(Playback, &[Key::alt('1')], Op::ToggleDrums, "stems: drums on / off (any off: the stems are heard, not the file)"),
-    b(Playback, &[Key::alt('2')], Op::ToggleBass, "stems: bass on / off"),
-    b(Playback, &[Key::alt('3')], Op::ToggleVocals, "stems: vocals on / off"),
-    b(Playback, &[Key::alt('4')], Op::ToggleOther, "stems: other on / off"),
-    b(Playback, &[Key::alt('0')], Op::AllStems, "stems: all on, the file as it is"),
-    b(Playback, &[ALT_UP], Op::VolumeUp, "device volume a step up (macOS: the system's keys do not reach it while played)"),
-    b(Playback, &[ALT_DOWN], Op::VolumeDown, "device volume a step down"),
+    b(Global, &[Key::alt('1')], Op::ToggleDrums, "stems: drums on / off (any off: the stems are heard, not the file)"),
+    b(Global, &[Key::alt('2')], Op::ToggleBass, "stems: bass on / off"),
+    b(Global, &[Key::alt('3')], Op::ToggleVocals, "stems: vocals on / off"),
+    b(Global, &[Key::alt('4')], Op::ToggleOther, "stems: other on / off"),
+    b(Global, &[Key::alt('0')], Op::AllStems, "stems: all on, the file as it is"),
+    b(Global, &[ALT_UP], Op::VolumeUp, "device volume a step up (macOS: the system's keys do not reach it while played)"),
+    b(Global, &[ALT_DOWN], Op::VolumeDown, "device volume a step down"),
     b(Global, &[ch(',')], Op::Settings, "settings"),
     b(Global, &[ch('/')], Op::Filter, "filter this folder"),
     b(Global, &[ch(':')], Op::Palette, "command palette"),
     b(Global, &[ch('?')], Op::Help, "this help"),
-    b(Playback, &[ch('Q'), Key::ctrl('c')], Op::Quit, "quit"),
+    b(Global, &[ch('Q'), Key::ctrl('c')], Op::Quit, "quit"),
     b(Global, &[Key::ctrl('s')], Op::QueueSave, "save the queue as a playlist (among the saved queues)"),
     b(Global, &[Key::ctrl('l')], Op::QueueOpenSaved, "the saved queues, in the browser (enter queues one, alt+enter plays it instead)"),
-    b(Global, &[Key::ctrl('z')], Op::Undo, "undo the last change on this tab, the item it changed selected (the Synth, Sequencer and Shader tabs; the queue's, from the Queue or the Browser, playback untouched; the lyrics editor's; cmd+z on macOS; not while typing)"),
+    b(Global, &[Key::ctrl('z')], Op::Undo, "undo the last change on this tab, the item it changed selected (the Synth, Sequencer and Shader tabs; the queue's, from the Queue or the Browser, playback untouched; Karaoke mode's Edit Mode; cmd+z on macOS; not while typing)"),
     b(Global, &[Key::ctrl_shift('z'), Key::ctrl('y')], Op::Redo, "redo the last change undone (cmd+shift+z, cmd+y on macOS)"),
     // The list (the browser and the queue).
     b(List, &[UP], Op::Up, "up"),
@@ -218,7 +204,6 @@ pub const KEYMAP: &[Binding] = &[
     b(Karaoke, &[ch('-')], Op::KeyDown, "the key a semitone down (the tempo kept; not the drums)"),
     b(Karaoke, &[ch('+'), ch('=')], Op::KeyUp, "the key a semitone up"),
     b(Karaoke, &[ch('0')], Op::KeyReset, "the song's own key (the Delay row at hand: not nudged)"),
-    b(Karaoke, &[ch('e')], Op::LyricsEditor, "edit the song's lyrics: its words over the voice, moved, longer or shorter, their text, not sung, the voice's level over them"),
     // Syncing.
     b(Sync, &[ENTER], Op::SyncKeep, "keep the delay measured, for this output and microphone"),
     b(Sync, &[ch('r')], Op::SyncAgain, "again"),
@@ -229,11 +214,21 @@ pub const KEYMAP: &[Binding] = &[
     b(KaraokeMode, &[ch('i')], Op::MicNext, "the next microphone"),
     b(KaraokeMode, &[ch('r')], Op::KaraokeRecordEcho, "record 30 s for tuning the echo canceller"),
     b(KaraokeMode, &[ch('p')], Op::KaraokeDemo, "hold: the demo sings the song perfectly, AUTO showing (its score no best, its singing not kept)").held(),
-    b(KaraokeMode, &[LEFT], Op::SliderDown, "the voice 1 dB down (at −45 dB or below: off)"),
-    b(KaraokeMode, &[RIGHT], Op::SliderUp, "the voice 1 dB up"),
-    b(KaraokeMode, &[SHIFT_LEFT], Op::SliderFineDown, "the voice 1 % of its travel down"),
-    b(KaraokeMode, &[SHIFT_RIGHT], Op::SliderFineUp, "the voice 1 % of its travel up"),
+    b(KaraokeMode, &[LEFT, SHIFT_LEFT], Op::KaraokeScrub(-1), "hold: the song backwards at twice the speed, heard as a record spun back by hand; let go, it plays on from there (paused: stays paused there)").held(),
+    b(KaraokeMode, &[RIGHT, SHIFT_RIGHT], Op::KaraokeScrub(1), "hold: the song forward at twice the speed, the same way").held(),
+    b(KaraokeMode, &[UP], Op::SliderUp, "the voice 1 dB up"),
+    b(KaraokeMode, &[DOWN], Op::SliderDown, "the voice 1 dB down (at −45 dB or below: off)"),
+    b(KaraokeMode, &[SHIFT_UP], Op::SliderFineUp, "the voice 1 % of its travel up"),
+    b(KaraokeMode, &[SHIFT_DOWN], Op::SliderFineDown, "the voice 1 % of its travel down"),
     b(KaraokeMode, &[ch('b')], Op::BackdropSource, "the scenes drawn from SHARP's Gaussians or InfiniSplat's, in turn"),
+    b(KaraokeMode, &[HOME], Op::KaraokeEdit, "Edit Mode: the song paused, its words to fix with the mouse (drag a word's middle: earlier or later, higher or lower; an end: shorter or longer, or a slide; double-click a word or a line: its text)"),
+    // Karaoke mode's Edit Mode.
+    b(KaraokeEdit, &[HOME, ESC], Op::KaraokeEdit, "leave Edit Mode (edits not saved: Save, Discard or Keep editing)"),
+    b(KaraokeEdit, &[DELETE, BACKSPACE], Op::KaraokeEditDelete, "take the word selected out of the lyrics (click a word to select it)"),
+    b(KaraokeEdit, &[ENTER], Op::Accept, "the question's first answer (Save, or Revert)"),
+    // Writing a word or a line in Edit Mode.
+    b(KaraokeText, &[ENTER], Op::Accept, "keep the text (none takes the word out; more words put them in)"),
+    b(KaraokeText, &[ESC], Op::Back, "leave it as it was"),
     // The Mixer tab.
     b(Desk, &[LEFT], Op::DeskPrevStrip, "the strip to the left (player, preview, microphone, master)"),
     b(Desk, &[RIGHT], Op::DeskNextStrip, "the strip to the right"),
@@ -250,33 +245,6 @@ pub const KEYMAP: &[Binding] = &[
     b(Desk, &[ch('-')], Op::KeyDown, "the song a semitone down (on the PLAYER strip)"),
     b(Desk, &[ch('+'), ch('=')], Op::KeyUp, "the key a semitone up"),
     b(Desk, &[ch('0')], Op::KeyReset, "the song's own key"),
-    // The lyrics editor.
-    b(LyricsEditor, &[LEFT], Op::LyricsPrevious, "the word before (or click a word)"),
-    b(LyricsEditor, &[RIGHT], Op::LyricsNext, "the next word"),
-    b(LyricsEditor, &[UP], Op::Up, "the line above"),
-    b(LyricsEditor, &[DOWN], Op::Down, "the line below"),
-    b(LyricsEditor, &[SHIFT_LEFT], Op::LyricsNudge(Part::Start, -1), "its start 20 ms earlier (or drag its left edge): set by hand, the words round it fitted to it"),
-    b(LyricsEditor, &[SHIFT_RIGHT], Op::LyricsNudge(Part::Start, 1), "its start 20 ms later"),
-    b(LyricsEditor, &[ALT_LEFT], Op::LyricsNudge(Part::End, -1), "its end 20 ms earlier (or drag its right edge)"),
-    b(LyricsEditor, &[ALT_RIGHT], Op::LyricsNudge(Part::End, 1), "its end 20 ms later"),
-    b(LyricsEditor, &[CTRL_LEFT], Op::LyricsNudge(Part::Middle, -1), "the whole word 20 ms earlier (or drag its middle)"),
-    b(LyricsEditor, &[CTRL_RIGHT], Op::LyricsNudge(Part::Middle, 1), "the whole word 20 ms later"),
-    b(LyricsEditor, &[ch(' ')], Op::LyricsPlay, "play the song from just before the word, the view following (again: pause)"),
-    b(LyricsEditor, &[ch('z')], Op::FitLyrics, "zoom the song to fit its lyrics, round the word (or the playhead followed)"),
-    b(LyricsEditor, &[ch('.')], Op::Follow, "follow the playhead again (moving the view by hand stops it)"),
-    b(LyricsEditor, &[ch('n')], Op::LyricsNotSung, "not to be sung (a backing vocal: no bubble, the voice up over it in Karaoke mode), or to be sung again"),
-    b(LyricsEditor, &[ch('+'), ch('=')], Op::LyricsLevel(1), "the voice 3 dB louder over the word in Karaoke mode"),
-    b(LyricsEditor, &[ch('-')], Op::LyricsLevel(-1), "the voice 3 dB quieter over the word"),
-    b(LyricsEditor, &[ch('0')], Op::LyricsLevelReset, "the voice over the word as the Voice slider has it"),
-    b(LyricsEditor, &[ENTER], Op::LyricsWrite, "write the word (or double-click it): two words put one in after it, none takes it out"),
-    b(LyricsEditor, &[SHIFT_ENTER], Op::LyricsWriteLine, "write its whole line"),
-    b(LyricsEditor, &[DELETE], Op::LyricsDelete, "take the word out"),
-    b(LyricsEditor, &[Key::ctrl('z')], Op::Undo, "undo the last change to the lyrics, the word it changed selected (one of another song's: the editor goes to that song; cmd+z on macOS; not while writing)"),
-    b(LyricsEditor, &[Key::ctrl_shift('z'), Key::ctrl('y')], Op::Redo, "redo the last change undone (cmd+shift+z, cmd+y on macOS)"),
-    b(LyricsEditor, &[ESC], Op::Back, "close the editor (every change is kept as it is made)"),
-    // Writing in the lyrics editor.
-    b(LyricsText, &[ENTER], Op::Accept, "keep the text"),
-    b(LyricsText, &[ESC], Op::Back, "leave it as it was"),
     // The Synth tab.
     b(Synth, &[UP], Op::Up, "the instrument above (it is loaded into the editor)"),
     b(Synth, &[DOWN], Op::Down, "the instrument below"),

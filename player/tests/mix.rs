@@ -76,6 +76,7 @@ fn position(index: usize, head: usize, seconds: f64, frame: u64, rate: f64) -> A
         frame: (seconds * rate) as u64,
         output_frame: frame,
         key: 0,
+        pace: 1.0,
     }))
 }
 

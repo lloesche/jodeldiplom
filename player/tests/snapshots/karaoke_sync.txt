@@ -3,7 +3,6 @@
 [title] Morning Light
 [dim] The Ramps
 [disabled] Enter Karaoke Mode (enter)  [dim] still being prepared: its lyrics, found or heard, and timed
-[greyed] Edit lyrics (e)
 [slider focused] Voice 0 % −∞ dB
 [slider] Delay 25 % 150 ms
 [row] Sync  [button] Measure (s)  [dim] default

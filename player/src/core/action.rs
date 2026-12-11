@@ -627,9 +627,10 @@ pub enum Action {
     Gpu(Result<String, String>),
     /// What was found of a file's lyrics.
     Lyrics(PathBuf, crate::work::lyrics::Answer),
-    /// The lyrics editor: opened, closed, an action of its, or the song's
-    /// edits forgotten ([`crate::core::lyric_edit`]).
-    LyricsEdit(crate::core::lyric_edit::LyricsEdit),
+    /// Karaoke mode's Edit Mode: on or off, a word held, dragged or let go
+    /// of, a text written, the edits saved, dropped or forgotten
+    /// ([`crate::core::karaoke::edit`]).
+    KaraokeEdit(crate::core::karaoke::edit::EditAct),
     /// A worker started (`on`) or ended work on a file: its analysis, or
     /// its lyrics looked up or timed.
     Working {

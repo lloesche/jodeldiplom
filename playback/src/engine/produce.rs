@@ -70,9 +70,11 @@ impl Engine {
             return self.write_lanes(track, limit, wait);
         }
         let channels = usize::from(out.info.format.channels);
-        let frames = out
-            .output
-            .write(&track.out_buf[track.out_at..limit], Some(wait))?;
+        let samples = &track.out_buf[track.out_at..limit];
+        // A scrub's reading crossfaded into what follows it.
+        let blended = super::scrub::blend(&mut self.blend, out.output.written(), samples);
+        let frames = out.output.write(blended.unwrap_or(samples), Some(wait))?;
+        super::scrub::blended(&mut self.blend, frames);
         track.out_at += frames * channels;
         Ok(frames)
     }

@@ -469,7 +469,8 @@ impl Sfx {
         // shown: the notes hidden), the song moved (a seek or a jump: its
         // anchor forgotten, its frames of another place now), halted
         // (paused or stopped, by hand or at its end), or its singing went
-        // back (sought back, sung again).
+        // back (sought back, sung again), or is scrubbed (its frames are
+        // not the song's at its speed then: nothing is planned on them).
         let shown = state.show().sounds;
         let left = !(sung && crate::core::karaoke::in_mode(state) && shown);
         if left {
@@ -479,19 +480,23 @@ impl Sfx {
         }
         let moved = state.playing.anchors_forgotten != self.anchors;
         self.anchors = state.playing.anchors_forgotten;
-        let halted = state.playing.state != PlayState::Playing;
+        let halted = state.playing.state != PlayState::Playing || state.playing.scrubbing;
         let clock = karaoke.sung_clock(state.heard());
         let frame = self.happenings.frame(&karaoke.singing, clock);
         if moved || halted || frame.sought {
             self.call_off(desk);
         }
-        if state.desk.setting(StripKind::Effects).gain() == 0.0 {
+        // Off, or scrubbed: what the moments passed over (either way) would
+        // sound is not sounded.
+        if state.desk.setting(StripKind::Effects).gain() == 0.0 || state.playing.scrubbing {
             self.pending.clear();
             return;
         }
         // The song's clock while it plays (not while a result shows: the
         // conductor is on the desk's frames then).
-        let playing = state.playing.state == PlayState::Playing && !self.reveal.showing();
+        let playing = state.playing.state == PlayState::Playing
+            && !state.playing.scrubbing
+            && !self.reveal.showing();
         let now = if playing {
             self.song_clock(state, desk)
         } else {

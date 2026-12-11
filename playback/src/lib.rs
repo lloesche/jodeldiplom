@@ -28,6 +28,9 @@
 //!   kept, [`stem_file`]): handed on beside the file as parts of an output
 //!   of lanes ([`MakeStems`]), for a mixer to play on its strips (read
 //!   along a time map for a head that is: a transition's tracks).
+//! - [`scrub`]: the playing track scrubbed as a record is spun by hand:
+//!   read at a speed eased through zero to the one asked for, backwards
+//!   too ([`Command::Scrub`]).
 //! - [`desk`]: a player on a mixer's desk ([`StemDesk`]): its group strip,
 //!   a strip for each stem inside it, and the lane input it plays on (two,
 //!   for a player with two heads).
@@ -73,6 +76,7 @@ pub mod input;
 pub mod rate;
 pub mod remix;
 pub mod resample;
+pub mod scrub;
 mod shift;
 pub mod source;
 pub mod stem_file;
@@ -95,6 +99,7 @@ pub use rate::{
     choose_route, FileFacts, Headroom, NoRoute, Resample, Route, Settings, LOSSY_HEADROOM,
 };
 pub use resample::{FilterDesign, Requantizer, Resampler};
+pub use scrub::{SCRUB_RAMP, SCRUB_SPEED};
 pub use shift::{ratio_of, KEY_RANGE};
 pub use source::{
     probe, probe_header, Codec, Container, Cover, CoverOrigin, Source, Tags, TrackInfo,

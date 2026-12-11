@@ -551,13 +551,49 @@ really found, as its workers tell it: never a progress they did not tell.
   touches a transition (as S1). In the mode it is heard at once. The
   Voice slider is a position along its travel (`karaoke_voice`, 0 to
   100 %) read on the fader's taper (M4) from −∞ up to its 0 dB, the voice
-  at its own level, and shown in dB; `←` `→` and the wheel move it 1 dB
-  (from −∞ up to −45 dB, and at −45 dB or below down to −∞), with shift
-  1 % of its travel; a click or drag lands on a whole percent.
+  at its own level, and shown in dB; on the tab `←` `→`, in the mode
+  `↑` `↓`, and the wheel move it 1 dB (from −∞ up to −45 dB, and at
+  −45 dB or below down to −∞), with shift 1 % of its travel; a click or
+  drag lands on a whole percent.
   - `the_mode_plays_the_voice_at_its_level_and_esc_keeps_it_on_the_tab`
   - `the_voice_slider_is_the_taper_up_to_0_db_and_steps_a_db` (unit)
   - `a_slider_under_the_pointer_lands_on_whole_percents`
   - `a_stem_level_on_the_desk_is_heard_at_once_and_untouched_is_the_file_again` (engine)
+- **K4b.** In the mode `←` or `→` held (with shift too) scrubs the song, as a DJ spins a
+  record: backwards or forward at twice the speed (`SCRUB_SPEED`), every
+  stem heard as it plays (the voice at its level), the speed eased over
+  `SCRUB_RAMP` (0.3 s, in and out) from the one heard (1 playing, 0
+  paused) through zero to there, and as eased back when let go (to 1, or
+  to a stand when paused); the sound fades out near a stand, so a grab, a
+  turn and a let-go never click, and the position never jumps. Both keys
+  held, the one pressed last has it; one let go of, the other takes over.
+  Let go, the song plays on from where the scrub got to, or stays paused
+  there; the lyrics, the bubbles and the playhead follow what is heard all
+  along, backwards too. A scrub is refused exactly when a seek is (a song
+  held for Next, a count-in) and for a song whose stems are not kept (the
+  engine says why), and the singing is scored as across a seek
+  from where it started to where it ended: nothing the microphone hears
+  meanwhile is placed in the song. The engine ends a scrub at once when
+  playback is moved elsewhere (play, seek, next, stop), refuses one while
+  a transition is set up, and while one is under way refuses jumps, key
+  changes and transitions (each says why). Grabbed again before it handed
+  back, it turns on as one scrub. In Edit Mode the same keys scrub, and
+  Edit Mode stays on.
+  - `the_mode_s_arrows_scrub_and_move_the_voice`
+  - `edit_mode_scrubs_and_moves_the_voice_as_the_mode_does`
+  - `a_scrub_key_held_scrubs_and_let_go_hands_back`
+  - `no_scrub_where_no_seek_is`
+  - `held_back_it_plays_backwards_then_on_from_there` (engine)
+  - `paused_it_stays_paused_where_the_scrub_left_it` (engine)
+  - `on_lanes_the_parts_are_scrubbed_and_end_before_the_hand_back` (engine)
+  - `grabbed_again_while_let_go_it_turns_without_a_hand_back` (engine)
+  - `a_tap_shorter_than_its_start_does_nothing` (engine)
+  - `no_scrub_without_the_stems_kept` (engine)
+  - `short_of_tape_it_eases_to_a_stand_and_goes_on_when_there_is_more` (unit)
+  - `the_drawn_clock_goes_the_way_the_track_does` (unit)
+  - `the_rules_between_moves` (unit)
+  - `a_grab_and_a_let_go_move_on_smoothly` (unit)
+  - `a_long_hold_backwards_reads_the_stems_backwards` (unit)
 - **K5.** The count-in is "3", "2", "1", a second each, and "1" ends as the
   song's first word is sung (its words timed; else at its start). Before
   it, from Next, the song's title and artist show alone for 2 s and fade
@@ -1333,96 +1369,99 @@ really found, as its workers tell it: never a progress they did not tell.
     `a_note_s_own_level_is_set_as_it_starts` (synth)
   - `a_song_is_measured_once_and_kept`,
     `a_loudness_of_the_old_version_is_measured_again` (`work::loudness`)
-- **K26.** A song's lyrics edited by hand (the editor's actions, its
-  screen K27) are the user's own, kept beside the lyrics' cache and
-  never forgotten with it, read where they are while the data folder
-  moves. Their text is the song's; a word moved or made longer or shorter
-  stays exactly where it was set whenever the song is timed again (a new
-  aligner too), the other words fitted around it, and the bubbles' notes
-  read from the melody over its new time. A word marked as not to be sung
+- **K26.** A song's lyrics edited by hand (Edit Mode's, K27) are the
+  user's own, kept beside the lyrics' cache and never forgotten with it,
+  read where they are while the data folder moves; a file of the first
+  version (no pitches) reads as written. Their text is the song's; a word
+  moved or made longer or shorter stays exactly where it was set whenever
+  the song is timed again (a new aligner too), the other words fitted
+  around it, and the bubbles' notes read from the melody over its new
+  time; a word's pitch set by hand is its notes in place of the melody's
+  (one note, or a slide's two halves), moved with the key, and times
+  nothing again. A word marked as not to be sung (an older player's edits)
   gets no bubble and is not scored; in the mode the voice is turned up
   over it (6 dB over the slider's level, to at least -6 dB), smoothed over
   50 ms, or played at the level set over a word. Every change is undone
   and redone (the app's history, Z9).
-  - `edits_are_kept_and_found_while_the_data_folder_moves` (`work::lyrics::edits`)
+  - `edits_are_kept_and_found_while_the_data_folder_moves`,
+    `edits_read_back_as_they_were_written`,
+    `a_file_without_pitches_still_reads` (`work::lyrics::edits`)
+  - `lyric_edit_files_are_pinned_and_every_version_is_read` (schemas)
+  - `a_timing_is_named_by_the_words_and_their_times_not_the_marks` (lyrics)
   - `clean_cache_forgets_every_cache_in_both_places` (`store::dirs`)
   - `a_word_set_by_hand_stays_and_its_neighbours_fit_around_it` (lyrics)
-  - `a_word_not_to_be_sung_gets_no_bubble_and_no_score` (`core::singing`)
+  - `a_word_not_to_be_sung_gets_no_bubble_and_no_score`,
+    `a_word_s_pitch_set_by_hand_is_its_notes` (`core::singing`)
   - `a_word_not_sung_turns_the_voice_up_smoothly` (`core::voice_curve`)
   - `the_voice_rises_over_a_word_not_to_be_sung` (mixer)
-  - `a_word_moved_and_nudged_is_set_by_hand_and_its_neighbours_make_room`,
+  - `a_word_moved_and_made_longer_is_set_by_hand_and_its_neighbours_make_room`,
+    `a_word_s_pitch_is_set_and_cleared`,
     `lyrics_put_back_select_the_word_they_change` (`core::lyric_edit`)
-- **K27.** The lyrics editor is a screen of its own over the bottom bar,
-  opened on the song karaoke is about by `e` or the Edit lyrics button on
-  the Karaoke tab (or the palette), closed by `esc` or Done back to where
-  it was opened; nothing else leaves it (no palette, settings, help or
-  tabs there). Its words are boxes over the voice stem's waveform where
-  they are sung, the time across the view over them, the voice's level
-  over each under them: a word set by hand carries a pin, one not to be
-  sung is dimmed and says so, the one selected is ringed in the accent
-  with grips at its edges. A click selects a word, a second one soon
-  after writes it; its middle dragged moves it, an edge makes it longer
-  or shorter (a tremble of a few points is no drag), set by hand, one
-  step of the history, kept as it is let go of. A press off the words
-  puts the playhead there, the secondary button drags the view and the
-  wheel zooms it round the pointer; a click of the secondary button
-  anywhere on the lane (on a word too; let go of within a few points of
-  where it was pressed) puts the playhead there too, paused or playing.
-  ← → select, ↑ ↓ the line above or
-  below (the word brought into view), shift+← → its start and alt+← →
-  its end 20 ms, ctrl+← → the whole word; `space` plays the song from
-  just before the word, the view paging after the playhead until it is
-  moved by hand (again: pause), `.` following it again (the playhead a
-  third in); `z` zooms the view, as the Transition tab's `z` its lanes,
-  to the widest at which every word's box shows its text whole (but
-  those none does), round the word (or the playhead followed), a step of
-  the wheel wider cutting one short; `n` not to be sung, `+` `-` the voice's
-  level over it 3 dB, `0` back to the slider's; enter writes the word
-  and shift+enter its line in a field that takes every key but enter
-  (kept) and `esc` (left as it was); `del` takes it out; ctrl+z undoes,
-  ctrl+shift+z or ctrl+y redoes (the app's history, Z9). Revert asks first. The song timed again with the edits
-  comes back to the open editor.
-  - `the_lyrics_editor_opens_from_the_karaoke_tab_and_closes`,
-    `dragging_a_words_end_moves_it_and_sets_it_by_hand`,
-    `the_lyrics_editors_keys_nudge_mark_and_undo`,
-    `a_word_is_written_in_the_lyrics_editors_field`,
-    `space_plays_from_the_word_and_the_view_follows`,
-    `dot_follows_the_playhead_again_after_the_wheel`,
-    `a_right_click_on_the_lyrics_lane_seeks_and_a_right_drag_pans` (screens)
-  - `the_editor_opens_on_its_screen_and_esc_closes_it`,
-    `a_word_dragged_by_its_end_is_set_by_hand_in_one_step`,
-    `a_click_selects_and_a_second_writes_the_word`,
-    `the_keys_nudge_mark_level_write_and_undo`,
-    `the_view_zooms_round_the_pointer_and_pans`,
-    `z_zooms_the_editor_to_fit_its_lyrics`,
-    `every_change_is_undone_and_redone_until_a_new_one`
-    (`core::lyric_edit::screen`)
-  - `the_rows_go_down_the_page_and_stay_on_its_pixels` (`gui::lyrics`)
+- **K27.** Edit Mode, in Karaoke mode: `home` pauses the song where it
+  plays and turns it on, `home`, `esc` or Done turn it off; with edits not
+  saved it asks first (Save, Discard, Keep editing; `enter` Saves). On, a
+  fog lies over the backdrop, a band of felt along the top says "Edit
+  Mode" and whether its edits are saved (undo, redo, Revert, Save, Done),
+  and under it the voice stem's waveform with its melody and its words
+  scrolls with the song; both slide in from the top and out again. Next
+  and the score do not show. A press on a word's bubble selects it (ringed
+  in the accent) and holds it: its middle dragged across moves it in time,
+  up or down moves its whole pitch by whole semitones; an end dragged
+  across (the arrows across showing over it) makes it shorter or longer,
+  up or down that end's pitch onto a semitone, the other as it was, a
+  slide (with no pitch scale on the lane, up and down does nothing, across
+  still moves it); while held, the game's notes follow it, the scoring
+  kept, starting over once it is let go of; a drag goes the way it first went,
+  a tremble of a few points is no drag, and let go of it is one step. A
+  second click soon after writes the word in a field over its bubble, a
+  double click on the line sung or the next under the lane writes that
+  line; the field takes every key but enter (kept) and `esc` (left as it
+  was); a press elsewhere keeps it. `del` or `backspace` takes the word
+  selected out. The bubbles and the lines are one copy of the lyrics: an
+  edit shows in both at once and is sung and scored at once, a draft until
+  Save writes it (the song timed again with it; its timing taken as it
+  comes, the draft shown meanwhile). Revert asks first, then forgets every
+  edit of the song. `enter` (and Next's other keys) starts no song in
+  Edit Mode, asked or not; `N` and `P` wait for it to be left, a question
+  open or not; undo and redo with a question open only call it off. Left
+  any other way (the song gone on to another, Karaoke mode left round its
+  keys), its edits not saved are saved and said. A run Edit Mode was on in
+  is not sung whole (no medal, no best) however its scoring starts over
+  (notes made anew, a seek back); only a new run forgets it.
+  - `home_pauses_the_song_and_turns_edit_mode_on_and_off`,
+    `a_word_is_moved_made_longer_and_its_pitch_set_by_dragging`,
+    `words_are_selected_taken_out_and_written_and_lines_written`,
+    `save_writes_the_draft_and_the_timing_coming_back_is_taken`,
+    `leaving_with_edits_not_saved_asks_save_discard_or_keep_editing`,
+    `edit_mode_keeps_the_keys_that_would_start_or_change_the_song`,
+    `a_run_edit_mode_was_on_in_is_not_sung_whole`,
+    `a_drag_moves_the_notes_without_starting_the_scoring_over`,
+    `a_word_without_a_pitch_scale_still_moves_in_time`,
+    `undo_and_redo_put_the_draft_back_a_gesture_at_a_time`,
+    `revert_asks_then_forgets_every_edit`,
+    `edit_mode_left_another_way_saves_its_edits`,
+    `the_view_counts_words_as_the_stage_does` (`core::karaoke::edit`)
+  - `a_press_takes_a_bubble_s_end_or_middle_or_a_line`,
+    `a_short_bubble_keeps_a_middle` (`gui::stage::edit`)
+  - `the_strip_stays_over_the_lane_and_goes_out_whole`
+    (`gui::screens::karaoke::edit`)
+  - `a_word_written_in_edit_mode_is_undone_and_redone` (undo)
 - **K27b.** What the speech recogniser heard changes a song's lines in two
-  ways, and only the lyrics editor shows them: a line put in where it was
-  heard sung (a repeat its text leaves out) has a green plus on its words'
-  boxes and, selected, says "put in: heard sung here"; a stretch where
-  words were heard that no line has is a band in the warning's tone over
-  the lane under the words, "words missing" and what was heard there at
-  its foot, in quotes and dim (a hint for whoever types the words, never
-  lyrics); it takes no press (the lane's, under it) and no word of it is
-  selected. Lines put in as the timing put them in are no edit (the lyrics
-  as found, not "edited by hand"); the editor opened before that timing
-  came takes it with them, its words unedited since. One is taken out as
-  any line (shift+enter, its text emptied, enter), an edit even where what
-  is left is the text as found (timed as found, it would be put back in).
-  The edits keep the others as lines of the text and no mark (edited, the
-  song is timed as the edits say). In karaoke a line put in is sung as any
-  and a stretch of words missing shows nothing.
+  ways: a line put in where it was heard sung (a repeat its text leaves
+  out), and a stretch where words were heard that no line has (what was
+  heard kept as a hint, never lyrics). Lines put in as the timing put them
+  in are no edit (the lyrics as found, not "edited by hand"); edits begun
+  before that timing came take it with them, their words unedited since.
+  One is taken out as any line (its text written as nothing), an edit even
+  where what is left is the text as found (timed as found, it would be put
+  back in). The edits keep the others as lines of the text and no mark
+  (edited, the song is timed as the edits say). In karaoke a line put in
+  is sung as any and a stretch of words missing shows nothing.
   - `lines_put_in_and_marks_of_words_missing_are_written_and_read_back`,
     `a_line_put_in_is_kept_as_any_other_and_a_mark_of_words_missing_not`
     (lyrics)
-  - `a_line_put_in_and_words_missing_are_shown`,
-    `a_line_put_in_is_taken_out_as_any` (`core::lyric_edit::screen`)
-  - `the_timing_that_puts_a_line_in_is_taken_by_the_editor_opened_before`
+  - `the_timing_that_puts_a_line_in_is_taken_by_edits_begun_before`
     (`core::lyric_edit`)
-  - `words_missing_are_marked_over_the_lane_and_a_press_there_is_the_lanes`
-    (screens)
   - `karaoke_sings_a_line_put_in_as_any_and_shows_nothing_of_words_missing`
     (karaoke)
 - **K28.** The game's theme is a row of the settings (Karaoke theme: its
@@ -2360,7 +2399,7 @@ really found, as its workers tell it: never a progress they did not tell.
   oldest forgotten), in memory only. The Synth tab (the instruments'
   patches and their layers), the Sequencer tab (the jingles), the Shader tab (the looks)
   the queue (its order, from the Queue tab and the Browser alike: they
-  share the pane, Z7) and the lyrics editor (the songs' lyrics, Z9) keep
+  share the pane, Z7) and Karaoke mode's Edit Mode (the songs' lyrics, Z9) keep
   one. It follows the library: an item renamed is
   renamed in it (an instrument in the jingles it holds too), one deleted
   is forgotten (a look of the user's own deleted too, once its file is), so
@@ -2414,8 +2453,8 @@ really found, as its workers tell it: never a progress they did not tell.
   the roll or a row) they wait for it to be let go of ("Let go first"),
   so a drag never goes on in what an undo put back. While a text is typed (a search,
   a name, the palette, the filter) they are the field's: nothing is
-  undone. In the lyrics editor they are its history's (Z9); while its
-  field has the keys, the field's.
+  undone. In Karaoke mode's Edit Mode they are its history's (Z9); while
+  its field has the keys, the field's.
   - `undo_keys_hold_on_a_tab_but_not_while_typing` (`core::history`)
   - `undo_waits_for_a_drag_to_be_let_go_of` (`core::history`)
   - `undo_waits_while_a_note_is_held`
@@ -2474,53 +2513,41 @@ really found, as its workers tell it: never a progress they did not tell.
   - `undo_and_redo_ask_the_engine_and_take_its_answer`
   - `an_undone_removal_is_to_come_after_the_song_heard`
   - `an_undone_removal_is_heard_and_the_song_plays_on`
-- **Z9.** The lyrics editor's changes are a timeline of the one history
-  (no undo of its own), across the songs it edits, noted where every
-  change of the lyrics passes (`core::lyric_edit`'s `changed`). A change
-  is a step: a key's (held, its repeats are one), a word's drag once let
-  go of, a word's or a line's text once kept with enter (what is typed in
-  the field is the field's, never a step; a run of typing is one step as
-  it is kept), Revert (every edit forgotten, the editor closed);
-  selecting, the view and playing are none. Neighbouring steps share
-  their lyrics. An undo or a redo puts the song's lyrics back (an undo
-  reaching another song's change opens the editor on that song; one of a
-  song karaoke is no longer about is passed over, and said), selects the
-  first word whose text or marks it changes (not its times alone) and
-  brings it into view. While a text is written they are the field's (the
-  header's buttons are not lit), so nothing written is lost. There is
-  nothing unsaved in the editor: an undo is written as a change is, the
-  lyrics put back shown at once and timed again. No edits are written
-  only where the lyrics are known to be as found: the text as found at
-  hand (the worker delivers it with a song's edits, where it has it),
-  the same text, and no word set by hand or marked; what is not known is
-  edited ("edited by hand", the edits kept). An answer for other words
-  than the editor last wrote (edits since undone) never takes the song's
-  place, the editor open or not; once the answer for what was written
-  comes, later answers are taken as they come (a word's times set by hand
-  are kept to the microsecond, as the edits file keeps them, so the edits
-  read back are the ones written). Revert without the text as
-  found at hand writes no edits and closes, noting nothing and forgetting
-  the song's steps (no undo puts the edits back over the lyrics found). Elsewhere (the Karaoke tab) the editor's
-  history is not undone.
-  - `every_change_is_undone_and_redone_until_a_new_one`,
-    `a_held_key_a_drag_and_a_text_written_are_a_step_each`,
-    `an_undo_is_written_as_a_change_is`,
-    `edited_by_hand_is_the_lyrics_against_the_text_found`,
-    `an_answer_for_an_undone_edit_is_not_shown`,
-    `revert_is_a_step_undone_as_any`,
-    `undo_is_the_fields_while_a_text_is_written`,
-    `edits_are_kept_while_the_found_text_is_not_at_hand`,
-    `edits_are_kept_where_the_kept_text_is_outdated`,
-    `revert_without_the_found_text_writes_no_edits_and_closes`,
-    `only_answers_for_other_words_are_kept_out`,
-    `a_write_landed_lets_later_answers_through`,
-    `edits_read_back_from_the_file_land`,
-    `an_undo_of_another_songs_change_goes_to_that_song`,
-    `an_undo_of_a_song_no_longer_at_hand_is_passed_over`,
-    `neighbouring_steps_share_their_lyrics`
-    (`core::lyric_edit::screen`)
-  - `lyrics_put_back_select_the_word_they_change` (`core::lyric_edit`)
-  - `a_word_written_in_the_lyrics_editor_is_undone_and_redone`
+- **Z9.** Edit Mode's changes (Karaoke mode's, K27) are a timeline of the
+  one history (no undo of its own), one a song (undo steps through the
+  song being edited only, its buttons lit by that song's), noted where
+  every change of the lyrics passes (`core::karaoke::edit`'s `changed`). A
+  change is a step: a word's drag once let go of, a word's or a line's text
+  once kept with enter (what is typed in the field is the field's, never a
+  step), a word taken out, Discard (the lyrics as saved put back) and
+  Revert (every edit forgotten); selecting and playing are none.
+  Neighbouring steps share their lyrics. An undo or a redo puts the song's
+  draft back, not saved, and selects the first word whose text or what is set on it it
+  changes (not its times alone). While a text is written they are the
+  field's, so nothing written is lost; while a word is held they wait for
+  it to be let go of. The draft is written only by Save: no edits only
+  where the lyrics are known to be as found (the text as found at hand,
+  the same text, no word set by hand or marked); what is not known is
+  edited ("edited by hand", the edits kept). An answer for other words than
+  Edit Mode last saved never takes the song's place; once the answer for
+  what was saved comes, later answers are taken as they come, and Edit
+  Mode takes its draft timed again (as saved too where nothing was
+  unsaved); another timing coming while a draft is unsaved leaves the
+  draft shown. Revert without the text as found at hand writes no edits,
+  noting nothing and forgetting the song's steps (no undo puts the edits
+  back over the lyrics found). Out of Edit Mode its history is not undone.
+  - `undo_and_redo_put_the_draft_back_a_gesture_at_a_time`,
+    `leaving_with_edits_not_saved_asks_save_discard_or_keep_editing`,
+    `edit_mode_keeps_the_keys_that_would_start_or_change_the_song`,
+    `a_run_edit_mode_was_on_in_is_not_sung_whole`,
+    `a_drag_moves_the_notes_without_starting_the_scoring_over`,
+    `a_word_without_a_pitch_scale_still_moves_in_time`,
+    `save_writes_the_draft_and_the_timing_coming_back_is_taken`,
+    `revert_asks_then_forgets_every_edit` (`core::karaoke::edit`)
+  - `lyrics_put_back_select_the_word_they_change`,
+    `what_is_unsaved_is_what_differs_from_what_was_saved`,
+    `as_found_is_the_text_found_with_nothing_set` (`core::lyric_edit`)
+  - `a_word_written_in_edit_mode_is_undone_and_redone` (undo)
 ## Menus
 
 - **U1.** What the menus are made of answers the pointer: clay is only

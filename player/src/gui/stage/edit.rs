@@ -1,0 +1,319 @@
+//! The stage in Karaoke mode's Edit Mode ([`crate::core::karaoke::edit`]):
+//! a fog over the backdrop (under the lane, the words and the lines), the
+//! word selected ringed in the accent (held: brighter), and what the
+//! pointer can take as drawn last ([`Targets`]): each word's bubble on the
+//! lane, by its start, its middle or its end ([`Targets::hit`]), and the
+//! line sung and the next under it.
+
+use super::gpu::Instance;
+use super::palette::ui_rgba;
+use super::shapes::snake::Snake;
+use super::words::Words;
+use super::{pill, Lane, LaneBox, Song, Stage};
+use crate::core::karaoke::edit::EditShown;
+use crate::core::lyric_edit::Part;
+
+/// How dark the fog over the backdrop is at its fullest: the theme's
+/// ground at this much of itself.
+pub const FOG: f32 = 0.6;
+/// How far round a bubble a press still takes it, a share of its string's
+/// half width beyond it.
+const REACH: f32 = 0.35;
+/// The most of a bubble's length an end takes, a share of it: the rest is
+/// its middle.
+const END_SHARE: f32 = 0.3;
+
+/// A word's bubble as it can be pressed: its line among those with words
+/// and its place there, where its start and its end are across, its middle
+/// line (its string's), how thick it is each way, and how fast the lane runs
+/// under it (seconds a pixel, back on a lane running right to left).
+#[derive(Clone, Debug, PartialEq)]
+pub struct WordTarget {
+    /// Its line, among those with words.
+    pub line: usize,
+    /// Its place in it.
+    pub word: usize,
+    /// Its start and its end across (its start right of its end on a lane
+    /// running right to left).
+    pub x: (f32, f32),
+    /// Its middle line.
+    pub snake: Snake,
+    /// Its string's half width.
+    pub radius: f32,
+    /// Seconds a pixel across where it starts.
+    pub secs: f32,
+}
+
+/// What a press on the stage in Edit Mode is on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hit {
+    /// A word's bubble: its line among those with words, its place there,
+    /// and what of it.
+    Word {
+        /// Its line.
+        line: usize,
+        /// Its place in it.
+        word: usize,
+        /// What of it.
+        part: Part,
+        /// Seconds a pixel across under it.
+        secs: f32,
+        /// Pixels from the lane's middle pitch to its top.
+        high: f32,
+    },
+    /// A line under the lane: its place among those with words.
+    Line(usize),
+}
+
+/// What the pointer can take on the stage in Edit Mode, as drawn last
+/// (none while Edit Mode is off, or not on the song shown).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Targets {
+    /// Whether Edit Mode takes the pointer.
+    pub on: bool,
+    /// The lane's glass: only what shows in it is pressed.
+    pub glass: [f32; 4],
+    /// Pixels from the lane's middle pitch to its top.
+    pub high: f32,
+    /// The words showing.
+    pub words: Vec<WordTarget>,
+    /// The lines under the lane, each its place among those with words and
+    /// its box.
+    pub lines: Vec<(usize, [f32; 4])>,
+}
+
+impl WordTarget {
+    /// The box it is pressed in: its middle line's, its string's half width
+    /// and a little more round it.
+    pub fn bounds(&self) -> [f32; 4] {
+        let [x0, y0, x1, y1] = self.snake.bounds();
+        let r = self.radius * (1.0 + REACH);
+        [x0 - r, y0 - r, x1 + r, y1 + r]
+    }
+
+    /// What of it is at `(x, y)` (pixels), if it is there: an end within
+    /// its string's half width of it (no more than [`END_SHARE`] of it),
+    /// else its middle.
+    fn part_at(&self, (x, y): (f32, f32)) -> Option<Part> {
+        let [x0, _, x1, _] = self.bounds();
+        if x < x0 || x > x1 {
+            return None;
+        }
+        let r = self.radius * (1.0 + REACH);
+        if (y - self.snake.y_at(x)).abs() > r {
+            return None;
+        }
+        let long = (self.x.1 - self.x.0).abs();
+        let end = self.radius.min(END_SHARE * long);
+        Some(if (x - self.x.0).abs() <= end {
+            Part::Start
+        } else if (x - self.x.1).abs() <= end {
+            Part::End
+        } else {
+            Part::Middle
+        })
+    }
+}
+
+impl Targets {
+    /// What a press at `at` (pixels) is on: a word's bubble in the lane's
+    /// glass (the nearest's middle line, where two reach it), else a line
+    /// under it; none off them.
+    pub fn hit(&self, (x, y): (f32, f32)) -> Option<Hit> {
+        if !self.on {
+            return None;
+        }
+        let [gx0, gy0, gx1, gy1] = self.glass;
+        if (gx0..=gx1).contains(&x) && (gy0..=gy1).contains(&y) {
+            let near = (self.words.iter())
+                .filter_map(|w| Some((w, w.part_at((x, y))?)))
+                .min_by(|a, b| {
+                    let d = |w: &WordTarget| (y - w.snake.y_at(x)).abs();
+                    d(a.0).total_cmp(&d(b.0))
+                });
+            if let Some((w, part)) = near {
+                return Some(Hit::Word {
+                    line: w.line,
+                    word: w.word,
+                    part,
+                    secs: w.secs,
+                    high: self.high,
+                });
+            }
+        }
+        let inside = |[x0, y0, x1, y1]: [f32; 4]| (x0..=x1).contains(&x) && (y0..=y1).contains(&y);
+        (self.lines.iter())
+            .find(|(_, b)| inside(*b))
+            .map(|&(line, _)| Hit::Line(line))
+    }
+
+    /// The box of the `word`th word of the `line`th line with words, or
+    /// (none) of that whole line under the lane, as drawn last (pixels).
+    pub fn rect(&self, line: usize, word: Option<usize>) -> Option<[f32; 4]> {
+        match word {
+            Some(word) => (self.words.iter())
+                .find(|w| (w.line, w.word) == (line, word))
+                .map(WordTarget::bounds),
+            None => (self.lines.iter()).find(|l| l.0 == line).map(|l| l.1),
+        }
+    }
+}
+
+impl Stage {
+    /// What the pointer can take in Edit Mode as drawn last.
+    pub fn edit_targets(&self) -> &Targets {
+        &self.edit
+    }
+
+    /// The fog over the backdrop in the window's `area` while Edit Mode
+    /// shows (`edit`, as far as it is in), in `song`'s theme: its ground,
+    /// [`FOG`] of the way.
+    pub(super) fn fog(
+        edit: &EditShown,
+        song: &Song,
+        (x, y, w, h): (f32, f32, f32, f32),
+    ) -> Instance {
+        let ground = ui_rgba(song.theme.ui.ground, FOG * edit.shown);
+        let none = [0.0; 4];
+        pill(
+            (x + w / 2.0, y + h / 2.0),
+            (w / 2.0 + 2.0, h / 2.0 + 2.0),
+            ground,
+            none,
+            0.0,
+            0.0,
+            1.0,
+        )
+    }
+
+    /// In Edit Mode, the words of `words` showing in the lane's `glass`
+    /// kept for the pointer, and the word selected ringed in the accent
+    /// (held: brighter) into `out`; out of it, nothing kept.
+    pub(super) fn edit_words(
+        &mut self,
+        song: &Song,
+        (lane, glass): (&Lane, &LaneBox),
+        words: &Words,
+        out: &mut Vec<Instance>,
+    ) {
+        self.edit.words.clear();
+        self.edit.on = song.edit.as_ref().is_some_and(|e| e.on);
+        let Some(edit) = song.edit.as_ref().filter(|_| self.edit.on) else {
+            return;
+        };
+        let rect = glass.rect();
+        self.edit.glass = rect;
+        self.edit.high = (lane.band.1 - lane.band.0) / 2.0 - lane.pill / 2.0;
+        for w in &words.laid {
+            let [x0, _, x1, _] = w.snake.bounds();
+            if x1 < rect[0] || x0 > rect[2] {
+                continue;
+            }
+            let speed = lane.map.speed(w.time.0).max(1.0);
+            self.edit.words.push(WordTarget {
+                line: w.line,
+                word: w.word,
+                x: w.x,
+                snake: w.snake.clone(),
+                radius: w.snake.radius,
+                secs: lane.dir / speed,
+            });
+        }
+        let ui = &song.theme.ui;
+        let held = edit.held.map(|h| h.word);
+        for (at, bright) in [(edit.selected, false), (held, true)] {
+            let Some(target) = at.and_then(|w| self.edit.rect(w.line, Some(w.word))) else {
+                continue;
+            };
+            let [x0, y0, x1, y1] = target;
+            let c = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+            let half = ((x1 - x0) / 2.0, (y1 - y0) / 2.0);
+            let glow = if bright { 0.9 } else { 0.55 };
+            let ring = ui_rgba(ui.accent, glow * edit.shown);
+            let thick = (lane.pill * 0.07).max(2.0);
+            // Its corners as round as the string's ends, so a word on one
+            // pitch is ringed as a capsule and a slide as a box round it.
+            let corner = (lane.pill / 2.0 * (1.0 + REACH)).min(half.0).min(half.1);
+            out.push(pill(c, half, [0.0; 4], ring, 0.0, thick, corner));
+        }
+    }
+
+    /// The line drawn under the lane, its place among those with words
+    /// (`id`), in the box `rect` (pixels): kept for a press in Edit Mode.
+    pub(super) fn edit_line(&mut self, id: usize, rect: [f32; 4]) {
+        self.edit.lines.push((id, rect));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A word from x 100 to 300 at y 50, 20 pixels thick each way.
+    fn word() -> WordTarget {
+        WordTarget {
+            line: 2,
+            word: 1,
+            x: (100.0, 300.0),
+            snake: Snake::through(&[(0.0, 200.0, 50.0)], (0.0, 200.0), 20.0).moved(100.0),
+            radius: 20.0,
+            secs: 0.01,
+        }
+    }
+
+    fn targets() -> Targets {
+        Targets {
+            on: true,
+            glass: [0.0, 0.0, 1000.0, 400.0],
+            high: 150.0,
+            words: vec![word()],
+            lines: vec![(4, [200.0, 500.0, 800.0, 560.0])],
+        }
+    }
+
+    /// A press on a bubble's ends takes that end, between them its
+    /// middle; above or below it, or past it, nothing; a line's box its
+    /// line; off, or Edit Mode not taking the pointer, nothing.
+    #[test]
+    fn a_press_takes_a_bubble_s_end_or_middle_or_a_line() {
+        let t = targets();
+        let part = |x: f32, y: f32| match t.hit((x, y)) {
+            Some(Hit::Word {
+                part, line, word, ..
+            }) => {
+                assert_eq!((line, word), (2, 1));
+                Some(part)
+            }
+            _ => None,
+        };
+        assert_eq!(part(105.0, 50.0), Some(Part::Start));
+        assert_eq!(part(96.0, 55.0), Some(Part::Start), "just before its start");
+        assert_eq!(part(200.0, 40.0), Some(Part::Middle));
+        assert_eq!(part(296.0, 60.0), Some(Part::End));
+        assert_eq!(part(200.0, 90.0), None, "below it");
+        assert_eq!(part(340.0, 50.0), None, "past it");
+        assert_eq!(t.hit((300.0, 530.0)), Some(Hit::Line(4)));
+        assert_eq!(t.hit((100.0, 530.0)), None);
+        let off = Targets { on: false, ..t };
+        assert_eq!(off.hit((200.0, 50.0)), None);
+    }
+
+    /// A short bubble keeps a middle between its ends.
+    #[test]
+    fn a_short_bubble_keeps_a_middle() {
+        let mut t = targets();
+        let mut short = word();
+        short.x = (100.0, 130.0);
+        short.snake = Snake::through(&[(0.0, 30.0, 50.0)], (0.0, 30.0), 20.0).moved(100.0);
+        t.words = vec![short];
+        let part = |x: f32| match t.hit((x, 50.0)) {
+            Some(Hit::Word { part, .. }) => Some(part),
+            _ => None,
+        };
+        assert_eq!(part(101.0), Some(Part::Start));
+        assert_eq!(part(115.0), Some(Part::Middle));
+        assert_eq!(part(129.0), Some(Part::End));
+        assert_eq!(t.rect(2, Some(1)).map(|r| r[0] < 100.0), Some(true));
+        assert_eq!(t.rect(4, None), Some([200.0, 500.0, 800.0, 560.0]));
+    }
+}

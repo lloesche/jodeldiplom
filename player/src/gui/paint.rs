@@ -237,7 +237,7 @@ pub struct Place {
 fn showing(app: &App) -> Showing {
     use crate::core::{Screen, Side};
     let state = &app.state;
-    let playing = state.playing.state == jodel_playback::PlayState::Playing;
+    let playing = crate::core::karaoke::scrub::moving(state);
     let transition = state.screen == Screen::Main && state.side == Side::Transition;
     if crate::core::karaoke::in_mode(state) || app.layer_moves() || (transition && playing) {
         Showing::Game

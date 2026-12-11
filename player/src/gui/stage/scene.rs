@@ -4,7 +4,9 @@
 //! either (where the window's pixmap had it); Next's button over it all
 //! while Karaoke mode waits for it ([`super::next`]); and the count-in
 //! over everything, last; nothing where none of those shows. What takes
-//! clicks in it is kept as drawn ([`Stage::targets`]).
+//! clicks in it is kept as drawn ([`Stage::targets`]; in Edit Mode, the
+//! words and the lines too: [`Stage::edit_targets`]), under it all Edit
+//! Mode's fog while it shows.
 
 use super::gpu::StageFrame;
 use super::lyrics::Which;
@@ -36,6 +38,7 @@ impl Stage {
             self.new_run(starts);
         }
         self.targets.clear();
+        self.edit = super::edit::Targets::default();
         // What lies under the lane (as the pixmap did): the lines set in
         // the middle, the score; over it, the bubbles of the lines set in
         // the middle. The count-in (and the cue after a break) over it all,
@@ -83,6 +86,10 @@ impl Stage {
             felt(&mut kit, (area.2, area.3), heard as f32);
         }
         frame.craft(unit);
+        // Edit Mode's fog over the backdrop, under everything on the stage.
+        if let Some(edit) = song.edit.as_ref().filter(|e| e.shown > 0.0) {
+            frame.instances.insert(0, Stage::fog(edit, song, area));
+        }
         if let Some(look) = button {
             self.next_button(&mut frame.top, &place, look, song.theme);
         }

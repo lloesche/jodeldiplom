@@ -1,14 +1,13 @@
 //! A view of a stretch of a song's time, as the Transition tab's blocks
-//! and the lyrics editor show one ([`TimeView`]): held where it was put,
-//! or following the playhead (leading it, [`TimeView::leading`], or a page
-//! at a time, [`TimeView::paged`]); zoomed round a time
+//! show one ([`TimeView`]): held where it was put, or following the
+//! playhead (leading it, [`TimeView::leading`]); zoomed round a time
 //! ([`zoomed_start`]), a time brought into it ([`TimeView::lead_to`]),
-//! dragged by the pointer ([`Pan`], the drag of either view: [`PanOf`]),
-//! and zoomed to fit the lyrics' words ([`fit_lyrics`], measuring them by
-//! [`crate::core::lanes::words_left_out`] or [`words_cut`]).
+//! dragged by the pointer ([`Pan`], the drag of a view: [`PanOf`]), and
+//! zoomed to fit the lyrics' words ([`fit_lyrics`], measuring them by
+//! [`crate::core::lanes::words_left_out`]).
 //!
-//! A view's span is its owner's: the editor keeps its own, the Transition
-//! tab's comes from its zoom (bars of the track).
+//! A view's span is its owner's: the Transition tab's comes from its zoom
+//! (bars of the track).
 
 use jodel_lyrics::Word;
 
@@ -30,18 +29,14 @@ pub struct TimeView {
 enum Place {
     /// Held with this many seconds at its left edge.
     Held(f64),
-    /// Following the playhead; a page at a time, its pages counted from
-    /// `from` seconds.
-    Following {
-        /// Where its pages count from.
-        from: f64,
-    },
+    /// Following the playhead.
+    Following,
 }
 
 impl Default for Place {
     /// Following the playhead.
     fn default() -> Place {
-        Place::Following { from: 0.0 }
+        Place::Following
     }
 }
 
@@ -56,14 +51,7 @@ impl TimeView {
 
     /// Whether it follows the playhead.
     pub fn is_following(&self) -> bool {
-        matches!(self.place, Place::Following { .. })
-    }
-
-    /// Where it was put: its left edge held, or where its pages count from.
-    fn anchor(&self) -> f64 {
-        match self.place {
-            Place::Held(start) | Place::Following { from: start } => start,
-        }
+        self.place == Place::Following
     }
 
     /// Its left edge while it leads the playhead, `span` across: held,
@@ -72,21 +60,7 @@ impl TimeView {
     pub fn leading(&self, span: f64, playhead: Option<f64>) -> Option<f64> {
         match self.place {
             Place::Held(start) => Some(start),
-            Place::Following { .. } => playhead.map(|p| p - LEAD * span),
-        }
-    }
-
-    /// Its left edge while it follows the playhead a page at a time, `span`
-    /// across: held, where it was put; following, a page on (`share` of
-    /// the span) each time the playhead gets that far across, from where
-    /// its pages count (there while the song is not played).
-    pub fn paged(&self, span: f64, playhead: Option<f64>, share: f64) -> f64 {
-        match (self.place, playhead) {
-            (Place::Following { from }, Some(p)) => {
-                let page = share * span;
-                from + ((p - from) / page).floor() * page
-            }
-            _ => self.anchor(),
+            Place::Following => playhead.map(|p| p - LEAD * span),
         }
     }
 
@@ -95,24 +69,9 @@ impl TimeView {
         self.place = Place::Held(start);
     }
 
-    /// Following the playhead again; by pages, counted from where it was
-    /// put.
+    /// Following the playhead again.
     pub fn follow(&mut self) {
-        self.follow_from(self.anchor());
-    }
-
-    /// Following the playhead again; by pages, counted from `from`.
-    pub fn follow_from(&mut self, from: f64) {
-        self.place = Place::Following { from };
-    }
-
-    /// Put at `start` as it is: held there, or following with its pages
-    /// counted from there.
-    pub fn move_to(&mut self, start: f64) {
-        self.place = match self.place {
-            Place::Held(_) => Place::Held(start),
-            Place::Following { .. } => Place::Following { from: start },
-        };
+        self.place = Place::Following;
     }
 
     /// Held with `time` [`LEAD`] of the way into a view `span` across.
@@ -194,30 +153,21 @@ impl Pan {
     }
 }
 
-/// Which view the secondary button drags.
+/// Which view the secondary button drags: a Transition block's, by its
+/// lanes or (`overview`) its whole track.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PanOf {
-    /// A Transition block's, by its lanes or (`overview`) its whole track.
-    Block {
-        /// The block.
-        block: Block,
-        /// Over the whole track.
-        overview: bool,
-    },
-    /// The lyrics editor's.
-    Lyrics,
+pub struct PanOf {
+    /// The block.
+    pub block: Block,
+    /// Over the whole track.
+    pub overview: bool,
 }
 
 /// Whether the view `of` is dragged.
 pub fn panning(state: &crate::core::State, of: PanOf) -> bool {
-    match of {
-        PanOf::Block { block, .. } => crate::core::transition::tab::block(state, block)
-            .view
-            .panning(),
-        PanOf::Lyrics => {
-            crate::core::lyric_edit::editor(state).is_some_and(|e| e.screen.view.panning())
-        }
-    }
+    crate::core::transition::tab::block(state, of.block)
+        .view
+        .panning()
 }
 
 /// What the secondary button does to the view it drags.
@@ -237,51 +187,25 @@ pub enum PanInput {
     End,
 }
 
-/// What a fit counts the words that no zoom shows whole by ([`widest_fit`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Floor {
-    /// Those not shown whole at this many letters a second (the Transition
-    /// tab's lanes: [`crate::core::lanes::LYRICS_MOST_PER`]).
-    PerSecond(f64),
-    /// Those the narrowest of the spans does not show whole (the lyrics
-    /// editor's).
-    Narrowest,
-}
-
 /// What `z` zooms to: of `spans` (the seconds across a view `letters`
 /// letters wide, the narrowest first), the widest at which `cut(per)` (how
 /// many words a view at `per` letters a second does not show whole) is no
-/// more than `floor` has (the words no zoom shows whole). Its index, and
+/// more than at `floor` letters a second (the words no zoom shows whole:
+/// the Transition tab's lanes', [`crate::core::lanes::LYRICS_MOST_PER`]). Its index, and
 /// whether one is; else the narrowest's, 0.
 pub fn widest_fit(
     spans: &[f64],
     letters: u16,
-    floor: Floor,
+    floor: f64,
     cut: &dyn Fn(f64) -> usize,
 ) -> (usize, bool) {
     let per = |span: f64| f64::from(letters) / span.max(1e-3);
-    let least = cut(match floor {
-        Floor::PerSecond(per) => per,
-        Floor::Narrowest => spans.first().map_or(0.0, |&s| per(s)),
-    });
+    let least = cut(floor);
     let fits = |span: f64| cut(per(span)) <= least;
     match (0..spans.len()).rev().find(|&k| fits(spans[k])) {
         Some(k) => (k, true),
         None => (0, false),
     }
-}
-
-/// How many of `words` a view at `per` letters a second shows cut short:
-/// each a box as long as it is sung, which shows its text whole where its
-/// letters and `pad` more fit in it (the lyrics editor's boxes).
-pub fn words_cut(words: &[&jodel_lyrics::Word], per: f64, pad: f64) -> usize {
-    words
-        .iter()
-        .filter(|w| match (w.start, w.end) {
-            (Some(start), Some(end)) => (end - start) * per < w.text.chars().count() as f64 + pad,
-            _ => false,
-        })
-        .count()
 }
 
 /// What the key that zooms a view to fit its lyrics is called, beside it.
@@ -311,8 +235,8 @@ pub struct LyricsFit<'a> {
     pub letters: u16,
     /// The spans it shows, the narrowest first.
     pub spans: &'a [f64],
-    /// What counts the words no span shows whole.
-    pub floor: Floor,
+    /// The letters a second the words no span shows whole are counted at.
+    pub floor: f64,
     /// How many of the words a view at so many letters a second does not
     /// show whole.
     pub cut: &'a dyn Fn(&[&Word], f64) -> usize,
@@ -364,30 +288,23 @@ pub fn fit_lyrics(fit: &LyricsFit) -> Option<Fitted> {
 mod tests {
     use super::*;
 
-    /// Held, a view stays; leading, the playhead a third in; by pages, a
-    /// page on each time the playhead gets that far, from where it began.
+    /// Held, a view stays; leading, the playhead a third in; following
+    /// again, held where it was put.
     #[test]
-    fn a_view_is_held_leads_the_playhead_or_pages_after_it() {
+    fn a_view_is_held_or_leads_the_playhead() {
         let held = TimeView::held(12.0);
         assert_eq!(held.leading(9.0, Some(40.0)), Some(12.0));
-        assert_eq!(held.paged(9.0, Some(40.0), 0.5), 12.0);
         let leading = TimeView::default();
         assert!(leading.is_following());
         assert_eq!(leading.leading(9.0, Some(40.0)), Some(37.0));
         assert_eq!(leading.leading(9.0, None), None);
-        let mut paging = TimeView::default();
-        paging.follow_from(10.0);
-        assert_eq!(paging.paged(10.0, Some(14.0), 0.5), 10.0);
-        assert_eq!(paging.paged(10.0, Some(16.0), 0.5), 15.0);
-        assert_eq!(paging.paged(10.0, None, 0.5), 10.0);
-        // Moved as it is: still following, its pages from there.
-        paging.move_to(20.0);
-        assert_eq!(paging.paged(10.0, Some(26.0), 0.5), 25.0);
         let mut v = TimeView::default();
         v.lead_to(30.0, 9.0);
         assert_eq!(v, TimeView::held(27.0));
         v.follow();
-        assert_eq!(v.paged(9.0, None, 0.5), 27.0, "its pages from where it was");
+        assert!(v.is_following());
+        v.pan_to(0.0);
+        assert_eq!(v.leading(9.0, None), None);
         v.lead_to(1.0, 9.0);
         assert_eq!(v, TimeView::held(0.0));
         assert_eq!(centred_start(10.0, 4.0), 8.0);
@@ -431,18 +348,12 @@ mod tests {
         let spans = [1.0, 2.0, 4.0, 8.0];
         // A word cut at under 10 letters a second; 20 letters across.
         let cut = |per: f64| usize::from(per < 10.0);
-        assert_eq!(widest_fit(&spans, 20, Floor::Narrowest, &cut), (1, true));
-        assert_eq!(
-            widest_fit(&spans, 20, Floor::PerSecond(4.0), &cut),
-            (3, true)
-        );
+        assert_eq!(widest_fit(&spans, 20, 20.0, &cut), (1, true));
+        assert_eq!(widest_fit(&spans, 20, 4.0, &cut), (3, true));
         let never = |_: f64| 1;
-        assert_eq!(widest_fit(&spans, 20, Floor::Narrowest, &never), (3, true));
+        assert_eq!(widest_fit(&spans, 20, 20.0, &never), (3, true));
         let worse = |per: f64| usize::from(per < 100.0) * 2;
-        assert_eq!(
-            widest_fit(&spans, 20, Floor::PerSecond(400.0), &worse),
-            (0, false)
-        );
+        assert_eq!(widest_fit(&spans, 20, 400.0, &worse), (0, false));
     }
 
     /// `z`: nothing before the view is measured, said so without words,
@@ -452,14 +363,19 @@ mod tests {
         let mut word = Word::new("hello");
         (word.start, word.end) = (Some(1.0), Some(1.5));
         let words = [&word];
-        let cut = |words: &[&Word], per: f64| words_cut(words, per, 0.0);
+        // A word cut where fewer than its letters a second show.
+        let cut = |words: &[&Word], per: f64| {
+            (words.iter())
+                .filter(|w| (w.end.unwrap() - w.start.unwrap()) * per < w.text.len() as f64)
+                .count()
+        };
         let shown = |k: usize| format!("span {k}");
         let fit = LyricsFit {
             what: "the song",
             words: &words,
             letters: 20,
             spans: &[1.0, 2.0, 4.0],
-            floor: Floor::Narrowest,
+            floor: 20.0,
             cut: &cut,
             shown: &shown,
         };

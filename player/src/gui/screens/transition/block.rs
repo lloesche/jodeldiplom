@@ -86,7 +86,7 @@ pub(super) fn view<'a>(
             .on_press(move |bounds, at| Message::Grab(Grab::Lanes { block, bounds }, at))
             .on_right_press(move |bounds, at| {
                 let pan = Grab::Pan {
-                    of: PanOf::Block {
+                    of: PanOf {
                         block,
                         overview: false,
                     },
@@ -120,7 +120,7 @@ pub(super) fn view<'a>(
             })
             .on_right_press(move |bounds, at| {
                 let pan = Grab::Pan {
-                    of: PanOf::Block {
+                    of: PanOf {
                         block,
                         overview: true,
                     },

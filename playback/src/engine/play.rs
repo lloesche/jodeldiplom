@@ -46,6 +46,8 @@ impl Engine {
     /// Opens an output at `route`'s format (with lanes where the target
     /// takes them), paused when `paused`, in place of the one open.
     pub(super) fn open_output(&mut self, route: &Route, paused: bool) -> Result<(), Error> {
+        // A scrub writes on the output it started on only.
+        self.drop_scrub();
         self.close_output();
         let mut request = route.open_request();
         // Main and the four stems, where the target takes them (with no
@@ -204,7 +206,9 @@ impl Engine {
     }
 
     pub(super) fn seek(&mut self, seconds: f64) {
-        // A count-in under way ends: the track plays from where it went.
+        // A scrub under way ends, and a count-in: the track plays from
+        // where it went.
+        self.drop_scrub();
         self.head.lead = 0;
         self.head.moving.drop_jump();
         let Some(heard) = self.heard.clone() else {

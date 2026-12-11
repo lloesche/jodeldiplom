@@ -176,8 +176,9 @@ pub const LYRICS_NONE: Schema = Schema::cache("lyrics-none", 1);
 pub const LYRICS_TIMED: Schema = Schema::cache("lyrics-timed", 6).reads_as_is_from(5);
 
 /// A song's lyrics as edited by hand ([`crate::work::lyrics::edits`]): its text
-/// and, word by word, the times set by hand and the marks.
-pub const LYRIC_EDITS: Schema = Schema::user("lyric-edits", 1);
+/// and, word by word, the times set by hand, the pitches and the marks
+/// (version 2: the pitches; version 1, without them, read as it is).
+pub const LYRIC_EDITS: Schema = Schema::user("lyric-edits", 2);
 
 /// A song's lyrics as edited, timed word by word by us with the words set
 /// by hand held (`crate::work::lyrics::edits`): the edits' stamp

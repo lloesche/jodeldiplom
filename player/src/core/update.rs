@@ -17,7 +17,6 @@ use crate::core::karaoke;
 use crate::core::keymap::Op;
 use crate::core::lanes;
 use crate::core::preview;
-use crate::core::timeview::PanOf;
 use crate::core::transition::{draft, jump, tab, viewport};
 use crate::core::{
     help, queue, settings, work, Action, Effect, Gpu, NowTrack, Placing, Screen, Side, State,
@@ -81,10 +80,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
                 viewport::wheel_zoom(state, block, steps.signum() as isize, at);
             }
         }
-        Action::Pan { of, input } => match of {
-            PanOf::Block { block, overview } => viewport::pan(state, block, overview, input),
-            PanOf::Lyrics => super::lyric_edit::pan(state, input),
-        },
+        Action::Pan { of, input } => viewport::pan(state, of.block, of.overview, input),
         Action::KaraokeSlide { slider, share } => {
             state.karaoke.dragging = Some(slider);
             karaoke::slide_to(state, slider, share, &mut fx);
@@ -196,7 +192,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
             };
         }
         Action::Lyrics(path, answer) => karaoke::lyrics_arrived(state, path, answer),
-        Action::LyricsEdit(what) => super::lyric_edit::act(state, what, &mut fx),
+        Action::KaraokeEdit(what) => karaoke::edit::act(state, what, &mut fx),
         Action::Working { path, job, on } => {
             super::prep::working(state, &path, on);
             work::working(state, path, job, on);
@@ -223,6 +219,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
     }
     work::want_rhythm(state, &mut fx);
     karaoke::want_lyrics(state, &mut fx);
+    karaoke::edit::settle(state, &mut fx);
     super::stems::follow(state, &mut fx);
     super::sync::follow(state, &mut fx);
     desk::settle(state, &mut fx);
@@ -273,7 +270,7 @@ fn is_input(action: &Action) -> bool {
         | Action::Themes(_)
         | Action::Shader(_)
         | Action::Story(_)
-        | Action::LyricsEdit(_)
+        | Action::KaraokeEdit(_)
         | Action::SeekTo(_)
         | Action::SeekDrag(_)
         | Action::OpenSettings(_)
@@ -355,7 +352,7 @@ fn move_by(state: &mut State, delta: i32) {
         Screen::Main => select_by(state, delta),
         Screen::Settings => settings::move_by(state, delta),
         Screen::Help => help::scroll(state, delta),
-        Screen::NowPlaying | Screen::Karaoke | Screen::Lyrics(_) => {}
+        Screen::NowPlaying | Screen::Karaoke => {}
     }
 }
 
@@ -378,7 +375,6 @@ fn shown_takes(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
         return true;
     }
     match state.screen {
-        Screen::Lyrics(_) => super::lyric_edit::screen::apply(state, op, fx),
         Screen::Karaoke => karaoke::apply_mode(state, op, fx),
         Screen::Main => match state.side {
             Side::Transition => tab::apply(state, op, fx),
@@ -553,22 +549,18 @@ pub(crate) fn apply_op(state: &mut State, op: Op, fx: &mut Vec<Effect>) {
         Op::DeskEcho => desk::toggle_echo(state, fx),
         Op::ValueDown => settings::step_row(state, -1, fx),
         Op::ValueUp => settings::step_row(state, 1, fx),
-        Op::LyricsEditor => {
-            // From anywhere (the palette): the song karaoke is about.
-            state.palette = None;
-            super::lyric_edit::open(state);
-        }
         // Another tab's or screen's own, from elsewhere: where it is done.
         _ => state.info(format!("That is for: {}", op.home().title())),
     }
 }
 
 /// The key of a held row's `op` let go of: what it holds ends, where it
-/// is going on (the demo singing, a key of the Synth tab's keyboard
-/// holding its note); nothing where it is not.
+/// is going on (the demo singing, a scrub, a key of the Synth tab's
+/// keyboard holding its note); nothing where it is not.
 fn released(state: &mut State, op: Op, fx: &mut Vec<Effect>) {
     match op {
         Op::KaraokeDemo => state.karaoke.demo.let_go(),
+        Op::KaraokeScrub(by) => karaoke::scrub::let_go(state, by, fx),
         Op::SynthNote(k) => super::synth_tab::key_up(state, k, fx),
         _ => {}
     }
@@ -606,7 +598,7 @@ fn back(state: &mut State, fx: &mut Vec<Effect>) {
         Screen::Main => browse::back(state, fx),
         Screen::Settings => settings::back(state),
         Screen::Help => help::back(state),
-        Screen::NowPlaying | Screen::Karaoke | Screen::Lyrics(_) => state.screen = Screen::Main,
+        Screen::NowPlaying | Screen::Karaoke => state.screen = Screen::Main,
     }
 }
 
@@ -616,7 +608,14 @@ fn engine_event(state: &mut State, event: Event) {
         Event::QueueChanged { queue, current } => queue::engine_changed(state, queue, current),
         Event::State(new) => {
             playing.state = new;
+            // Played on, at its own speed (positions say more; a scrub's
+            // speed is its own).
+            if new == PlayState::Playing && !playing.scrubbing {
+                playing.pace = 1.0;
+            }
             if new == PlayState::Stopped {
+                karaoke::scrub::ended(state);
+                let playing = &mut state.playing;
                 playing.track = None;
                 playing.position = 0.0;
                 playing.clipped = 0;
@@ -631,6 +630,7 @@ fn engine_event(state: &mut State, event: Event) {
             // made here and not yet answered).
             let row = queue::started_row(state, start.index, &start.info.path);
             draft::track_started(state, row);
+            karaoke::scrub::ended(state);
             karaoke::track_started(state, row);
             // Another track has stems of its own (or none) to find out.
             state.desk.parts_failed.retain(|&i| i == start.index);
@@ -655,6 +655,8 @@ fn engine_event(state: &mut State, event: Event) {
             super::key::heard(state, position.key);
         }
         Event::Seeked { index, seconds } => {
+            karaoke::scrub::ended(state);
+            let playing = &mut state.playing;
             if playing.track.as_ref().is_some_and(|t| t.index == index) {
                 playing.position = seconds;
                 playing.clipped = 0;
@@ -665,6 +667,16 @@ fn engine_event(state: &mut State, event: Event) {
             if playing.track.as_ref().is_some_and(|t| t.index == index) {
                 playing.position = seconds;
                 playing.forget_anchor();
+            }
+        }
+        Event::Scrubbing { index, .. } => {
+            if playing.track.as_ref().is_some_and(|t| t.index == index) {
+                karaoke::scrub::heard(state);
+            }
+        }
+        Event::Scrubbed { index, seconds } => {
+            if playing.track.as_ref().is_some_and(|t| t.index == index) {
+                karaoke::scrub::handed_back(state, seconds);
             }
         }
         Event::Clipped { index, samples, .. } => {

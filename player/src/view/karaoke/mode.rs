@@ -59,19 +59,21 @@ impl Word {
     }
 }
 
-/// The keys of the mode, as its controls' bar says them, from the keymap
-/// (↑ ↓ do nothing there).
+/// The keys of the mode, as its controls' bar says them, from the keymap.
 pub fn hint() -> String {
     let key = |op| keymap::hint(Context::KaraokeMode, op);
     format!(
-        "{} leaves  ·  {} {} level  ·  {} / {} Next  ·  {} skips the song  ·  hold {} demo",
+        "{} leaves  ·  {} {} level  ·  hold {} {} scrub  ·  {} / {} Next  ·  {} skips the song  ·  hold {} demo  ·  {} edits the lyrics",
         key(Op::Back),
         key(Op::SliderDown),
         key(Op::SliderUp),
+        key(Op::KaraokeScrub(-1)),
+        key(Op::KaraokeScrub(1)),
         key(Op::KaraokeNext),
         key(Op::PlayPause),
         key(Op::Skip),
         key(Op::KaraokeDemo),
+        key(Op::KaraokeEdit),
     )
 }
 
@@ -104,8 +106,10 @@ pub fn picture(state: &State, bar: f32, heard: f64) -> KaraokePicture {
     let (before, moved) = scrolling(&lines, t, |t| lines_now(state, t));
     let result = result_now(state);
     // Next lit once the song it plays can be sung (N goes on); a song
-    // paused mid-song always goes on.
-    let next = karaoke::waiting(state).then(|| {
+    // paused mid-song always goes on. None while Edit Mode hides the game's
+    // overlays (space plays on).
+    let hidden = karaoke::edit::on(state);
+    let next = (karaoke::waiting(state) && !hidden).then(|| {
         let word = Word::of(state);
         Next {
             ready: word == Word::Resume
@@ -124,8 +128,8 @@ pub fn picture(state: &State, bar: f32, heard: f64) -> KaraokePicture {
         next,
         before,
         moved,
-        // The result's own points instead.
-        score: score_now(state).filter(|_| result.is_none()),
+        // The result's own points instead; in Edit Mode its strip.
+        score: score_now(state).filter(|_| result.is_none() && !hidden),
         result,
     }
 }

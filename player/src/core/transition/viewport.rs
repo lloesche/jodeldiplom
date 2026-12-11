@@ -16,7 +16,7 @@ use jodel_rhythm::Analysis;
 use super::draft::{pairing, transition_into};
 use super::tab::{block, block_mut};
 use crate::core::lanes::{self, rhythmed, Block};
-use crate::core::timeview::{self, centred_start, Fitted, Floor, LyricsFit, PanInput};
+use crate::core::timeview::{self, centred_start, Fitted, LyricsFit, PanInput};
 use crate::core::transition::Status;
 use crate::core::{Effect, State};
 
@@ -317,7 +317,7 @@ pub(super) fn fit_lyrics(state: &mut State, heard: f64) {
         words: &words,
         letters: state.fit.lane_letters,
         spans: &spans,
-        floor: Floor::PerSecond(lanes::LYRICS_MOST_PER),
+        floor: lanes::LYRICS_MOST_PER,
         cut: &|words, per| lanes::words_left_out(words, per, 1),
         shown: &shown,
     };

@@ -215,6 +215,26 @@ impl Singing {
         self.restart();
     }
 
+    /// Its notes made anew from `lyrics` (the same song's, a word being
+    /// dragged in Edit Mode: [`crate::core::karaoke::edit::holding`]), in
+    /// the key they were in, the scoring left as it is: nothing of the run
+    /// shown starts over with every move of the drag. Let go of, the lyrics
+    /// as edited come as any others ([`Singing::prepare`]: the scoring starts
+    /// over once). Nothing where its notes are of no song yet.
+    pub fn renote(&mut self, lyrics: &Arc<Lyrics>) {
+        let Some(source) = self.source.as_mut() else {
+            return;
+        };
+        if Arc::ptr_eq(&source.lyrics, lyrics) {
+            return;
+        }
+        let shift = self.notes.shift();
+        self.notes = (source.waveform.melody.as_ref())
+            .map_or_else(Notes::default, |m| Notes::new(lyrics, m));
+        self.notes.set_key(shift);
+        source.lyrics = Arc::clone(lyrics);
+    }
+
     /// The song is heard `semitones` from its own key from now: its notes
     /// (and the singing drawn on them) move by the change, their heights in
     /// their lines as they were; the scoring goes on.

@@ -174,10 +174,6 @@ pub enum Context {
     /// Everywhere, unless a more specific context binds the key, and not
     /// while typing (except keys with control).
     Global,
-    /// Everywhere as [`Context::Global`] is, and in the lyrics editor too,
-    /// which takes no other key from elsewhere: playing, the volume, the
-    /// stems, quitting.
-    Playback,
     /// The browser and queue list.
     List,
     /// The queue (before [`Context::List`]).
@@ -211,11 +207,11 @@ pub enum Context {
     Sync,
     /// The Mixer tab.
     Desk,
-    /// The lyrics editor.
-    LyricsEditor,
-    /// Writing a word's or a line's text in the lyrics editor (the text
-    /// field takes the rest of the keys).
-    LyricsText,
+    /// Karaoke mode's Edit Mode (before [`Context::KaraokeMode`]).
+    KaraokeEdit,
+    /// Writing a word's or a line's text in Karaoke mode's Edit Mode (the
+    /// text field takes the rest of the keys).
+    KaraokeText,
     /// The Synth tab.
     Synth,
     /// Typing a search of the Synth tab's instruments (after `/`).
@@ -263,7 +259,6 @@ impl Context {
     pub fn title(self) -> &'static str {
         match self {
             Context::Global => "Anywhere",
-            Context::Playback => Context::Global.title(),
             Context::List => "Browser and queue",
             Context::Queue => "Queue",
             Context::Filter => "Filter (after /)",
@@ -280,8 +275,10 @@ impl Context {
             Context::KaraokeMode => "Karaoke mode (fullscreen)",
             Context::Sync => "Syncing (s on the Karaoke tab)",
             Context::Desk => "Mixer tab",
-            Context::LyricsEditor => "Lyrics editor (e on the Karaoke tab)",
-            Context::LyricsText => "Lyrics editor, writing (after enter)",
+            Context::KaraokeEdit => "Karaoke mode, Edit Mode (home)",
+            Context::KaraokeText => {
+                "Karaoke mode, Edit Mode, writing a word or a line (double-click)"
+            }
             Context::Synth => "Synth tab",
             Context::SynthSearch => "Synth tab, searching the instruments (after /)",
             Context::SynthName => {
@@ -301,15 +298,6 @@ impl Context {
             Context::ShaderSearch => "Shader tab, searching the presets (after /)",
             Context::ShaderConfirm => "Shader tab, confirming As built or Delete",
             Context::Story => "Story tab",
-        }
-    }
-
-    /// The help's section its rows are in: anywhere's for playing's (it is
-    /// anywhere's, but for the lyrics editor taking its keys too).
-    pub fn help_section(self) -> Context {
-        match self {
-            Context::Playback => Context::Global,
-            context => context,
         }
     }
 
@@ -376,8 +364,8 @@ impl Binding {
     }
 }
 
-/// The contexts searched after a place's own: anywhere's, playing's.
-pub const ANYWHERE: [Context; 2] = [Context::Global, Context::Playback];
+/// The contexts searched after a place's own: anywhere's.
+pub const ANYWHERE: [Context; 1] = [Context::Global];
 
 /// The contexts in force, most specific first.
 pub fn contexts(state: &State) -> Vec<Context> {
@@ -457,10 +445,13 @@ pub fn contexts(state: &State) -> Vec<Context> {
             vec![Context::HelpSearch]
         }
         Screen::Help => anywhere(&[Context::Help]),
+        Screen::Karaoke if crate::core::karaoke::edit::writing(state) => {
+            vec![Context::KaraokeText]
+        }
+        Screen::Karaoke if crate::core::karaoke::edit::on(state) => {
+            anywhere(&[Context::KaraokeEdit, Context::KaraokeMode])
+        }
         Screen::Karaoke => anywhere(&[Context::KaraokeMode]),
-        Screen::Lyrics(editor) if editor.screen.writing() => vec![Context::LyricsText],
-        // Its own keys, and playing's: nothing that leaves it.
-        Screen::Lyrics(_) => vec![Context::LyricsEditor, Context::Playback],
     }
 }
 

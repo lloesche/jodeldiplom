@@ -25,18 +25,17 @@ impl App {
         let now = self.clock.now();
         // The position comes every 100 ms, a little early or late: drawn as it
         // is, what scrolls by (the Transition lanes, the Karaoke tab's words)
-        // steps unevenly. While the track plays on, the frames keep a clock of
-        // their own, running with time from the last frame's position and
-        // going a share of the way to the one reported, never back; a seek or
-        // a jump (further off) is taken at once.
+        // steps unevenly. While the track moves on (playing, or scrubbed at
+        // its speed, backwards too), the frames keep a clock of their own,
+        // running at that speed from the last frame's position and going a
+        // share of the way to the one reported, never against the speed; a
+        // seek or a jump (further off) is taken at once.
         let track = self.state.playing.track.as_ref().map(|t| t.index);
-        if self.state.playing.state == PlayState::Playing {
-            if let Some((was, last, at)) = self.last_drawn {
-                let ahead = last + now.duration_since(at).as_secs_f64();
-                let off = reported - ahead;
-                if was == track && off.abs() < HELD_BACK {
-                    heard = (ahead + CATCH_UP * off).max(last);
-                }
+        if core::karaoke::scrub::moving(&self.state) {
+            let pace = self.state.playing.pace;
+            if let Some((_, last, at)) = self.last_drawn.filter(|(was, ..)| *was == track) {
+                let dt = now.duration_since(at).as_secs_f64();
+                heard = drawn(last, dt, pace, reported).unwrap_or(reported);
             }
         }
         self.last_drawn = Some((track, heard, now));
@@ -77,8 +76,10 @@ impl App {
     /// reported (every 100 ms) and the time since, while playing.
     pub fn heard(&self) -> f64 {
         let playing = &self.state.playing;
-        let since = if playing.state == PlayState::Playing {
-            self.clock.since(self.position_at).as_secs_f64().min(0.25)
+        // At the speed last told (a scrub's, backwards too; paused, it goes
+        // on only while scrubbed).
+        let since = if core::karaoke::scrub::moving(&self.state) {
+            self.clock.since(self.position_at).as_secs_f64().min(0.25) * playing.pace
         } else {
             0.0
         };
@@ -94,7 +95,7 @@ impl App {
         self.loading()
             // A preview's players come and go as their fades end.
             || self.engine.as_ref().is_some_and(|e| e.previews.is_some())
-            || self.state.playing.state == PlayState::Playing
+            || core::karaoke::scrub::moving(&self.state)
             // The Karaoke tab's meter moves with the voice, music or not.
             || (self.mic.input().is_some() && core::karaoke::on_tab(&self.state))
             // Something on the Mixer tab moves by itself (a meter lit, the
@@ -107,7 +108,10 @@ impl App {
             || self.clicks.is_some()
             // A song's preparation shown, while it goes or comes in.
             || crate::view::prep::moving(&self.state)
-            || (self.state.playing.state != PlayState::Paused && self.spectrum.moving())
+            // (Stopped, it falls still.)
+            || ((core::karaoke::scrub::moving(&self.state)
+                || self.state.playing.state == PlayState::Stopped)
+                && self.spectrum.moving())
     }
 
     /// Whether something shown is still loading, with a spinner turning:
@@ -142,14 +146,17 @@ impl App {
         state.seek_drag.is_some()
             || state.transition.slide.is_some()
             || core::lanes::Block::BOTH.into_iter().any(|block| {
-                let of = core::timeview::PanOf::Block { block, overview: false };
+                let of = core::timeview::PanOf {
+                    block,
+                    overview: false,
+                };
                 core::timeview::panning(state, of)
             })
             || state.karaoke.dragging.is_some()
             || state.desk.dragging.is_some()
             // Karaoke mode: the lyrics fill and the count-in's numbers
             // shrink as they are sung.
-            || (core::karaoke::in_mode(state) && state.playing.state == PlayState::Playing)
+            || (core::karaoke::in_mode(state) && core::karaoke::scrub::moving(state))
             // A tab's stage: the Shader tab's look moves by itself, the
             // Story tab's Gaussians come in from their thread.
             || core::karaoke::stage_on_tab(state)
@@ -157,8 +164,8 @@ impl App {
             || state.karaoke.resume_at.is_some()
             // Karaoke mode's controls fading in or out.
             || core::karaoke::controls::fading(state)
-            // The lyrics editor's playhead, or a word or its view dragged.
-            || core::lyric_edit::screen::moving(state)
+            // Edit Mode coming or going, or a word dragged in it.
+            || core::karaoke::edit::moving(state)
     }
 
     /// Whether a lane that follows the playhead goes by (a song playing:
@@ -167,7 +174,7 @@ impl App {
     /// them ([`crate::gui::lanes::Lanes::frame`]).
     pub fn layer_moves(&self) -> bool {
         let state = &self.state;
-        let playing = state.playing.state == PlayState::Playing;
+        let playing = core::karaoke::scrub::moving(state);
         // The Transition tab's playing track, its view following the playhead.
         let transition = state.screen == core::Screen::Main
             && state.side == core::Side::Transition
@@ -203,5 +210,54 @@ impl App {
         let look = engine.look();
         let now = self.now_ms();
         core::desk::feed(&mut self.state, look, now);
+    }
+}
+
+/// The frames' clock `dt` seconds after it was at `last`, the track going
+/// by at `pace` and reported at `reported`: on at the pace, a share of the
+/// way to the report, never against the pace; none where the report is
+/// too far off (a seek, a jump: it is taken at once).
+fn drawn(last: f64, dt: f64, pace: f64, reported: f64) -> Option<f64> {
+    let ahead = last + dt * pace;
+    let off = reported - ahead;
+    if off.abs() >= HELD_BACK {
+        return None;
+    }
+    let eased = ahead + CATCH_UP * off;
+    Some(if pace >= 0.0 {
+        eased.max(last)
+    } else {
+        eased.min(last)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Backwards (a scrub) the frames' clock runs back smoothly, never
+    /// forward; forwards it keeps up at the pace, never back.
+    #[test]
+    fn the_drawn_clock_goes_the_way_the_track_does() {
+        let (mut clock, mut told) = (10.0, 10.0);
+        for _ in 0..60 {
+            told -= 2.0 / 60.0;
+            let next = drawn(clock, 1.0 / 60.0, -2.0, told).unwrap();
+            assert!(
+                next < clock && (next - told).abs() < 0.01,
+                "{clock} {next} {told}"
+            );
+            clock = next;
+        }
+        // Forward at twice the speed: it keeps up, not a second behind.
+        for _ in 0..60 {
+            told += 2.0 / 60.0;
+            let next = drawn(clock, 1.0 / 60.0, 2.0, told).unwrap();
+            assert!(next >= clock);
+            clock = next;
+        }
+        assert!((clock - told).abs() < 0.05, "{clock} {told}");
+        // Far off: taken as told.
+        assert_eq!(drawn(10.0, 0.016, 1.0, 20.0), None);
     }
 }

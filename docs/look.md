@@ -234,8 +234,8 @@ sans-serif.
   playlist, queue, up, chevron, search, command, pin, undo, redo. No
   icon fonts and no emoji for the chrome.
 - **Field** (`field`): a text input in a well sunk into the felt
-  (`sunk`), the accent's ring while it has the keys (the lyrics editor's
-  word); what a search or a filter types goes in the same well, a
+  (`sunk`), the accent's ring while it has the keys (Karaoke mode's Edit
+  Mode's word or line); what a search or a filter types goes in the same well, a
   running stitch in the accent round it while typed into
   (`search_well`).
 

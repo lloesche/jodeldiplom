@@ -8,7 +8,8 @@
 //! behind it and sparks flying off it ([`sparks`]); the streak's
 //! multiplier over the playhead; the line sung and the next at the bottom;
 //! and the song's progress, its breaks apart, along the bottom edge;
-//! "AUTO" in a corner while the demo sings ([`tag`]). The tiers' effects
+//! "AUTO" in a corner while the demo sings ([`tag`]); in Edit Mode a fog over
+//! the backdrop and the word selected ringed ([`edit`]). The tiers' effects
 //! draw at their points of it ([`super::fx`]: the rainbow behind the
 //! words, the bursts from the playhead, the light round the lane, the
 //! screen passes over it all, a word slammed down over everything, the
@@ -40,6 +41,7 @@ mod band;
 pub mod comet;
 pub mod count;
 pub mod crumbs;
+pub mod edit;
 mod effects;
 pub mod gpu;
 pub mod lane_map;
@@ -170,6 +172,8 @@ pub struct Stage {
     shake: [f32; 2],
     /// What takes clicks as drawn last ([`Stage::targets`]).
     targets: Vec<([f32; 4], crate::core::keymap::Op)>,
+    /// What the pointer can take in Edit Mode as drawn last ([`edit`]).
+    edit: edit::Targets,
 }
 
 /// What the stage keeps of a run of the game between frames: nothing of it
@@ -261,6 +265,9 @@ pub struct Song<'a> {
     /// The scene's depth at the window's points last asked for
     /// ([`super::stage_view::StageView::ask_depths`]), a frame or more late.
     pub depths: Option<&'a super::backdrop::splats::depth::Depths>,
+    /// Karaoke mode's Edit Mode, while it shows ([`edit`]): its fog, the
+    /// word selected, what the pointer can take.
+    pub edit: Option<crate::core::karaoke::edit::EditShown>,
 }
 
 impl<'a> Song<'a> {
@@ -309,6 +316,7 @@ impl<'a> Song<'a> {
             backdrop: super::backdrop::theme_shown(state),
             scene: None,
             depths: None,
+            edit: crate::core::karaoke::edit::view(state),
         }
     }
 
@@ -338,6 +346,7 @@ impl<'a> Song<'a> {
             backdrop: true,
             scene: None,
             depths: None,
+            edit: None,
         }
     }
 
@@ -790,6 +799,9 @@ impl Stage {
         );
         out.append(&mut on_lane.instances);
         let mut sprays = Vec::new();
+        // In Edit Mode, the words kept for the pointer, the one selected
+        // ringed.
+        self.edit_words(song, (&lane, &lane_box), &words, &mut out);
         let mut shots = shots::shots(song, &lane, &words, (clock, unit));
         out.append(&mut shots.out);
         sprays.append(&mut shots.sprays);

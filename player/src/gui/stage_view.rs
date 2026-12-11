@@ -7,7 +7,10 @@
 //! frames step the stage ([`StageView::frame`]); iced draws the last one
 //! stepped. The buttons the stage draws in pixels (Next's button) take the
 //! main button's press here and show the hand
-//! ([`super::stage::Stage::targets`]).
+//! ([`super::stage::Stage::targets`]); in Edit Mode so do its words and its
+//! lines ([`super::stage::edit`]): a press on a word grabs it
+//! ([`Grab::KaraokeWord`]: the window follows the drag), one on a line
+//! tells the core.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -23,10 +26,14 @@ use super::backdrop::splats::depth::Depths;
 use super::backdrop::splats::quality::{Answer, Ask};
 use super::backdrop::splats::view::SceneCamera;
 use super::backdrop::BackdropFrame;
+use super::pointer::Grab;
 use super::present::Painter;
+use super::stage::edit::Hit;
 use super::stage::{Stage, Tint};
 use super::window::Message;
+use crate::core::karaoke::edit::EditAct;
 use crate::core::keymap::Op;
+use crate::core::lyric_edit::Part;
 use crate::core::{Action, State};
 use crate::gui::stage::gpu::StageFrame;
 use crate::view::karaoke::KaraokePicture;
@@ -228,6 +235,59 @@ impl StageView {
             .map(|&(_, op): &(_, Op)| Action::Op(op))
     }
 
+    /// What a press of the main button at `at` (the window's points) is on
+    /// in Edit Mode, as the frame shown drew it: a word's bubble (a grab of
+    /// it, dragged from there: [`Grab::KaraokeWord`]) or a line under the
+    /// lane (a press on it); none off them, or out of Edit Mode.
+    pub fn edit_press(&self, at: Point) -> Option<Message> {
+        let shared = self.lock();
+        if !shared.shown {
+            return None;
+        }
+        let s = shared.scale.max(0.1);
+        match shared.stage.edit_targets().hit((at.x * s, at.y * s))? {
+            Hit::Word {
+                line,
+                word,
+                part,
+                secs,
+                high,
+            } => {
+                let grab = Grab::KaraokeWord {
+                    line,
+                    word,
+                    part,
+                    from: at,
+                    secs: secs * s,
+                    high: high / s,
+                };
+                Some(Message::Grab(grab, at))
+            }
+            Hit::Line(line) => Some(Message::Act(Action::KaraokeEdit(EditAct::PressLine(line)))),
+        }
+    }
+
+    /// The pointer over the stage at `at` (the window's points) in Edit
+    /// Mode: what it is over, as the frame shown drew it.
+    fn edit_over(&self, at: Point) -> Option<Hit> {
+        let shared = self.lock();
+        let s = shared.scale.max(0.1);
+        shared.stage.edit_targets().hit((at.x * s, at.y * s))
+    }
+
+    /// Where the `word`th word of the `line`th line with words (none: that
+    /// whole line under the lane) was drawn in the frame shown, in the
+    /// window's points: what Edit Mode's text field covers.
+    pub fn edit_rect(&self, line: usize, word: Option<usize>) -> Option<Rectangle> {
+        let shared = self.lock();
+        let s = shared.scale.max(0.1);
+        let [x0, y0, x1, y1] = shared.stage.edit_targets().rect(line, word)?;
+        Some(Rectangle::new(
+            Point::new(x0 / s, y0 / s),
+            Size::new((x1 - x0) / s, (y1 - y0) / s),
+        ))
+    }
+
     /// The story's scene the backdrop drew in the last frame on the GPU,
     /// and whether from its Gaussians (none: none drawn, or not yet).
     pub fn scene_drawn(&self) -> Option<SceneDrawn> {
@@ -333,23 +393,40 @@ impl shader::Program<Message> for Input {
             return None;
         };
         let at = cursor.position_in(bounds)?;
-        let action = self.0.pressed(at)?;
-        Some(shader::Action::publish(Message::Act(action)).and_capture())
+        let message = match self.0.pressed(at) {
+            Some(action) => Message::Act(action),
+            None => self.0.edit_press(at)?,
+        };
+        Some(shader::Action::publish(message).and_capture())
     }
 
     fn draw(&self, _state: &(), _cursor: mouse::Cursor, _bounds: Rectangle) -> Frame {
         Frame(Some(self.0.clone()))
     }
 
-    /// The hand over a button the stage drew (Next's button).
+    /// The hand over a button the stage drew (Next's button); in Edit
+    /// Mode, over a bubble's end the arrows across (it is made longer or
+    /// shorter), over its middle the open hand, over a line the text
+    /// cursor.
     fn mouse_interaction(
         &self,
         _state: &(),
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> mouse::Interaction {
-        match cursor.position_in(bounds).and_then(|at| self.0.pressed(at)) {
-            Some(_) => mouse::Interaction::Pointer,
+        let Some(at) = cursor.position_in(bounds) else {
+            return mouse::Interaction::default();
+        };
+        if self.0.pressed(at).is_some() {
+            return mouse::Interaction::Pointer;
+        }
+        match self.0.edit_over(at) {
+            Some(Hit::Word {
+                part: Part::Start | Part::End,
+                ..
+            }) => mouse::Interaction::ResizingHorizontally,
+            Some(Hit::Word { .. }) => mouse::Interaction::Grab,
+            Some(Hit::Line(_)) => mouse::Interaction::Text,
             None => mouse::Interaction::default(),
         }
     }

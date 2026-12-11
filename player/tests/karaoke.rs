@@ -1700,3 +1700,228 @@ fn a_theme_changed_mid_song_is_the_next_frame_s() {
     assert!(!fog(&back));
     assert_eq!(dressed(&back), CLASSIC.uniform());
 }
+
+/// The scrub's speed sent to the engine, in order.
+fn scrubs(fx: &[Effect]) -> Vec<Option<f64>> {
+    engine(fx)
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::Scrub { speed } => Some(*speed),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `←` and `→` held in the mode scrub the song (backwards, forward, at
+/// twice the speed); `↑` and `↓` move the voice (with shift, a percent).
+#[test]
+fn the_mode_s_arrows_scrub_and_move_the_voice() {
+    use jodeldiplom::core::keymap::{self, lookup, Key, KeyCode, Meaning};
+    let mut state = tab();
+    op(&mut state, Op::KaraokeEnterHere);
+    let look = |state: &State, key| lookup(state, key);
+    let left = Key::plain(KeyCode::Left);
+    let right = Key::plain(KeyCode::Right);
+    assert_eq!(look(&state, left), Some(Meaning::Op(Op::KaraokeScrub(-1))));
+    assert_eq!(look(&state, right), Some(Meaning::Op(Op::KaraokeScrub(1))));
+    // With shift the same: never the next or the song before.
+    let shifted = |code| look(&state, Key::shift(code));
+    assert_eq!(
+        shifted(KeyCode::Left),
+        Some(Meaning::Op(Op::KaraokeScrub(-1)))
+    );
+    assert_eq!(
+        shifted(KeyCode::Right),
+        Some(Meaning::Op(Op::KaraokeScrub(1)))
+    );
+    let up = Key::plain(KeyCode::Up);
+    assert_eq!(look(&state, up), Some(Meaning::Op(Op::SliderUp)));
+    let down = Key::plain(KeyCode::Down);
+    assert_eq!(look(&state, down), Some(Meaning::Op(Op::SliderDown)));
+    let fine = |code| look(&state, Key::shift(code));
+    assert_eq!(fine(KeyCode::Up), Some(Meaning::Op(Op::SliderFineUp)));
+    assert_eq!(fine(KeyCode::Down), Some(Meaning::Op(Op::SliderFineDown)));
+    // Held keys: let go of, they end the scrub.
+    assert!(keymap::released(left).any(|o| o == Op::KaraokeScrub(-1)));
+    assert!(keymap::released(right).any(|o| o == Op::KaraokeScrub(1)));
+    // The voice a dB up with ↑.
+    let fx = op(&mut state, Op::SliderUp);
+    assert_eq!(state.config.karaoke_voice, 21);
+    assert_eq!(voice_sent(&fx), Some(voice_gain(21)));
+    // Not in the palette: a held key's.
+    let palette = keymap::palette_entries();
+    assert!(palette.iter().all(|e| !matches!(e.op, Op::KaraokeScrub(_))));
+}
+
+/// Held, the engine scrubs at twice the speed (its repeats ask nothing
+/// more); both held, the last pressed has it; let go, the engine eases back
+/// and hands back. Paused, the same: nothing resumes or pauses here (the
+/// engine stays paused).
+#[test]
+fn a_scrub_key_held_scrubs_and_let_go_hands_back() {
+    use jodel_playback::SCRUB_SPEED;
+    let mut state = tab();
+    op(&mut state, Op::KaraokeEnterHere);
+    let released = |state: &mut State, by| update(state, Action::Released(Op::KaraokeScrub(by)));
+    let fx = op(&mut state, Op::KaraokeScrub(-1));
+    assert_eq!(scrubs(&fx), [Some(-SCRUB_SPEED)]);
+    assert!(
+        karaoke::scrub::scrubbing(&state),
+        "the singing not placed meanwhile"
+    );
+    assert!(op(&mut state, Op::KaraokeScrub(-1)).is_empty(), "a repeat");
+    // The other way too: the last pressed has it, then the one still held.
+    assert_eq!(
+        scrubs(&op(&mut state, Op::KaraokeScrub(1))),
+        [Some(SCRUB_SPEED)]
+    );
+    assert_eq!(scrubs(&released(&mut state, 1)), [Some(-SCRUB_SPEED)]);
+    // The engine's scrub heard: positions told say no more of what follows.
+    let index = state.playing.track.as_ref().unwrap().index;
+    update(
+        &mut state,
+        Action::Engine(Event::Scrubbing {
+            index,
+            seconds: 12.0,
+        }),
+    );
+    assert!(state.playing.scrubbing && state.playing.anchor.is_none());
+    let back = jodel_playback::Position {
+        index,
+        head: 0,
+        seconds: 11.0,
+        frame: 0,
+        output_frame: 500_000,
+        key: 0,
+        pace: -SCRUB_SPEED,
+    };
+    update(&mut state, Action::Engine(Event::Position(back)));
+    assert_eq!(
+        (state.playing.position, state.playing.pace),
+        (11.0, -SCRUB_SPEED)
+    );
+    assert!(state.playing.anchor.is_none(), "no anchor while scrubbed");
+    // Let go: eased back and handed back where it got to, as after a seek.
+    assert_eq!(scrubs(&released(&mut state, -1)), [None]);
+    assert!(karaoke::scrub::scrubbing(&state), "until it hands back");
+    update(
+        &mut state,
+        Action::Engine(Event::Scrubbed {
+            index,
+            seconds: 10.5,
+        }),
+    );
+    assert_eq!(state.playing.position, 10.5);
+    assert!(!karaoke::scrub::scrubbing(&state));
+    assert!(state.karaoke.scrub.is_none());
+    // A key let go of that held nothing asks nothing.
+    assert!(released(&mut state, 1).is_empty());
+    // The engine ends a scrub itself (a seek): the key still held is no
+    // scrub, its next repeat starts one afresh.
+    op(&mut state, Op::KaraokeScrub(-1));
+    update(
+        &mut state,
+        Action::Engine(Event::Scrubbing {
+            index,
+            seconds: 10.5,
+        }),
+    );
+    update(
+        &mut state,
+        Action::Engine(Event::Seeked {
+            index,
+            seconds: 3.0,
+        }),
+    );
+    assert!(state.karaoke.scrub.is_none() && !karaoke::scrub::scrubbing(&state));
+    assert_eq!(
+        scrubs(&op(&mut state, Op::KaraokeScrub(-1))),
+        [Some(-SCRUB_SPEED)]
+    );
+    assert_eq!(scrubs(&released(&mut state, -1)), [None]);
+    // Paused: the same scrub, no pause or resume of its own; drawn as it
+    // moves while it is heard.
+    update(&mut state, Action::Engine(Event::State(PlayState::Paused)));
+    assert!(!karaoke::scrub::moving(&state));
+    update(
+        &mut state,
+        Action::Engine(Event::Scrubbing {
+            index,
+            seconds: 10.5,
+        }),
+    );
+    assert!(karaoke::scrub::moving(&state));
+    update(
+        &mut state,
+        Action::Engine(Event::Scrubbed {
+            index,
+            seconds: 11.0,
+        }),
+    );
+    let fx = op(&mut state, Op::KaraokeScrub(1));
+    assert_eq!(
+        engine(&fx),
+        [&Command::Scrub {
+            speed: Some(SCRUB_SPEED)
+        }]
+    );
+    let fx = released(&mut state, 1);
+    assert_eq!(engine(&fx), [&Command::Scrub { speed: None }]);
+    // Never heard (refused, or let go before it started): nothing waits.
+    assert!(state.karaoke.scrub.is_none());
+}
+
+/// Refused exactly where a seek is: a song held for Next, a count-in.
+#[test]
+fn no_scrub_where_no_seek_is() {
+    let mut state = tab();
+    // Entering holds the song for Next.
+    op(&mut state, Op::KaraokeEnter);
+    assert!(karaoke::seek_refused(&state));
+    for by in [-1, 1] {
+        assert!(engine(&op(&mut state, Op::KaraokeScrub(by))).is_empty());
+    }
+    assert!(state.karaoke.scrub.is_none());
+    // Next: a count-in, still none.
+    update(&mut state, Action::Engine(Event::Held { index: 2 }));
+    stopped(&mut state);
+    op(&mut state, Op::KaraokeNext);
+    let start = common::now_track(44_100, state.config.settings(), 2);
+    state.playing.track = Some(start);
+    state.playing.state = PlayState::Playing;
+    state.playing.position = -1.0;
+    assert!(karaoke::seek_refused(&state));
+    assert!(engine(&op(&mut state, Op::KaraokeScrub(-1))).is_empty());
+    // Once it is sung, a scrub goes.
+    state.playing.position = 5.0;
+    state.karaoke.countdown = None;
+    assert!(!karaoke::seek_refused(&state));
+    assert_eq!(scrubs(&op(&mut state, Op::KaraokeScrub(-1))).len(), 1);
+}
+
+/// In Edit Mode the arrows are the mode's still: `←` and `→` (with shift
+/// too) scrub, `↑` and `↓` move the voice; the scrub leaves Edit Mode on.
+#[test]
+fn edit_mode_scrubs_and_moves_the_voice_as_the_mode_does() {
+    use jodel_playback::SCRUB_SPEED;
+    use jodeldiplom::core::keymap::{lookup, Key, KeyCode, Meaning};
+    let mut state = tab();
+    op(&mut state, Op::KaraokeEnterHere);
+    op(&mut state, Op::KaraokeEdit);
+    assert!(karaoke::edit::on(&state), "Edit Mode on");
+    let look = |state: &State, key| lookup(state, key);
+    for (code, by) in [(KeyCode::Left, -1), (KeyCode::Right, 1)] {
+        let want = Some(Meaning::Op(Op::KaraokeScrub(by)));
+        assert_eq!(look(&state, Key::plain(code)), want);
+        assert_eq!(look(&state, Key::shift(code)), want);
+    }
+    let up = Key::plain(KeyCode::Up);
+    assert_eq!(look(&state, up), Some(Meaning::Op(Op::SliderUp)));
+    let down = Key::plain(KeyCode::Down);
+    assert_eq!(look(&state, down), Some(Meaning::Op(Op::SliderDown)));
+    let fx = op(&mut state, Op::KaraokeScrub(-1));
+    assert_eq!(scrubs(&fx), [Some(-SCRUB_SPEED)]);
+    let fx = update(&mut state, Action::Released(Op::KaraokeScrub(-1)));
+    assert_eq!(scrubs(&fx), [None]);
+    assert!(karaoke::edit::on(&state), "still on");
+}

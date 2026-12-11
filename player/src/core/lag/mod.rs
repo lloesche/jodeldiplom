@@ -402,8 +402,10 @@ pub fn keep_measured(state: &mut State, pair: &Pair, ms: i32) {
 pub fn follow(state: &mut State, echo: Option<(bool, Option<f64>)>, now: f64) {
     let measured = measured(state);
     let nudge_ms = nudged(state);
+    // (Scrubbed, the song is not sung: a change is taken at once.)
     let singing = crate::core::karaoke::in_mode(state)
-        && state.playing.state == jodel_playback::PlayState::Playing;
+        && state.playing.state == jodel_playback::PlayState::Playing
+        && !state.playing.scrubbing;
     let lag = &mut state.karaoke.lag;
     lag.echo.hear(echo, now);
     let known = Known {

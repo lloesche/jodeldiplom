@@ -589,7 +589,8 @@ fn the_karaoke_tab_shows_the_voice_with_every_word() {
     let plot = voice_lane(&state, (120, 40), heard).expect("the voice's lane");
     let letters = (voice.width / cell().0) as u16;
     let scale = plot.text_scale;
-    let (start, end) = view::karaoke::voice_window(&state, letters, heard, scale);
+    let playing = state.playing.track.as_ref().unwrap().index;
+    let (start, end) = view::karaoke::voice_window(&state, playing, letters, heard, scale);
     assert_eq!((plot.start, plot.end), (start, end));
     assert!(((end - start) - f64::from(letters) / (per * f64::from(scale))).abs() < 1e-9);
     let text = draw_heard(&state, (120, 40), heard);

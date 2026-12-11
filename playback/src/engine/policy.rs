@@ -24,6 +24,8 @@ pub(super) enum Action {
     Map,
     /// A transition armed ([`crate::Command::Transition`]).
     Transition,
+    /// The playing track scrubbed ([`crate::Command::Scrub`]).
+    Scrub,
 }
 
 /// Why a move may not be made now.
@@ -41,6 +43,9 @@ pub(super) enum Refusal {
     OffRoute,
     NoLanes,
     RouteMeeting,
+    Scrubbed,
+    /// The playing track's stems are not kept (a scrub reads them).
+    NoStems,
 }
 
 impl Refusal {
@@ -60,6 +65,8 @@ impl Refusal {
             Refusal::OffRoute => "it is not on its own route".into(),
             Refusal::NoLanes => "the output takes no stems beside it".into(),
             Refusal::RouteMeeting => "its move to another route is meeting it".into(),
+            Refusal::Scrubbed => "it is scrubbed".into(),
+            Refusal::NoStems => "its stems are not kept".into(),
         }
     }
 }
@@ -88,6 +95,8 @@ pub(super) struct Situation {
     pub(super) own_route: bool,
     /// A move to another route is meeting it.
     pub(super) route_meeting: bool,
+    /// It is scrubbed ([`crate::Command::Scrub`]).
+    pub(super) scrubbed: bool,
 }
 
 impl Situation {
@@ -95,6 +104,13 @@ impl Situation {
     /// each.
     pub(super) fn allows(&self, action: Action) -> Result<(), Refusal> {
         match action {
+            // A scrub has the head until it hands back.
+            Action::Jump | Action::KeyOnTrack | Action::Map | Action::Transition
+                if self.scrubbed =>
+            {
+                Err(Refusal::Scrubbed)
+            }
+            Action::Key if self.scrubbed && self.playing => Err(Refusal::Scrubbed),
             Action::Jump if self.transition => Err(Refusal::TransitionSetUp),
             Action::Jump if self.key != 0 && self.on_map.is_some() => Err(Refusal::KeyShifted),
             Action::Jump if self.on_map.is_some() || self.map_waiting => Err(Refusal::TrackOnMap),
@@ -107,6 +123,10 @@ impl Situation {
             Action::Transition if self.key != 0 => Err(Refusal::KeyShifted),
             Action::Transition if self.map_under_way() => Err(Refusal::MapUnderWay),
             Action::Transition => Ok(()),
+            Action::Scrub if self.transition => Err(Refusal::TransitionSetUp),
+            Action::Scrub if self.count_in => Err(Refusal::CountIn),
+            Action::Scrub if !self.playing || self.lanes.is_none() => Err(Refusal::NoOutput),
+            Action::Scrub => Ok(()),
         }
     }
 
@@ -145,6 +165,7 @@ impl Engine {
             channels: track.map_or(0, |t| t.route.channels),
             own_route: track.is_some_and(Track::as_heard),
             route_meeting: self.head.switch.as_ref().is_some_and(|s| s.spliced),
+            scrubbed: self.scrub.is_some(),
         }
     }
 
@@ -194,17 +215,24 @@ mod tests {
         use Action::*;
         use Refusal::*;
         /// What is under way, the situation, and what each move gets.
-        type Row = (&'static str, Situation, [Result<(), Refusal>; 5]);
+        type Row = (&'static str, Situation, [Result<(), Refusal>; 6]);
         let ok = Ok(());
-        let rows: [Row; 10] = [
-            ("nothing under way", plain(), [ok, ok, ok, ok, ok]),
+        let rows: [Row; 11] = [
+            ("nothing under way", plain(), [ok, ok, ok, ok, ok, ok]),
             (
                 "a transition set up",
                 Situation {
                     transition: true,
                     ..plain()
                 },
-                [Err(TransitionSetUp), Err(TransitionSetUp), ok, ok, ok],
+                [
+                    Err(TransitionSetUp),
+                    Err(TransitionSetUp),
+                    ok,
+                    ok,
+                    ok,
+                    Err(TransitionSetUp),
+                ],
             ),
             (
                 "the key shifted",
@@ -213,7 +241,7 @@ mod tests {
                     on_map: Some(false),
                     ..plain()
                 },
-                [Err(KeyShifted), ok, ok, ok, Err(KeyShifted)],
+                [Err(KeyShifted), ok, ok, ok, Err(KeyShifted), ok],
             ),
             (
                 "on a map",
@@ -221,7 +249,7 @@ mod tests {
                     on_map: Some(false),
                     ..plain()
                 },
-                [Err(TrackOnMap), ok, ok, ok, Err(MapUnderWay)],
+                [Err(TrackOnMap), ok, ok, ok, Err(MapUnderWay), ok],
             ),
             (
                 "leaving a map",
@@ -229,7 +257,7 @@ mod tests {
                     on_map: Some(true),
                     ..plain()
                 },
-                [Err(TrackOnMap), ok, ok, ok, ok],
+                [Err(TrackOnMap), ok, ok, ok, ok, ok],
             ),
             (
                 "waiting for a map",
@@ -237,7 +265,7 @@ mod tests {
                     map_waiting: true,
                     ..plain()
                 },
-                [Err(TrackOnMap), ok, ok, ok, Err(MapUnderWay)],
+                [Err(TrackOnMap), ok, ok, ok, Err(MapUnderWay), ok],
             ),
             (
                 "a count-in",
@@ -245,7 +273,7 @@ mod tests {
                     count_in: true,
                     ..plain()
                 },
-                [ok, ok, ok, Err(CountIn), ok],
+                [ok, ok, ok, Err(CountIn), ok, Err(CountIn)],
             ),
             (
                 "five channels",
@@ -253,7 +281,14 @@ mod tests {
                     channels: 5,
                     ..plain()
                 },
-                [ok, Err(Channels(5)), Err(Channels(5)), Err(Channels(5)), ok],
+                [
+                    ok,
+                    Err(Channels(5)),
+                    Err(Channels(5)),
+                    Err(Channels(5)),
+                    ok,
+                    ok,
+                ],
             ),
             (
                 "no lanes",
@@ -261,7 +296,7 @@ mod tests {
                     lanes: Some(1),
                     ..plain()
                 },
-                [ok, Err(NoLanes), Err(NoLanes), Err(NoLanes), ok],
+                [ok, Err(NoLanes), Err(NoLanes), Err(NoLanes), ok, ok],
             ),
             (
                 "a route switch meeting it",
@@ -275,17 +310,34 @@ mod tests {
                     Err(RouteMeeting),
                     Err(RouteMeeting),
                     ok,
+                    ok,
+                ],
+            ),
+            (
+                "scrubbed",
+                Situation {
+                    scrubbed: true,
+                    ..plain()
+                },
+                [
+                    Err(Scrubbed),
+                    Err(Scrubbed),
+                    Err(Scrubbed),
+                    Err(Scrubbed),
+                    Err(Scrubbed),
+                    ok,
                 ],
             ),
         ];
         for (what, situation, want) in rows {
-            let got = [Jump, Key, KeyOnTrack, Map, Transition].map(|a| situation.allows(a));
+            let got = [Jump, Key, KeyOnTrack, Map, Transition, Scrub].map(|a| situation.allows(a));
             assert_eq!(got, want, "{what}");
         }
         // With nothing playing a key is for the track picked next.
         let idle = Situation::default();
         assert_eq!(idle.allows(Key), Ok(()));
         assert_eq!(idle.allows(KeyOnTrack), Err(NoOutput));
+        assert_eq!(idle.allows(Scrub), Err(NoOutput));
     }
 
     #[test]

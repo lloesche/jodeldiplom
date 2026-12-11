@@ -40,6 +40,16 @@ pub(super) enum CueEvent {
         index: usize,
         seconds: f64,
     },
+    /// A scrub is heard from here, from the track's second seconds.
+    Scrubbing {
+        index: usize,
+        seconds: f64,
+    },
+    /// A scrub's hand-back is heard: the track goes on from seconds.
+    Scrubbed {
+        index: usize,
+        seconds: f64,
+    },
 }
 
 impl CueEvent {
@@ -56,6 +66,8 @@ impl CueEvent {
             | CueEvent::Ended { index }
             | CueEvent::Skipped { index, .. }
             | CueEvent::Jumped { index, .. }
+            | CueEvent::Scrubbing { index, .. }
+            | CueEvent::Scrubbed { index, .. }
             | CueEvent::Held { index } => keep(index),
             CueEvent::QueueEnded | CueEvent::Transition(_) => {}
         }

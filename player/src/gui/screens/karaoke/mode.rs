@@ -1,6 +1,8 @@
 //! Karaoke mode in the window's own widgets: the stage over the whole
 //! window ([`StageView`]: the lyrics, the lane, the count-in, the score,
-//! Next, the result); and its controls' bar over the bottom while
+//! Next, the result); Edit Mode over it while it shows ([`super::edit`]:
+//! its band along the top, the voice's waveform under it, a text field, its
+//! question); and its controls' bar over the bottom while
 //! the pointer is near it ([`crate::core::karaoke::controls`]): the
 //! transport, the time heard, the seek bar and the length, the voice
 //! slider, the way out, and the keys under them. The bar is a band of the
@@ -73,11 +75,18 @@ pub fn reach(height: f32) -> f32 {
     ((BAR + TWO_LINES) / height.max(1.0)).min(1.0)
 }
 
-/// Karaoke mode for `state`: the stage, the controls' bar over its bottom
-/// while they show, the pointer heard everywhere over it.
-pub fn view<'a>(state: &'a State, stage: &StageView) -> Element<'a, Message> {
+/// Karaoke mode for `state`: the stage, Edit Mode's waveform (one of the
+/// window's `lanes`) and the rest of it over it while it shows
+/// ([`super::edit`]), the controls' bar over its bottom while they show,
+/// the pointer heard everywhere over it.
+pub fn view<'a>(
+    state: &'a State,
+    stage: &StageView,
+    lanes: &'a crate::gui::lanes::Lanes,
+) -> Element<'a, Message> {
     let size = stage.size();
     let picture = stage.view();
+    let edit = super::edit::view(state, stage, size);
     let bar: Element<'a, Message> = if controls::shown(state) {
         let shown = controls::handover(controls::fade(state)).1 as f32;
         column![Space::new().height(Fill), self::bar(state, shown)].boxed()
@@ -94,7 +103,8 @@ pub fn view<'a>(state: &'a State, stage: &StageView) -> Element<'a, Message> {
         Some(shown) => card(state, shown, height),
         None => Space::new().boxed(),
     };
-    let heard = mouse_area(stack![picture, card, corner, bar])
+    let strip = lanes.view(iced::Point::ORIGIN);
+    let heard = mouse_area(stack![picture, strip, card, corner, edit, bar])
         .on_move(move |at| {
             Message::Act(Action::PointerMoved {
                 from_bottom: ((height - at.y) / height).clamp(0.0, 1.0),

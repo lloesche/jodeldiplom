@@ -2,8 +2,7 @@
 //! the main screen's side pane, on the list pane's panel: beside the
 //! cover (at its place's top left, [`cover`]; a card in its place without
 //! art), the
-//! song with the button into the mode and the one into the lyrics editor,
-//! then the controls (the sliders,
+//! song with the button into the mode, then the controls (the sliders,
 //! the sync's row under the delay; the game's switches) and what is known
 //! (the microphone first, its meter and its name the value that opens the
 //! microphones' list floating beside it ([`choices::dropdown`]), the echo
@@ -36,7 +35,7 @@ use crate::gui::pointer::{Grab, WheelOn};
 use crate::gui::widgets::{self, choices, Icon};
 use crate::gui::window::Message;
 use crate::view::choices::List;
-use crate::view::karaoke::{track_id, Control, Mic, SliderRow, Switch, Tab, EDIT, ENTER, MEASURE};
+use crate::view::karaoke::{track_id, Control, Mic, SliderRow, Switch, Tab, ENTER, MEASURE};
 use crate::view::sync::{Dot, Panel, Said, HEARS, SAY, TITLE};
 
 /// The narrowest a column of the tab gets with another beside it.
@@ -179,22 +178,14 @@ fn head<'a>(tab: &Tab, level: bool) -> Element<'a, Message> {
         Some(_) => widgets::secondary(ENTER),
     }
     .leading(Icon::Play);
-    let mut edit = match tab.edit {
-        true => widgets::secondary(EDIT),
-        false => widgets::ghost(EDIT),
-    }
-    .leading(Icon::Lyrics)
-    .on_press(Message::Act(Action::Op(Op::LyricsEditor)));
-    // Their keys on them where there is room (the help lists them too).
+    // Its key on it where there is room (the help lists it too).
     if level {
         enter = enter.key(keymap::hint(Context::Karaoke, tab.enter.op));
-        edit = edit.key(keymap::hint(Context::Karaoke, Op::LyricsEditor));
     }
     let mut button = Row::<Element<'a, Message>>::new()
         .spacing(space::M)
         .align_y(Alignment::Center)
-        .push(enter.into())
-        .push(edit.into());
+        .push(enter.into());
     let why = tab
         .enter
         .why

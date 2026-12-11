@@ -190,6 +190,28 @@ pub enum Command {
         /// Semitones up (down when negative).
         semitones: i8,
     },
+    /// Scrubs the playing track as a DJ spins a record ([`crate::scrub`]):
+    /// `Some` speed (the track's seconds a second, negative backwards:
+    /// [`crate::SCRUB_SPEED`] either way, say; at most
+    /// [`crate::scrub::SCRUB_MOST`]) while it is held, eased there over
+    /// [`crate::SCRUB_RAMP`] from the speed heard (1 playing, 0 paused, the
+    /// last one asked during a scrub), every stem heard as it plays; `None`
+    /// lets go: eased back to 1 (playing) or to a stand (paused), the track
+    /// goes on from there as after a seek, playing or paused as it was
+    /// (pause and resume meanwhile say which). [`Event::Scrubbing`] says
+    /// when it is heard, [`Event::Scrubbed`] where it handed back; the
+    /// positions meanwhile are where it reads ([`Position::pace`] its
+    /// speed). Refused (a notice says why) while a transition is set up,
+    /// during a count-in, with nothing playing and for a track whose stems
+    /// are not kept (they are what it reads); let go before it started,
+    /// nothing happens; ended at once by
+    /// anything that moves playback elsewhere (play, seek, next, stop, an
+    /// output opened anew);
+    /// while it is under way jumps, keys and transitions are refused.
+    Scrub {
+        /// The speed to go to, or none: let go.
+        speed: Option<f64>,
+    },
     /// For tests (feature `test-support`): the playing track read along a
     /// time map from an output frame on (on an output of lanes, its stems
     /// read along it as its parts, its main their sum), back on its own
@@ -266,6 +288,10 @@ pub struct Position {
     pub output_frame: u64,
     /// The key heard there, in semitones ([`Command::Key`]).
     pub key: i8,
+    /// How fast the track goes by as heard there, in its seconds a second:
+    /// 1 playing, 0 paused, a scrub's speed while one is heard (negative
+    /// backwards).
+    pub pace: f64,
 }
 
 /// What the player reports. Track, clip and queue-end events arrive when
@@ -363,6 +389,22 @@ pub enum Event {
     Key {
         /// Semitones up (down when negative).
         semitones: i8,
+    },
+    /// A scrub ([`Command::Scrub`]) is heard from now, from `seconds` into
+    /// the track.
+    Scrubbing {
+        /// The track.
+        index: usize,
+        /// Where it starts.
+        seconds: f64,
+    },
+    /// A scrub handed back, heard from now: the track goes on from
+    /// `seconds` (playing, or paused there).
+    Scrubbed {
+        /// The track.
+        index: usize,
+        /// Where it is now.
+        seconds: f64,
     },
     /// The last track of the queue played out.
     QueueEnded,
@@ -578,6 +620,11 @@ impl Player {
     /// [`Command::Key`].
     pub fn key(&self, semitones: i8) -> Result<(), Error> {
         self.send(Command::Key { semitones })
+    }
+
+    /// [`Command::Scrub`].
+    pub fn scrub(&self, speed: Option<f64>) -> Result<(), Error> {
+        self.send(Command::Scrub { speed })
     }
 }
 

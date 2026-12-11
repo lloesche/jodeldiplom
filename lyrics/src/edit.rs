@@ -22,6 +22,12 @@ pub struct WordEdit {
     /// The voice stem's level over it, in dB against the voice as
     /// recorded; `None`: as the karaoke's voice level has it.
     pub voice_db: Option<f32>,
+    /// Its pitch set by hand: at its start and at its end, in hundredths
+    /// of a MIDI note, in the song's own key (not as a key setting moves
+    /// it). The game's notes for it are these in place of the melody's: one
+    /// note where the two are the same, else a slide from the first to the
+    /// second. It does not change the word's timing ([`Lyrics::edits_stamp`]).
+    pub pitch: Option<(f64, f64)>,
 }
 
 impl WordEdit {
@@ -88,8 +94,8 @@ impl Lyrics {
     }
 
     /// What names a timing made with these edits: a hash of their words
-    /// and the times set by hand (not the marks, which do not change the
-    /// timing).
+    /// and the times set by hand (not the marks nor the pitches, which do
+    /// not change the timing).
     pub fn edits_stamp(&self) -> u64 {
         let mut text = String::new();
         for line in &self.lines {
@@ -118,6 +124,7 @@ mod tests {
         let w = &mut l.lines[2].words[0];
         w.pin_to(20.0, 20.5);
         (w.edit.not_sung, w.edit.voice_db) = (true, Some(-3.0));
+        l.lines[2].words[2].edit.pitch = Some((6400.0, 6100.0));
         l.edits()
     }
 
@@ -155,6 +162,7 @@ mod tests {
         let edits = sample();
         let mut marked_only = edits.clone();
         marked_only.lines[2].words[1].edit.not_sung = true;
+        marked_only.lines[2].words[2].edit.pitch = Some((6000.0, 6200.0));
         assert_eq!(edits.edits_stamp(), marked_only.edits_stamp());
         let mut moved = edits.clone();
         moved.lines[0].words[1].pin_to(12.34, 13.0);

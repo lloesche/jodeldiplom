@@ -13,9 +13,9 @@ use iced::{Point, Rectangle};
 use crate::app::App;
 use crate::core::desk::Channel;
 use crate::core::history::Gesture;
+use crate::core::karaoke::edit::EditAct;
 use crate::core::lanes::{self, Block};
-use crate::core::lyric_edit::screen;
-use crate::core::lyric_edit::{self, LyricsEdit, Part};
+use crate::core::lyric_edit::Part;
 use crate::core::sequencer::grid::GridAction;
 use crate::core::sequencer::SeqAction;
 use crate::core::shader_tab::{KnobRef, ShaderAction};
@@ -25,7 +25,6 @@ use crate::core::synth_tab::{self, SynthAction};
 use crate::core::timeview::{self, PanInput, PanOf};
 use crate::core::transition::viewport;
 use crate::core::{Action, State};
-use jodel_lyrics::WordAt;
 
 /// A mouse button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,7 +67,7 @@ pub enum Grab {
         bounds: Rectangle,
     },
     /// A view held with the secondary button (a Transition block's, over
-    /// its lanes or its whole track; the lyrics editor's, over its lane),
+    /// its lanes or its whole track),
     /// `bounds` what it was pressed on: it moves with the pointer. Let go
     /// of where it was pressed (a click, not a drag: [`SLOP`]), the view's
     /// playhead goes to the time pressed ([`Grab::clicked`]).
@@ -82,17 +81,27 @@ pub enum Grab {
     /// track: set to the share across it under the pointer, as pressed and
     /// as it moves (landing on its finest step, [`crate::core::sliders::Slider::unit`]).
     Slider(Slider, Rectangle),
-    /// A word of the lyrics editor, by its start, middle or end, over its
-    /// lane (`lane`, its width the span shown): selected as pressed, then
-    /// that part goes to the time under the pointer as it moves, set by
-    /// hand.
-    LyricWord {
-        /// The word.
-        word: WordAt,
+    /// A word's bubble on Karaoke mode's stage in Edit Mode, by its start,
+    /// middle or end (the `word`th of the `line`th line with words),
+    /// pressed at `from`: selected and held as pressed, then dragged by as
+    /// far as the pointer goes from there (past [`SLOP`]): across, `secs`
+    /// seconds a point later where it was pressed (the lane's own speed
+    /// there); up and down, the lane's pitch scale `high` points from its
+    /// middle to its top.
+    KaraokeWord {
+        /// The line, among those with words.
+        line: usize,
+        /// The word in it.
+        word: usize,
         /// What of it.
         part: Part,
-        /// Where the lane is.
-        lane: Rectangle,
+        /// Where it was pressed.
+        from: Point,
+        /// Seconds a point across (less than none on a lane running right
+        /// to left).
+        secs: f32,
+        /// Points from the lane's middle pitch to its top.
+        high: f32,
     },
     /// A parameter's slider on the Synth tab (its place in the patch's
     /// parameters), its track: set to the share across it under the
@@ -130,7 +139,7 @@ impl Grab {
             | Grab::QueueRow { .. }
             | Grab::Lanes { .. }
             | Grab::Slider(..)
-            | Grab::LyricWord { .. }
+            | Grab::KaraokeWord { .. }
             | Grab::SynthKnob(..)
             | Grab::SeqKnob(..)
             | Grab::ShaderKnob(..)
@@ -165,17 +174,9 @@ impl Grab {
                     width: bounds.width,
                 },
             }),
-            Grab::LyricWord { word, part, lane } => {
-                let (start, end) = screen::window(state)?;
-                // A tremble of a few points is no drag.
-                let slop = f64::from(SLOP / lane.width.max(1.0)) * (end - start);
-                Some(lyrics(LyricsEdit::Hold {
-                    word,
-                    part,
-                    time: lyric_time(state, lane, at)?,
-                    slop,
-                }))
-            }
+            Grab::KaraokeWord {
+                line, word, part, ..
+            } => Some(Action::KaraokeEdit(EditAct::Hold { line, word, part })),
         }
     }
 
@@ -187,15 +188,14 @@ impl Grab {
             return None;
         };
         match of {
-            PanOf::Lyrics => Some(lyrics(LyricsEdit::Seek(lyric_time(state, bounds, at)?))),
-            PanOf::Block {
+            PanOf {
                 block,
                 overview: false,
             } => Some(Action::TransitionJump {
                 block,
                 time: lanes_time(state, block, bounds, at),
             }),
-            PanOf::Block {
+            PanOf {
                 block,
                 overview: true,
             } => {
@@ -239,8 +239,18 @@ impl Grab {
                 slider,
                 share: share_across(track, at),
             }),
-            Grab::LyricWord { lane, .. } => {
-                Some(lyrics(LyricsEdit::Drag(lyric_time(state, lane, at)?)))
+            Grab::KaraokeWord {
+                from, secs, high, ..
+            } => {
+                // A tremble of a few points is no drag.
+                let (dx, dy) = (at.x - from.x, at.y - from.y);
+                left(from, at).then(|| {
+                    Action::KaraokeEdit(EditAct::Drag {
+                        secs: f64::from(dx * secs),
+                        up: f64::from(-dy / high.max(1.0)),
+                        across: dx.abs() >= dy.abs(),
+                    })
+                })
             }
             Grab::SynthKnob(knob, track) => Some(Action::Synth(SynthAction::Slide {
                 knob,
@@ -277,7 +287,7 @@ impl Grab {
                 input: PanInput::End,
             }),
             Grab::Slider(..) => Some(Action::KaraokeSlideEnd),
-            Grab::LyricWord { .. } => Some(lyrics(LyricsEdit::Drop)),
+            Grab::KaraokeWord { .. } => Some(Action::KaraokeEdit(EditAct::Drop)),
             Grab::SynthKnob(..) => Some(Action::Synth(SynthAction::SlideEnd)),
             Grab::SeqKnob(..) => Some(Action::Sequencer(SeqAction::Grid(GridAction::KnobEnd))),
             Grab::ShaderKnob(..) => Some(Action::Shader(ShaderAction::SlideEnd)),
@@ -295,7 +305,9 @@ impl Grab {
             Grab::Lanes { block, .. } => lanes::rhythmed(state, block).is_some(),
             Grab::Pan { of, .. } => timeview::panning(state, of),
             Grab::Slider(..) => state.karaoke.dragging.is_some(),
-            Grab::LyricWord { .. } => editing(state).is_some_and(|s| s.held.is_some()),
+            Grab::KaraokeWord { .. } => {
+                crate::core::karaoke::edit::edit_mode(state).is_some_and(|e| e.held().is_some())
+            }
             Grab::SynthKnob(..) => state.synth.dragging.is_some(),
             Grab::SeqKnob(..) => state.sequencer.dragging.is_some(),
             Grab::ShaderKnob(..) => state.shader.dragging.is_some(),
@@ -313,24 +325,6 @@ const SLOP: f32 = 3.0;
 /// Whether the pointer at `at` went further than [`SLOP`] from `from`.
 fn left(from: Point, at: Point) -> bool {
     (at.x - from.x).abs() > SLOP || (at.y - from.y).abs() > SLOP
-}
-
-/// `what` the lyrics editor does, as the core's action.
-fn lyrics(what: LyricsEdit) -> Action {
-    Action::LyricsEdit(what)
-}
-
-/// The lyrics editor's screen, while it is open.
-fn editing(state: &State) -> Option<&screen::EditorScreen> {
-    lyric_edit::editor(state).map(|e| &e.screen)
-}
-
-/// The seconds into the lyrics editor's song under `at` across its lane
-/// (`lane`, the span shown), wherever the pointer is: before it the view's
-/// start, past it its end.
-fn lyric_time(state: &State, lane: Rectangle, at: Point) -> Option<f64> {
-    let (start, end) = screen::window(state)?;
-    Some(start + share_across(lane, at) * (end - start))
 }
 
 /// The seconds into `block`'s track under `at` across its lanes
@@ -450,8 +444,6 @@ pub enum WheelOn {
     /// A slider of the Karaoke tab or of Karaoke mode's controls: a step
     /// of its own a line.
     Slider(Slider),
-    /// The lyrics editor's lane: zoomed, a step a line.
-    Lyrics,
     /// The Story tab's viewer: the camera in or out, a step a line.
     Scene,
 }

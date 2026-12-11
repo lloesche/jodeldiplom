@@ -92,6 +92,60 @@ fn a_line_s_notes_go_under_their_letters_as_high_as_they_are_sung() {
     assert!(notes_of(&none, &m).notes.is_empty());
 }
 
+/// A word whose pitch was set by hand is sung on it, not on the melody:
+/// one note where its start and end are the same, else a slide (its first
+/// half on the first, its second on the second) under all of its letters
+/// and its time; judged, never any-pitch; the other words as the melody
+/// has them. Moved into another key, the hand's pitch moves with the song.
+#[test]
+fn a_word_s_pitch_set_by_hand_is_its_notes() {
+    let m = melody(200, &[(0, 20, 6000), (30, 70, 6000)]);
+    let mut hand = word("up", 0.3, 0.7);
+    hand.edit.pitch = Some((6700.0, 6700.0));
+    let l = line(vec![word("go", 0.0, 0.2), hand.clone()]);
+    let notes = notes_of(&l, &m);
+    let up: Vec<&Note> = notes.notes.iter().filter(|n| n.word == 1).collect();
+    assert_eq!(up.len(), 1);
+    let n = up[0];
+    assert_eq!(
+        (n.cents, n.start, n.end, n.from, n.to),
+        (6700.0, 0.3, 0.7, 3.0, 5.0)
+    );
+    assert!(!n.any_pitch);
+    assert_eq!(notes.notes[0].cents, 6000.0, "the melody's word as it was");
+    // A slide: down from G4 to E4.
+    hand.edit.pitch = Some((6700.0, 6400.0));
+    let l = line(vec![word("go", 0.0, 0.2), hand]);
+    let notes = notes_of(&l, &m);
+    let up: Vec<(f64, f64, f64)> = (notes.notes.iter())
+        .filter(|n| n.word == 1)
+        .map(|n| (n.cents, n.start, n.end))
+        .collect();
+    assert_eq!(up, [(6700.0, 0.3, 0.5), (6400.0, 0.5, 0.7)]);
+    // Without a melody over it at all (a word the melody is not sure of),
+    // the hand's pitch all the same.
+    let silent = melody(200, &[(0, 20, 6000)]);
+    let notes = notes_of(&l, &silent);
+    assert!(notes
+        .notes
+        .iter()
+        .filter(|n| n.word == 1)
+        .all(|n| !n.any_pitch));
+    // The song heard two semitones up: the slide too.
+    let lyrics = std::sync::Arc::new(jodel_lyrics::Lyrics {
+        lines: vec![l],
+        source: jodel_lyrics::Source::Lrclib,
+        timing: jodel_lyrics::Timing::default(),
+    });
+    let mut all = Notes::new(&lyrics, &m);
+    all.set_key(2);
+    let up: Vec<f64> = (all.lines[0].notes.iter())
+        .filter(|n| n.word == 1)
+        .map(|n| n.cents)
+        .collect();
+    assert_eq!(up, [6900.0, 6600.0]);
+}
+
 /// A line of one word held on one note (a song's closing "Me") gets its
 /// note: one heard is enough.
 #[test]

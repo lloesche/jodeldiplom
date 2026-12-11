@@ -105,7 +105,8 @@ pub(crate) fn ended(state: &mut State, index: usize) {
         .get(&path)
         .and_then(|d| d.title.clone())
         .unwrap_or_else(|| crate::core::shown_title(state, &path));
-    let result = SongResult::new(title, &tally, phrases, notes, best);
+    let edited = state.karaoke.run_edited;
+    let result = SongResult::new(title, (&tally, edited), phrases, notes, best);
     if let (true, Some(key)) = (result.new_best(), key) {
         let (points, hit, words) = (result.points, result.hit, result.words);
         state

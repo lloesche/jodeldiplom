@@ -29,6 +29,8 @@
 //!   during its reveal completes it, the next starts the song;
 //! - `p` held, the demo sings ([`super::singing::Demo`]): for showing the
 //!   game off, never a best;
+//! - `home` turns Edit Mode on, the song paused, to fix its lyrics with the
+//!   mouse while it is sung ([`edit`]);
 //! - `esc` is the only way out: back to the tab (the voice still at its
 //!   level), playback where it is (a count-in under way is called off).
 
@@ -46,10 +48,12 @@ use crate::work::scenes::splats::Maker;
 
 pub mod controls;
 mod countdown;
+pub mod edit;
 mod lyrics;
 pub mod pointer;
 mod ready;
 pub mod result;
+pub mod scrub;
 mod show;
 pub use countdown::{
     countdown_for, counts_from, first_sung, resume_count, title_shown, Countdown, COUNT,
@@ -135,7 +139,7 @@ pub fn mic_wanted(state: &State) -> bool {
     state.showing(Side::Karaoke) || in_mode(state) || super::desk::listens(state)
 }
 
-/// A write of the lyrics editor's in flight ([`KaraokeState::written`]).
+/// A write of Edit Mode's in flight ([`KaraokeState::written`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Written {
     /// These words (the edits written).
@@ -207,11 +211,20 @@ pub struct KaraokeState {
     pub lyrics: HashMap<PathBuf, SongLyrics>,
     /// The files whose lyrics were last wanted, in order.
     pub lyrics_wanted: Vec<PathBuf>,
-    /// What the lyrics editor wrote last of each song, while that write is
-    /// in flight (`crate::core::lyric_edit`): an answer for other words
-    /// (edits since changed or undone) does not take the place of what the
-    /// song shows; the answer for it lands it (the entry goes).
+    /// What Edit Mode saved last of each song, while that write is in
+    /// flight ([`edit`]): an answer for other words (edits since changed
+    /// or undone) does not take the place of what the song shows; the
+    /// answer for it lands it (the entry goes).
     pub written: HashMap<PathBuf, Written>,
+    /// Edit Mode, while it is on ([`edit`]).
+    pub edit: Option<Box<edit::EditMode>>,
+    /// Edit Mode last turned on or off, and when: its fog and waveform
+    /// slide in or out from then ([`edit::shown`]).
+    pub edit_slide: Option<edit::Slide>,
+    /// Edit Mode was on during the run of the game under way: it is not sung
+    /// whole (no medal, no best). Set while Edit Mode is on, cleared only by
+    /// a new run ([`new_run`]).
+    pub run_edited: bool,
     /// The slider the arrow keys move on the tab.
     pub focus: Slider,
     /// The slider being dragged with the mouse.
@@ -244,6 +257,9 @@ pub struct KaraokeState {
     /// The demo key, held in the mode: a perfect singer heard in place of
     /// the microphone.
     pub demo: super::singing::Demo,
+    /// The scrub keys held in the mode, and the engine's scrub heard
+    /// ([`scrub`]).
+    pub scrub: Option<scrub::Scrub>,
     /// How late the singer's voice comes, as the scoring takes it, and what
     /// is kept of it.
     pub lag: super::lag::Lag,
@@ -310,6 +326,7 @@ impl KaraokeState {
 /// nothing it sang waits. The one place a run starts; the result of the
 /// song before stays until Next.
 pub(crate) fn new_run(state: &mut State) {
+    state.karaoke.run_edited = false;
     state.karaoke.singing.restart();
     state.karaoke.demo.reset();
 }
@@ -507,11 +524,18 @@ fn game_setting(state: &mut State, op: Op, fx: &mut Vec<Effect>) {
     state.info(said);
 }
 
-/// Carries out `op` in the mode: Next, play and pause, the sliders, the
-/// next or previous song (held at its start), and `esc`; quitting and the
+/// Carries out `op` in the mode: Edit Mode's first (`home`, and its keys
+/// while it is on), then Next, play and pause, the sliders, the next or
+/// previous song (held at its start), scrubbing, and `esc`; quitting and the
 /// device volume as anywhere (`false`); nothing else (no tabs, screens or
 /// seeking).
 pub(crate) fn apply_mode(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> bool {
+    // Edit Mode's own first ([`edit::apply`]).
+    match edit::apply(state, op, fx) {
+        edit::Routed::Taken => return true,
+        edit::Routed::Global => return false,
+        edit::Routed::Mode => {}
+    }
     match op {
         Op::Back => leave(state, fx),
         Op::KaraokeNext | Op::Accept | Op::Open => start(state, fx),
@@ -553,6 +577,7 @@ pub(crate) fn apply_mode(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> boo
         Op::MicNext => fx.push(Effect::ChooseMic(super::mics::MicPick::Next)),
         Op::KaraokeRecordEcho => fx.push(Effect::RecordEcho),
         Op::KaraokeDemo => state.karaoke.demo.hold(),
+        Op::KaraokeScrub(by) => scrub::hold(state, by, fx),
         Op::BackdropSource => {
             state.karaoke.backdrop = state.karaoke.backdrop.next();
             state.karaoke.backdrop_chosen = Some(result::clock_ms(state));

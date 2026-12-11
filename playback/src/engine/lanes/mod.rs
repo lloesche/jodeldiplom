@@ -250,6 +250,21 @@ impl StemLanes {
         self.off = None;
     }
 
+    /// Where tracks' stems are kept, if anywhere.
+    pub(super) fn store(&self) -> Option<Arc<dyn StemStore>> {
+        self.store.clone()
+    }
+
+    /// Appends the parts made for output frame `o` (written, perhaps given
+    /// back since) to `out`; whether they are there.
+    pub(super) fn written_parts(&self, o: u64, out: &mut Vec<i32>) -> bool {
+        let there = self.buffer.start() <= o && o < self.buffer.end();
+        if there {
+            self.buffer.copy(o, out);
+        }
+        there
+    }
+
     /// An output at `format` opened: its frames count from 0.
     pub(super) fn open(&mut self, format: StreamFormat) {
         self.rate = format.rate.max(1);
@@ -804,8 +819,11 @@ impl Engine {
         }
         let main = &track.out_buf[track.out_at..track.out_at + frames * channels];
         let wide = self.head.lanes.lay_out(main, channels, from, &followed);
+        // A scrub's reading crossfaded into what follows it.
+        let blended = super::scrub::blend(&mut self.blend, from, wide);
         let out = self.head.out.as_mut().ok_or(Error::Stopped)?;
-        let took = out.output.write(wide, Some(wait))?;
+        let took = out.output.write(blended.unwrap_or(wide), Some(wait))?;
+        super::scrub::blended(&mut self.blend, took);
         self.head.lanes.commit(from, took);
         if let Err(reason) = self
             .head
