@@ -283,7 +283,7 @@ pub fn with_effects(
         &mut sky,
     );
     let mut flights = fx::flight::Flights::default();
-    sky.into_iter().for_each(|s| flights.add(s));
+    sky.into_iter().for_each(|s| flights.add(s, area.2));
     let laid = (&mut f.under_sprays, &mut f.sprays, &mut f.light_sprays);
     flights.lay(clock, &fx::flight::Pills::default(), laid);
     // What plays out over the frames after (the rain's bursts on the beat,

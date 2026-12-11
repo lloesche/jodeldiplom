@@ -72,6 +72,7 @@ pub fn figures(s: &Spray) -> Vec<Figure> {
             Figure {
                 on: (from, from + across),
                 front: true,
+                hangs: None,
             }
         })
         .collect()

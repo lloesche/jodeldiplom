@@ -12,7 +12,8 @@
 //! and any other never over one word longer than
 //! [`jodeldiplom::gui::fx::flight::clear::COVER_MOST`] at a stretch. Each
 //! theme's longest stretch over one word is printed, in front and of
-//! every figure (behind too: what the rule kept out of the way).
+//! every figure (behind too: what the rule kept out of the way). No two of
+//! Classic's disco balls, behind or in front, ever meet.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -20,8 +21,8 @@ use std::sync::Arc;
 
 use jodeldiplom::core::shine::{Reference, Shone, Tier};
 use jodeldiplom::core::singing::Singing;
-use jodeldiplom::gui::fx::flight::{clear, Row, FRONT_MOST, ROWS};
-use jodeldiplom::gui::particles::{sprite, Spray, MOTIONS, QUADS, REST};
+use jodeldiplom::gui::fx::flight::{apart, clear, Row, FRONT_MOST, ROWS};
+use jodeldiplom::gui::particles::{sprite, Kind, Look, Spray, MOTIONS, QUADS, REST};
 use jodeldiplom::gui::stage::gpu::{Shape, StageFrame};
 use jodeldiplom::gui::stage::shapes::dough::SWOLLEN;
 use jodeldiplom::gui::stage::{Song, Stage, Tint};
@@ -155,14 +156,67 @@ fn figures(sprays: &[Spray], clock: f32) -> HashMap<Who, (&'static Row, Vec<[f32
     out
 }
 
+/// The disco balls drawn at `clock` (`now` the frame's time) behind the
+/// stage (`under`) and in front: no ball (its round, as wide as its quad)
+/// meets another, nor the wire of another in its layer or in front of it
+/// (a wire behind may pass behind a ball in front); each layer holds at
+/// most its share of the window's width. How many were drawn, and how many
+/// hung in the lower half of the lane.
+fn balls_apart(under: &[Spray], front: &[Spray], clock: f32, now: f64) -> (usize, usize) {
+    let (mut balls, mut wires) = (Vec::new(), Vec::new());
+    for (sprays, ahead) in [(under, false), (front, true)] {
+        let mut layer = 0;
+        for s in sprays.iter().filter(|s| s.kind == Kind::DiscoBodies) {
+            let (of, _) = MOTIONS[s.kind.code() as usize].figure_of.expect("figures");
+            for q in 0..QUADS {
+                let Some(p) = sprite(s, q, clock) else {
+                    continue;
+                };
+                let who = (s.start.to_bits(), s.seed, of(q).unwrap_or(REST));
+                match p.look {
+                    Look::DiscoBall => {
+                        let (x, y, h) = (p.at.0, p.at.1, p.half.0);
+                        balls.push((who, ahead, [x - h, y - h, x + h, y + h]));
+                        // One fading out counts for no layer.
+                        layer += usize::from(p.alpha >= 1.0);
+                    }
+                    Look::Wire => {
+                        let b = clear::quad_box(p.at, p.half, p.turn);
+                        wires.push((who, ahead, b));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let most = apart::most(AREA.2);
+        assert!(layer <= most, "{layer} balls in a layer at {now}");
+    }
+    for (i, (who, ahead, b)) in balls.iter().enumerate() {
+        let others = balls[..i]
+            .iter()
+            .chain(wires.iter().filter(|w| w.1 || !ahead));
+        for (other, _, o) in others {
+            assert!(
+                other == who || !clear::overlap(b, o),
+                "disco ball {who:?} meets {other:?} at {now}: {b:?} {o:?}"
+            );
+        }
+    }
+    let lane = AREA.3 * 0.75;
+    let low = balls.iter().filter(|(_, _, b)| b[1] + b[3] > lane).count();
+    (balls.len(), low)
+}
 /// The longest stretches (frames) a figure was over one word, in front and
-/// of all, and how many frames a figure was in front, lifted.
+/// of all, how many frames a figure was in front, lifted, the most disco
+/// balls drawn at once and how many ball-frames hung low in the lane.
 #[derive(Default, Debug)]
 struct Seen {
     front: u32,
     all: u32,
     shown: u32,
     lifted: u32,
+    balls: usize,
+    low: usize,
 }
 
 /// Each figure's stretch over each word: since which frame, the last.
@@ -252,6 +306,8 @@ fn sing(theme: &'static Theme, length: f64) -> Seen {
             theme.name,
             front.len()
         );
+        let (balls, low) = balls_apart(&frame.under_sprays, &frame.sprays, clock, now);
+        (seen.balls, seen.low) = (seen.balls.max(balls), seen.low + low);
         let mut all = figures(&frame.under_sprays, clock);
         for (who, (row, boxes)) in &front {
             if MOTIONS[row.kind.code() as usize].lifts {
@@ -292,12 +348,15 @@ fn sing(theme: &'static Theme, length: f64) -> Seen {
 }
 
 /// Classic over a song of three minutes: its disco balls in front never
-/// over a word, lifted out of the way, never more than two in front.
+/// over a word, lifted out of the way, never more than two in front; no two
+/// balls ever meeting, a layer never holding more than its share of the
+/// width, many at once, some low in the lane.
 #[test]
 fn the_disco_balls_keep_off_the_words_all_song() {
     let seen = sing(&jodeldiplom::theme::CLASSIC, 180.0);
     assert_eq!(seen.front, 0, "{seen:?}");
     assert!(seen.shown > 1000 && seen.lifted > 0, "{seen:?}");
+    assert!(seen.balls >= 5 && seen.low > 1000, "{seen:?}");
 }
 
 /// Every other theme over a song of a minute: never more than two figures

@@ -201,6 +201,15 @@ const fn lifted(s: Spray) -> Spray {
     }
 }
 
+/// `s` lifted ([`lifted`]) with two of its figures fading out (the
+/// second from 3 s in, the third from 4.4 s: [`super::Fade`]).
+const fn faded(s: Spray) -> Spray {
+    Spray {
+        fade: super::Fade::ticks([(1, 750), (2, 1100)]),
+        ..lifted(s)
+    }
+}
+
 /// `s` going across at `drift`.
 const fn drifting(s: Spray, drift: f32) -> Spray {
     Spray { drift, ..s }
@@ -420,6 +429,14 @@ pub const MOTIONS: &[Motion] = &[
                 90.0,
                 4244,
             )),
+            // And two fading out.
+            faded(probe(
+                Kind::DiscoBalls,
+                (800.0, -90.0),
+                (720.0, 675.0),
+                90.0,
+                4244,
+            )),
             probe(
                 Kind::DiscoBalls,
                 (1512.0, -120.0),
@@ -448,6 +465,13 @@ pub const MOTIONS: &[Motion] = &[
                 4244,
             ),
             lifted(probe(
+                Kind::DiscoBodies,
+                (800.0, -90.0),
+                (720.0, 675.0),
+                90.0,
+                4244,
+            )),
+            faded(probe(
                 Kind::DiscoBodies,
                 (800.0, -90.0),
                 (720.0, 675.0),

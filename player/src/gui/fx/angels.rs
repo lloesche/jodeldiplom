@@ -53,6 +53,7 @@ pub fn figures(s: &Spray) -> Vec<Figure> {
         .map(|k| Figure {
             on: (coming(s, k), coming(s, k) + ANGELS_LIFE - COMING),
             front: true,
+            hangs: None,
         })
         .collect()
 }

@@ -249,7 +249,10 @@ impl Stage {
         let sky = At::Sky { area: at.area };
         let mut flights = Vec::new();
         self.effects_at(&sky, effects, (&mut Vec::new(), &mut flights));
-        flights.into_iter().for_each(|s| self.run.flights.add(s));
+        let width = at.area.2;
+        flights
+            .into_iter()
+            .for_each(|s| self.run.flights.add(s, width));
         self.progress(d, (singing, length), at, (&step.glow, step.phrase), effects);
     }
     /// The meter, its fill, and the tier's name under it as a phrase is

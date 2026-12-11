@@ -40,8 +40,8 @@ const LATEST: f32 = 1.0;
 /// Their pale yellow (sRGB): the flight's glow, its pollen's colour.
 pub const POLLEN: [f32; 3] = [1.0, 0.95, 0.62];
 /// How high the first butterfly flies (a share of the height the flight
-/// falls through, below its top and its size: as high as the disco ball
-/// that may be in front hangs), and how far it swoops either way.
+/// falls through, below its top and its size: over the lane's top words),
+/// and how far it swoops either way.
 const HIGH: f32 = 0.3;
 const HIGH_SWOOP: f32 = 0.03;
 /// The pastel white their wings' hues are taken towards.
@@ -74,6 +74,7 @@ pub fn figures(s: &Spray) -> Vec<Figure> {
             Figure {
                 on: (come, go),
                 front: k == 0,
+                hangs: None,
             }
         })
         .collect()
@@ -83,8 +84,7 @@ pub fn figures(s: &Spray) -> Vec<Figure> {
 /// way `span` seconds long: where it is (on its way from one side across),
 /// its wings' beat (radians of it), how far along its way it is (0 to 1)
 /// and which way it flies (1 right, -1 left). The first flies a high band
-/// (as high as the disco ball that may be in front hangs: over the lane's
-/// top words, a small swoop); the others swoop anywhere from high to low.
+/// (over the lane's top words, a small swoop); the others swoop anywhere from high to low.
 fn path(s: &Spray, k: u32, t: f32, span: f32) -> ((f32, f32), f32, f32, f32) {
     let a = |j: u32| rand(s.seed, k, j);
     let u = t / span;
@@ -328,9 +328,9 @@ mod tests {
         }
     }
 
-    /// The butterfly that may be in front flies high (as high as the disco
-    /// ball that may be in front, never lower: over the lane's top words,
-    /// not across its middle), the last in and the first gone: on the
+    /// The butterfly that may be in front flies high (never lower than a
+    /// share of the height: over the lane's top words, not across its
+    /// middle), the last in and the first gone: on the
     /// screen only while the others are; the others fly anywhere from high
     /// to low, behind.
     #[test]
@@ -344,7 +344,7 @@ mod tests {
             }
             let fronts: Vec<bool> = figures(&s).iter().map(|f| f.front).collect();
             assert_eq!(fronts, [true, false, false, false]);
-            // Its lowest no lower than the high disco ball's lowest bottom.
+            // Its lowest over the lane's top words.
             let lowest = s.at.1 + s.screen_height() * 0.38 + s.size * 1.5;
             let mut seen = 0;
             for i in 0..400 {

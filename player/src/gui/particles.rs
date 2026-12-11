@@ -21,12 +21,14 @@
 
 pub mod confetti;
 pub mod dresses;
+mod fade;
 pub mod flight;
 mod lift;
 mod motions;
 pub mod shards;
 
 pub use dresses::{Dress, Worn, DRESSES};
+pub use fade::{Fade, FADE_OUT};
 pub use lift::Lift;
 pub use motions::{Drawing, FigureOf, How, Make, Motion, LOOKS, MOTIONS};
 
@@ -154,6 +156,9 @@ pub struct Spray {
     /// How far each of at most two of its figures is drawn back up out of
     /// a word's way ([`Lift`]; none but a flight's whose figures can be).
     pub lift: Lift,
+    /// Which of its figures fade out, and from when ([`Fade`]; none but a
+    /// flight's taken away while they show).
+    pub fade: Fade,
 }
 
 /// Every figure of a burst and the rest: the whole of it.
@@ -171,14 +176,14 @@ pub struct Packed {
     motion: [f32; 4],
     color: [f32; 4],
     /// Whole numbers: `x` what of it shows, `y` and `z` its figures lifted
-    /// ([`Lift`]); `w` free (0). Its dress stays here: the pass never
+    /// ([`Lift`]); `w` its figures fading ([`Fade`]). Its dress stays here: the pass never
     /// dresses a quad (a dressed one is made, [`made`]).
     whole: [u32; 4],
 }
 
 impl Spray {
     /// What a burst is made from where it says no more (`..Spray::PLAIN`):
-    /// undressed, every figure of it shown, none lifted (the rest nothing:
+    /// undressed, every figure of it shown, none lifted nor fading (the rest nothing:
     /// at the corner, now, of no size, white, a bubble's).
     pub const PLAIN: Spray = Spray {
         at: (0.0, 0.0),
@@ -192,6 +197,7 @@ impl Spray {
         dress: 0,
         shows: ALL,
         lift: Lift::NONE,
+        fade: Fade::NONE,
     };
 
     /// As the GPU takes it.
@@ -205,7 +211,7 @@ impl Spray {
                 self.rgb[2],
                 self.kind.code() as f32,
             ],
-            whole: [self.shows, self.lift.0[0], self.lift.0[1], 0],
+            whole: [self.shows, self.lift.0[0], self.lift.0[1], self.fade.0],
         }
     }
 
@@ -213,11 +219,17 @@ impl Spray {
     /// ([`Motion::figure_of`]; what is no figure's is [`REST`]'s) among its
     /// [`Spray::shows`].
     pub fn draws(&self, q: u32) -> bool {
-        let figure = (MOTIONS[self.kind.code() as usize].figure_of)
-            .and_then(|(of, _)| of(q))
-            .unwrap_or(REST);
-        self.shows >> figure & 1 == 1
+        self.shows >> self.figure(q) & 1 == 1
     }
+
+    /// The figure quad `q` is of ([`Motion::figure_of`]; [`REST`] what is
+    /// no figure's).
+    fn figure(&self, q: u32) -> u32 {
+        (MOTIONS[self.kind.code() as usize].figure_of)
+            .and_then(|(of, _)| of(q))
+            .unwrap_or(REST)
+    }
+
     /// Its seed as the GPU has it (a float holds 24 bits exactly).
     fn seed24(&self) -> u32 {
         self.seed & 0xFF_FFFF
@@ -400,7 +412,15 @@ pub fn moved(s: &Spray, q: u32, time: f32) -> Option<Sprite> {
     if age < 0.0 || age >= s.life() || q >= QUADS || !s.draws(q) {
         return None;
     }
-    (MOTIONS[s.kind.code() as usize].quad)(s, q, age)
+    let shows = s.fade.of_figure(s.figure(q), age);
+    if shows <= 0.0 {
+        return None;
+    }
+    let sprite = (MOTIONS[s.kind.code() as usize].quad)(s, q, age)?;
+    Some(Sprite {
+        alpha: sprite.alpha * shows,
+        ..sprite
+    })
 }
 
 /// The sparks of a word scored (and a quad none).
@@ -536,7 +556,7 @@ const DROPS: u32 = {DROPS}u;
 const SCORED_SPARKS: u32 = {SCORED_SPARKS}u;
 const SPREAD: f32 = {SPREAD:?};
 const REST: u32 = {REST}u;
-{codes}{}{}{}{SHADER}
+{codes}{}{}{}{}{SHADER}
 // Whether a quad of `look` is made in felt and clay on the stage (not
 // drawn here).
 fn made_look(look: u32) -> bool {{
@@ -575,6 +595,7 @@ fn draw_of(look: u32, p: vec2<f32>, c: vec2<f32>, half: vec2<f32>, turn: f32, co
         crate::gui::stage::gpu::SCREEN_WGSL,
         super::fx::music::wgsl(),
         super::shine::HUE,
+        fade::wgsl(),
     )
 }
 
@@ -713,17 +734,25 @@ fn lift_of(lifts: vec2<u32>, figure: u32) -> f32 {
 }
 
 // Quad `q` of a burst (as `In`: `whole.x` what of it shows, `whole.yz`
-// its figures lifted) at `time`, as it moves (never dressed: a dressed
-// quad is made): `moved`.
+// its figures lifted, `whole.w` its figures fading) at `time`, as it
+// moves (never dressed: a dressed quad is made): `moved`.
 fn sprite_of(at: vec4<f32>, motion: vec4<f32>, color: vec4<f32>, whole: vec4<u32>, q: u32, time: f32) -> Sp {
     var o: Sp;
     let k = u32(color.w);
     let age = time - motion.x;
-    if age < 0.0 || age >= life_of(k) || q >= QUADS || ((whole.x >> figure_of(k, q)) & 1u) == 0u {
+    let figure = figure_of(k, q);
+    if age < 0.0 || age >= life_of(k) || q >= QUADS || ((whole.x >> figure) & 1u) == 0u {
         return o;
     }
-    return motion_of(k, at, color.rgb, motion.z, u32(motion.w), q, age, motion.y * age, whole.yz);
+    let shows = fade_of(whole.w, figure, age);
+    if shows <= 0.0 {
+        return o;
+    }
+    var sp = motion_of(k, at, color.rgb, motion.z, u32(motion.w), q, age, motion.y * age, whole.yz);
+    sp.alpha = sp.alpha * shows;
+    return sp;
 }
+
 @vertex
 fn vs(@builtin(vertex_index) v: u32, i: In) -> Out {
     var o: Out;

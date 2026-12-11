@@ -5,9 +5,12 @@
 //! hang, pulled up again at the end. Each ball is a figure of the flight
 //! ([`LIGHT_FIGURE_OF`], [`BODY_FIGURE_OF`], [`figures`]), drawn behind the stage or in
 //! front of it as [`super::flight::Flights`] decides; only the first may be
-//! in front: it hangs high, over the lane's top words, the last let down
-//! and the first pulled up (`hang`), the others anywhere from high to
-//! low. The spots of light are no ball's: always behind.
+//! in front, the last let down and the first pulled up (`hang`); each
+//! hangs anywhere from high over the lane to low in it (one in front
+//! lifted out of the words' way). No two balls ever meet, every flight's
+//! ([`figures`]' `hangs`, [`super::flight::apart`]): in a layer each keeps
+//! to a column of the screen ([`column`]), one in front over one behind
+//! only clearly above it. The spots of light are no ball's: always behind.
 //!
 //! A flight is two bursts of one record each, worked out in the particles'
 //! vertex shader, drawn in this order. Its bodies
@@ -26,8 +29,9 @@
 //! ([`wgsl`]), held to it on the GPU (`crate::gui::shader_check`).
 
 use super::crafts::{color, toward, Kit};
+use super::flight::apart::Hang;
 use super::flight::Figure;
-use crate::gui::particles::{FigureOf, Look, Spray, Sprite, QUADS};
+use crate::gui::particles::{FigureOf, Lift, Look, Spray, Sprite, QUADS};
 use crate::gui::shine::hue;
 use crate::gui::sparks::{rand, TAU};
 use crate::gui::stage::shapes::bits::Outline;
@@ -40,10 +44,21 @@ pub const DISCO_LIFE: f32 = 6.0;
 pub const BALLS: u32 = 3;
 /// The rays each ball throws.
 pub const RAYS: u32 = 9;
+/// The balls of a flight that may be in front (the first): the most of it
+/// that can fade out ([`crate::gui::particles::Fade`]).
+pub const FRONT_BALLS: u32 = 1;
+
+const _: () = assert!(FRONT_BALLS as usize <= crate::gui::particles::Fade::SLOTS);
 /// The latest a ball starts down after the flight comes, and how long it
 /// takes to come down and to go up again, in seconds.
 const LATEST: f32 = 0.8;
 const LOWER: f32 = 0.9;
+/// How high and how low a ball hangs at most (its middle, a share of the
+/// height it falls through): over the whole lane.
+const HIGHEST: f32 = 0.1;
+const LOWEST: f32 = 0.9;
+/// How far a ball sways each way across, a share of its size.
+const SWAY: f32 = 0.15;
 /// The mirror's silver (sRGB).
 pub const SILVER: [f32; 3] = [0.88, 0.9, 1.0];
 /// A wire's dark grey (sRGB).
@@ -63,31 +78,51 @@ fn ease(x: f32) -> f32 {
 
 /// When ball `k` of flight `s` starts down and when it is up again
 /// (seconds from the flight's start), and how deep it hangs (a share of
-/// the screen's height it falls through): the first, the one that may be
-/// in front of the stage, the last let down and the first pulled up,
-/// hanging high (over the lane's top words); the others each at its own
-/// time, anywhere from high to low.
+/// the screen's height it falls through, [`HIGHEST`] to [`LOWEST`]): the
+/// first, the one that may be in front of the stage, the last let down
+/// and the first pulled up; the others each at its own time.
 fn hang(s: &Spray, k: u32) -> (f32, f32, f32) {
     let a = |j: u32| rand(s.seed, k, j);
+    let deep = HIGHEST + (LOWEST - HIGHEST) * a(2);
     if k == 0 {
-        return (LATEST, DISCO_LIFE - LATEST, 0.32 + 0.06 * a(2));
+        return (LATEST, DISCO_LIFE - LATEST, deep);
     }
     let come = a(0) * LATEST * 0.75;
-    (come, come + DISCO_LIFE - LATEST, 0.12 + 0.3 * a(2))
+    (come, come + DISCO_LIFE - LATEST, deep)
 }
 
 /// The balls of flight `s` as its figures: each on the screen from when
-/// it starts down until it is up again, the first alone allowed in front.
+/// it starts down until it is up again, the first alone allowed in front;
+/// each hanging in its column ([`column`]), its round its half and a pixel,
+/// as fast up or down as its easing goes at most (`3 / LOWER` its depth a
+/// second), as high as `height` has it.
 pub fn figures(s: &Spray) -> Vec<Figure> {
     (0..BALLS)
         .map(|k| {
-            let (come, go, _) = hang(s, k);
+            let (come, go, deep) = hang(s, k);
+            let depth = s.screen_height() * deep + s.size;
             Figure {
                 on: (come, go),
-                front: k == 0,
+                front: k < FRONT_BALLS,
+                hangs: Some(Hang {
+                    across: column(s, k),
+                    half: s.size * 0.5 + 1.0,
+                    speed: depth * 3.0 / LOWER,
+                    y: height,
+                }),
             }
         })
         .collect()
+}
+
+/// The height of ball `k`'s middle of flight `s`, `age` seconds on,
+/// unlifted (above the screen where it is not let down).
+fn height(s: &Spray, k: u32, age: f32) -> f32 {
+    let unlifted = Spray {
+        lift: Lift::NONE,
+        ..*s
+    };
+    ball(&unlifted, k, age).map_or(s.at.1, |(at, _, _)| at.1)
 }
 
 /// The figure a quad of the light is of: a glint, or a ray, is its ball's.
@@ -109,6 +144,23 @@ pub const BODY_FIGURE_OF: FigureOf = (
     "disco_body_figure(q)",
 );
 
+/// Where across ball `k` of flight `s` hangs (its middle before it sways).
+fn hung_at(s: &Spray, k: u32) -> f32 {
+    s.at.0 + (rand(s.seed, k, 1) * 2.0 - 1.0) * s.band()
+}
+
+/// The column ball `k` of flight `s` keeps to all its time on the screen
+/// (from and to, pixels across), its wire too: where it hangs, as far each
+/// way as it sways and its half, and a pixel more for its soft edge and the
+/// float's rounding (lifted or not, it moves only up and down). No two
+/// balls in one layer showing at once share any of one
+/// ([`super::flight::apart`]).
+pub fn column(s: &Spray, k: u32) -> (f32, f32) {
+    let x = hung_at(s, k);
+    let half = s.size * (0.5 + SWAY) + 1.0;
+    (x - half, x + half)
+}
+
 /// Ball `k` of flight `s` `age` seconds on: where it is, how far down it is
 /// let (0 above the screen, 1 at its depth) and its spin (radians); none
 /// before it starts down or after it is up again. Lifted out of a word's
@@ -122,9 +174,8 @@ fn ball(s: &Spray, k: u32, age: f32) -> Option<((f32, f32), f32, f32)> {
         return None;
     }
     let down = ease(t / LOWER).min(ease((hang - t) / LOWER));
-    let x0 = s.at.0 + (a(1) * 2.0 - 1.0) * s.band();
     let depth = s.screen_height() * deep + s.size;
-    let x = x0 + s.size * 0.15 * (age * 1.3 + a(3) * TAU).sin();
+    let x = hung_at(s, k) + s.size * SWAY * (age * 1.3 + a(3) * TAU).sin();
     let y = s.at.1 + depth * down * (1.0 - s.lift.of_figure(k));
     Some(((x, y), down, age * (2.2 + 0.8 * a(4))))
 }
@@ -241,6 +292,9 @@ const DISCO_BALLS: u32 = {BALLS}u;
 const DISCO_RAYS: u32 = {RAYS}u;
 const DISCO_LATEST: f32 = {LATEST:?};
 const DISCO_LOWER: f32 = {LOWER:?};
+const DISCO_HIGHEST: f32 = {HIGHEST:?};
+const DISCO_LOWEST: f32 = {LOWEST:?};
+const DISCO_SWAY: f32 = {SWAY:?};
 const DISCO_FIRST_RAY: u32 = {FIRST_RAY}u;
 const DISCO_FIRST_SPOT: u32 = {FIRST_SPOT}u;
 const DISCO_WIRE: vec3<f32> = vec3<f32>({:?}, {:?}, {:?});
@@ -257,11 +311,12 @@ fn disco_ease(x: f32) -> f32 {
 
 // When ball `k` starts down and is up again, how deep it hangs (`hang`).
 fn disco_hang(seed: u32, k: u32) -> vec3<f32> {
+    let deep = DISCO_HIGHEST + (DISCO_LOWEST - DISCO_HIGHEST) * r(seed, k, 2u);
     if k == 0u {
-        return vec3<f32>(DISCO_LATEST, DISCO_LIFE - DISCO_LATEST, 0.32 + 0.06 * r(seed, k, 2u));
+        return vec3<f32>(DISCO_LATEST, DISCO_LIFE - DISCO_LATEST, deep);
     }
     let come = r(seed, k, 0u) * DISCO_LATEST * 0.75;
-    return vec3<f32>(come, come + DISCO_LIFE - DISCO_LATEST, 0.12 + 0.3 * r(seed, k, 2u));
+    return vec3<f32>(come, come + DISCO_LIFE - DISCO_LATEST, deep);
 }
 
 // The ball a quad of the light is of (REST: none's).
@@ -296,7 +351,7 @@ fn disco_ball(at: vec4<f32>, size: f32, seed: u32, k: u32, age: f32, lifts: vec2
     let down = min(disco_ease(t / DISCO_LOWER), disco_ease((hang - t) / DISCO_LOWER));
     let x0 = at.x + (r(seed, k, 1u) * 2.0 - 1.0) * at.z;
     let depth = at.w * h.z + size;
-    let x = x0 + size * 0.15 * sin(age * 1.3 + r(seed, k, 3u) * TAU);
+    let x = x0 + size * DISCO_SWAY * sin(age * 1.3 + r(seed, k, 3u) * TAU);
     let y = at.y + depth * down * (1.0 - lift_of(lifts, k));
     return vec4<f32>(x, y, max(down, 1e-6), age * (2.2 + 0.8 * r(seed, k, 4u)));
 }
@@ -550,23 +605,30 @@ mod tests {
         }
     }
 
-    /// The ball that may be in front hangs high (over the lane's top
-    /// words, not across its middle), the last let down and the first
-    /// pulled up: on the screen only while the others are; the others
-    /// hang anywhere from high to low.
+    /// The ball that may be in front is the last let down and the first
+    /// pulled up: on the screen only while the others are; every ball
+    /// hangs anywhere over the lane, high to low, wholly above its bottom.
     #[test]
-    fn the_ball_that_may_be_in_front_hangs_high_inside_the_others_time() {
+    fn the_ball_that_may_be_in_front_hangs_inside_the_others_time() {
+        let mut deeps = Vec::new();
         for seed in [7, 4244, 0xBEEF, 991_771] {
             let s = Spray { seed, ..probe() };
-            let (come, go, deep) = hang(&s, 0);
-            assert!((0.3..0.4).contains(&deep), "{deep}");
+            let (come, go, _) = hang(&s, 0);
             for k in 1..BALLS {
                 let (c, g, _) = hang(&s, k);
                 assert!(c <= come && g >= go, "{seed} {k}");
             }
+            for k in 0..BALLS {
+                let deep = hang(&s, k).2;
+                assert!((HIGHEST..=LOWEST).contains(&deep), "{deep}");
+                let low = s.at.1 + s.screen_height() * deep + s.size * 1.5;
+                assert!(low < s.screen_height(), "{seed} {k}: {low}");
+                deeps.push(deep);
+            }
             let fronts: Vec<bool> = figures(&s).iter().map(|f| f.front).collect();
             assert_eq!(fronts, [true, false, false]);
         }
+        assert!(deeps.iter().any(|d| *d > 0.6) && deeps.iter().any(|d| *d < 0.4));
     }
     /// The rays start on their ball's surface, not in its middle, and go
     /// out from it: many a ball, thin, of lengths and brightness of their

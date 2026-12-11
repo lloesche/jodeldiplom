@@ -241,6 +241,7 @@ pub fn figures(s: &Spray) -> Vec<Figure> {
         .map(|k| Figure {
             on: (come(s, k), BEACH_LIFE),
             front: k == 0,
+            hangs: None,
         })
         .collect()
 }
@@ -600,7 +601,7 @@ mod tests {
         for seed in [7, 4244, 0xBEEF, 991_771] {
             let s = Spray { seed, ..probe() };
             let mut flights = super::super::flight::Flights::default();
-            flights.add(s);
+            flights.add(s, 1600.0);
             let (mut under, mut front, mut over) = (Vec::new(), Vec::new(), Vec::new());
             flights.lay(
                 12.0,

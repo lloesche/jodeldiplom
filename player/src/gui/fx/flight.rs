@@ -16,7 +16,10 @@
 //! flight's, round down) and never more than [`FRONT_MOST`] in front at
 //! any time; one in front keeps off the words' pills ([`clear`]: lifted
 //! out of their way where its motion can be, else crossing each
-//! only briefly, or it is behind). Over the stage besides
+//! only briefly, or it is behind). Figures that hang (the disco balls)
+//! never meet: each layer's in columns of their own, few for the screen's
+//! width, one in front over one behind only clearly above it ([`apart`]).
+//! Over the stage besides
 //! goes only each flight's glitter ([`glitter`]): a few small, faint,
 //! short-lived sparkles falling, for depth, held to one cap whatever the
 //! flight ([`GLITTER_SPARKLES`] and the rest).
@@ -24,10 +27,11 @@
 //! A new flight is a row of [`ROWS`] and its motions (with which figure
 //! each of their quads is of: [`crate::gui::particles::Motion::figure_of`]).
 
+pub mod apart;
 pub mod clear;
 
 use super::{angels, beach, butterflies, crows, disco, At, Layer, Live, Out, Slot, Spec};
-use crate::gui::particles::{Kind, Lift, Look, Spray, Sprite, ALL, MOTIONS, REST};
+use crate::gui::particles::{Fade, Kind, Lift, Look, Spray, Sprite, ALL, FADE_OUT, MOTIONS, REST};
 use crate::gui::sparks::{rand, TAU};
 use crate::theme::Flight;
 pub use clear::Pills;
@@ -178,14 +182,18 @@ pub fn flight(
 }
 
 /// A figure of a flight (an angel, a ball, with what it throws): when it
-/// is on the screen (seconds from its flight's start, from and to) and
-/// whether it may be drawn in front of the stage.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// is on the screen (seconds from its flight's start, from and to),
+/// whether it may be drawn in front of the stage, and where it hangs if it
+/// keeps to a column of the screen ([`apart`]: never meeting another that
+/// does; none where it flies about).
+#[derive(Clone, Copy, Debug)]
 pub struct Figure {
     /// When it is on the screen.
     pub on: (f32, f32),
     /// Whether it may be in front.
     pub front: bool,
+    /// Where it hangs.
+    pub hangs: Option<apart::Hang>,
 }
 
 /// The figures of flight `s`, as its row has them (none where it is no
@@ -202,43 +210,164 @@ pub fn figures(s: &Spray) -> Vec<Figure> {
     })
 }
 
-/// How a flight's figures were decided: which are in front of the stage (a
-/// bit a figure), how each lifted out of the pills' way is lifted, and
-/// what the pills were laid out from then ([`Pills::layout`]).
-#[derive(Clone, Debug)]
-struct Decision {
-    front: u32,
-    lifted: Vec<(u32, Track)>,
-    layout: Option<u64>,
+/// Where a figure of a flight is, as decided ([`Flights::decide`]).
+#[derive(Clone, Debug, PartialEq)]
+enum Place {
+    /// Left without a place ([`apart`]): it never comes.
+    Out,
+    /// Behind the stage.
+    Behind,
+    /// In front of the stage, lifted out of the pills' way as its track
+    /// has it, if it is.
+    Front(Option<Track>),
+    /// Hanging, it was in front (lifted as before) till `since` (the
+    /// singing's time), then sent behind and, without a place there, fading
+    /// out from where it is ([`FADE_OUT`]): it keeps its place in front
+    /// till it is gone.
+    Fading { since: f32, lift: Option<Track> },
 }
 
-/// A flight showing: its burst, its body's kind, when each of its figures
-/// is on the screen (the singing's time, from and to), whether its motion
-/// can be lifted ([`crate::gui::particles::Motion::lifts`]), how its
-/// figures were decided (none yet: on the next frame laid), and what is
-/// seen of those in front over the pills.
+impl Place {
+    /// Whether it is drawn in front at `now`.
+    fn in_front(&self, now: f32) -> bool {
+        match self {
+            Place::Front(_) => true,
+            Place::Fading { since, .. } => now < *since,
+            Place::Out | Place::Behind => false,
+        }
+    }
+
+    /// Its lift's track, if it is lifted.
+    fn track(&self) -> Option<&Track> {
+        match self {
+            Place::Front(lift) | Place::Fading { lift, .. } => lift.as_ref(),
+            Place::Out | Place::Behind => None,
+        }
+    }
+
+    /// Its time on the screen `on`, as it is: none left out, one fading
+    /// only till it is gone.
+    fn on(&self, on: (f32, f32)) -> Option<(f32, f32)> {
+        match self {
+            Place::Out => None,
+            Place::Fading { since, .. } => Some((on.0, on.1.min(since + FADE_OUT))),
+            Place::Behind | Place::Front(_) => Some(on),
+        }
+    }
+}
+
+/// How a flight's figures were decided: its seed as placed ([`apart`]),
+/// when each figure is on the screen then (the singing's time, from and
+/// to) and where each is ([`Place`]), what the pills were laid out from
+/// then ([`Pills::layout`]) and when it was last changed (the singing's
+/// time).
+#[derive(Clone, Debug)]
+struct Decision {
+    seed: u32,
+    on: Vec<(f32, f32)>,
+    places: Vec<Place>,
+    layout: Option<u64>,
+    changed: f32,
+}
+
+/// A flight showing: its burst as it came, the width of the screen it
+/// comes over, its body's kind, whether its motion can be lifted
+/// ([`crate::gui::particles::Motion::lifts`]), how its figures were
+/// decided (none yet: on the next frame laid), and what is seen of those
+/// in front over the pills.
 #[derive(Clone, Debug)]
 struct Flying {
     spray: Spray,
+    width: f32,
     body: Option<Kind>,
-    on: Vec<(f32, f32)>,
     lifts: bool,
     decision: Option<Decision>,
     watch: Watch,
 }
 
 impl Flying {
-    /// Which of its figures are in front (none undecided).
-    fn front(&self) -> u32 {
-        self.decision.as_ref().map_or(0, |d| d.front)
+    /// Each of its figures with when it is on the screen, as it is (none
+    /// left out, nor undecided).
+    fn showing(&self) -> impl Iterator<Item = (u32, (f32, f32), &Place)> + '_ {
+        (self.decision.iter()).flat_map(|d| {
+            (d.on.iter().zip(&d.places).enumerate())
+                .filter_map(|(i, (&on, p))| Some((i as u32, p.on(on)?, p)))
+        })
     }
 
-    /// Its burst at `now` (the singing's time), its figures lifted as
-    /// their tracks have it.
+    /// Which of its figures are in front at `now` (none undecided).
+    fn front(&self, now: f32) -> u32 {
+        (self.showing())
+            .filter(|(_, _, p)| p.in_front(now))
+            .fold(0, |m, (i, _, _)| m | 1 << i)
+    }
+
+    /// What of it shows (nothing undecided): every figure that comes (one
+    /// fading but for which no fade is free, [`Fade::SLOTS`], none), and
+    /// what is no figure's.
+    fn shows(&self) -> u32 {
+        let Some(d) = &self.decision else {
+            return 0;
+        };
+        let fade = self.fade();
+        (d.places.iter().enumerate()).fold(ALL, |m, (i, p)| match p {
+            Place::Fading { .. } if fade.from(i as u32).is_none() => m & !(1 << i),
+            Place::Out => m & !(1 << i),
+            _ => m,
+        })
+    }
+
+    /// Which of its figures fade, and from when (seconds into it).
+    fn fade(&self) -> Fade {
+        (self
+            .decision
+            .iter()
+            .flat_map(|d| d.places.iter().enumerate()))
+        .fold(Fade::NONE, |fade, (i, p)| match p {
+            Place::Fading { since, .. } => fade.with(i as u32, since - self.spray.start),
+            _ => fade,
+        })
+    }
+
+    /// Its burst as placed (its seed as decided), at `now` (the singing's
+    /// time): its figures lifted as their tracks have it, those fading
+    /// fading, showing what comes.
     fn at(&self, now: f32) -> Spray {
-        let lifted = self.decision.iter().flat_map(|d| &d.lifted);
-        let lift = Lift::of(lifted.map(|(i, track)| (*i, track.at(now))));
-        Spray { lift, ..self.spray }
+        let Some(d) = &self.decision else {
+            return self.spray;
+        };
+        let tracks = d.places.iter().enumerate();
+        let lift = tracks.filter_map(|(i, p)| Some((i as u32, p.track()?.at(now))));
+        Spray {
+            seed: d.seed,
+            lift: Lift::of(lift),
+            fade: self.fade(),
+            shows: self.shows(),
+            ..self.spray
+        }
+    }
+
+    /// What its figures that hang and show claim ([`apart`]): each in the
+    /// layer it holds its place in (one fading in front, till it is gone);
+    /// but figure `but`.
+    fn claims(&self, but: Option<u32>) -> Vec<apart::Claim> {
+        let Some(d) = &self.decision else {
+            return Vec::new();
+        };
+        let placed = Spray {
+            seed: d.seed,
+            ..self.spray
+        };
+        let showing: Vec<(u32, (f32, f32), &Place)> = self.showing().collect();
+        let front = (showing.iter())
+            .filter(|(_, _, p)| matches!(p, Place::Front(_) | Place::Fading { .. }))
+            .fold(0, |m, (i, _, _)| m | 1 << i);
+        (apart::claims(&placed, &d.on, front))
+            .filter_map(|c| {
+                let (_, on, _) = showing.iter().find(|s| s.0 == c.figure)?;
+                (Some(c.figure) != but).then_some(apart::Claim { on: *on, ..c })
+            })
+            .collect()
     }
 }
 
@@ -248,64 +377,102 @@ pub const FRONT_MOST: usize = 2;
 // Each figure in front may be lifted at once.
 const _: () = assert!(FRONT_MOST <= Lift::SLOTS);
 
+// A fade can start any time in any flight's life.
+const _: () = assert!(LONGEST <= Fade::LATEST);
+
+/// How far back the clock may step without it being a seek, seconds: the
+/// singing's clock is what is heard less how late it is, and a nudge to
+/// that lateness steps it back a little.
+pub const SEEK: f32 = 0.25;
+
 /// The flights showing, each figure's layer decided: one rule for every
-/// flight.
+/// flight. The clock as last laid.
 #[derive(Clone, Debug, Default)]
 pub struct Flights {
     flying: Vec<Flying>,
+    clock: Option<f32>,
 }
 
 impl Flights {
-    /// Flight `s` come (those over by then forgotten, also those of a time
-    /// sought away from): its figures' layers decided on the first frame
-    /// it is laid ([`Flights::lay`]).
-    pub fn add(&mut self, s: Spray) {
-        self.flying.retain(|f| f.spray.alive(f64::from(s.start)));
-        let mine = figures(&s);
-        debug_assert!(
-            mine.len() < REST as usize,
-            "{:?}: {} figures",
-            s.kind,
-            mine.len()
-        );
-        let on: Vec<(f32, f32)> = (mine.iter())
-            .map(|f| (s.start + f.on.0, s.start + f.on.1))
-            .collect();
+    /// Flight `s` come over a screen `width` wide (those over by then
+    /// forgotten, also those of a time sought away from: come more than
+    /// [`SEEK`] after it): placed and its figures' layers decided on the
+    /// first frame it is laid ([`Flights::lay`], [`Flights::decide`]).
+    pub fn add(&mut self, s: Spray, width: f32) {
+        self.flying.retain(|f| {
+            let age = s.start - f.spray.start;
+            (-SEEK..f.spray.life()).contains(&age)
+        });
+        let figures = figures(&s).len();
+        debug_assert!(figures < REST as usize, "{:?}: {figures} figures", s.kind);
         let body = Row::coming_as(s.kind).and_then(|r| r.body);
         let lifts = (body.into_iter().chain([s.kind])).any(|k| MOTIONS[k as usize].lifts);
         self.flying.push(Flying {
             spray: s,
+            width,
             body,
-            on,
             lifts,
             decision: None,
             watch: Watch::default(),
         });
     }
 
-    /// The layers of flight `k`'s figures decided at `now` (the singing's
-    /// time) with the pills as laid then: each that may be in front is, in
-    /// their order, where for all its time on the screen at most a third of
-    /// the figures on it (every flight's, round down) and at most
-    /// [`FRONT_MOST`] would then be in front, and it keeps off the pills
-    /// ([`clear::way`]: lifted where its motion can be, else crossing them
-    /// only briefly); the others are behind. Kept for the flight's life
-    /// (but one found over a pill too long: [`Flights::settle`]): a flight
-    /// come later only adds figures behind or is held to the same.
-    fn decide(&self, k: usize, now: f32, pills: &Pills) -> Decision {
+    /// What the figures that hang of the flights decided claim, each in
+    /// its layer ([`apart`]), but figure `but` (a flight's number, its
+    /// figure's).
+    fn claims(&self, but: Option<(usize, u32)>) -> Vec<apart::Claim> {
+        (self.flying.iter().enumerate())
+            .flat_map(|(k, f)| f.claims(but.filter(|b| b.0 == k).map(|b| b.1)))
+            .collect()
+    }
+
+    /// Flight `k` decided at `now` (the singing's time) with the pills as
+    /// laid then. First placed where any of its figures hang
+    /// ([`apart::place`]): its seed tried again till each keeps clear of
+    /// those showing, each that may be in front as one in front; any left
+    /// without a place does not come. Then its layers: each that may be in
+    /// front is, in their order, where for all its time on the screen at
+    /// most a third of the figures on it (every flight's, round down) and at
+    /// most [`FRONT_MOST`] would then be in front, and it keeps off the
+    /// pills ([`clear::way`]: lifted where its motion can be, else crossing
+    /// them only briefly); the others are behind. Kept for the flight's
+    /// life (but one found over a pill too long): a flight come later only
+    /// adds figures behind or is held to the same. With it, which of its
+    /// figures that hang were placed in front but are behind after all (for
+    /// [`Flights::keep_behind`]).
+    fn decide(&self, k: usize, now: f32, pills: &Pills) -> (Decision, Vec<u32>) {
+        let f = &self.flying[k];
+        let mine = figures(&f.spray);
+        let (seed, comes) = if mine.iter().any(|m| m.hangs.is_some()) {
+            apart::place(&f.spray, &self.claims(None), apart::most(f.width))
+        } else {
+            (f.spray.seed, u32::MAX)
+        };
+        let spray = Spray { seed, ..f.spray };
+        let mine = figures(&spray);
+        let on: Vec<(f32, f32)> = (mine.iter())
+            .map(|m| (spray.start + m.on.0, spray.start + m.on.1))
+            .collect();
         let mut known: Vec<((f32, f32), bool)> = (self.flying.iter())
-            .filter(|f| f.decision.is_some())
             .flat_map(|f| {
-                let front = f.front();
-                (f.on.iter().enumerate()).map(move |(i, &on)| (on, front >> i & 1 == 1))
+                let front = f.front(now);
+                f.showing().map(move |(i, on, _)| (on, front >> i & 1 == 1))
             })
             .collect();
-        let f = &self.flying[k];
-        let first = known.len();
-        known.extend(f.on.iter().map(|&on| (on, false)));
-        let mine = figures(&f.spray);
-        let (mut front, mut lifted) = (0, Vec::new());
-        for (i, &(from, to)) in f.on.iter().enumerate().filter(|(i, _)| mine[*i].front) {
+        let mut places: Vec<Place> = (0..mine.len())
+            .map(|i| match comes >> i & 1 {
+                0 => Place::Out,
+                _ => Place::Behind,
+            })
+            .collect();
+        // Where each of its figures that comes is among them.
+        let mut slot = vec![0; mine.len()];
+        for i in (0..mine.len()).filter(|&i| places[i] != Place::Out) {
+            slot[i] = known.len();
+            known.push((on[i], false));
+        }
+        let may = |i: usize| mine[i].front && comes >> i & 1 == 1;
+        for (i, &(from, to)) in on.iter().enumerate().filter(|(i, _)| may(*i)) {
             let held = |t: f32| {
                 let on = known.iter().filter(|((a, b), _)| (*a..*b).contains(&t));
                 let (all, ahead) = on.fold((0, 1), |(n, m), (_, f)| (n + 1, m + usize::from(*f)));
@@ -315,65 +482,144 @@ impl Flights {
             if !(held(from) && moments.filter(|t| (from..to).contains(t)).all(held)) {
                 continue;
             }
-            let figure = (&f.spray, f.body, i as u32);
-            match clear::way(figure, (from, to), now, pills, f.lifts) {
+            let figure = (&spray, f.body, i as u32);
+            places[i] = match clear::way(figure, (from, to), now, pills, f.lifts) {
                 Way::Behind => continue,
-                Way::Moves => {}
-                Way::Lifted(track) => lifted.push((i as u32, track)),
-            }
-            front |= 1 << i;
-            known[first + i].1 = true;
+                Way::Moves => Place::Front(None),
+                Way::Lifted(track) => Place::Front(Some(track)),
+            };
+            known[slot[i]].1 = true;
         }
-        Decision {
-            front,
-            lifted,
+        let sent = (0..mine.len())
+            .filter(|&i| may(i) && mine[i].hangs.is_some() && places[i] == Place::Behind)
+            .map(|i| i as u32)
+            .collect();
+        let decision = Decision {
+            seed,
+            on,
+            places,
             layout: pills.layout(),
-        }
+            changed: now,
+        };
+        (decision, sent)
+    }
+
+    /// Figure `i` of flight `k`, one that hangs ([`apart`]) placed in front,
+    /// behind the stage from `now` on (decided so, or found over a pill too
+    /// long), lifted as `lift` has it: it stays behind where, unlifted (as
+    /// it was placed to hang), it keeps clear as one behind; else, not yet
+    /// down, it does not come, and down it fades out from where it is
+    /// ([`FADE_OUT`]): never popping out, never meeting another as it goes
+    /// (it keeps its place in front till it is gone).
+    fn keep_behind(&mut self, (k, i): (usize, u32), lift: Option<Track>, now: f32) {
+        let f = &self.flying[k];
+        let Some(d) = &f.decision else { return };
+        let placed = Spray {
+            seed: d.seed,
+            ..f.spray
+        };
+        let behind = apart::claims(&placed, &d.on, 0).find(|c| c.figure == i);
+        let Some(c) = behind else { return };
+        let mut looks = apart::LOOKS;
+        let others = self.claims(Some((k, i)));
+        let fits = lift.is_none() && c.fits(&others, apart::most(f.width), &mut looks);
+        let Some(d) = self.flying[k].decision.as_mut() else {
+            return;
+        };
+        d.changed = now;
+        d.places[i as usize] = if fits {
+            Place::Behind
+        } else if now < c.on.0 {
+            Place::Out
+        } else {
+            Place::Fading { since: now, lift }
+        };
     }
 
     /// The flights at `clock` (the singing's time), with `pills` the words'
-    /// pills as this frame lays them: those over forgotten, those come
-    /// since decided ([`Flights::decide`]); where the pills were laid out
-    /// anew since a flight was decided, its lifted figures' ways worked out
-    /// again from where they are (a figure behind stays behind); then each
-    /// figure in front held to the rule as drawn ([`Watch`]): one found over
-    /// a pill too long (lifted: over one at all) is behind from then on.
+    /// pills as this frame lays them: those over forgotten (sought back,
+    /// more than [`SEEK`], to before one was last changed, it is forgotten
+    /// too: what was decided later holds no more; a nudge back keeps them
+    /// all), those come since decided ([`Flights::decide`]); where the
+    /// pills were laid out anew since a flight was decided, its lifted
+    /// figures' ways worked out again from where they are (a figure behind
+    /// stays behind); then each figure in front held to the rule as drawn
+    /// ([`Watch`]): one found over a pill too long (lifted: over one at
+    /// all) is behind from then on. Each that hangs placed in front but
+    /// behind is held to its layer ([`Flights::keep_behind`]).
     fn settle(&mut self, clock: f64, pills: &Pills) {
-        self.flying.retain(|f| f.spray.alive(clock));
         let now = clock as f32;
+        let sought = self.clock.is_some_and(|c| now < c - SEEK);
+        self.clock = Some(now);
+        self.flying.retain(|f| {
+            let age = now - f.spray.start;
+            let later = f.decision.as_ref().is_some_and(|d| d.changed > now);
+            (-SEEK..f.spray.life()).contains(&age) && !(sought && (age < 0.0 || later))
+        });
         for k in 0..self.flying.len() {
             if self.flying[k].decision.is_none() {
-                let decision = self.decide(k, now, pills);
-                self.flying[k].decision = Some(decision);
+                let (d, sent) = self.decide(k, now, pills);
+                self.flying[k].decision = Some(d);
+                // Each held to its layer before the next is placed.
+                for i in sent {
+                    self.keep_behind((k, i), None, now);
+                }
             }
         }
         let (mut at, mut boxes) = (Vec::new(), Vec::new());
         pills.at(0.0, &mut at);
-        for f in &mut self.flying {
+        let mut behind = Vec::new();
+        for (k, f) in self.flying.iter_mut().enumerate() {
+            let placed = Spray {
+                lift: Lift::NONE,
+                ..f.at(now)
+            };
             let Some(d) = f.decision.as_mut() else {
                 continue;
             };
             if pills.layout().is_some() && d.layout != pills.layout() {
-                for (i, track) in &mut d.lifted {
-                    let figure = (&f.spray, f.body, *i);
-                    *track = clear::lift_again(figure, f.on[*i as usize], now, pills, track);
+                for (i, p) in d.places.iter_mut().enumerate() {
+                    if let Place::Front(Some(track))
+                    | Place::Fading {
+                        lift: Some(track), ..
+                    } = p
+                    {
+                        let figure = (&placed, f.body, i as u32);
+                        *track = clear::lift_again(figure, d.on[i], now, pills, track);
+                    }
                 }
                 d.layout = pills.layout();
             }
-            let spray = f.at(now);
-            let Some(d) = f.decision.as_mut() else {
-                continue;
+            let tracks = d.places.iter().enumerate();
+            let lift = tracks.filter_map(|(i, p)| Some((i as u32, p.track()?.at(now))));
+            let spray = Spray {
+                lift: Lift::of(lift),
+                ..placed
             };
-            let ahead = d.front;
-            for i in (0..f.on.len() as u32).filter(|i| ahead >> i & 1 == 1) {
+            let hangs: Vec<bool> = figures(&placed).iter().map(|m| m.hangs.is_some()).collect();
+            for i in 0..d.places.len() {
+                let Place::Front(lift) = &d.places[i] else {
+                    continue;
+                };
+                let lift = lift.clone();
                 boxes.clear();
-                clear::body(&spray, f.body, i, now, &mut boxes);
-                let lifted = d.lifted.iter().any(|l| l.0 == i);
-                let most = if lifted { 0.0 } else { clear::COVER_MOST };
-                if f.watch.breaks(i, (&boxes, &at), now, most) {
-                    d.front &= !(1 << i);
+                clear::body(&spray, f.body, i as u32, now, &mut boxes);
+                let most = if lift.is_some() {
+                    0.0
+                } else {
+                    clear::COVER_MOST
+                };
+                if f.watch.breaks(i as u32, (&boxes, &at), now, most) {
+                    d.changed = now;
+                    match hangs[i] {
+                        true => behind.push((k, i as u32, lift)),
+                        false => d.places[i] = Place::Behind,
+                    }
                 }
             }
+        }
+        for (k, i, lift) in behind {
+            self.keep_behind((k, i), lift, now);
         }
     }
 
@@ -394,11 +640,11 @@ impl Flights {
         let now = clock as f32;
         for f in &self.flying {
             let spray = f.at(now);
-            let ahead = f.front();
+            let ahead = f.front(now);
             for kind in f.body.into_iter().chain([f.spray.kind]) {
                 let part = Spray { kind, ..spray };
                 under.push(Spray {
-                    shows: ALL & !ahead,
+                    shows: spray.shows & !ahead,
                     ..part
                 });
                 if ahead != 0 {
@@ -536,7 +782,8 @@ mod tests {
         fn share(&self, t: f32) -> (usize, usize) {
             (self.flying.iter())
                 .flat_map(|f| {
-                    (f.on.iter().enumerate()).map(move |(i, on)| (on, f.front() >> i & 1))
+                    let front = f.front(t);
+                    f.showing().map(move |(i, on, _)| (on, front >> i & 1))
                 })
                 .filter(|((a, b), _)| (*a..*b).contains(&t))
                 .fold((0, 0), |(n, m), (_, f)| (n + 1, m + f as usize))
@@ -683,7 +930,7 @@ mod tests {
             let row = Row::of(what);
             let s = flight(what, (1600.0, 675.0), 90.0, 10.0, 7);
             let mut flights = Flights::default();
-            flights.add(s);
+            flights.add(s, 1600.0);
             let (mut under, mut front, mut over) = (Vec::new(), Vec::new(), Vec::new());
             flights.lay(13.0, &Pills::default(), (&mut under, &mut front, &mut over));
             let kinds: Vec<Kind> = row.body.into_iter().chain([row.kind]).collect();
@@ -719,7 +966,7 @@ mod tests {
             if frame % 132 == 0 || frame % 290 == 7 {
                 let what = Flight::ALL[(frame / 7) % Flight::ALL.len()];
                 let seed = 1000 + frame as u32 * 7;
-                flights.add(flight(what, (3024.0, 1473.0), 235.0, clock, seed));
+                flights.add(flight(what, (3024.0, 1473.0), 235.0, clock, seed), 3024.0);
             }
             let (mut under, mut front, mut over) = (Vec::new(), Vec::new(), Vec::new());
             flights.lay(
@@ -732,8 +979,8 @@ mod tests {
             assert!(ahead <= FRONT_MOST, "{ahead} in front at {clock}");
             most = most.max(ahead);
             for f in &flights.flying {
-                for i in 0..f.on.len() {
-                    let fore = f.front() >> i & 1 == 1;
+                for i in 0..f.decision.as_ref().map_or(0, |d| d.on.len()) {
+                    let fore = f.front(clock as f32) >> i & 1 == 1;
                     let was = *layer.entry((f.spray.start.to_bits(), i)).or_insert(fore);
                     assert_eq!(was, fore, "figure {i} changed its layer");
                     if fore && f.spray.kind == Kind::DiscoBalls {
@@ -758,7 +1005,7 @@ mod tests {
             let mut flights = Flights::default();
             let at = |t: f64| flight(what, (3024.0, 1473.0), 235.0, t, (t * 1000.0) as u32);
             for t in [20.0, 5.0, 7.2, 9.4] {
-                flights.add(at(t));
+                flights.add(at(t), 3024.0);
                 let laid = (&mut Vec::new(), &mut Vec::new(), &mut Vec::new());
                 flights.lay(t, &Pills::default(), laid);
                 assert!(flights.flying.iter().all(|f| f.spray.start <= t as f32));
@@ -783,7 +1030,7 @@ mod tests {
             for what in Flight::ALL {
                 let s = flight(what, (3024.0, 1473.0), 235.0, 10.0, seed);
                 let mut flights = Flights::default();
-                flights.add(s);
+                flights.add(s, 3024.0);
                 let (mut under, mut front, mut over) = (Vec::new(), Vec::new(), Vec::new());
                 flights.lay(10.0, &Pills::default(), (&mut under, &mut front, &mut over));
                 let g = over[0];

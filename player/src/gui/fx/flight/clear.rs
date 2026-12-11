@@ -467,7 +467,7 @@ mod tests {
         for frame in 0..60 * 40 {
             let clock = frame as f64 / 60.0;
             if frame % 132 == 0 {
-                flights.add(disco(clock, 77 + frame as u32));
+                flights.add(disco(clock, 77 + frame as u32), SCREEN.2);
             }
             let words = pills(clock, 230.0, (1.1, 0.55), (220.0, 262.0));
             let (mut under, mut front, mut over) = (Vec::new(), Vec::new(), Vec::new());
@@ -476,11 +476,9 @@ mod tests {
             let now = clock as f32;
             let mut ahead = 0;
             for f in &flights.flying {
-                for i in 0..f.on.len() as u32 {
-                    let shown = f.front() >> i & 1 == 1;
-                    ahead += usize::from(
-                        shown && (f.on[i as usize].0..f.on[i as usize].1).contains(&now),
-                    );
+                let front = f.front(now);
+                for (i, on, _) in f.showing() {
+                    ahead += usize::from(front >> i & 1 == 1 && (on.0..on.1).contains(&now));
                 }
             }
             assert!(ahead <= FRONT_MOST, "{ahead} in front at {clock}");
@@ -534,9 +532,15 @@ mod tests {
             let s = disco(10.0, seed);
             let on = (10.0 + 1.0, 10.0 + 5.0);
             let figure = (&s, Some(Kind::DiscoBodies), 0);
-            let slow = pills(10.0, 60.0, (2.0, 1.5), (220.0, 262.0));
+            // The words where it hangs.
+            let y = crate::gui::particles::sprite(&s, 0, 13.0)
+                .expect("down")
+                .at
+                .1;
+            let band = (y - 21.0, y + 21.0);
+            let slow = pills(10.0, 60.0, (2.0, 1.5), band);
             assert_eq!(way(figure, on, 10.0, &slow, false), Way::Behind, "{seed}");
-            let fast = pills(10.0, 3000.0, (0.4, 0.02), (220.0, 262.0));
+            let fast = pills(10.0, 3000.0, (0.4, 0.02), band);
             assert_eq!(way(figure, on, 10.0, &fast, false), Way::Moves, "{seed}");
             let none = Pills::default();
             assert_eq!(way(figure, on, 10.0, &none, false), Way::Moves);
@@ -552,12 +556,18 @@ mod tests {
         let mut flights = Flights::default();
         // Flights enough for some of them in front (a third at most).
         for seed in [4244, 7, 0xBEEF] {
-            flights.add(flight(Flight::Crows, (1600.0, 675.0), 108.0, 10.0, seed));
+            flights.add(
+                flight(Flight::Crows, (1600.0, 675.0), 108.0, 10.0, seed),
+                SCREEN.2,
+            );
         }
         let mut lay = |t: f64, words: &Pills| {
             let (mut under, mut front, mut over) = (Vec::new(), Vec::new(), Vec::new());
             flights.lay(t, words, (&mut under, &mut front, &mut over));
-            let ahead = flights.flying.iter().map(|f| f.front().count_ones());
+            let ahead = flights
+                .flying
+                .iter()
+                .map(|f| f.front(t as f32).count_ones());
             (front, ahead.sum::<u32>())
         };
         let none = Pills::default();
@@ -618,11 +628,15 @@ mod tests {
         let mut lifted = 0;
         for seed in [7, 4244, 0xBEEF, 91] {
             let mut flights = Flights::default();
-            flights.add(disco(10.0, seed));
+            flights.add(disco(10.0, seed), SCREEN.2);
             let took = std::time::Instant::now();
-            let decision = flights.decide(0, 10.0, &words);
+            let (decision, _) = flights.decide(0, 10.0, &words);
             most = most.max(took.elapsed());
-            lifted += decision.lifted.len();
+            lifted += decision
+                .places
+                .iter()
+                .filter(|p| p.track().is_some())
+                .count();
         }
         assert!(lifted > 0, "some lifted");
         eprintln!("deciding took {most:?} at most");
@@ -636,7 +650,7 @@ mod tests {
     #[test]
     fn laid_out_anew_a_lifted_ball_finds_its_way_again() {
         let mut flights = Flights::default();
-        flights.add(disco(10.0, 4244));
+        flights.add(disco(10.0, 4244), SCREEN.2);
         let lay = |flights: &mut Flights, t: f64, words: &Pills| {
             let (mut under, mut front, mut over) = (Vec::new(), Vec::new(), Vec::new());
             flights.lay(t, words, (&mut under, &mut front, &mut over));
@@ -655,7 +669,7 @@ mod tests {
             Pills::new((&lane, (SCREEN.0, SCREEN.2), top as u64), LONGEST, each)
         };
         lay(&mut flights, 10.0, &laid_out(10.0, 220.0));
-        let front = flights.flying[0].front();
+        let front = flights.flying[0].front(10.0);
         assert!(front != 0, "some in front");
         let (mut at, mut boxes) = (Vec::new(), Vec::new());
         for frame in 1..60 * 6 {
@@ -664,7 +678,11 @@ mod tests {
             let words = laid_out(t, if frame < 60 { 220.0 } else { 250.0 });
             let drawn = lay(&mut flights, t, &words);
             words.at(0.0, &mut at);
-            assert_eq!(flights.flying[0].front() & !front, 0, "never promoted");
+            assert_eq!(
+                flights.flying[0].front(t as f32) & !front,
+                0,
+                "never promoted"
+            );
             for s in drawn.iter().filter(|s| s.kind == Kind::DiscoBalls) {
                 for i in (0..3).filter(|i| s.shows >> i & 1 == 1) {
                     boxes.clear();
@@ -675,6 +693,6 @@ mod tests {
                 }
             }
         }
-        assert_eq!(flights.flying[0].front(), front, "none sent behind");
+        assert_eq!(flights.flying[0].front(10.0), front, "none sent behind");
     }
 }

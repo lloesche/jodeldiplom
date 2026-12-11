@@ -1066,7 +1066,13 @@ really found, as its workers tell it: never a progress they did not tell.
   is resized; one found over a pill too long anyway goes behind at once); their light is added onto the frame tone
   mapped as the bloom's is, the angels and ghosts with a glow of their
   own in place of it; a disco flight's three balls one in front at
-  most, the one hanging high over the top words; a beach flight's three
+  most; the balls hang anywhere over the lane, high to low, and no two
+  ever meet, every flight's: in a layer (behind, in front) each keeps a
+  column of the screen of its own, at most one a layer for each 400 px
+  of the width (never fewer than two), and one in front over one behind
+  hangs clearly above it all their time at once (one without room does
+  not come; one in front sent behind without room fades out over 0.3 s,
+  never popping); a beach flight's three
   balls likewise, the one in front bouncing high, its floor over the top
   words, the others from the middle down behind. Over the stage besides
   goes only each flight's glitter, a few small, faint, short-lived
@@ -1598,10 +1604,17 @@ really found, as its workers tell it: never a progress they did not tell.
     `deciding_a_flight_over_a_dense_song_takes_under_two_milliseconds`,
     `laid_out_anew_a_lifted_ball_finds_its_way_again`
     (`gui::fx::flight::clear`)
+  - `no_two_disco_balls_ever_meet_over_a_whole_song`,
+    `a_layer_holds_a_ball_for_each_stretch_of_the_screen`,
+    `a_flight_keeps_all_its_balls_where_there_is_room_and_leaves_out_the_rest`,
+    `placing_over_a_full_screen_stays_within_a_frame`,
+    `a_nudge_back_loses_no_ball_and_a_seek_forgets`
+    (`gui::fx::flight::apart`)
+  - `a_figure_fades_from_its_moment_and_others_never` (`gui::particles::fade`)
   - `the_disco_balls_keep_off_the_words_all_song`,
     `every_flight_crosses_the_words_only_briefly` (flights_clear)
   - `the_balls_come_down_spin_and_go_up_again`,
-    `the_ball_that_may_be_in_front_hangs_high_inside_the_others_time`,
+    `the_ball_that_may_be_in_front_hangs_inside_the_others_time`,
     `the_rays_leave_the_surface_and_turn_and_the_spots_spread`
     (`gui::fx::disco`)
   - `winter_is_its_own` (`theme`)
