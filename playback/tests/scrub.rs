@@ -268,6 +268,112 @@ fn on_lanes_the_parts_are_scrubbed_and_end_before_the_hand_back() {
     assert!(step < 3 * own, "a step of {step} (the sine's own {own})");
 }
 
+/// On an output of lanes, the scrub starting while the track's parts end
+/// (no more made: they run out a switch after the end began, within the
+/// scrub's fade in): its first frames, faded from the track's, go on with
+/// that end as the promise has it (`Ending` for a whole switch, then
+/// `None`) before its own parts come, and wherever parts are said to be
+/// there they add up to main.
+#[test]
+fn on_lanes_parts_running_out_as_the_scrub_starts_end_as_promised() {
+    use common::lanes::{broken, kept, options, wide_target, Wide};
+    use jodel_playback::{MakeStems, PlayerOptions};
+    let dir = TempDir::new("scrub-lanes-run-out");
+    let path = dir.join("sine.wav");
+    let samples = sine(6);
+    write_wav(&path, RATE, 2, &samples);
+    let options = PlayerOptions {
+        stem_store: Some(kept(&dir, &path, &samples)),
+        ..options(false, broken)
+    };
+    let (target, captures, gate) = wide_target(caps(&[RATE], &[SampleFormat::S24In32Low]));
+    let (player, events) = Player::new(Box::new(target), options);
+    player.make_stems(MakeStems::Kept).unwrap();
+    player.load(vec![path]).unwrap();
+    player.play(0).unwrap();
+    // In real time (from a first piece) until the parts are there.
+    let start = std::time::Instant::now();
+    loop {
+        let open = !captures.list().is_empty();
+        if open && Wide::of(&captures).control.last() == Some(&1) {
+            break;
+        }
+        assert!(
+            gate.written() < u64::from(RATE),
+            "no parts by {}",
+            gate.written()
+        );
+        let real = (start.elapsed().as_secs_f64() * f64::from(RATE)) as u64;
+        gate.allow(4096 + real);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        events.try_iter().for_each(drop);
+    }
+    let_through(&gate, &events, u64::from(RATE) - gate.written());
+    // No more parts made: they end once what the track laid out is
+    // written; 200 frames of the end written before the scrub starts (held
+    // there while it arms).
+    player.make_stems(MakeStems::Never).unwrap();
+    let ends = loop {
+        let_through(&gate, &events, 128);
+        if let Some(f) = Wide::of(&captures).control.iter().position(|&w| w == 2) {
+            break f;
+        }
+        assert!(gate.written() < 2 * u64::from(RATE), "no end");
+    };
+    let_through(
+        &gate,
+        &events,
+        (ends as u64 + 200).saturating_sub(gate.written()),
+    );
+    let at = gate.written() as usize;
+    assert!(at < ends + 300, "the end at {ends}, written to {at}");
+    // Held there until the scrub has its tape and starts (its cue heard at
+    // once, the output having played all it was given), however slow the
+    // machine: on any other frame this would test another case.
+    player.scrub(Some(-SCRUB_SPEED)).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let from = loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        assert!(!left.is_zero(), "the scrub did not start in 10 s");
+        if let Ok(Event::Scrubbing { seconds, .. }) = events.recv_timeout(left) {
+            break seconds;
+        }
+    };
+    assert_eq!(gate.written() as usize, at, "nothing more let through");
+    // The track played from 0 at its own speed: its second at frame `at`.
+    let start = (from * f64::from(RATE)).round() as usize;
+    assert_eq!(start, at, "the scrub starts on the frame held");
+    let_through(&gate, &events, u64::from(RATE) / 2);
+    player.scrub(None).unwrap();
+    pace_until(&gate, &events, |e| matches!(e, Event::Scrubbed { .. }));
+    let_through(&gate, &events, u64::from(RATE) / 2);
+    gate.allow_all();
+    drop(player);
+    let wide = Wide::of(&captures);
+    wide.keeps_the_promise(&[]).unwrap();
+    // The end began before the scrub and went on into its first frames.
+    let e = jodel_output::lanes::ending_frames(RATE) as usize;
+    let words = &wide.control;
+    let changes: Vec<(usize, i32)> = (0..words.len())
+        .filter(|&f| f == 0 || words[f] != words[f - 1])
+        .map(|f| (f, words[f]))
+        .collect();
+    assert_eq!(
+        (words[ends - 1], words[ends]),
+        (1, 2),
+        "the end at {ends}, the scrub at {at}: {changes:?}"
+    );
+    let none = (ends..words.len()).find(|&f| words[f] == 0).unwrap();
+    assert!(
+        none > at && none >= ends + e,
+        "ending {ends}..{none}, the scrub at {at}"
+    );
+    // Then the scrub's own parts.
+    assert!(words[none..].contains(&1));
+    let (worst, there) = wide.worst(0..wide.frames());
+    assert!(worst <= 4 * 256, "{worst} off on {there}");
+}
+
 /// Let go and grabbed again the other way before it handed back: one
 /// scrub, turned through zero again, no hand-back in between; Left then
 /// Right held turns it too.

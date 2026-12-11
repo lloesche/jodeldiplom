@@ -87,6 +87,8 @@ mod queue;
 mod scrub;
 mod segment;
 mod switch;
+#[cfg(test)]
+mod test_support;
 mod track;
 mod transition;
 

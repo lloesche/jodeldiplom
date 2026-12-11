@@ -224,6 +224,11 @@ mod tests {
 
     const E: u64 = 10;
 
+    /// Whether `words` keep the promise, a switch being [`E`] frames.
+    fn kept(words: &[Parts]) -> Result<(), String> {
+        crate::engine::test_support::kept(words, E)
+    }
+
     fn supply(there: u64, coming: bool) -> Supply {
         Supply {
             there,
@@ -240,25 +245,6 @@ mod tests {
         let plan = t.plan(from, n, s);
         t.commit(&plan, from, took);
         (from..from + took).map(|o| plan.word(o)).collect()
-    }
-
-    /// Whether `words` keep the promise: no `None` right after `Present`,
-    /// and at least `E` frames of `Ending` before a `None` after one.
-    fn kept(words: &[Parts]) -> Result<(), String> {
-        let mut run = 0;
-        for (i, w) in words.iter().enumerate() {
-            match (i.checked_sub(1).map(|j| words[j]), w) {
-                (Some(Parts::Present), Parts::None) => {
-                    return Err(format!("None after Present at {i}"))
-                }
-                (Some(Parts::Ending), Parts::None) if run < E => {
-                    return Err(format!("None after {run} frames of Ending at {i}"))
-                }
-                _ => {}
-            }
-            run = if *w == Parts::Ending { run + 1 } else { 0 };
-        }
-        Ok(())
     }
 
     #[test]

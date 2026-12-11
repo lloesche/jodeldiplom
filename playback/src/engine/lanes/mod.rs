@@ -265,6 +265,12 @@ impl StemLanes {
         there
     }
 
+    /// Whether the words written before output frame `o` have the parts
+    /// ending there ([`Parts::Ending`], its switch's length not over).
+    pub(super) fn ending_at(&self, o: u64) -> bool {
+        matches!(self.timeline.state(o), State::Ending(_))
+    }
+
     /// An output at `format` opened: its frames count from 0.
     pub(super) fn open(&mut self, format: StreamFormat) {
         self.rate = format.rate.max(1);
