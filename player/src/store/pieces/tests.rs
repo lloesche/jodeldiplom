@@ -1,6 +1,7 @@
 //! The registry as it is, run on a stand-in song: every piece made by a
 //! stand-in builder, then one input changed, and what is made again
-//! checked against what the plan says (`docs/song-parts-plan.md`).
+//! checked against what each input's change must make again, and what it
+//! must never touch (the pieces' views and the decisions in the module's doc).
 
 use std::collections::{HashMap, HashSet};
 

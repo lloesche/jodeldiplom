@@ -21,6 +21,17 @@
 //!
 //! The table for people (`docs/song-pieces.md`) is [`table`]'s output,
 //! checked by a test.
+//!
+//! The owner's decisions (2026-12-06):
+//!
+//! - **No recovery from the model logs.** A story that does not stand by
+//!   today's rule is planned again.
+//! - **Pictures no plan names are deleted**, not moved aside.
+//! - **Lyrics swapped** (another LRCLIB text, a new timing): the story and
+//!   its pictures stay while the lyrics are roughly the same song's
+//!   (`core::story::same::same_song`: word-pair likeness at least
+//!   `SAME_SONG`), its scenes carried onto the new lines; another song's
+//!   lyrics purge the story, its pictures and everything after them.
 
 pub mod check;
 pub mod commit;

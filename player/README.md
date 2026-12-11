@@ -2468,9 +2468,8 @@ felt of its own (Classic, and Plain under it, a deep warm burgundy;
 Halloween purple, Winter a frosty blue-grey, Spring a soft dark sage,
 Summer a deep teal, Fall a warm dark brown).
 
-The words of Karaoke mode are being made into strings of dough
-(`docs/felt-plan.md`; its first stage is built, the screen itself comes
-next): a word over several notes is one flattened string of clay bent
+The words of Karaoke mode are strings of dough
+(`docs/felt-plan.md`): a word over several notes is one flattened string of clay bent
 along its notes (`gui::stage::shapes::dough`), into which the singing
 pushes a second dough from the word's start, kneaded only at the front
 where the two meet, by a compute pass on the GPU worked step by step as

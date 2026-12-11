@@ -138,10 +138,6 @@ Work agreed on but not started, roughly in the order it was raised.
   middle by sliding each Gaussian's centre; its spread is not
   sheared with it (a fraction of a pixel near the edges). Shear the
   covariance too if it shows.
-- **`the_stage_draws_the_same_frames` (`player/tests/fx_digest.rs`)** holds
-  only in debug builds: a release build rounds the frames' floats
-  otherwise and its digest differs (on main as well). Pin a digest that
-  both builds share, or compare with a tolerance.
 - **The 3D Ken Burns on real songs:** each scene now turns up to 10° about
   its subjects' depth (a far sky slides a median 13 % of the width behind
   the subject over a move, 2026-12-09, was 7 % at 5°), its look going from
@@ -213,11 +209,6 @@ Work agreed on but not started, roughly in the order it was raised.
 
 ## Looks
 
-- **Embroidered titles and lyric pills** (2026-11-29, from the felt-and-
-  clay research; the menus and the stage's own pieces are felt and clay
-  since 2026-11-30): embroidered text only as whole words baked once
-  (32 px and up), never per glyph; the lyrics stay plain, on a soft felt
-  pill where they lie over a busy picture.
 - **Felt and clay on the Mac** (2026-12-05, after the four stages of
   docs/felt-plan.md landed): run the dough tests, the `dough_words` and
   `theme_sprites` examples and `frame_cost` (every theme, normal and Diva
@@ -372,15 +363,26 @@ Refactors, roughly in the order they unblock each other.
   it is** (the songs it skipped sit before the heard one, so they count
   as played): document it in INTERACTIONS, or record the skip so an
   undo puts them back as upcoming.
+
 ## Mixer
 
+- **The karaoke replay and stem loops** as players of their own on the
+  desk, made of a link and automation as transitions are (a loop of the
+  vocals is a second deck on the same song reading its stem file).
+- **The key on both heads of a transition** (harmonic mixing): the next
+  track's map in its own key, the playing one's glide on top of its key.
+- **Headphones**: the preview's cue bus to a second output, through a
+  clock bridge (a resampler that follows the drift). The bridge is the
+  hard piece: drift found without audible wobble.
 - **`Msg::refuse` has a catch-all arm:** list the message types that carry
   no reply, so a new one with a reply fails to compile until it is told
   how to be refused at the end of `run`.
 - **`first_wait` has no test:** a mixer busy from its first turn until a
   first idle wait mid-run, its allocations counted.
-- **`App::meters` takes the peaks** as the Mixer tab's look does: say so
-  in its doc, or put it behind the `test-support` feature.
+- **Risks to keep in mind:** a plug-in system is the temptation to resist
+  (few node types, no decoding in the desk); with several decks and
+  stems, GPU separation of uncached files is the bottleneck, not the desk.
+
 ## Playback engine
 
 - **A queue whose every track is refused never ends:** with no route for

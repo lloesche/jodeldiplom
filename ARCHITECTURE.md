@@ -23,15 +23,20 @@ the documentation:
   controls interact, each named in the tests that hold it.
 - [PERFORMANCE.md](PERFORMANCE.md): what is computed when, the GPU's rules
   and the frame budgets.
-- [docs/window.md](docs/window.md): how the window is built.
+- [docs/window.md](docs/window.md): how the window is built, and what it
+  does on macOS.
 - [docs/look.md](docs/look.md): the native look.
 - [docs/tiers-and-effects.md](docs/tiers-and-effects.md): the tiers, the
   rungs, the effects library, the music clock, the game's sounds and the
   themes.
-- [docs/macos-window.md](docs/macos-window.md): what the window does on
-  macOS, learnt by experiment.
-- [docs/mixer-plan.md](docs/mixer-plan.md): the mixer, step by step as
-  built.
+- [docs/felt-plan.md](docs/felt-plan.md): Karaoke, the themes and the
+  certificate in felt and clay: what was decided, and its stages.
+- [docs/looks.md](docs/looks.md) and
+  [docs/looks-catalogue.md](docs/looks-catalogue.md): the story's looks.
+- [docs/themes.md](docs/themes.md) and [docs/jingles.md](docs/jingles.md):
+  the karaoke themes and the game's jingles.
+- [docs/song-pieces.md](docs/song-pieces.md): a song's pieces, what each
+  is made from (generated from the registry).
 - [docs/todo.md](docs/todo.md): the work agreed on for later.
 
 ## The crates
@@ -146,6 +151,59 @@ curves the plan sets. At the hand-over the two heads swap roles. The
 preview's players are guests on their own strip; their crossfades are
 fader ramps on the mixer's clock.
 
+### The desk: what runs in real time, and what runs ahead
+
+Two kinds of processing, kept apart:
+
+- **Real time**: on the device's clock, a block every period, must finish
+  in time, never looks ahead. Gain and fades, filters, the limiter, the
+  echo canceller, the voice isolation network (10 ms frames), pitch
+  detection, the spectrum.
+- **Ahead of time**: may be bursty, may need look-ahead or the whole
+  file, may run on the GPU or faster than real time. Decoding, stem
+  separation, time-stretch and warp, resampling a file; further out the
+  whole-file analysis (beats, lyrics timing, melody, loudness).
+
+Between them is a ring: the player fills it ahead, the desk drains it on
+the clock. **The desk holds only real-time processing; a player is
+everything upstream of its ring**: a tape machine plugged into a
+channel. This decides how fast a control reacts, and each control is put
+on the side that gives it the speed it needs: on the desk (within the
+device buffer, about 40 ms) mute, a fader, a filter, where the preview
+goes; in a player (once its unplayed audio is taken back and made again,
+about 70 ms) seek, loop, tempo, key.
+
+The desk's shape, against a real one:
+
+| Real desk | Ours |
+|---|---|
+| Inputs and outputs on the back | **Ports**: the devices (the speakers, the microphone). The desk opens them once and nothing else touches audio hardware. |
+| Channel strip | **Strip**, one per source (a player's output, a stem, the microphone, the game's sounds): filters, a fader whose ramps run on the clock. |
+| Groups, cue | **Groups and buses**: the player's strip holds its stems' strips; the master. |
+| Insert with a key input | **Sidechain**: the echo canceller, the microphone its input, what went to the speakers its sidechain. |
+| Direct out to a recorder | **Taps**: listen anywhere without changing anything (the spectrum, the singing recorder, pitch detection, the echo reference). |
+
+How it runs:
+
+- Changes to the routing are built off the audio thread and swapped in
+  whole; parameter changes are messages stamped with a desk frame.
+- Few, concrete node types (gain, filter, echo canceller, isolation,
+  limiter, taps), not a plug-in system; decoding never goes into the desk.
+- The microphone is never played: no route from a microphone to an
+  output exists.
+- A player has **one transport** (play head, queue, seek) and several
+  outputs: `main` and, once separated, the four stems, which stay sample
+  aligned because they share it. With every stem at full the strip takes
+  `main`; touching a stem crossfades into the stems over a few
+  milliseconds.
+- Every deck has a **time map** from its media time to desk frames,
+  straight or warped onto a beat grid; starts, loops, tempo and key
+  changes are scheduled in desk frames. One mechanism gives beat-matched
+  transitions, several decks, and later stem loops and the karaoke replay.
+- Each device is a **clock domain**; the microphone lives in its own, and
+  the echo canceller's delay finder copes with the drift. A second output
+  (headphones) would need a bridge, a resampler that follows the drift.
+
 ### A song got ready
 
 `Effect::Prepare` sends the queue's songs to two workers at once, the
@@ -247,7 +305,7 @@ Real-time rules, and what holds them:
 - Everything that may be bursty or look ahead (decoding, stems,
   time-stretch, resampling a file) runs in the player, upstream of its
   ring. The desk holds only real-time processing: a player is a tape
-  machine plugged into a channel (`docs/mixer-plan.md`).
+  machine plugged into a channel ("The desk", above).
 - The mixer thread runs at real-time priority while it does audio work:
   MMCSS "Pro Audio" on Windows, Mach's time-constraint policy on macOS
   (`output/src/backend/priority.rs`).
