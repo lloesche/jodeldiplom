@@ -106,11 +106,13 @@ settings! {
     "karaoke_lead" => karaoke_lead as LEAD;
     "karaoke_echo" => karaoke_echo as FLAG;
     "karaoke_game" => karaoke_game as FLAG;
+    "story_mode" => story_mode as FLAG;
     "karaoke_notes" => karaoke_notes as FLAG;
     "karaoke_keep" => karaoke_keep as FLAG;
     "karaoke_effects" => karaoke_effects.db as LEVEL;
     "karaoke_effects_mute" => karaoke_effects.mute as FLAG;
     "karaoke_theme" => karaoke_theme as THEME;
+    "karaoke_aligners" => karaoke_aligners as ALIGNERS, absent "aligner versions between commas: songs are timed by the first, the others compared; absent: the built-in aligner alone";
     "transition_lyrics" => transition_lyrics as FLAG;
     "data_folder" => data_folder as FOLDER, absent "the folder the data folder is made in; absent: the system's place";
 }
@@ -158,6 +160,35 @@ const METHODS: Kind<Vec<Method>> = Kind {
     write: |methods| {
         let ids: Vec<&str> = methods.iter().map(|m| m.id()).collect();
         Some(quote(&ids.join(", ")))
+    },
+};
+
+/// Aligner versions between commas, each once (none: the built-in aligner
+/// alone, [`crate::work::lyrics::aligners::selected`]); `"builtin"`, as a
+/// player before wrote none, read as none.
+const ALIGNERS: Kind<Vec<u32>> = Kind {
+    read: |text| {
+        let ids = word(text);
+        if ids == "builtin" {
+            return Ok(vec![]);
+        }
+        let mut out = vec![];
+        for id in ids.split(',') {
+            let version = id
+                .trim()
+                .parse::<u32>()
+                .ok()
+                .filter(|v| *v > 0)
+                .ok_or("aligner version")?;
+            if !out.contains(&version) {
+                out.push(version);
+            }
+        }
+        Ok(out)
+    },
+    write: |versions| {
+        let ids: Vec<String> = versions.iter().map(u32::to_string).collect();
+        (!ids.is_empty()).then(|| quote(&ids.join(", ")))
     },
 };
 
@@ -333,6 +364,8 @@ pub struct Config {
     pub karaoke_echo: bool,
     /// Karaoke: the singing is scored (points, medals, high scores).
     pub karaoke_game: bool,
+    /// Prepare queue stories and show them behind the karaoke game.
+    pub story_mode: bool,
     /// Karaoke: the song's notes show under the line being sung.
     pub karaoke_notes: bool,
     /// Karaoke: each song's singing is kept ([`crate::store::keep`]).
@@ -344,6 +377,10 @@ pub struct Config {
     /// Karaoke: the game's theme, how its tiers, effects and sounds look
     /// and sound ([`crate::theme`]).
     pub karaoke_theme: &'static crate::theme::Theme,
+    /// Karaoke: the aligners chosen, by their versions: songs are timed by
+    /// the first, the others compared; none: the built-in aligner alone
+    /// ([`crate::work::lyrics::aligners::selected`]).
+    pub karaoke_aligners: Vec<u32>,
     /// The folder the data folder ([`crate::store::dirs::DATA`]) is in; `None`:
     /// the system's place for it ([`crate::store::dirs::default_data_parent`]).
     pub data_folder: Option<PathBuf>,
@@ -373,10 +410,12 @@ impl Default for Config {
             karaoke_lead: 200,
             karaoke_echo: true,
             karaoke_game: true,
+            story_mode: true,
             karaoke_notes: true,
             karaoke_keep: false,
             karaoke_effects: crate::core::desk::StripSetting::default(),
             karaoke_theme: &crate::theme::CLASSIC,
+            karaoke_aligners: vec![],
             transition_lyrics: true,
             data_folder: None,
         }
@@ -571,6 +610,7 @@ mod tests {
             karaoke_lead: 350,
             karaoke_echo: false,
             karaoke_game: false,
+            story_mode: false,
             karaoke_notes: false,
             karaoke_keep: true,
             karaoke_effects: crate::core::desk::StripSetting {
@@ -579,6 +619,7 @@ mod tests {
                 solo: false,
             },
             karaoke_theme: &crate::theme::HALLOWEEN,
+            karaoke_aligners: vec![27, 12],
             transition_lyrics: false,
             data_folder: Some(if cfg!(windows) {
                 r"D:\Music data".into()

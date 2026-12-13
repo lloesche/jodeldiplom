@@ -93,7 +93,7 @@ impl Control {
 /// A row of the settings.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
-    /// Its place among [`SettingsRow::ALL`].
+    /// Its place among [`SettingsRow::all`].
     pub index: usize,
     /// Its label.
     pub label: String,
@@ -147,7 +147,8 @@ fn section(row: SettingsRow) -> &'static str {
         SettingsRow::Tempo | SettingsRow::Voting | SettingsRow::Method(_) => "Tempo and beats",
         SettingsRow::Stems | SettingsRow::StemSwitch => "Stems",
         SettingsRow::SkipMix | SettingsRow::SkipPreset => "Next track",
-        SettingsRow::Theme => "Karaoke",
+        SettingsRow::Theme | SettingsRow::StoryMode => "Karaoke",
+        SettingsRow::Aligner(_) => "Lyrics aligners",
         SettingsRow::DataFolder => "Data",
     }
 }
@@ -156,7 +157,7 @@ impl Settings {
     /// The settings for `state`.
     pub fn of(state: &State) -> Settings {
         let mut sections: Vec<Section> = Vec::new();
-        for (index, &row) in SettingsRow::ALL.iter().enumerate() {
+        for (index, &row) in SettingsRow::all().iter().enumerate() {
             let (about, control) = set(state, row);
             let open = &state.settings.open;
             let selected = index == state.settings.row && open.is_none();
@@ -323,6 +324,26 @@ fn set(state: &State, row: SettingsRow) -> (Option<String>, Control) {
                 Some(p) => format!("{} (its own)", p.name()),
             };
             choice(options, chosen, about)
+        }
+        SettingsRow::StoryMode => switch(
+            c.story_mode,
+            "Prepare stories, images and 3D scenes for the queue",
+            "Skip story preparation and sing over the blurred cover",
+        ),
+        SettingsRow::Aligner(v) => {
+            use crate::core::settings::Run;
+            let run = Run::of(state, v);
+            let about = match run {
+                Run::Off => "not run",
+                Run::On => "run on new songs",
+                Run::Default => "run on new songs, its timing shown (saved audits come first)",
+            };
+            let options = ["off", "run", "default"].map(str::to_owned).to_vec();
+            choice(
+                options,
+                Run::ALL.iter().position(|r| *r == run),
+                about.to_owned(),
+            )
         }
         SettingsRow::Theme => {
             let theme = state.theme();
@@ -505,5 +526,65 @@ impl fmt::Display for Settings {
         }
         let hints: Vec<String> = hints().iter().map(|(k, w)| format!("{k} {w}")).collect();
         writeln!(f, "[hints] {}", hints.join("   "))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::{update, Action, Screen};
+
+    /// Each installed aligner is a row of the settings, its choice (off,
+    /// run, default) stepped with the keys or a click on a segment like
+    /// any other row's: one always runs, the default.
+    #[test]
+    fn the_aligners_are_rows_stepped_like_any() {
+        let mut state = State::new("/m".into(), crate::config::Config::default());
+        state.screen = Screen::Settings;
+        let versions: Vec<u32> = (crate::work::lyrics::aligners::INSTALLED.iter())
+            .map(|a| a.version())
+            .collect();
+        let row = |k: usize| {
+            (SettingsRow::all().iter()).position(|r| *r == SettingsRow::Aligner(versions[k]))
+        };
+        let (first, second) = (row(0).unwrap(), row(1).unwrap());
+        let chosen = |state: &State, index: usize| {
+            let settings = Settings::of(state);
+            let row = (settings.sections.iter().flat_map(|s| &s.rows))
+                .find(|r| r.index == index)
+                .cloned()
+                .unwrap();
+            match row.control {
+                Control::Choice { chosen, .. } => chosen,
+                _ => panic!("a choice"),
+            }
+        };
+        assert_eq!(
+            (chosen(&state, first), chosen(&state, second)),
+            (Some(2), Some(0))
+        );
+        // The keys onto the second, a step right: run.
+        state.settings.row = second;
+        update(&mut state, Action::SettingsClick(second, 1));
+        assert_eq!(chosen(&state, second), Some(1));
+        // A click on its default segment: the first runs beside it.
+        let step = Control::Choice {
+            options: vec![],
+            chosen: Some(1),
+        }
+        .step_to(2)
+        .unwrap();
+        update(&mut state, Action::SettingsClick(second, step));
+        assert_eq!(
+            (chosen(&state, first), chosen(&state, second)),
+            (Some(1), Some(2))
+        );
+        // The default is neither turned off (a step right, round) nor made
+        // only run (a step left): another is made the default first.
+        update(&mut state, Action::SettingsClick(second, 1));
+        assert_eq!(chosen(&state, second), Some(2));
+        update(&mut state, Action::SettingsClick(second, -1));
+        assert_eq!(chosen(&state, second), Some(2));
+        assert_eq!(chosen(&state, first), Some(1));
     }
 }

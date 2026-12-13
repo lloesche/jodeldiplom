@@ -246,6 +246,7 @@ fn controls_row<'a>(state: &State, shown: f32) -> Element<'a, Message> {
             .align_x(Alignment::End),
         Element::from(track),
         time(&seek.total, times).width(TIME),
+        versions(state),
         voice(state, shown),
         Element::from(
             widgets::ghost("Leave")
@@ -257,6 +258,37 @@ fn controls_row<'a>(state: &State, shown: f32) -> Element<'a, Message> {
     ]
     .spacing(space::M)
     .align_y(Alignment::Center)
+    .boxed()
+}
+
+fn versions<'a>(state: &State) -> Element<'a, Message> {
+    let Some(path) = karaoke::song_index(state).and_then(|i| state.queue.paths.get(i)) else {
+        return Space::new().boxed();
+    };
+    let Some(items) = state
+        .karaoke
+        .takes
+        .get(path)
+        .filter(|v| !v.is_empty() && !karaoke::edit::on(state))
+    else {
+        return Space::new().boxed();
+    };
+    let label = |l: &jodel_lyrics::Lyrics| super::take_name(karaoke::TakeName::of(l));
+    let selected = match state.karaoke.lyrics.get(path) {
+        Some(karaoke::SongLyrics::Found { shown, .. }) => Some(shown.clone()),
+        _ => None,
+    };
+    let path = path.clone();
+    iced::widget::pick_list(
+        selected,
+        items.clone(),
+        move |l: &std::sync::Arc<jodel_lyrics::Lyrics>| label(l),
+    )
+    .on_select(move |choice| Message::Act(Action::Take(path.clone(), choice)))
+    .on_open(Message::Act(Action::TakeMenu(true)))
+    .on_close(Message::Act(Action::TakeMenu(false)))
+    .text_size(size::CAPTION)
+    .font(look::font::body())
     .boxed()
 }
 

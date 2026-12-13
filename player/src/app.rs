@@ -202,7 +202,7 @@ pub struct App {
     separator: SeparatorSource,
     /// The track and position the last frame drew, and when
     /// ([`App::heard_for_frame`]).
-    last_drawn: Option<(Option<usize>, f64, Instant)>,
+    last_drawn: Option<frame::Drawn>,
     /// The sync's clicks playing ([`crate::sync`]).
     clicks: Option<crate::sync::Clicks>,
     /// Where the tracks' stems are kept, for the engine to play them from.
@@ -328,10 +328,20 @@ impl App {
                     part: core::Heard::Lyrics(words),
                 });
             }));
+            let audited = outbox.clone();
+            lyrics_options.audited = Some(Arc::new(move |path: &Path, on: bool| {
+                audited.send(Action::Audited {
+                    path: path.to_owned(),
+                    audited: on,
+                });
+            }));
             let answers = outbox.clone();
-            crate::work::lyrics::LyricsWorker::new(lyrics_options, move |path, answer| {
-                answers.send(Action::Lyrics(path, answer));
-            })
+            let worker =
+                crate::work::lyrics::LyricsWorker::new(lyrics_options, move |path, answer| {
+                    answers.send(Action::Lyrics(path, answer));
+                });
+            worker.set_aligners(&options.config.karaoke_aligners);
+            worker
         };
 
         let grids = (options.songs.clone())
@@ -700,6 +710,13 @@ impl App {
     /// out of date, the microphone opened or closed, the delays and the
     /// best scores kept where the core changed them.
     fn follow(&mut self) {
+        if let Some(why) = self
+            .engine
+            .as_mut()
+            .and_then(|e| e.follow_word(&self.state))
+        {
+            self.state.info(format!("Word preview: {why}"));
+        }
         self.session.note(&self.state, self.clock.now());
         // The songs' keys: only the queue's kept.
         let karaoke = &mut self.state.karaoke;
@@ -925,6 +942,20 @@ impl App {
     }
 
     fn engine_command(&mut self, command: Command) {
+        if matches!(
+            command,
+            Command::Resume
+                | Command::Stop
+                | Command::Seek(_)
+                | Command::Play(_)
+                | Command::PlayIn { .. }
+                | Command::PlayAt { .. }
+                | Command::Load(_)
+        ) {
+            if let Some(engine) = &mut self.engine {
+                engine.stop_word();
+            }
+        }
         match &self.engine {
             Some(engine) => {
                 if engine.player.send(command.clone()).is_err() {

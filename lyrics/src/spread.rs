@@ -16,7 +16,9 @@
 //!   the words spread over the voice.
 
 use crate::ctc::FrameClock;
-use crate::{Detail, Line, Lyrics, Maker, Timing, Word, CONFIDENT, VERSION, VOCALS_RATE};
+use crate::policy::Pace;
+use crate::singing::{Track, ACTIVE, FPS};
+use crate::{Detail, Line, Lyrics, Maker, Origin, Timing, Word, CONFIDENT, VERSION, VOCALS_RATE};
 
 /// The slowest pace words are filled in at, in seconds a syllable.
 pub const SLOWEST: f64 = 1.0;
@@ -76,17 +78,76 @@ pub fn syllables(word: &str) -> usize {
 /// ([`crate::WordEdit::pin`]) keeps its own. Words that cannot be bounded
 /// on either side are left as they are.
 pub fn interpolate(lines: &mut [Line], confident: f32) {
-    let known = |w: &Word| w.is_timed() && (w.edit.pin.is_some() || w.confidence >= confident);
+    let known = |_: usize, _: usize, w: &Word| {
+        w.is_timed() && (w.edit.pin.is_some() || w.confidence >= confident)
+    };
+    interpolate_with(lines, Pacing::Lead(&NO_SINGING), known);
+}
+
+/// No singing known.
+static NO_SINGING: Track = Track(Vec::new());
+
+/// Whose time the words heard unsurely are given ([`Pace`]), on the
+/// voice's singing where that is known.
+#[derive(Clone, Copy, Debug)]
+pub enum Pacing<'a> {
+    /// The lead words' alone ([`Word::is_sung_lead`]), on the active
+    /// singing of the track: the others share the lead's time without
+    /// taking any.
+    Lead(&'a Track),
+    /// Every word's, by its syllables, on the time between its
+    /// neighbours.
+    AllWords,
+}
+
+impl<'a> Pacing<'a> {
+    /// The pacing `pace` makes of the voice's `singing`.
+    pub(crate) fn of(pace: Pace, singing: &'a Track) -> Pacing<'a> {
+        match pace {
+            Pace::Lead => Pacing::Lead(singing),
+            Pace::AllWords => Pacing::AllWords,
+        }
+    }
+
+    /// Whether `w` takes its share of the time.
+    pub fn paces(&self, w: &Word) -> bool {
+        match self {
+            Pacing::Lead(_) => w.is_sung_lead(),
+            Pacing::AllWords => true,
+        }
+    }
+
+    /// The singing unsure words whose times collide share
+    /// ([`share_gap`]): none where every word takes its share of the time.
+    fn singing(&self) -> &'a Track {
+        match self {
+            Pacing::Lead(singing) => singing,
+            Pacing::AllWords => &NO_SINGING,
+        }
+    }
+}
+
+/// [`interpolate`], the words trusted those `known` says are (given each
+/// word's line, its place in the line and the word: the voice may support
+/// a word whose letters were heard weakly), the time given as `pacing`
+/// says: a word it does not pace shares the time of those it does, taking
+/// none of it, and the unsure words of a run whose times collide share
+/// its singing ([`share_gap`]).
+pub(crate) fn interpolate_with(
+    lines: &mut [Line],
+    pacing: Pacing,
+    known: impl Fn(usize, usize, &Word) -> bool,
+) {
     for l in 0..lines.len() {
         let count = lines[l].words.len();
         let mut i = 0;
         while i < count {
-            if known(&lines[l].words[i]) {
+            if known(l, i, &lines[l].words[i]) {
                 i += 1;
                 continue;
             }
             let a = i;
-            while i < count && !known(&lines[l].words[i]) {
+            while i < count && !known(l, i, &lines[l].words[i]) {
                 i += 1;
             }
             let b = i;
@@ -98,10 +159,16 @@ pub fn interpolate(lines: &mut [Line], confident: f32) {
             } else {
                 lines[..l]
                     .iter()
+                    .enumerate()
                     .rev()
-                    .flat_map(|line| line.words.iter().rev())
-                    .find(|w| known(w))
-                    .and_then(|w| w.end)
+                    .find_map(|(j, line)| {
+                        line.words
+                            .iter()
+                            .enumerate()
+                            .rev()
+                            .find(|(k, w)| known(j, *k, w))
+                            .and_then(|(_, w)| w.end)
+                    })
                     .map(|t| (t, false))
             };
             let right = if b < count {
@@ -109,15 +176,29 @@ pub fn interpolate(lines: &mut [Line], confident: f32) {
             } else {
                 lines[l + 1..]
                     .iter()
-                    .find_map(|line| {
-                        line.time
-                            .or_else(|| line.words.iter().find(|w| known(w)).and_then(|w| w.start))
+                    .enumerate()
+                    .find_map(|(j, line)| {
+                        line.time.or_else(|| {
+                            line.words
+                                .iter()
+                                .enumerate()
+                                .find(|(k, w)| known(l + 1 + j, *k, w))
+                                .and_then(|(_, w)| w.start)
+                        })
                     })
                     .map(|t| (t, false))
             };
-            let weights: Vec<f64> = lines[l].words[a..b]
+            let weak = &lines[l].words[a..b];
+            let has_lead = weak.iter().any(|w| pacing.paces(w));
+            let weights: Vec<f64> = weak
                 .iter()
-                .map(|w| syllables(&w.text) as f64)
+                .map(|w| {
+                    if has_lead && !pacing.paces(w) {
+                        0.
+                    } else {
+                        syllables(&w.text) as f64
+                    }
+                })
                 .collect();
             let total = weights.iter().sum::<f64>().max(1.0);
             let (start, length) = match (left, right) {
@@ -149,11 +230,114 @@ pub fn interpolate(lines: &mut [Line], confident: f32) {
                 }
                 (None, None) => continue,
             };
-            across(&mut lines[l].words[a..b], start, length, &weights);
+            let run = &mut lines[l].words[a..b];
+            across(run, start, length, &weights);
+            // The words that take none of the lead's time (weight 0) may
+            // be sung over it: they share the same time among themselves.
+            if weights.contains(&0.) {
+                let count = weights.iter().filter(|&&w| w == 0.).count() as f64;
+                let mut n = 0.;
+                for (word, weight) in run.iter_mut().zip(weights) {
+                    if weight == 0. {
+                        word.start = Some(start + length * n / count);
+                        n += 1.;
+                        word.end = Some(start + length * n / count);
+                    }
+                }
+            }
         }
     }
+    // Each line paced on its own can put two unsure lines in the same gap:
+    // a run of unsure words (between trusted ones, or a line's time) whose
+    // times collide shares its time once, as a whole.
+    let track = pacing.singing();
+    let mut run = Vec::new();
+    for (l, line) in lines.iter_mut().enumerate() {
+        if line.time.is_some() {
+            share_gap(&mut run, track);
+        }
+        for (i, word) in line.words.iter_mut().enumerate() {
+            if !pacing.paces(word) {
+                continue;
+            }
+            if known(l, i, word) {
+                share_gap(&mut run, track);
+            } else {
+                run.push(word);
+            }
+        }
+    }
+    share_gap(&mut run, track);
 }
 
+/// How far, in seconds, a word may end after the next one starts before
+/// the two collide: rounding.
+const COLLIDE: f64 = 1e-8;
+
+/// The shortest break in the active singing, in frames of its grid
+/// ([`crate::singing::FPS`], 0.4 s), that no syllable is spread over.
+const BREAK_FRAMES: usize = 40;
+
+/// The words of `run` (unsure ones in a row, emptied) where two collide
+/// (one ends after the next starts), timed again from the first start to
+/// the last end, each its share by syllables: of the frames `track` has
+/// singing on ([`crate::singing::ACTIVE`]), each word on its share's
+/// longest stretch without a break ([`BREAK_FRAMES`]), where there is a
+/// frame of it a word; else of the time.
+fn share_gap(run: &mut Vec<&mut Word>, track: &Track) {
+    let overlaps = run
+        .windows(2)
+        .any(|p| matches!((p[0].end,p[1].start),(Some(a),Some(b)) if a>b + COLLIDE));
+    if overlaps {
+        let start = run
+            .iter()
+            .filter_map(|w| w.start)
+            .fold(f64::INFINITY, f64::min);
+        let end = run.iter().filter_map(|w| w.end).fold(0., f64::max);
+        let total: usize = run.iter().map(|w| syllables(&w.text)).sum();
+        let active: Vec<_> = (track.index(start)..track.index(end))
+            .filter(|&i| track.0[i].active >= ACTIVE)
+            .collect();
+        let n = run.len();
+        let mut at = 0;
+        let mut lo = 0;
+        for (i, word) in run.iter_mut().enumerate() {
+            let next = at + syllables(&word.text);
+            let interval = if active.len() >= n {
+                let hi =
+                    (next * active.len() / total.max(1)).clamp(lo + 1, active.len() - (n - i - 1));
+                // No syllable can bridge a sustained break. Keep the
+                // longest contiguous island owned by this word.
+                let frames = &active[lo..hi];
+                let mut best = &frames[..1];
+                let mut first = 0;
+                for k in 1..=frames.len() {
+                    if k == frames.len() || frames[k] - frames[k - 1] >= BREAK_FRAMES {
+                        if k - first > best.len() {
+                            best = &frames[first..k];
+                        }
+                        first = k;
+                    }
+                }
+                lo = hi;
+                (
+                    (best[0] as f64 / FPS).max(start),
+                    ((best[best.len() - 1] + 1) as f64 / FPS).min(end),
+                )
+            } else {
+                // Too little evidence for distinct attacks. Submit the
+                // complete fallback, never a mixture with stale guesses.
+                let t = |n: usize| start + (end - start) * n as f64 / total.max(1) as f64;
+                (t(at), t(next))
+            };
+            at = next;
+            word.start = Some(interval.0);
+            word.end = Some(interval.1);
+            word.letters.clear();
+        }
+    }
+    run.clear();
+}
 /// `words` timed one after another from `start` for `length` seconds, each
 /// its share by `weights` (one a word); their letters' times dropped.
 pub fn across(words: &mut [Word], start: f64, length: f64, weights: &[f64]) {
@@ -174,7 +358,7 @@ pub fn split_lines(lyrics: &Lyrics) -> Lyrics {
     interpolate(&mut out.lines, CONFIDENT);
     out.timing = Timing {
         detail: Lyrics::detail_of_lines(&out.lines),
-        by: Some(maker()),
+        origin: Origin::Aligner(maker()),
         fit: None,
     };
     out
@@ -225,7 +409,7 @@ pub fn spread_over(lyrics: &Lyrics, stretches: &[(f64, f64)]) -> Lyrics {
     }
     out.timing = Timing {
         detail: Detail::Words,
-        by: Some(maker()),
+        origin: Origin::Aligner(maker()),
         fit: None,
     };
     out
@@ -245,6 +429,13 @@ pub fn vocal_stretches(vocals_16k: &[f32]) -> Vec<(f64, f64)> {
             10.0 * power.max(1e-12).log10()
         })
         .collect();
+    from_levels(level)
+}
+
+/// The stretches where the voice is heard ([`vocal_stretches`]), from its
+/// level in dB a 20 ms frame.
+pub(crate) fn from_levels(level: Vec<f64>) -> Vec<(f64, f64)> {
+    let size = VOCALS_RATE as usize / 50;
     if level.is_empty() {
         return Vec::new();
     }
@@ -284,8 +475,13 @@ pub fn pauses(stretches: &[(f64, f64)], clock: FrameClock) -> Vec<bool> {
 /// split by syllables ([`split_lines`]); else the words spread over where
 /// the voice in `vocals_16k` is heard ([`spread_over`]).
 pub fn fallback(vocals_16k: &[f32], lyrics: &Lyrics) -> Lyrics {
+    fallback_on(&vocal_stretches(vocals_16k), lyrics)
+}
+
+/// [`fallback`], the voice heard in stretches.
+pub(crate) fn fallback_on(stretches: &[(f64, f64)], lyrics: &Lyrics) -> Lyrics {
     if lyrics.lines.iter().all(|l| l.synced.is_none()) {
-        return spread_over(lyrics, &vocal_stretches(vocals_16k));
+        return spread_over(lyrics, stretches);
     }
     let mut synced = lyrics.clone();
     for line in &mut synced.lines {
@@ -331,7 +527,7 @@ mod tests {
             source: Source::Unknown,
             timing: Timing {
                 detail: Detail::Lines,
-                by: None,
+                origin: Origin::Source,
                 fit: None,
             },
         }
@@ -378,7 +574,10 @@ mod tests {
         // The last line has no next one: the typical pace.
         near(&word_times(&out.lines[1]), &[(13.0, 13.0 + TYPICAL)]);
         assert_eq!(out.timing.detail, Detail::Words);
-        assert_eq!(out.timing.by, Some(Maker::new("syllables", VERSION)));
+        assert_eq!(
+            out.timing.origin,
+            Origin::Aligner(Maker::new("syllables", VERSION))
+        );
         assert!(out.lines[0].words.iter().all(|w| w.confidence == 0.0));
     }
 
@@ -407,7 +606,7 @@ mod tests {
         }
         assert_eq!(out.lines[0].words[0].start, Some(10.0));
         assert_eq!(out.timing.detail, Detail::Words);
-        assert_eq!(out.timing.by, Some(maker()));
+        assert_eq!(out.timing.origin, Origin::Aligner(maker()));
     }
 
     #[test]
@@ -458,6 +657,43 @@ mod tests {
     }
 
     #[test]
+    fn weak_leads_share_active_time_across_a_break() {
+        use crate::singing::Frame;
+        let mut track = Track(vec![Frame::default(); 200]);
+        for i in (0..20).chain(150..170) {
+            track.0[i].active = 1.;
+        }
+        let mut a = Word::new("one");
+        let mut b = Word::new("two");
+        for w in [&mut a, &mut b] {
+            w.start = Some(0.);
+            w.end = Some(2.);
+        }
+        share_gap(&mut vec![&mut a, &mut b], &track);
+        assert_eq!(a.end, Some(0.2));
+        assert_eq!(b.start, Some(1.5));
+    }
+
+    #[test]
+    fn weak_lines_do_not_claim_the_same_gap() {
+        let mut l = lines(&[
+            ("a", None),
+            ("oh oh oh", None),
+            ("ah ah ah", None),
+            ("b", None),
+        ]);
+        for (i, t) in [(0, 9.), (3, 20.)] {
+            let w = &mut l.lines[i].words[0];
+            w.start = Some(t);
+            w.end = Some(t + 1.);
+            w.confidence = 1.;
+        }
+        interpolate(&mut l.lines, CONFIDENT);
+        assert!(l.lines[1].words[2].end.unwrap() <= l.lines[2].words[0].start.unwrap());
+        assert!(l.words().all(|(_, w)| w.end.unwrap() > w.start.unwrap()));
+    }
+
+    #[test]
     fn plain_text_is_spread_over_the_voice() {
         let plain = Lyrics {
             lines: vec![Line::from_text("la la"), Line::from_text("la la")],
@@ -504,7 +740,7 @@ mod tests {
         };
         let out = fallback(&v, &plain);
         assert_eq!(out.lines[0].words[0].start, Some(found[0].0));
-        assert_eq!(out.timing.by, Some(maker()));
+        assert_eq!(out.timing.origin, Origin::Aligner(maker()));
         // The pauses are the frames outside them; the short drop is none.
         let clock = FrameClock {
             frame_seconds: 0.02,

@@ -150,10 +150,25 @@ pub fn adopt(
     accept: impl Fn(&[u8]) -> bool,
     how: &str,
 ) -> io::Result<bool> {
+    let made = |b: &[u8]| accept(b).then(|| b.to_vec());
+    adopt_as(song, piece, (output, legacy), world, made, how)
+}
+
+/// [`adopt`], the file kept before manifests taken in another format:
+/// committed as `made` makes it of its bytes, where it makes any (the file
+/// stands by the rule it was kept by).
+pub fn adopt_as(
+    song: &Path,
+    piece: &Piece,
+    (output, legacy): (&Output, &str),
+    world: &dyn check::World,
+    made: impl Fn(&[u8]) -> Option<Vec<u8>>,
+    how: &str,
+) -> io::Result<bool> {
     if !commit::absent(song, piece.id)? {
         return Ok(false);
     }
-    let Some(bytes) = before(song, piece.id, output, legacy)?.filter(|b| accept(b)) else {
+    let Some(bytes) = before(song, piece.id, output, legacy)?.and_then(|b| made(&b)) else {
         return Ok(false);
     };
     let digests = check::digests(piece, world)?;

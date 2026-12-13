@@ -1,7 +1,8 @@
 //! Our own record in an LRC file, which other players pass over: header
 //! tags naming the source, the aligner and the fit, and a comment after a
-//! line with its words' confidences, their letters' times, when its
-//! source synced it, and where a recogniser heard it when it was put in so
+//! line with its words' confidences, their letters' times, what the
+//! aligner kept of each besides ([`EVIDENCE`]), when its source synced
+//! it, and where a recogniser heard it when it was put in so
 //! ([`crate::Line::heard`]); and a comment of its own for a stretch where
 //! words were heard that no line has ([`crate::Line::missing`]).
 
@@ -15,6 +16,13 @@ pub(super) const SOURCE_TAG: &str = "source";
 pub(super) const ALIGNER_TAG: &str = "aligner";
 /// Our header: how well the text fit what was heard (`78`, `24 swapped`).
 pub(super) const FIT_TAG: &str = "fit";
+/// Our per-line comment with what the aligner kept of each word besides
+/// its times: its start as the source supplied it
+/// ([`crate::Word::source_start`]), where the path put it
+/// ([`crate::Word::raw`]), and whether it was left out
+/// ([`crate::Word::omitted`]); written `source/start,end`, `-` for none,
+/// `!` after a word left out.
+const EVIDENCE: &str = "evidence";
 /// Our per-line comment with the words' confidences.
 const CONFIDENCE: &str = "confidence";
 /// Our per-line comment with the words' letters' times.
@@ -37,7 +45,7 @@ pub(super) const HEADER_TAGS: [&str; 3] = [SOURCE_TAG, ALIGNER_TAG, FIT_TAG];
 /// Our header for `lyrics`: its source, and its aligner and fit when known.
 pub(super) fn write_header(s: &mut String, lyrics: &Lyrics) {
     let _ = writeln!(s, "[{SOURCE_TAG}:{}]", lyrics.source.name());
-    if let Some(by) = &lyrics.timing.by {
+    if let Some(by) = lyrics.timing.origin.aligner() {
         let _ = writeln!(s, "[{ALIGNER_TAG}:{}]", by.to_text());
     }
     if let Some(fit) = &lyrics.timing.fit {
@@ -50,6 +58,27 @@ pub(super) fn write_header(s: &mut String, lyrics: &Lyrics) {
 /// was `aligned` by us, their confidences and their letters' times.
 pub(super) fn write_comments(s: &mut String, line: &Line, aligned: bool) {
     write_synced(s, line);
+    if line
+        .words
+        .iter()
+        .any(|w| w.source_start.is_some() || w.raw.is_some() || w.omitted)
+    {
+        let _ = write!(s, "[#:{EVIDENCE}");
+        for w in &line.words {
+            let start = w.source_start.map_or_else(|| "-".into(), |t| t.to_string());
+            let _ = write!(s, " {start}/");
+            match w.raw {
+                Some((a, b)) => {
+                    let _ = write!(s, "{a},{b}");
+                }
+                None => s.push('-'),
+            }
+            if w.omitted {
+                s.push('!');
+            }
+        }
+        s.push_str("]\n");
+    }
     if let Some(heard) = line.heard.as_ref().filter(|_| line.is_put_in()) {
         write_heard(s, HEARD, heard);
     }
@@ -81,7 +110,32 @@ pub(super) fn write_comments(s: &mut String, line: &Line, aligned: bool) {
 /// lyrics line before it made; passes over one it does not know.
 pub(super) fn apply_comment(lines: &mut [(f64, Line)], value: &str) {
     let value = value.trim();
-    if let Some(values) = value.strip_prefix(CONFIDENCE) {
+    if let Some(values) = value.strip_prefix(EVIDENCE) {
+        let fields: Vec<_> = values.split_whitespace().collect();
+        let time = |s: &str| s.parse::<f64>().ok().filter(|x| x.is_finite() && *x >= 0.);
+        for (_, l) in lines
+            .iter_mut()
+            .filter(|(_, l)| l.words.len() == fields.len())
+        {
+            for (w, f) in l.words.iter_mut().zip(&fields) {
+                let Some((source, raw)) = f.split_once('/') else {
+                    continue;
+                };
+                w.source_start = time(source);
+                w.omitted = raw.ends_with('!');
+                if w.omitted {
+                    w.start = None;
+                    w.end = None;
+                    w.letters.clear();
+                }
+                w.raw = raw
+                    .trim_end_matches('!')
+                    .split_once(',')
+                    .and_then(|(a, b)| time(a).zip(time(b)))
+                    .filter(|(a, b)| b > a);
+            }
+        }
+    } else if let Some(values) = value.strip_prefix(CONFIDENCE) {
         confide(lines, values);
     } else if let Some(values) = value.strip_prefix(LETTERS) {
         letter(lines, values);

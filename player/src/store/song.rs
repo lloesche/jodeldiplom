@@ -44,6 +44,8 @@ pub const OUTLINES: &str = "stems.outlines.txt";
 /// us `lyrics.timed.lrc`, timed as edited `lyrics.edited.lrc`
 /// ([`crate::work::lyrics::store`]).
 pub const LYRICS: &str = "lyrics";
+/// Its other aligners' timings, a folder ([`crate::work::lyrics::versions`]).
+pub const ALIGNMENTS: &str = "alignments";
 /// Its lyrics edited by hand: the user's own
 /// ([`crate::work::lyrics::edits`]).
 pub const LYRIC_EDITS: &str = "lyric-edits.txt";
@@ -68,7 +70,7 @@ pub const INFO: &str = "info.txt";
 
 /// What every per-song file and folder is named, in its song's folder (the
 /// layout [`cache::LAYOUT`] pins).
-pub const NAMES: [&str; 19] = [
+pub const NAMES: [&str; 23] = [
     INFO,
     "beats.<hash>.txt",
     "beats.<hash>.wave",
@@ -79,6 +81,15 @@ pub const NAMES: [&str; 19] = [
     "lyrics.timed.<hash>.lrc",
     "lyrics.edited.<hash>.lrc",
     LYRIC_EDITS,
+    // Copies of it set aside, the user's own (`crate::work::lyrics::edits`):
+    // each save that failed and each Revert's, named by when
+    // (`lyric-edits.unsaved.<secs>.txt`, `lyric-edits.reverted.<secs>.txt`),
+    // an older player's file before it was first written over
+    // (`lyric-edits.v<version>.txt`).
+    "lyric-edits.<aside>.txt",
+    "alignments/v<version>.lrc",
+    "voice-evidence.<hash>.bin",
+    "vocal-tracks.<hash>.bin",
     GRID,
     "loudness.<hash>.txt",
     "shine.<hash>.txt",
@@ -671,6 +682,7 @@ pub fn forget_caches(songs: &Path) -> usize {
         forget(&song, PIECES);
         forget(&song, "");
         forget(&song, SCENES);
+        forget(&song, ALIGNMENTS);
     }
     count
 }
@@ -984,6 +996,12 @@ mod tests {
             "beats.0123456789abcdef.wave",
             "stems.0000000000000000.bin",
             "lyrics.timed.0123456789abcdef.lrc",
+            "voice-evidence.0123456789abcdef.bin",
+            crate::work::lyrics::evidence::BEFORE,
+            "vocal-tracks.0123456789abcdef.bin",
+            "alignments/v27.lrc",
+            "pieces/alignment-takes.txt",
+            "alignment-evidence-v1.bin",
             "loudness.txt",
             "pieces/analysis.txt",
             "pieces/story-plan.txt",
@@ -998,6 +1016,9 @@ mod tests {
         ];
         let kept = [
             LYRIC_EDITS,
+            "lyric-edits.unsaved.1765600000.txt",
+            "lyric-edits.reverted.1765600000.txt",
+            "lyric-edits.v3.txt",
             GRID,
             INFO,
             "lyrics.lrc",

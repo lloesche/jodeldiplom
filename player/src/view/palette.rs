@@ -2,6 +2,8 @@
 //! window's own widgets and pixels read them as they are, the cell widgets
 //! make their cell colours from them.
 
+use crate::core::karaoke::edit::labels::LabelKind;
+
 /// The window background.
 pub const BG: [u8; 3] = [17, 17, 21];
 /// Highlights and the play head: the Okabe–Ito yellow, apart from the
@@ -27,3 +29,21 @@ pub const SOURCE: [u8; 3] = [150, 160, 200];
 pub const FOLDER: [u8; 3] = [130, 180, 255];
 /// The unlit part of a level and a slider in cells.
 pub const TRACK: [u8; 3] = [60, 60, 70];
+
+/// The colour of a kind of Inspect's labels: the Okabe–Ito hues (told
+/// apart with every common colour-vision deficiency) for the first seven,
+/// then a lavender, a grey and a light green.
+pub const fn label(kind: LabelKind) -> [u8; 3] {
+    match kind {
+        LabelKind::Breath => [86, 180, 233],
+        LabelKind::BackingVocals => [204, 121, 167],
+        LabelKind::ExtraSinging => [230, 159, 0],
+        LabelKind::Vocalise => [0, 158, 115],
+        LabelKind::Spoken => [240, 228, 66],
+        LabelKind::ShoutOrLaugh => [213, 94, 0],
+        LabelKind::TwoLeadVoices => [0, 114, 178],
+        LabelKind::HeavyEffect => [150, 160, 200],
+        LabelKind::Unclear => [169, 171, 181],
+        LabelKind::VoiceLikeInstrument => [178, 223, 138],
+    }
+}

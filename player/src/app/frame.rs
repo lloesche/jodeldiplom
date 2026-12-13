@@ -16,6 +16,22 @@ const HELD_BACK: f64 = 0.25;
 /// each frame.
 const CATCH_UP: f64 = 0.1;
 
+/// The visual clock may lead the final pause report by a frame. Keep
+/// that frame on screen, bounded to one refresh at 30 Hz.
+const PAUSE_LEAD: f64 = 1. / 30.;
+
+#[derive(Clone, Copy)]
+pub(super) struct Drawn {
+    track: Option<usize>,
+    anchors: u64,
+    heard: f64,
+    at: std::time::Instant,
+    playing: bool,
+    /// The position report a pause is held at, by when it came: the frame
+    /// before the pause's report stays on screen while it is that report.
+    held_at: Option<std::time::Instant>,
+}
+
 impl App {
     /// [`App::heard`] for a frame about to be drawn, kept in the state so
     /// that a click on the Transition tab lands where it was seen.
@@ -30,15 +46,46 @@ impl App {
         // running at that speed from the last frame's position and going a
         // share of the way to the one reported, never against the speed; a
         // seek or a jump (further off) is taken at once.
-        let track = self.state.playing.track.as_ref().map(|t| t.index);
-        if core::karaoke::scrub::moving(&self.state) {
-            let pace = self.state.playing.pace;
-            if let Some((_, last, at)) = self.last_drawn.filter(|(was, ..)| *was == track) {
+        let audio = &self.state.playing;
+        let track = audio.track.as_ref().map(|t| t.index);
+        let anchors = audio.anchors_forgotten;
+        let playing = audio.state == PlayState::Playing && !audio.scrubbing;
+        let mut held_at = None;
+        if let Some(last) = self
+            .last_drawn
+            .filter(|last| last.track == track && last.anchors == anchors)
+        {
+            if core::karaoke::scrub::moving(&self.state) {
+                // A long pause contributes no elapsed playback on resume.
+                let at = if playing && !last.playing {
+                    last.at.max(self.position_at)
+                } else {
+                    last.at
+                };
                 let dt = now.duration_since(at).as_secs_f64();
-                heard = drawn(last, dt, pace, reported).unwrap_or(reported);
+                heard = drawn(last.heard, dt, audio.pace, reported).unwrap_or(reported);
+            } else if audio.state == PlayState::Paused
+                && track.is_some()
+                && core::karaoke::in_mode(&self.state)
+                && (last.playing || last.held_at == Some(self.position_at))
+                && (0.0..=PAUSE_LEAD).contains(&(last.heard - reported))
+            {
+                // The frames' clock may lead the pause's report by a frame:
+                // that frame stays, for as long as the report is the same
+                // one, never stepping back. Never seek or edit the engine
+                // clock to correct a visual step.
+                heard = last.heard;
+                held_at = Some(self.position_at);
             }
         }
-        self.last_drawn = Some((track, heard, now));
+        self.last_drawn = Some(Drawn {
+            track,
+            anchors,
+            heard,
+            at: now,
+            playing,
+            held_at,
+        });
         // What follows (the singing heard, the demo's, the sounds) goes by
         // this frame's time, never the last one's.
         let ms = self.now_ms();

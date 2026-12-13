@@ -1,23 +1,27 @@
 //! The timing thread: the words of the texts found without our times
 //! timed, in order ([`time_words`]), and the songs no source has words for
 //! heard from their voice instead ([`hear`]); each kept in the cache and
-//! sent on for a track still wanted ([`Sinks::settle`]).
+//! sent on for a track still wanted ([`Sinks::settle`]). After all else,
+//! the texts found timed by the aligners compared too ([`compare`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use jodel_lyrics::aligner::Aligner;
 use jodel_lyrics::prepare::{Others, Text};
 use jodel_lyrics::{Found, Lyrics, Source};
 
+use super::evidence;
 use super::store::{self, now};
+use super::versions;
 use super::web::Lrclib;
 use super::worker::{Hearing, Wanted};
 use super::{Answer, Done, Probe, Told, WordTimer, Working, TOO_LITTLE_HEARD};
 use crate::core::prep::{Origin, Preview, Words};
 use crate::core::{LyricsFacts, SettledLyrics};
 use crate::store::song::Songs;
-use crate::work::Queue;
+use crate::work::{Lane, Queue};
 
 /// A song's words to time: a text found, or one edited by hand.
 #[derive(Clone, Debug, PartialEq)]
@@ -164,6 +168,25 @@ impl Sinks {
     }
 }
 
+/// Queues comparisons of the text `text` found for `path`, timed and
+/// settled: once a run, where the settings compare aligners
+/// ([`Wanted::compare`]); after all else, never a condition for anything.
+pub(super) fn queue_comparing(w: &mut Wanted, path: &Path, text: &Lyrics) {
+    if w.compare.is_empty() || !w.compared.insert(path.to_owned()) {
+        return;
+    }
+    w.comparing.push_back((path.to_owned(), text.clone()));
+}
+
+/// What the timing thread does next.
+enum Task {
+    /// A song's words timed.
+    Time(PathBuf, Box<Job>),
+    /// A song heard.
+    Hear(PathBuf),
+    /// A song's text timed by the aligners compared.
+    Compare(PathBuf, Box<Lyrics>),
+}
 /// The timing thread: takes the lyrics found without our times, in order,
 /// times them (a text from LRCLIB that does not fit the song swapped for
 /// one of its others that does: [`jodel_lyrics::prepare::fitting`]), keeps
@@ -178,20 +201,29 @@ pub(super) fn time_words(
 ) {
     let (working, told) = (&*sinks.working, &*sinks.told);
     loop {
-        // A timing first (its track timed now), else a track to hear.
-        let next = queue.next(|wanted| {
-            let next = (wanted.timing.pop().map(|(job, _)| Ok(job)))
-                .or_else(|| wanted.hearing.pop().map(|(path, _)| Err(path)));
-            wanted.timing_now = match &next {
-                Some(Ok((path, _))) => Some(path.clone()),
-                _ => None,
-            };
-            next
+        let next = queue.next(|w| {
+            w.timing_now = None;
+
+            for lane in [Lane::Now, Lane::Ahead] {
+                if let Some((path, job)) = w.timing.lane(lane).pop_front() {
+                    w.timing_now = Some(path.clone());
+                    return Some(Task::Time(path, Box::new(job)));
+                }
+                if let Some(path) = w.hearing.lane(lane).pop_front() {
+                    return Some(Task::Hear(path));
+                }
+            }
+            let (path, text) = w.comparing.pop_front()?;
+            Some(Task::Compare(path, Box::new(text)))
         });
         let (path, job) = match next {
-            Some(Ok(job)) => job,
-            Some(Err(path)) => {
+            Some(Task::Time(path, job)) => (path, *job),
+            Some(Task::Hear(path)) => {
                 hear(queue, timer, songs, sinks, path);
+                continue;
+            }
+            Some(Task::Compare(path, text)) => {
+                compare(queue, songs, &path, &text);
                 continue;
             }
             None => return,
@@ -213,6 +245,9 @@ pub(super) fn time_words(
             None => None,
         };
         if let Some(timed) = kept {
+            if let Job::Found(text) = &job {
+                queue.change(|w| queue_comparing(w, &path, text));
+            }
             let answer = Answer::Found {
                 lyrics: job.text().clone(),
                 timed: Some(timed),
@@ -251,7 +286,11 @@ pub(super) fn time_words(
                 continue;
             }
         };
+        let found_text = matches!(job, Job::Found(_));
         let (lyrics, found) = job.store(song, &timed);
+        if found_text {
+            queue.change(|w| queue_comparing(w, &path, &lyrics));
+        }
         if let Some(preview) = Preview::of(&timed) {
             told(&path, Words::Timed(Arc::new(preview)));
         }
@@ -310,4 +349,65 @@ fn hear(
     queue.lock().heard.insert(path.clone(), Hearing::Heard);
     let facts = LyricsFacts::of(&answer);
     sinks.settle(queue, path, answer, facts);
+}
+
+/// Times the text `text` of `path` by each aligner compared
+/// ([`Wanted::compare`]) on its evidence as kept ([`compare_on`]). What
+/// fails is noted, nothing more: the song's own timing never waits on it
+/// nor is touched.
+fn compare(queue: &Queue<Wanted>, songs: Option<&Songs>, path: &Path, text: &Lyrics) {
+    let Some(song) = songs.and_then(|s| s.folder(path)) else {
+        return;
+    };
+    let aligners = queue.lock().compare.clone();
+    if let Err(e) = compare_on(&song, text, &aligners) {
+        crate::trace::note(format_args!(
+            "lyrics: {}: not compared: {e}",
+            path.display()
+        ));
+    }
+}
+
+/// Times the text `text` of the song's folder `song` by each of
+/// `aligners` that has no take of it yet, on the evidence kept of its voice
+/// (none kept: nothing; it is never gathered for this), as the song's own
+/// timing is made ([`jodel_lyrics::prepare::fitting`], none of LRCLIB's
+/// others): kept as its takes ([`versions::add`]). An aligner that fails is
+/// left out, said.
+pub(super) fn compare_on(
+    song: &Path,
+    text: &Lyrics,
+    aligners: &[&'static dyn Aligner],
+) -> Result<(), String> {
+    let have: Vec<u32> = (versions::standing(song, text).iter())
+        .filter_map(|t| Some(t.timing.origin.aligner()?.version))
+        .collect();
+    let missing: Vec<_> = (aligners.iter().copied())
+        .filter(|a| !have.contains(&a.version()))
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let Some(kept) = evidence::read(song) else {
+        return Ok(());
+    };
+    let c = &kept.capture;
+    let (source, fit) = match text.source {
+        Source::Transcribed(_) => (text.clone(), None),
+        _ => jodel_lyrics::prepare::fitting(text, &c.transcript.text, &Vec::new),
+    };
+    let (mut takes, mut failed) = (Vec::new(), Vec::new());
+    for aligner in missing {
+        match aligner.align(&c.recording(), &source, fit) {
+            Ok(take) => takes.push(take),
+            Err(e) => failed.push(format!("aligner {}: {e}", aligner.version())),
+        }
+    }
+    if !takes.is_empty() {
+        versions::add(song, text, &takes).map_err(|e| e.to_string())?;
+    }
+    match failed.is_empty() {
+        true => Ok(()),
+        false => Err(failed.join("; ")),
+    }
 }

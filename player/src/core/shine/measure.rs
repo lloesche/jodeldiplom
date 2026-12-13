@@ -166,7 +166,7 @@ fn hearing(notes: &Notes, l: usize, frames: &[Frame]) -> Option<Hearing> {
         .map(|&w| {
             let sung_in = |f: &&Placed| {
                 notes
-                    .word_at(f.t)
+                    .pitched_at(f.t)
                     .is_some_and(|((line, word), _)| (line, word) == (l, w))
             };
             (on.iter().filter(sung_in))
@@ -174,7 +174,17 @@ fn hearing(notes: &Notes, l: usize, frames: &[Frame]) -> Option<Hearing> {
                 .count() as f64
         })
         .collect();
-    let note_frames: f64 = ln.notes.iter().map(|n| frames_of(n.end - n.start)).sum();
+    // Sample eligibility on the same clock as the take. Keep the
+    // denominator independent of whether the singer actually hit a note.
+    let mut support = vec![Vec::new(); ln.notes.len()];
+    for frame in &frames[frame_at(start)..frame_at(end)] {
+        if let Some((line, k)) = notes.target_at(frame.t) {
+            if line == l && !ln.notes[k].any_pitch {
+                support[k].push(frame.t);
+            }
+        }
+    }
+    let note_frames = support.iter().map(Vec::len).sum::<usize>().max(1) as f64;
     let off = (!on.is_empty()).then(|| {
         let mut abs: Vec<f64> = on.iter().map(|f| f.free.abs().min(f.keyed.abs())).collect();
         abs.sort_by(f64::total_cmp);
@@ -186,8 +196,8 @@ fn hearing(notes: &Notes, l: usize, frames: &[Frame]) -> Option<Hearing> {
         voiced: (on.len() as f64 / note_frames).min(1.0),
         off,
         spread: spread(ln, &on),
-        held: held(ln, &on),
-        range: range(ln, &on),
+        held: held(ln, &on, &support),
+        range: range(ln, &on, &support),
         mask: mask_of(around, start, end),
     })
 }
@@ -253,11 +263,6 @@ struct Placed {
     keyed: f64,
 }
 
-/// A note `seconds` long, in frames (at least one).
-fn frames_of(seconds: f64) -> f64 {
-    (seconds * 100.0).max(1.0)
-}
-
 /// `frames` (those about line `l`) with a pitch and a key, each placed on
 /// the best of the notes within [`SLACK`] of it; those on line `l`'s.
 fn placed(notes: &Notes, l: usize, frames: &[Frame]) -> Vec<Placed> {
@@ -266,12 +271,18 @@ fn placed(notes: &Notes, l: usize, frames: &[Frame]) -> Vec<Placed> {
         let (Some(c), Some(key)) = (f.cents, f.key) else {
             continue;
         };
+        if notes.note_at(f.t).is_some() && notes.pitched_at(f.t).is_none() {
+            continue;
+        }
         let c = f64::from(c);
         let mut best: Option<Placed> = None;
         for d in SLACK_STEPS {
-            let Some((line, k)) = notes.note_at(f.t + d * SLACK) else {
+            let Some((line, k)) = notes.target_at(f.t + d * SLACK) else {
                 continue;
             };
+            if notes.lines[line].notes[k].any_pitch {
+                continue;
+            }
             let note = notes.lines[line].notes[k].cents;
             let free = fold(c - key - note);
             if best.is_none_or(|b| free.abs() < b.free.abs()) {
@@ -417,24 +428,34 @@ fn timing_score(lag: f64) -> f64 {
 /// Each long note's second half held: in bins of [`SUSTAIN_BIN`], each
 /// held where a frame near the note (within [`TOLERANCE`], whichever note
 /// it is placed on) is in it.
-fn held(ln: &LineNotes, on: &[Placed]) -> Vec<f64> {
+fn held(ln: &LineNotes, on: &[Placed], support: &[Vec<f64>]) -> Vec<f64> {
     let notes = &ln.notes;
     let mut out = Vec::new();
-    for n in notes.iter().filter(|n| n.end - n.start >= LONG) {
+    for (n, eligible) in notes
+        .iter()
+        .zip(support)
+        .filter(|(_, ticks)| ticks.len() as f64 >= LONG * 100.)
+    {
         let from = n.start + 0.5 * (n.end - n.start);
-        let bins = ((n.end + SLACK - from) / SUSTAIN_BIN).ceil().max(1.0) as usize;
-        let mut got = vec![false; bins];
-        for f in on
-            .iter()
-            .filter(|f| f.t >= from && f.t <= n.end + SLACK)
-            .filter(|f| fold(f.free + notes[f.note].cents - n.cents).abs() <= TOLERANCE)
-        {
-            let b = ((f.t - from) / SUSTAIN_BIN) as usize;
-            if b < bins {
-                got[b] = true;
-            }
+        let mut bins = std::collections::BTreeSet::new();
+        for &t in eligible.iter().filter(|&&t| t >= from) {
+            bins.insert(((t - from) / SUSTAIN_BIN) as usize);
         }
-        out.push(got.iter().filter(|&&g| g).count() as f64 / bins as f64);
+        if bins.is_empty() {
+            continue;
+        }
+        let hit = bins
+            .iter()
+            .filter(|&&bin| {
+                let a = from + bin as f64 * SUSTAIN_BIN;
+                on.iter().any(|f| {
+                    f.t >= a
+                        && f.t < a + SUSTAIN_BIN
+                        && fold(f.free + notes[f.note].cents - n.cents).abs() <= TOLERANCE
+                })
+            })
+            .count();
+        out.push(hit as f64 / bins.len() as f64);
     }
     out
 }
@@ -442,10 +463,10 @@ fn held(ln: &LineNotes, on: &[Placed]) -> Vec<f64> {
 /// The phrase's top and bottom notes reached (each the best of the notes
 /// there, a share of [`RANGE_SHARE`] of its frames near it), averaged;
 /// none where it spans less than [`RANGE_SPAN`].
-fn range(ln: &LineNotes, on: &[Placed]) -> Option<f64> {
+fn range(ln: &LineNotes, on: &[Placed], support: &[Vec<f64>]) -> Option<f64> {
     let notes = &ln.notes;
     let long: Vec<usize> = (0..notes.len())
-        .filter(|&k| notes[k].end - notes[k].start >= RANGE_LEAST)
+        .filter(|&k| support[k].len() as f64 >= RANGE_LEAST * 100.)
         .collect();
     let top = long
         .iter()
@@ -469,7 +490,7 @@ fn range(ln: &LineNotes, on: &[Placed]) -> Option<f64> {
                     .filter(|f| f.t >= n.start - SLACK && f.t <= n.end + SLACK)
                     .filter(|f| fold(f.free + notes[f.note].cents - n.cents).abs() <= RANGE_NEAR)
                     .count() as f64;
-                (near / frames_of(n.end - n.start) / RANGE_SHARE).min(1.0)
+                (near / support[k].len() as f64 / RANGE_SHARE).min(1.0)
             })
             .fold(0.0, f64::max)
     };

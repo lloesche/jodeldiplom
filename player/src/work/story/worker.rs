@@ -671,7 +671,7 @@ pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
         hear_all(ask, &looked);
     }
     let mut stands = Songs::new();
-    for song in looked {
+    for song in looked.into_iter().filter(|s| (ask.still)(s)) {
         match stands_of(song, ask) {
             Ok(stand @ (Stands::Gaussians(..) | Stands::Limits(_))) => {
                 // Drawn and taken apart before: its pictures told to the
@@ -868,10 +868,17 @@ fn hear_all(ask: &Ask, songs: &[&StorySong]) {
                 .spawn_scoped(scope, move || to_hear(places, &path))
                 .expect("a thread")
         };
-        let mut next = songs.first().map(|&song| read(song));
+        // A cleared queue must also stop the read-ahead decoder.
+        let mut next = songs
+            .first()
+            .filter(|s| (ask.still)(s))
+            .map(|&song| read(song));
         for (i, &song) in songs.iter().enumerate() {
             let audio = next.take().and_then(|r| r.join().unwrap_or(None));
-            next = songs.get(i + 1).map(|&song| read(song));
+            next = songs
+                .get(i + 1)
+                .filter(|s| (ask.still)(s))
+                .map(|&song| read(song));
             if let Some(audio) = audio {
                 if (ask.still)(song) {
                     hear(ask, song, audio);

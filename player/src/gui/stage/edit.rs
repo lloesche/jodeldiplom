@@ -63,6 +63,8 @@ pub enum Hit {
     },
     /// A line under the lane: its place among those with words.
     Line(usize),
+    /// The lane's glass, off every word.
+    Lane,
 }
 
 /// What the pointer can take on the stage in Edit Mode, as drawn last
@@ -117,7 +119,8 @@ impl WordTarget {
 
 impl Targets {
     /// What a press at `at` (pixels) is on: a word's bubble in the lane's
-    /// glass (the nearest's middle line, where two reach it), else a line
+    /// glass (the actual pill before its extended reach, then nearest
+    /// middle line where two reach it), else the glass itself; else a line
     /// under it; none off them.
     pub fn hit(&self, (x, y): (f32, f32)) -> Option<Hit> {
         if !self.on {
@@ -129,17 +132,28 @@ impl Targets {
                 .filter_map(|w| Some((w, w.part_at((x, y))?)))
                 .min_by(|a, b| {
                     let d = |w: &WordTarget| (y - w.snake.y_at(x)).abs();
-                    d(a.0).total_cmp(&d(b.0))
+                    // Adjacent pills share an edge. Give it to the onset,
+                    // including when the timeline runs right to left.
+                    let distance = |w: &WordTarget| {
+                        let (start, end) = w.x;
+                        let dx = x - x.clamp(start.min(end), start.max(end));
+                        dx.hypot((d(w) - w.radius).max(0.))
+                    };
+                    distance(a.0)
+                        .total_cmp(&distance(b.0))
+                        .then_with(|| (x == b.0.x.0).cmp(&(x == a.0.x.0)))
+                        .then_with(|| d(a.0).total_cmp(&d(b.0)))
                 });
-            if let Some((w, part)) = near {
-                return Some(Hit::Word {
+            return Some(match near {
+                Some((w, part)) => Hit::Word {
                     line: w.line,
                     word: w.word,
                     part,
                     secs: w.secs,
                     high: self.high,
-                });
-            }
+                },
+                None => Hit::Lane,
+            });
         }
         let inside = |[x0, y0, x1, y1]: [f32; 4]| (x0..=x1).contains(&x) && (y0..=y1).contains(&y);
         (self.lines.iter())
@@ -292,10 +306,45 @@ mod tests {
         assert_eq!(part(296.0, 60.0), Some(Part::End));
         assert_eq!(part(200.0, 90.0), None, "below it");
         assert_eq!(part(340.0, 50.0), None, "past it");
+        assert_eq!(t.hit((340.0, 50.0)), Some(Hit::Lane), "the glass off it");
         assert_eq!(t.hit((300.0, 530.0)), Some(Hit::Line(4)));
         assert_eq!(t.hit((100.0, 530.0)), None);
         let off = Targets { on: false, ..t };
         assert_eq!(off.hit((200.0, 50.0)), None);
+    }
+
+    #[test]
+    fn reach_does_not_take_a_neighbours_start_or_middle() {
+        let mut t = targets();
+        t.words.push(WordTarget {
+            word: 2,
+            x: (300., 306.),
+            radius: 3.,
+            snake: Snake::through(&[(0., 6., 50.)], (0., 6.), 3.).moved(300.),
+            ..word()
+        });
+        for dir in [1., -1.] {
+            if dir < 0. {
+                t.words[0].x = (500., 300.);
+                t.words[0].snake = word().snake.moved(200.);
+                t.words[1].x = (300., 294.);
+                t.words[1].snake = t.words[1].snake.clone().moved(-6.);
+            }
+            for (offset, expected, part) in [
+                (-1., 1, Part::End),
+                (0., 2, Part::Start),
+                (1., 2, Part::Start),
+                (3., 2, Part::Middle),
+                (6., 2, Part::End),
+                (7., 2, Part::End),
+            ] {
+                assert!(
+                    matches!(t.hit((300. + dir * offset, 50.)), Some(Hit::Word { word, part: got, .. })
+                    if word == expected && got == part),
+                    "dir={dir} offset={offset}"
+                );
+            }
+        }
     }
 
     /// A short bubble keeps a middle between its ends.

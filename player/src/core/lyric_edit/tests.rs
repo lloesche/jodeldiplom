@@ -30,7 +30,7 @@ fn text(e: &LyricEditor) -> Vec<String> {
 
 /// The word selected.
 fn selected(e: &LyricEditor) -> &Word {
-    &e.lyrics[e.selected.expect("a word selected")]
+    &e.lyrics[e.selected_word().expect("a word selected")]
 }
 
 fn near(a: (f64, f64), b: (f64, f64)) -> bool {
@@ -43,12 +43,12 @@ fn near(a: (f64, f64), b: (f64, f64)) -> bool {
 #[test]
 fn a_word_is_selected_where_it_is() {
     let mut e = editor();
-    assert_eq!(e.selected, None);
+    assert_eq!(e.selected_word(), None);
     assert!(e.apply(Change::Move(0.1)).is_none(), "nothing selected");
     e.select(at(1, 1));
-    assert_eq!(e.selected, Some(at(1, 1)));
+    assert_eq!(e.selected_word(), Some(at(1, 1)));
     e.select(at(5, 0));
-    assert_eq!(e.selected, Some(at(1, 1)));
+    assert_eq!(e.selected_word(), Some(at(1, 1)));
     let mut gap = song();
     gap.lines.insert(1, Line::default());
     let e = LyricEditor::open(PathBuf::from("/a"), &gap);
@@ -118,7 +118,7 @@ fn the_text_is_edited_word_by_word_and_line_by_line() {
     e.select(at(0, 0));
     assert!(e.apply(Change::DeleteWord).is_some());
     assert_eq!(text(&e)[0], "too (oh) three");
-    assert_eq!(e.selected, Some(at(0, 0)), "the word after it");
+    assert_eq!(e.selected_word(), Some(at(0, 0)), "the word after it");
     // A line replaced by as many words keeps their times; by others, they
     // are spread over its time (words put in, backing ones among them).
     e.select(at(1, 1));
@@ -139,7 +139,38 @@ fn the_text_is_edited_word_by_word_and_line_by_line() {
     for _ in 0..3 {
         assert!(e.apply(Change::ReplaceWord(" ".into())).is_some());
     }
-    assert!(e.lyrics.lines.is_empty() && e.selected.is_none());
+    assert!(e.lyrics.lines.is_empty() && e.selected_word().is_none());
+}
+
+#[test]
+fn a_word_without_room_is_an_editable_unscored_guide() {
+    let mut e = editor();
+    e.lyrics.lines[0].words[0].end = Some(1.);
+    e.select(at(0, 0));
+    e.apply(Change::ReplaceLine("one more two three".into()))
+        .unwrap();
+    let w = &e.lyrics.lines[0].words[1];
+    assert!(w.omitted && !w.is_timed());
+    assert!(guide(&e.lyrics.lines[0], 1).is_some());
+    e.select(at(0, 1));
+    e.apply(Change::Move(-0.2)).unwrap();
+    assert!(selected(&e).edit.pin.is_some() && !selected(&e).omitted);
+}
+
+#[test]
+fn inserting_words_preserves_other_times_pins_and_omissions() {
+    let mut e = editor();
+    e.lyrics.lines[0].words[2].pin_to(2., 2.55);
+    e.lyrics.lines[1].words[0].clear_times();
+    e.lyrics.lines[1].words[0].omitted = true;
+    let before = e.lyrics.clone();
+    e.select(at(0, 1));
+    e.apply(Change::ReplaceLine("one two more three".into()))
+        .unwrap();
+    assert_eq!(e.lyrics.lines[0].words[..2], before.lines[0].words[..2]);
+    assert_eq!(e.lyrics.lines[0].words[3], before.lines[0].words[2]);
+    assert_eq!(e.lyrics.lines[1], before.lines[1]);
+    assert!(e.lyrics.lines[0].words[2].is_timed());
 }
 
 /// Edits differ from those saved until saved; times alone (the aligner's)
@@ -173,7 +204,7 @@ fn lyrics_put_back_select_the_word_they_change() {
     e.select(at(0, 0));
     e.put(&start);
     assert_eq!(
-        (e.lyrics.clone(), e.selected),
+        (e.lyrics.clone(), e.selected_word()),
         (start.clone(), Some(at(1, 1)))
     );
     // Times alone (the aligner's): not a change; the word selected kept.
@@ -182,16 +213,16 @@ fn lyrics_put_back_select_the_word_they_change() {
     e.put(&marked);
     e.select(at(0, 2));
     e.put(&timed);
-    assert_eq!(e.selected, Some(at(0, 2)));
+    assert_eq!(e.selected_word(), Some(at(0, 2)));
     // The last word taken out, then put back: it selected; taken out
     // again (redone): the last word.
     e.select(at(1, 1));
     e.apply(Change::DeleteWord);
     let shorter = e.lyrics.clone();
     e.put(&timed);
-    assert_eq!(e.selected, Some(at(1, 1)));
+    assert_eq!(e.selected_word(), Some(at(1, 1)));
     e.put(&shorter);
-    assert_eq!(e.selected, Some(at(1, 0)));
+    assert_eq!(e.selected_word(), Some(at(1, 0)));
 }
 
 #[test]
@@ -234,7 +265,7 @@ fn the_timing_that_puts_a_line_in_is_taken_by_edits_begun_before() {
     assert!(e.timed_again(&timed));
     assert_eq!(text(&e), ["one two three", "four five", "four five"]);
     assert!(e.lyrics.lines[1].is_put_in());
-    assert_eq!(e.selected, Some(at(2, 1)), "the text's own five");
+    assert_eq!(e.selected_word(), Some(at(2, 1)), "the text's own five");
     assert_eq!(e.put_in, ["four five"]);
     assert!(e.as_found(Some(&song())));
     // Timed again as it is: taken as any.

@@ -33,7 +33,7 @@ impl Show {
     pub fn of(config: &Config, stories: bool) -> Show {
         let (game, notes) = (config.karaoke_game, config.karaoke_notes);
         Show {
-            story: game && stories,
+            story: game && stories && config.story_mode,
             lane: notes,
             scored: game,
             sounds: game && notes,

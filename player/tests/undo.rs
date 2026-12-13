@@ -884,7 +884,7 @@ fn a_word_written_in_edit_mode_is_undone_and_redone() {
     act(&mut gui, EditAct::Drop);
     undo(&mut gui);
     assert_eq!(word(&gui), was);
-    let selected = editor(&gui).selected.map(|w| (w.line, w.word));
+    let selected = editor(&gui).selected_word().map(|w| (w.line, w.word));
     assert_eq!(selected, Some((0, 1)));
     assert_eq!(depth(&gui, lyrics_scope(&gui)), (0, 1));
     redo(&mut gui);

@@ -27,6 +27,8 @@ pub(super) enum StartAt {
     Seconds(f64),
     /// A share of its length (its start when the length is not known).
     Share(f64),
+    /// A one-shot interval in seconds on an independent input.
+    Excerpt(f64, f64),
 }
 
 /// The track being heard: what maps the output clock to the track.

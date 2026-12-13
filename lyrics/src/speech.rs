@@ -27,7 +27,6 @@
 
 use std::path::Path;
 
-use crate::aligner::Acoustic;
 use crate::ctc::Emissions;
 use crate::nn::{attend, gelu, matmul, Heads, LayerNorm, Linear};
 use crate::{Maker, VOCALS_RATE};
@@ -617,6 +616,28 @@ pub fn maker() -> Maker {
     Maker::new("wav2vec2-base-960h", 2)
 }
 
+/// A speech model giving CTC emissions for the voice, in
+/// [`crate::tokens::WAV2VEC2_960H`]: this model ([`Wav2Vec2`]), or the same
+/// on the GPU.
+pub trait Acoustic {
+    /// Its name and version.
+    fn maker(&self) -> Maker;
+
+    /// Its emissions for the voice at [`VOCALS_RATE`]; `None` when it
+    /// cannot run.
+    fn emissions(&self, vocals_16k: &[f32]) -> Option<Emissions>;
+}
+
+/// A model shared between threads is a model.
+impl<A: Acoustic + ?Sized> Acoustic for std::sync::Arc<A> {
+    fn maker(&self) -> Maker {
+        (**self).maker()
+    }
+
+    fn emissions(&self, vocals_16k: &[f32]) -> Option<Emissions> {
+        (**self).emissions(vocals_16k)
+    }
+}
 impl Acoustic for Wav2Vec2 {
     fn maker(&self) -> Maker {
         maker()

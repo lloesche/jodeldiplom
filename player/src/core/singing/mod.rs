@@ -410,7 +410,7 @@ impl Singing {
             key: None,
             tally: self.tally,
         };
-        let on = (self.notes.note_at(t)).map(|(l, k)| (l, self.notes.lines[l].notes[k]));
+        let on = (self.notes.target_at(t)).map(|(l, k)| (l, self.notes.lines[l].notes[k]));
         if let Some((l, n)) = on.filter(|(_, n)| n.any_pitch) {
             // Any sound there hits, drawn on the note.
             let counts = self.counts.entry((l, n.word)).or_insert((0, 0));
@@ -474,6 +474,24 @@ impl Singing {
                 self.glide = None;
             }
         } else {
+            // A singer can finish a note one tracker tick beyond the
+            // reference. Continue the drawn trail for that tick without
+            // changing the key, hit count or number of required frames.
+            if let (Some(c), Some(((l, w), note))) = (cents, self.notes.word_at(t)) {
+                let prev = t - 1. / jodel_rhythm::waveform::FPS;
+                if self.notes.pitched_at(prev) == Some(((l, w), note)) {
+                    let off = self.sung_key.off(f64::from(c), note);
+                    if judge::hits(off) {
+                        self.heard.push(Heard {
+                            t,
+                            cents: note,
+                            off: Some(off),
+                            hit: true,
+                            line: Some(l),
+                        });
+                    }
+                }
+            }
             self.recent.clear();
             self.glide = None;
         }

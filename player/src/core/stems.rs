@@ -124,12 +124,45 @@ pub fn make_wanted(state: &State) -> MakeStems {
     }
 }
 
+/// The Mixer tab alone polls the desk meters, so check the current song
+/// and strip settings here instead of relying on the last meter snapshot.
+pub(crate) fn solo_issue(state: &State) -> Option<&'static str> {
+    let player = state.desk.setting(StripKind::Player);
+    let voice = state.desk.setting(StripKind::Vocals);
+    if player.gain() == 0. || voice.gain() == 0. {
+        return Some("Raise or unmute Player and Vocals");
+    }
+    if !player.solo && !voice.solo && state.desk.strips.iter().any(|s| s.solo) {
+        return Some("Clear other mixer solos");
+    }
+    if let Some(index) = karaoke::song_index(state) {
+        if state.desk.parts_failed.contains(&index)
+            || (!kept(state, index) && !matches!(state.gpu, Gpu::Present(_)))
+        {
+            return Some("Vocal stem unavailable");
+        }
+    }
+    None
+}
+
 /// The stems' lanes' gains (drums, bass, vocals, other): the Karaoke tab's
 /// voice on the vocals while the tab or the mode shows (its slider read on
 /// the fader's taper), else all 1; 1 too while the voice's curve over the
 /// song's words carries it ([`super::voice_curve::in_force`]).
 pub fn lanes_due(state: &State) -> [f64; STEMS] {
-    let voice = if super::voice_curve::in_force(state) {
+    lanes_for(state, None)
+}
+
+/// A preview has no transport automation. Use the same word-level rule
+/// as the song's curve, with the same temporary solo override.
+pub(crate) fn lanes_for(state: &State, word: Option<&jodel_lyrics::Word>) -> [f64; STEMS] {
+    if karaoke::edit::inspect::solo(state) {
+        return StripKind::PARTS.map(|k| if k == StripKind::Vocals { 1. } else { 0. });
+    }
+    let voice = if let Some(word) = word {
+        let slider = super::sliders::voice_db(state.config.karaoke_voice);
+        taper::gain(super::voice_curve::voice_level(word, slider).db())
+    } else if super::voice_curve::in_force(state) {
         1.0
     } else if karaoke::shown(state) {
         taper::gain(super::sliders::voice_db(state.config.karaoke_voice))
@@ -137,6 +170,18 @@ pub fn lanes_due(state: &State) -> [f64; STEMS] {
         1.0
     };
     StripKind::PARTS.map(|k| if k == StripKind::Vocals { voice } else { 1.0 })
+}
+
+/// How Edit Mode's excerpt of `word` is heard: its stems as wanted, at the
+/// word's own levels ([`lanes_for`]), where the song's are kept or the GPU
+/// separates them; else the whole mix at unity (nothing to shape it with).
+pub(crate) fn excerpt(state: &State, word: &jodel_lyrics::Word) -> (MakeStems, [f64; STEMS]) {
+    let make = make_wanted(state);
+    let kept = karaoke::song_index(state).is_some_and(|i| kept(state, i));
+    if make == MakeStems::Never || (make == MakeStems::Kept && !kept) {
+        return (MakeStems::Never, [1.0; STEMS]);
+    }
+    (make, lanes_for(state, Some(word)))
 }
 
 /// Whether `stem` is off: its strip muted, or its fader all the way down.
@@ -192,7 +237,7 @@ fn stem_tracks(state: &State) -> Vec<usize> {
 
 /// Whether track `index` has its stems kept, as its analysis or the
 /// queue's facts know.
-fn kept(state: &State, index: usize) -> bool {
+pub(crate) fn kept(state: &State, index: usize) -> bool {
     let Some(path) = state.queue.paths.get(index) else {
         return false;
     };

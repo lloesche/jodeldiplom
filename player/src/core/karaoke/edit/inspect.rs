@@ -1,0 +1,321 @@
+//! Inspect: Edit Mode's comparison rows under its waveform, read only
+//! (nothing of it changes the draft, nothing is written). What it shows is
+//! derived from the state each time it is drawn
+//! ([`crate::view::karaoke::inspect`]): the song's takes, the vocal tracks
+//! read once it opens ([`Evidence`]), what was saved by hand. Here are its
+//! controls: open or closed, the rows hidden, the time view shared by
+//! every row, the waveform and the pill lane, the voice solo, and its keys
+//! ([`apply`]).
+use super::{edit_mode, edit_mut, Effect, State};
+use crate::core::keymap::Op;
+pub use crate::work::lyrics::tracks::Mark;
+use crate::work::lyrics::tracks::{self, row, Spectrum, VocalTracks};
+use jodel_lyrics::Lyrics;
+use std::{path::PathBuf, sync::Arc};
+
+/// Inspect's controls.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    /// Open or collapse the comparison rows.
+    Toggle,
+    /// Show or hide the rows of a kind.
+    Row(TrackKind),
+    /// Open or close the list of rows (the Tracks menu).
+    Tracks,
+    /// The next rows, by as many as show, on a window too short for all.
+    Page(usize),
+    /// Vertical wheel motion, including fractional trackpad steps.
+    Zoom(f64),
+    /// Hold the time at the normal playhead position while dragging.
+    PanStart {
+        /// Pointer position in logical points.
+        at: f32,
+        /// Time at the usual head.
+        focus: f64,
+        /// Seconds per logical point.
+        seconds: f64,
+    },
+    /// Move the view only.
+    PanTo(f32),
+    /// Keep the view where the pointer released it.
+    PanEnd,
+    /// A secondary click on empty track seeks and resumes following.
+    Jump(f64),
+    /// Audition the vocal stem while inspecting.
+    Solo,
+}
+
+/// What a row of Inspect shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TrackKind {
+    /// The isolated voice's spectrogram.
+    Spectrogram,
+    /// The times the text found gives: its words', else its lines'.
+    Source,
+    /// The raw path of the take shown (else of the aligner the hand work
+    /// corrected), before its words were fitted.
+    RawCtc,
+    /// An aligner's take, by the aligner's version.
+    Aligner(u32),
+    /// The strongest letter the recogniser heard in each frame.
+    Letters,
+    /// The recogniser's transcripts of overlapping windows.
+    Windows,
+    /// The recogniser's transcript of each phrase.
+    Asr,
+    /// The lyrics last saved by hand, audited.
+    Audit,
+    /// The lyrics last saved by hand, not audited.
+    Saved,
+}
+
+impl TrackKind {
+    /// Whether it is a recogniser's transcripts: each describes a whole
+    /// clip, and clips may overlap (one row, each clip's text over it).
+    pub fn transcript(self) -> bool {
+        matches!(self, TrackKind::Windows | TrackKind::Asr)
+    }
+}
+
+/// A row of Inspect: what it shows, its marks in the order they start, and
+/// the voice's spectrogram where it is one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Track {
+    /// What it shows.
+    pub kind: TrackKind,
+    /// Its marks, in the order they start.
+    pub marks: Arc<Vec<Mark>>,
+    /// The spectrogram it draws, where it is one.
+    pub spectrum: Option<Arc<Spectrum>>,
+}
+impl Track {
+    /// A row of `kind` with `marks` (those with times that are numbers), in
+    /// the order they start; none where none are left.
+    pub(crate) fn of(kind: TrackKind, marks: Vec<Mark>) -> Option<Track> {
+        let marks = row(marks);
+        (!marks.is_empty()).then(|| Track {
+            kind,
+            marks: Arc::new(marks),
+            spectrum: None,
+        })
+    }
+
+    /// How many of a row's heights it takes: a spectrogram three.
+    pub fn units(&self) -> usize {
+        if self.spectrum.is_some() {
+            3
+        } else {
+            1
+        }
+    }
+}
+
+/// What the queue's preparation kept of the song's voice, compact: the
+/// recogniser's rows and the voice's spectrogram. The editor never owns a
+/// model or the emission matrix.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Evidence {
+    /// Its rows.
+    pub(crate) tracks: Vec<Track>,
+    /// Whether every row was made (else some are missing).
+    pub(crate) complete: bool,
+}
+impl Evidence {
+    /// What Inspect shows of a song's vocal tracks: the spectrogram first,
+    /// where there is one, then the rows of marks (one of a name this
+    /// player does not know left out: [`tracks::kind`]).
+    pub fn of(vocal: VocalTracks) -> Evidence {
+        let spectrum = (!vocal.spectrum.0.is_empty()).then(|| voice(vocal.spectrum));
+        let rows = vocal.rows.into_iter().filter_map(|(name, marks)| {
+            Some(Track {
+                kind: tracks::kind(&name)?,
+                marks: Arc::new(marks),
+                spectrum: None,
+            })
+        });
+        Evidence {
+            tracks: spectrum.into_iter().chain(rows).collect(),
+            complete: vocal.complete,
+        }
+    }
+}
+
+/// The voice's spectrogram as a row.
+fn voice(spectrum: Spectrum) -> Track {
+    Track {
+        kind: TrackKind::Spectrogram,
+        marks: Arc::default(),
+        spectrum: Some(Arc::new(spectrum)),
+    }
+}
+
+/// Inspect's state in Edit Mode: open or not and its controls, and the
+/// vocal tracks read.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Inspector {
+    /// Whether its rows show.
+    pub open: bool,
+    /// The time view the rows, the waveform and the pill lane share.
+    pub view: crate::core::timeview::TimeView,
+    /// Whether the list of rows (the Tracks menu) is open.
+    pub tracks: bool,
+    /// Whether the voice plays alone.
+    pub solo: bool,
+    /// The song's lyrics as Edit Mode found them: the take whose raw path
+    /// shows where no other is shown.
+    pub original: Option<Arc<Lyrics>>,
+    /// How far on the rows are paged on a window too short for all of them
+    /// (counted round them).
+    pub offset: usize,
+    /// Log base two of the time scale, shared by every track.
+    pub(super) zoom: f64,
+    /// The kinds of rows hidden.
+    pub hidden: Vec<TrackKind>,
+    /// The read of the vocal tracks waited for, by its number.
+    pub pending: Option<u64>,
+    /// Whether they could not be read (or not all of them).
+    pub failed: bool,
+    /// The vocal tracks read.
+    pub evidence: Option<Arc<Evidence>>,
+}
+impl Inspector {
+    /// The time held at the usual playhead (`heard`, following it).
+    pub fn focus(&self, heard: f64) -> f64 {
+        self.view.leading(0., None).unwrap_or(heard)
+    }
+    /// How much the time scale is magnified (1: the game's).
+    pub fn magnification(&self) -> f64 {
+        self.zoom.exp2()
+    }
+}
+
+/// Whether the voice plays alone: Inspect open with its solo on, on Edit
+/// Mode's song, with nothing keeping the voice from playing alone.
+pub(crate) fn solo(state: &State) -> bool {
+    edit_mode(state).is_some_and(|e| e.inspector.open && e.inspector.solo)
+        && super::on_its_song(state)
+        && crate::core::stems::solo_issue(state).is_none()
+}
+
+/// The song's vocal tracks asked for, by a new number.
+fn request(state: &mut State, fx: &mut Vec<Effect>) {
+    state.karaoke.take_serial += 1;
+    let id = state.karaoke.take_serial;
+    if let Some(e) = edit_mut(state) {
+        e.inspector.pending = Some(id);
+        fx.push(Effect::InspectVoice(e.editor.path.clone(), id));
+    }
+}
+
+/// The keys Inspect takes in Edit Mode, before Edit Mode's own: while its
+/// list of rows is open, `esc` and `home` close it and the keys that would
+/// change the draft do nothing; `z` the game's zoom again and `.` the
+/// playhead followed again (not while anything is held or the view
+/// panned). Whether it took `op`.
+pub(super) fn apply(state: &mut State, op: Op) -> bool {
+    let Some(e) = edit_mut(state) else {
+        return false;
+    };
+    let idle = !e.holding() && !e.inspector.view.panning();
+    let i = &mut e.inspector;
+    match op {
+        Op::Back | Op::KaraokeEdit if i.tracks => i.tracks = false,
+        Op::KaraokeEditDelete | Op::Undo | Op::Redo if i.tracks => {}
+        Op::KaraokeEditZoomReset if idle => i.zoom = 0.,
+        Op::KaraokeEditFollow if idle => i.view.follow(),
+        Op::KaraokeEditZoomReset | Op::KaraokeEditFollow => {}
+        _ => return false,
+    }
+    true
+}
+/// The vocal tracks read for request `id` of the song at `path`: taken
+/// where they are the read waited for (an older one, or another song's,
+/// dropped), else said why there are none.
+pub(crate) fn read(
+    state: &mut State,
+    (path, id): (PathBuf, u64),
+    result: Result<Arc<Evidence>, String>,
+) {
+    let Some(i) = edit_mut(state)
+        .filter(|e| e.editor.path == path)
+        .map(|e| &mut e.inspector)
+        .filter(|i| i.pending == Some(id))
+    else {
+        return;
+    };
+    i.pending = None;
+    match result {
+        Ok(ev) if ev.complete || !ev.tracks.is_empty() => {
+            i.failed = !ev.complete;
+            i.evidence = Some(ev);
+        }
+        other => {
+            i.failed = true;
+            state.info(other.err().unwrap_or_else(|| "No acoustic evidence".into()));
+        }
+    }
+}
+
+/// Carries out `a`.
+pub(super) fn handle(state: &mut State, a: Act, fx: &mut Vec<Effect>) {
+    if matches!(a, Act::Solo)
+        && edit_mode(state).is_some_and(|e| !e.inspector.solo)
+        && crate::core::stems::solo_issue(state).is_some()
+    {
+        return;
+    }
+    use crate::core::karaoke;
+    let seekable = super::seekable(state);
+    let duration = if super::active_track(state) {
+        state.playing.duration()
+    } else {
+        None
+    }
+    .or_else(|| karaoke::rhythm_of(state).map(|r| r.length()))
+    .filter(|&t| t > 0.)
+    .unwrap_or(f64::INFINITY);
+    let Some(e) = edit_mut(state) else { return };
+    let dragging = e.holding();
+    let i = &mut e.inspector;
+    match a {
+        Act::Toggle => {
+            i.open = !i.open;
+            i.solo = false;
+            i.tracks = false;
+            if i.open && i.evidence.is_none() && i.pending.is_none() {
+                request(state, fx)
+            }
+        }
+        Act::PanStart { at, focus, seconds }
+            if !dragging && at.is_finite() && focus.is_finite() && seconds.is_finite() =>
+        {
+            i.view.start_pan(at, focus, seconds);
+        }
+        Act::PanTo(at) if i.view.panning() && at.is_finite() => {
+            i.view.pan_to(at);
+            i.view.hold(i.focus(0.).min(duration));
+        }
+        Act::PanEnd => i.view.end_pan(),
+        Act::Jump(time) if seekable && time.is_finite() => {
+            i.view.follow();
+            fx.push(Effect::Engine(jodel_playback::Command::Seek(
+                time.clamp(0., duration),
+            )));
+        }
+        Act::Zoom(lines) if !dragging && !i.view.panning() && lines.is_finite() => {
+            i.zoom = (i.zoom + lines / 8.).clamp(-2., 4.)
+        }
+        Act::Solo if i.open => i.solo = !i.solo,
+        Act::Page(count) => i.offset += count,
+        Act::Tracks if i.open => i.tracks = !i.tracks,
+        Act::Row(kind) => {
+            i.offset = 0;
+            if i.hidden.contains(&kind) {
+                i.hidden.retain(|k| *k != kind)
+            } else {
+                i.hidden.push(kind)
+            }
+        }
+        _ => {}
+    }
+}

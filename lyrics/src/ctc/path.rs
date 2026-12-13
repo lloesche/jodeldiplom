@@ -178,6 +178,14 @@ const EXTRA: u8 = 3;
 /// past a slice's end).
 #[derive(Clone, Debug, PartialEq)]
 pub enum StayCost {
+    /// A frame `f` on state `s` costs `weights[s]` times `signal[f]`: a
+    /// cost of the frame's own, weighed by how much each state minds it.
+    Acoustic {
+        /// Each state's weight.
+        weights: Vec<f32>,
+        /// Each frame's cost.
+        signal: Vec<f32>,
+    },
     /// A frame on state `s` costs `by_state[s]` where `frames` marks it,
     /// or on every frame when there is no mark.
     Marked {
@@ -198,6 +206,10 @@ impl StayCost {
     /// What it costs a frame `f` on state `s`.
     fn at(&self, f: usize, s: usize) -> f32 {
         match self {
+            StayCost::Acoustic { weights, signal } => {
+                weights.get(s).copied().unwrap_or_default()
+                    * signal.get(f).copied().unwrap_or_default()
+            }
             StayCost::Marked { by_state, frames } => {
                 let marked = frames
                     .as_ref()

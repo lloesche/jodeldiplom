@@ -271,7 +271,7 @@ pub struct StorySong {
 /// the one playing to the end, then from the start) whose lyrics are
 /// settled, in that order, each with its lyrics' fingerprint.
 fn stories_wanted(state: &State) -> impl Iterator<Item = (&PathBuf, u64)> {
-    let made = state.preparing.contains(&Job::Story);
+    let made = state.prepares(Job::Story);
     (state.prepared.order.iter())
         .filter(move |path| made && job_done(state, path, Job::Lyrics))
         .map(|path| {
@@ -322,12 +322,19 @@ pub fn readiness(state: &State, path: &Path) -> Readiness {
     }
 }
 
+impl State {
+    /// Installed workers stay available when a queue job is switched off.
+    pub fn prepares(&self, job: Job) -> bool {
+        self.preparing.contains(&job) && (job != Job::Story || self.config.story_mode)
+    }
+}
+
 /// The jobs the queue is got ready by ([`State::preparing`]) not done for
 /// `path` yet ([`job_done`]), in the order the queue's icons show them:
 /// none once it is fully prepared.
 pub fn still_to_do(state: &State, path: &Path) -> Vec<Job> {
     (state.preparing.iter().copied())
-        .filter(|&job| !job_done(state, path, job))
+        .filter(|&job| state.prepares(job) && !job_done(state, path, job))
         .collect()
 }
 

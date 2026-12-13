@@ -34,7 +34,9 @@
 //!   `changed`), which notes the lyrics before and after. Its snapshots are
 //!   put back by Edit Mode on their song as a draft, not saved
 //!   ([`super::karaoke::edit::put_back`]); a song Edit Mode is not on is
-//!   gone. Discard and Revert are steps too.
+//!   gone. Discard and Revert are steps too. Its labels (Inspect's label
+//!   lane) are an item of the same scope: their steps go in among the
+//!   lyrics' ([`super::karaoke::edit::labels::put_back`]).
 //!
 //! A tab's scope is one [`Scope`], its items one [`Item`] and one
 //! [`Snapshot`] variant; the rest is the same for all of them.
@@ -126,6 +128,8 @@ pub enum Item {
     Queue,
     /// A song's lyrics, by the song's path (what Edit Mode edits).
     Lyrics(PathBuf),
+    /// A song's labels, by the song's path (Inspect's label lane).
+    Labels(PathBuf),
 }
 
 impl Item {
@@ -136,7 +140,7 @@ impl Item {
             Item::Jingle(_) => Scope::Sequencer,
             Item::Look(_) => Scope::Shader,
             Item::Queue => Scope::Queue,
-            Item::Lyrics(path) => Scope::lyrics(path),
+            Item::Lyrics(path) | Item::Labels(path) => Scope::lyrics(path),
         }
     }
 
@@ -146,6 +150,7 @@ impl Item {
             Item::Instrument(name) | Item::Jingle(name) | Item::Look(name) => name.into(),
             Item::Queue => "the queue".into(),
             Item::Lyrics(path) => format!("the lyrics of {}", shown_title(state, path)).into(),
+            Item::Labels(path) => format!("the labels of {}", shown_title(state, path)).into(),
         }
     }
 }
@@ -190,6 +195,13 @@ pub enum Snapshot {
         /// Its lyrics.
         lyrics: Arc<Lyrics>,
     },
+    /// A song's labels as Edit Mode holds them, by the song's path.
+    Labels {
+        /// The song.
+        path: PathBuf,
+        /// Its labels.
+        labels: Arc<Vec<karaoke::edit::labels::Label>>,
+    },
 }
 
 impl Snapshot {
@@ -201,6 +213,7 @@ impl Snapshot {
             Snapshot::Look { id, .. } => Item::Look(id.clone()),
             Snapshot::Queue { .. } => Item::Queue,
             Snapshot::Lyrics { path, .. } => Item::Lyrics(path.clone()),
+            Snapshot::Labels { path, .. } => Item::Labels(path.clone()),
         }
     }
 
@@ -215,7 +228,7 @@ impl Snapshot {
             | Snapshot::Look { id: name, .. } => {
                 to.clone_into(name);
             }
-            Snapshot::Queue { .. } | Snapshot::Lyrics { .. } => {}
+            Snapshot::Queue { .. } | Snapshot::Lyrics { .. } | Snapshot::Labels { .. } => {}
         }
     }
 
@@ -644,6 +657,9 @@ pub fn restore(state: &mut State, turn: &Turn, fx: &mut Vec<Effect>) -> bool {
         }
         (Snapshot::Lyrics { path, lyrics }, Snapshot::Lyrics { lyrics: from, .. }) => {
             return karaoke::edit::put_back(state, path, (lyrics, from));
+        }
+        (Snapshot::Labels { path, labels }, _) => {
+            return karaoke::edit::labels::put_back(state, path, labels);
         }
         (Snapshot::Lyrics { .. }, _) => unreachable!("a step's two ends are of one item"),
     }

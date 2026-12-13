@@ -513,6 +513,39 @@ fn queue<'a>(state: &State, q: &Queue) -> Element<'a, Message> {
     column![summary, container(rows).height(Fill)].boxed()
 }
 
+/// A row's audit badge, in one column even when the preparation icons are
+/// hidden: a check on the accent's gold where its lyrics are audited, else
+/// a note on clay.
+fn audit_badge(r: &QueueRow) -> Element<'static, Message> {
+    let (icon, metal, ink, tip) = if r.audited {
+        (
+            Icon::Check,
+            look::accent(),
+            look::accent_ink(),
+            "Lyrics audited by you",
+        )
+    } else {
+        (
+            Icon::Note,
+            look::clay(),
+            look::clay_ink(),
+            "Lyrics not yet audited",
+        )
+    };
+    let mark = widgets::badge(
+        widgets::icon(icon).size(14.).color(ink),
+        17.,
+        metal,
+        Color::TRANSPARENT,
+    );
+    widgets::tip::tip(
+        container(mark)
+            .id(format!("queue-audit-{}", r.index))
+            .boxed(),
+        tip.into(),
+    )
+}
+
 /// A queue row, `slot` rows below the first of the `shown` in view.
 fn queue_row<'a>(state: &State, r: &QueueRow, slot: usize, shown: usize) -> Element<'a, Message> {
     let lead: Element<'a, Message> = match r.current {
@@ -531,7 +564,12 @@ fn queue_row<'a>(state: &State, r: &QueueRow, slot: usize, shown: usize) -> Elem
             .wrapping(text::Wrapping::None)
             .boxed(),
     };
-    let lead = container(lead).width(28.0).align_x(Alignment::End);
+    let width = if state.queue.paths.len() >= 1000 {
+        40.
+    } else {
+        28.
+    };
+    let lead = container(lead).width(width).align_x(Alignment::End);
     let tone = if r.current.is_some() {
         Tone::Accent
     } else {
@@ -581,6 +619,7 @@ fn queue_row<'a>(state: &State, r: &QueueRow, slot: usize, shown: usize) -> Elem
     };
     let content = row![
         lead,
+        audit_badge(r),
         title(r.title.clone(), tone, r.current.is_some()),
         caption,
         container(ready).width(FACT).center_x(FACT),

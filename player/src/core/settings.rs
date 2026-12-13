@@ -10,16 +10,74 @@ use crate::core::transition::Preset;
 use crate::core::update::offset;
 use crate::core::{DeviceChoice, Effect, Gpu, Screen, SettingsRow, State, SETTINGS_DELAY_MS};
 use crate::theme::THEMES;
+use crate::work::lyrics::aligners;
 
 /// The settings screen's state.
 #[derive(Clone, Debug, Default)]
 pub struct SettingsState {
-    /// The selected row ([`SettingsRow::ALL`] index).
+    /// The selected row ([`SettingsRow::all`] index).
     pub row: usize,
     /// The list open under its row, if one is.
     pub open: Option<SettingsList>,
     /// The devices, once listed.
     pub devices: Option<Vec<DeviceChoice>>,
+}
+
+/// The versions of the aligners the settings run, the one songs are timed
+/// by first ([`aligners::selected`]).
+pub fn enabled(state: &State) -> Vec<u32> {
+    let run = aligners::selected(&state.config.karaoke_aligners);
+    run.iter().map(|a| a.version()).collect()
+}
+
+/// How an installed aligner is set: its settings row's choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Run {
+    /// Not run.
+    Off,
+    /// Run on new songs, beside the default.
+    On,
+    /// The default: run on new songs, its timing the one shown.
+    Default,
+}
+
+impl Run {
+    /// Every choice, in the row's order.
+    pub const ALL: [Run; 3] = [Run::Off, Run::On, Run::Default];
+
+    /// How the aligner of version `v` is set.
+    pub fn of(state: &State, v: u32) -> Run {
+        let ids = enabled(state);
+        if ids.first() == Some(&v) {
+            Run::Default
+        } else if ids.contains(&v) {
+            Run::On
+        } else {
+            Run::Off
+        }
+    }
+}
+
+/// The aligner of version `v` set to `run`; the settings saved. One always
+/// runs, the default (another made the default first to set it otherwise).
+pub(crate) fn aligner(state: &mut State, v: u32, run: Run, fx: &mut Vec<Effect>) {
+    if !aligners::INSTALLED.iter().any(|a| a.version() == v) {
+        return;
+    }
+    let mut ids = enabled(state);
+    let default = ids.first() == Some(&v);
+    match run {
+        Run::Default => {
+            ids.retain(|i| *i != v);
+            ids.insert(0, v);
+        }
+        _ if default => return state.info("Make another aligner the default first"),
+        Run::On if !ids.contains(&v) => ids.push(v),
+        Run::Off => ids.retain(|i| *i != v),
+        Run::On => return,
+    }
+    state.config.karaoke_aligners = aligners::chosen(&ids);
+    fx.push(Effect::SaveConfig);
 }
 
 /// A list open on the settings screen, with the entry the keys are on.
@@ -107,7 +165,10 @@ pub(crate) fn open(state: &mut State, fx: &mut Vec<Effect>) {
 /// (the device list open, for the device's; any other list closed).
 pub(crate) fn open_at(state: &mut State, row: SettingsRow, fx: &mut Vec<Effect>) {
     open(state, fx);
-    state.settings.row = SettingsRow::ALL.iter().position(|r| *r == row).unwrap_or(0);
+    state.settings.row = SettingsRow::all()
+        .iter()
+        .position(|r| *r == row)
+        .unwrap_or(0);
     state.settings.open = None;
     if row == SettingsRow::Device {
         pick_device(state, fx);
@@ -117,7 +178,7 @@ pub(crate) fn open_at(state: &mut State, row: SettingsRow, fx: &mut Vec<Effect>)
 /// [`crate::core::Action::SettingsClick`]: row `row` clicked, opened
 /// (`step` 0) or stepped `step` values on; the list open closes.
 pub(crate) fn click(state: &mut State, row: usize, step: i32, fx: &mut Vec<Effect>) {
-    state.settings.row = row.min(SettingsRow::ALL.len() - 1);
+    state.settings.row = row.min(SettingsRow::all().len() - 1);
     state.settings.open = None;
     if step == 0 {
         open_row(state, fx);
@@ -168,7 +229,7 @@ pub(crate) fn move_by(state: &mut State, delta: i32) {
             let n = pick.rows().len();
             (&mut pick.cursor, n)
         }
-        None => (&mut s.row, SettingsRow::ALL.len()),
+        None => (&mut s.row, SettingsRow::all().len()),
     };
     *cursor = offset(*cursor, delta).min(n.saturating_sub(1));
 }
@@ -281,6 +342,24 @@ pub(crate) fn step_row(state: &mut State, step: i32, fx: &mut Vec<Effect>) {
         SettingsRow::StemSwitch => {
             config.stems_on_bar = !config.stems_on_bar;
             fx.push(Effect::SaveConfig);
+            return;
+        }
+        SettingsRow::StoryMode => {
+            config.story_mode = !config.story_mode;
+            if !config.story_mode {
+                // The worker can still be finishing a GPU turn. Drop only
+                // its progress indicator, preserving completed song facts.
+                state.working.retain(|_, jobs| {
+                    jobs.retain(|j| *j != crate::core::Job::Story);
+                    !jobs.is_empty()
+                });
+            }
+            fx.push(Effect::SaveConfig);
+            return;
+        }
+        SettingsRow::Aligner(v) => {
+            let run = cycle(&Run::ALL, Run::of(state, v), step);
+            aligner(state, v, run, fx);
             return;
         }
         // The game's: in force from the next frame drawn.

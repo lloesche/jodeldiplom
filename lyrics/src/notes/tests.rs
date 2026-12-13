@@ -1,6 +1,7 @@
 use super::*;
 use crate::ctc::tests::{lyrics, plant_at, planted, set, FS};
 use crate::ctc::{align_emissions, CtcSettings, Emissions, Hints};
+use crate::singing::Track;
 use crate::tokens::WAV2VEC2_960H;
 use crate::{Lyrics, CONFIDENT};
 
@@ -46,6 +47,88 @@ fn aligned(e: &Emissions, text: &[&str], v: Voice) -> Lyrics {
 
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-9
+}
+
+#[test]
+fn a_short_word_keeps_space_before_a_shared_note() {
+    let mut l = lyrics(&["go or live"]);
+    for (w, (a, b, c)) in
+        l.lines[0]
+            .words
+            .iter_mut()
+            .zip([(10, 30, 0.8), (34, 36, 0.25), (38, 50, 0.8)])
+    {
+        w.raw = Some((at(a), at(b)));
+        w.start = Some(at(a));
+        w.end = Some(at(b));
+        w.confidence = c;
+    }
+    let v = voice(80, &[(10, 60, -10.)], &[(10, 30, 61.), (30, 60, 65.)]);
+    let map = Map::new(
+        &v,
+        &[],
+        vec![],
+        FrameClock {
+            frames: 80,
+            frame_seconds: FS,
+        },
+    );
+    settle(
+        &mut l.lines,
+        &map,
+        CONFIDENT,
+        Pacing::Lead(&Track::default()),
+    );
+    let w = &l.lines[0].words;
+    assert!(w[1].start < w[1].end && w[1].end <= w[2].start);
+    assert!(w[2].start.unwrap() >= at(36));
+}
+
+#[test]
+fn a_displaced_line_ending_locates_the_next_held_vowel() {
+    let mut lines = lyrics(&["oh hoo", "Ooh"]).lines;
+    for (word, (a, b, confidence)) in lines.iter_mut().flat_map(|l| &mut l.words).zip([
+        (10, 20, 0.9),
+        (61, 65, 0.2),
+        (110, 120, 0.9),
+    ]) {
+        word.start = Some(at(a));
+        word.end = Some(at(b));
+        word.confidence = confidence;
+    }
+    let clock = FrameClock {
+        frame_seconds: FS,
+        frames: 150,
+    };
+    let sung = [(10, 37, -10.0), (60, 125, -10.0)];
+    let v = voice(150, &sung, &[(60, 91, 65.0), (91, 125, 68.0)]);
+    let pauses: Vec<_> = v.level.iter().map(|&db| db < -50.0).collect();
+    let map = Map::new(&v, &pauses, vec![None; 150], clock);
+    let mut recovered = lines.clone();
+    settle(
+        &mut recovered,
+        &map,
+        CONFIDENT,
+        Pacing::Lead(&Track::default()),
+    );
+    assert!(recovered[0].words[1].end.unwrap() <= at(37));
+    assert_eq!(recovered[1].words[0].start, Some(at(60)));
+
+    let unchanged = |mut lines: Vec<Line>, map: &Map| {
+        settle(&mut lines, map, CONFIDENT, Pacing::Lead(&Track::default()));
+        assert_eq!(lines[1].words[0].start, Some(at(110)));
+    };
+    let mut pinned = lines.clone();
+    pinned[1].words[0].edit.pin = Some((at(110), at(120)));
+    unchanged(pinned, &map);
+    let mut lexical = lines.clone();
+    lexical[1].words[0].text = "home".into();
+    unchanged(lexical, &map);
+    let mut other = map.clone();
+    other.letters[85] = Some('T');
+    unchanged(lines.clone(), &other);
+    let quiet = voice(150, &sung, &[]);
+    unchanged(lines, &Map::new(&quiet, &pauses, Vec::new(), clock));
 }
 
 /// "away all": "away" on note 69, an unvoiced break, the held "aaall" on
@@ -289,7 +372,7 @@ fn the_voice_is_read_onto_the_model_s_frames() {
         frame_seconds: FS,
         frames: 50,
     };
-    let v = Voice::of(&samples, &pitch, clock);
+    let v = Track::analyse(&samples, &pitch).voice(clock);
     assert!(v.level[10] < -100.0);
     assert!((v.level[40] + 20.0).abs() < 0.5, "{}", v.level[40]);
     assert_eq!(v.pitch[10], None);

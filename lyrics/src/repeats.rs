@@ -53,9 +53,11 @@
 //!    and only more words than the text's own lines between the two could
 //!    be, misheard ([`GAP`] and twice their sung words).
 //! 5. **A second opinion** ([`align`]): a line put in that the speech model
-//!    does not hear where it was held ([`SURELY`]) comes out again, its
+//!    does not hear where it was held ([`SURELY`]) and that lacks
+//!    corroboration from adjacent lines comes out again, its
 //!    stretch marked as words missing, and the song is aligned again.
 
+mod continuation;
 use std::ops::Range;
 
 use crate::asr::Part;
@@ -699,17 +701,35 @@ impl Written<'_> {
                     }
                 }
             }
-            let words = (self.lines[l].words.iter().zip(&keep))
+            let mut selected: Vec<_> = (self.lines[l].words.iter().zip(&keep))
                 .filter(|(_, k)| **k)
                 .map(|(w, _)| w.clone())
                 .collect();
+            let mut end = span.1;
+            if let Some((extra, through)) = continuation::written_extension(
+                self.lines,
+                &selected,
+                lines.get(m + 1).map(|&i| &self.lines[i]),
+                span,
+                glimpses,
+            ) {
+                texts.push(
+                    extra
+                        .iter()
+                        .map(|w| w.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                );
+                end = end.max(through);
+                selected.extend(extra);
+            }
             out.push(Line {
-                words,
+                words: selected,
                 time: None,
                 synced: None,
                 heard: Some(Heard {
                     start: hundredths(span.0),
-                    end: hundredths(span.1),
+                    end: hundredths(end),
                     text: texts.join(" "),
                 }),
                 ..self.lines[l].clone()
@@ -897,10 +917,53 @@ fn sureness(line: &Line) -> f32 {
     sung.iter().sum::<f32>() / sung.len().max(1) as f32
 }
 
+/// Whether `line`, put in where a recogniser heard it, is heard there by
+/// the speech model too, if weakly: a run of [`HEARD_LEAST`] of its lead
+/// words that the recogniser heard so, one of them on the path within
+/// where it was heard at [`SURELY`] or more. A block of lines put in may
+/// be heard well though every line has weak letters.
+fn locally_supported(line: &Line) -> bool {
+    let Some(h) = line
+        .heard
+        .as_ref()
+        .filter(|_| line.is_put_in() && !line.backing)
+    else {
+        return false;
+    };
+    let heard = words(&h.text);
+    let lead: Vec<_> = line.words.iter().filter(|w| !w.backing).collect();
+    lead.windows(HEARD_LEAST).any(|run| {
+        let text: Vec<_> = run.iter().flat_map(|w| words(&w.text)).collect();
+        text.len() == HEARD_LEAST
+            && heard.windows(HEARD_LEAST).any(|s| s == text)
+            && run.iter().any(|w| {
+                w.confidence >= SURELY && w.raw.is_some_and(|(a, b)| a < h.end && b > h.start)
+            })
+    })
+}
+
+/// For each of `lines`, whether it and a line beside it, both put in
+/// where a recogniser heard them, one after the other ([`SILENCE`] apart
+/// at most), are both heard there by the speech model
+/// ([`locally_supported`]): each line of such a pair stays in.
+fn supported_pairs(lines: &[Line]) -> Vec<bool> {
+    let mut keep = vec![false; lines.len()];
+    for (i, pair) in lines.windows(2).enumerate() {
+        if let (Some(a), Some(b)) = (&pair[0].heard, &pair[1].heard) {
+            if a.start < b.start && b.start - a.end <= SILENCE && pair.iter().all(locally_supported)
+            {
+                keep[i..=i + 1].fill(true);
+            }
+        }
+    }
+    keep
+}
+
 /// `lyrics` aligned to `emissions` ([`scaffold::align`]), with a second
 /// opinion on the lines put in from what a recogniser heard
 /// ([`Line::is_put_in`]): one the speech model times with its sung words'
-/// mean confidence under [`SURELY`] where it was held is taken out again,
+/// mean confidence under [`SURELY`] where it was held is taken out again
+/// unless supported by a neighbouring recognised line ([`supported_pairs`]),
 /// its stretch marked as words missing ([`Line::missing`]), and the song
 /// aligned again without it. `None` when no path fits.
 pub fn align(
@@ -911,8 +974,11 @@ pub fn align(
     hints: &Hints,
 ) -> Option<Lyrics> {
     let timed = scaffold::align(emissions, lyrics, vocab, settings, hints)?;
+    let supported = supported_pairs(&timed.lines);
     let unsure: Vec<usize> = (0..timed.lines.len())
-        .filter(|&k| timed.lines[k].is_put_in() && sureness(&timed.lines[k]) < SURELY)
+        .filter(|&k| {
+            !supported[k] && timed.lines[k].is_put_in() && sureness(&timed.lines[k]) < SURELY
+        })
         .collect();
     if unsure.is_empty() {
         return Some(timed);

@@ -39,6 +39,53 @@ impl App {
                 }
             }
             Effect::SaveLyricEdits(path, edits) => self.lyrics.edited(path, edits),
+            Effect::ReadTakes(path, id) => {
+                let songs = self.songs.clone();
+                self.outbox.spawn(move || {
+                    Action::Takes(
+                        path.clone(),
+                        id,
+                        crate::work::lyrics::versions::load(songs.as_ref(), &path),
+                    )
+                })
+            }
+            Effect::AuditionWord(path, span, at) => {
+                if let Some(engine) = &mut self.engine {
+                    let options = jodel_playback::PlayerOptions {
+                        settings: self.state.config.settings(),
+                        separator: Some(self.separator),
+                        stem_store: self.stem_store.clone(),
+                        ..Default::default()
+                    };
+                    engine.audition(&self.state, options, path, span, at);
+                } else {
+                    self.state.info("No audio output for word preview");
+                }
+            }
+            Effect::InspectVoice(path, id) => {
+                let (outbox, asked) = (self.outbox.clone(), path.clone());
+                self.lyrics.inspect(path, move |tracks| {
+                    use core::karaoke::edit::inspect::Evidence;
+                    let result = tracks.map(|t| Arc::new(Evidence::of(t)));
+                    outbox.send(Action::InspectRead(asked, id, result));
+                });
+            }
+            Effect::LyricVersions(path, id) => {
+                let songs = self.songs.clone();
+                self.outbox.spawn(move || {
+                    use crate::work::lyrics::{edits, versions};
+                    let takes = versions::load(songs.as_ref(), &path);
+                    let song = songs.as_ref().and_then(|s| s.folder(&path));
+                    let labels = song.and_then(|song| edits::labels(&song));
+                    let read = core::karaoke::edit::takes::Read {
+                        path,
+                        id,
+                        takes,
+                        labels,
+                    };
+                    Action::EditRead(Box::new(read))
+                })
+            }
             Effect::VoiceCurve(curve) => {
                 if let Some(engine) = &self.engine {
                     engine.voice_curve(curve);
@@ -221,6 +268,10 @@ impl App {
                 self.dispatch(Action::PlaylistRead { path, tracks, how });
             }
             Effect::SaveConfig => {
+                if self.state.config.karaoke_aligners != self.baseline.karaoke_aligners {
+                    self.lyrics
+                        .set_aligners(&self.state.config.karaoke_aligners);
+                }
                 // Only what was changed in the player is saved; the command
                 // line's overrides stay out of the file.
                 let now = self.state.config.clone();

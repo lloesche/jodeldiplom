@@ -27,6 +27,8 @@ pub enum Part {
     Wave(Box<WavePlot>, Rows),
     /// A block's bar numbers.
     Ruler(Box<RulerPlot>),
+    /// Karaoke timing comparisons.
+    Inspect(super::inspect::Plot),
 }
 
 impl Part {
@@ -36,6 +38,7 @@ impl Part {
         match self {
             Part::Wave(p, _) => (p.start, p.end, p.follow),
             Part::Ruler(p) => (p.start, p.end, p.follow),
+            Part::Inspect(p) => p.span,
         }
     }
 
@@ -44,6 +47,7 @@ impl Part {
         match self {
             Part::Wave(p, _) => p.playhead,
             Part::Ruler(_) => None,
+            Part::Inspect(p) => p.head,
         }
     }
 
@@ -72,6 +76,7 @@ impl Part {
                     && a.unclear == b.unclear
             }
             (Part::Ruler(a), Part::Ruler(b)) => a.bars == b.bars && a.follow == b.follow,
+            (Part::Inspect(a), Part::Inspect(b)) => a.same(b),
             _ => false,
         }
     }
@@ -197,7 +202,7 @@ impl Strip {
         let cols = Columns::new(start, end, rect.2);
         let words = match &part {
             Part::Wave(plot, _) => word_columns(plot, cols, pen),
-            Part::Ruler(_) => Vec::new(),
+            Part::Ruler(_) | Part::Inspect(_) => Vec::new(),
         };
         let n = slots(rect.2);
         Strip {
@@ -414,6 +419,7 @@ pub(super) fn paint_tile(pen: &mut Pen, part: &Part, px: f64, tile: i64, h: usiz
             paint::paint(&mut target, pen, plot, cols, (0, 0, TILE, h), *rows)
         }
         Part::Ruler(plot) => ruler::paint(&mut target, pen, plot, cols, (0, 0, TILE, h)),
+        Part::Inspect(plot) => super::inspect::paint(&mut target, pen, plot, cols, h),
     }
     pixels.into()
 }

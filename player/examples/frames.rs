@@ -107,7 +107,7 @@ fn main() {
             std::hint::black_box(metrics::fit(size, &state, letter));
             let fit_took = started.elapsed();
             let started = Instant::now();
-            let spots = lane_spots(&state, size, scale, lane_metrics, state.heard());
+            let spots = lane_spots(&state, (size, scale), lane_metrics, state.heard(), &[]);
             lanes.show(spots, scale, false, &state.theme().ui);
             lanes.frame(state.heard());
             let lanes_took = started.elapsed();

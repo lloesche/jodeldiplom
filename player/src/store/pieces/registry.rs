@@ -4,9 +4,9 @@
 //! ([`crate::store::song::is_cache`]).
 
 use super::views::{
-    AUDIO_KEY, FIRST_LINES, LENGTH, LINE_STARTS, MELODY, NAMES, PICTURE_HASHES, PROMPTS,
-    RHYTHM_RECIPE, SEED_KEY, STEMS_BYTES, STEM_LEVELS, SUNG_LINES, SUNG_WORDS, TEXT_SCAFFOLD,
-    TITLE_ARTIST, TRACK_QUERY, VOCAL_BYTES, VOICE_DB, WEIGHTS,
+    AUDIO_KEY, EVIDENCE_BYTES, FIRST_LINES, LENGTH, LINE_STARTS, MELODY, NAMES, PICTURE_HASHES,
+    PROMPTS, RHYTHM_RECIPE, SEED_KEY, STEMS_BYTES, STEM_LEVELS, SUNG_LINES, SUNG_WORDS,
+    TEXT_SCAFFOLD, TITLE_ARTIST, TRACK_QUERY, VOCAL_BYTES, VOICE_DB, WEIGHTS,
 };
 use super::{
     no_params, Cost, Format, Input, Kind, Maker, Output, Outputs, Piece, PieceId, Source, View,
@@ -23,8 +23,21 @@ pub const WAVEFORMS: PieceId = PieceId("waveforms");
 pub const STEM_OUTLINES: PieceId = PieceId("stem-outlines");
 /// The lyrics' text: the edits by hand where there are, else as found.
 pub const LYRICS_TEXT: PieceId = PieceId("lyrics-text");
+/// The evidence of the song's voice its words are timed on
+/// ([`crate::work::lyrics::evidence`]), of no words.
+pub const VOICE_EVIDENCE: PieceId = PieceId("voice-evidence");
+/// The voice's evidence's file.
+pub const EVIDENCE_FILE: Output = Output::file("voice-evidence", "bin");
+/// The vocal tracks the editor's inspector shows, made from the voice's
+/// evidence ([`crate::work::lyrics::tracks`]).
+pub const VOCAL_TRACKS: PieceId = PieceId("vocal-tracks");
+/// The vocal tracks' file.
+pub const TRACKS_FILE: Output = Output::file("vocal-tracks", "bin");
 /// Our word timing of them.
 pub const WORD_TIMING: PieceId = PieceId("word-timing");
+/// Other aligners' timings of the text found, to compare
+/// ([`crate::work::lyrics::versions`]).
+pub const ALIGNMENT_TAKES: PieceId = PieceId("alignment-takes");
 /// Our word timing of the song's edits by hand: a piece of its own, so
 /// that timing the edits never lets the timing of the text found go.
 pub const EDITED_TIMING: PieceId = PieceId("edited-timing");
@@ -134,8 +147,17 @@ fn speech_params() -> Vec<u8> {
     format!("{} {}", m.name, m.version).into_bytes()
 }
 
+/// The speech model and the recogniser the voice's evidence is made by.
+fn evidence_params() -> Vec<u8> {
+    let (speech, heard) = (
+        jodel_lyrics::speech::maker(),
+        crate::work::lyrics::timer::asr_maker(),
+    );
+    format!("{} {}", speech.to_text(), heard.to_text()).into_bytes()
+}
+
 /// Every piece, upstream first.
-pub static PIECES: [Piece; 16] = [
+pub static PIECES: [Piece; 19] = [
     Piece {
         id: STEMS,
         format: Format {
@@ -218,7 +240,7 @@ pub static PIECES: [Piece; 16] = [
         format: Format::of(cache::LYRICS_TEXT),
         maker: Maker {
             name: "lrclib",
-            version: 1,
+            version: 2,
             params: no_params,
         },
         // What it was asked with, where known (a text heard, or swapped by
@@ -230,6 +252,50 @@ pub static PIECES: [Piece; 16] = [
         before: &["lyrics.lrc"],
         committed: true,
         about: "the lyrics' text as found (fetched, heard, or the fit's choice)",
+    },
+    Piece {
+        id: VOICE_EVIDENCE,
+        format: Format::of(cache::VOICE_EVIDENCE),
+        maker: Maker {
+            name: "voice-evidence",
+            version: 1,
+            params: evidence_params,
+        },
+        // The voice: the kept vocal stem's where there is one, else
+        // separated for it; kept in the file either way.
+        inputs: &[
+            input(Source::Song, AUDIO_KEY),
+            optional(Source::Piece(STEMS), VOCAL_BYTES),
+            model("separator"),
+            model("speech"),
+            model("recogniser"),
+        ],
+        outputs: Outputs::Files(&[EVIDENCE_FILE]),
+        kind: Kind::Derived(Cost::Gpu),
+        sides: &[],
+        // The first of them never read: only forgotten with the caches.
+        before: &[
+            "alignment-evidence-v1.bin",
+            crate::work::lyrics::evidence::BEFORE,
+        ],
+        committed: true,
+        about: "the voice's pitch, transcript, glimpses and emissions the words are timed on",
+    },
+    Piece {
+        id: VOCAL_TRACKS,
+        format: Format::of(cache::VOCAL_TRACKS),
+        maker: Maker {
+            name: "vocal-tracks",
+            version: 1,
+            params: no_params,
+        },
+        inputs: &[input(Source::Piece(VOICE_EVIDENCE), EVIDENCE_BYTES)],
+        outputs: Outputs::Files(&[TRACKS_FILE]),
+        kind: Kind::Derived(Cost::Cpu),
+        sides: &[],
+        before: &[],
+        committed: true,
+        about: "the vocal spectrogram, letters, windows and transcript the inspector shows",
     },
     Piece {
         id: WORD_TIMING,
@@ -251,6 +317,32 @@ pub static PIECES: [Piece; 16] = [
         before: &["lyrics.timed.lrc"],
         committed: true,
         about: "every word's time of the text found, and the text as sung",
+    },
+    Piece {
+        id: ALIGNMENT_TAKES,
+        format: Format::of(cache::ALIGNMENT_TAKE),
+        maker: Maker {
+            name: "alignment-takes",
+            version: 1,
+            params: no_params,
+        },
+        // As the word timing's: of the text found, each take by the aligner
+        // its file names.
+        inputs: &[
+            input(Source::Piece(LYRICS_TEXT), TEXT_SCAFFOLD),
+            input(Source::Song, AUDIO_KEY),
+            model("speech"),
+            model("recogniser"),
+        ],
+        outputs: Outputs::Set {
+            dir: crate::store::song::ALIGNMENTS,
+            ext: "lrc",
+        },
+        kind: Kind::Derived(Cost::Cpu),
+        sides: &[],
+        before: &[],
+        committed: true,
+        about: "other aligners' timings of the text found, to compare",
     },
     Piece {
         id: EDITED_TIMING,

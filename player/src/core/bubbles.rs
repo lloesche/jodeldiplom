@@ -162,7 +162,9 @@ pub fn line(singing: &Singing, l: usize, upto: f64) -> Bubbles {
     let mut covered = vec![0.0; out.words.len()];
     let mut hits = vec![0.0; out.words.len()];
     for h in singing.heard_on(l, first.start, upto.min(last.end)) {
-        if !h.hit {
+        // A drawn release can continue past the last scoring frame.
+        // It must never complete a bubble or trigger a rescue.
+        if !h.hit || singing.notes.target_at(h.t).is_none() {
             continue;
         }
         let k = notes.notes.partition_point(|n| n.start <= h.t);

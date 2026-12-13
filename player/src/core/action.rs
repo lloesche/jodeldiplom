@@ -101,7 +101,11 @@ impl SettledLyrics {
             Answer::Found { lyrics, timed, .. } => {
                 SettledLyrics::print(timed.as_ref().unwrap_or(lyrics))
             }
-            Answer::Instrumental | Answer::NotFound | Answer::Failed(_) => 0,
+            Answer::Instrumental
+            | Answer::NotFound
+            | Answer::Failed(_)
+            | Answer::NotSaved { .. }
+            | Answer::Kept(_) => 0,
         };
         SettledLyrics {
             how: LyricsFacts::of(answer),
@@ -143,10 +147,11 @@ impl LyricsFacts {
                 LyricsFacts::Heard
             }
             Answer::Found { timed: Some(_), .. } => LyricsFacts::Timed,
-            Answer::Found { .. } => LyricsFacts::Untimed,
+            // Edits kept: the song is looked up and timed with them next.
+            Answer::Found { .. } | Answer::Kept(_) => LyricsFacts::Untimed,
             Answer::Instrumental => LyricsFacts::Instrumental,
             Answer::NotFound => LyricsFacts::NotFound,
-            Answer::Failed(_) => LyricsFacts::Failed,
+            Answer::Failed(_) | Answer::NotSaved { .. } => LyricsFacts::Failed,
         }
     }
 }
@@ -181,6 +186,9 @@ pub struct QueueFacts {
     pub camelot: Option<String>,
     /// Its lyrics, once settled.
     pub lyrics: Option<SettledLyrics>,
+    /// Whether its lyrics are audited by hand, as its record was last read
+    /// or written ([`Action::Audited`]).
+    pub audited: bool,
     /// Its story, as its worker last told it.
     pub story: Option<StoryFact>,
     /// Its stems' rough outlines, once read or made.
@@ -456,6 +464,16 @@ pub enum Action {
     /// Select a settings row and step its value (`-1`, `0`: select only, or
     /// for the device row open the list, `1`).
     SettingsClick(usize, i32),
+    /// Saved timing choices returned for the Karaoke bar.
+    Takes(
+        PathBuf,
+        u64,
+        Result<Vec<std::sync::Arc<jodel_lyrics::Lyrics>>, String>,
+    ),
+    /// Select a timing for this performance.
+    Take(PathBuf, std::sync::Arc<jodel_lyrics::Lyrics>),
+    /// The transport's version picker opened or closed.
+    TakeMenu(bool),
     /// An entry of the settings' list open clicked: a device, a theme or a
     /// row of the data folder's list ([`crate::core::FolderPick::rows`]),
     /// as `enter` on it.
@@ -635,6 +653,16 @@ pub enum Action {
     /// of, a text written, the edits saved, dropped or forgotten
     /// ([`crate::core::karaoke::edit`]).
     KaraokeEdit(crate::core::karaoke::edit::EditAct),
+    /// What Edit Mode read of its song in the background as it came on:
+    /// its takes and its labels ([`crate::core::karaoke::edit::takes::Read`]).
+    EditRead(Box<crate::core::karaoke::edit::takes::Read>),
+    /// The vocal tracks Inspect asked for (by the song and the read's
+    /// number), or why there are none.
+    InspectRead(
+        PathBuf,
+        u64,
+        Result<Arc<crate::core::karaoke::edit::inspect::Evidence>, String>,
+    ),
     /// A worker started (`on`) or ended work on a file: its analysis, or
     /// its lyrics looked up or timed.
     Working {
@@ -663,6 +691,14 @@ pub enum Action {
         path: PathBuf,
         /// Which part.
         part: Heard,
+    },
+    /// Whether a file's lyrics are audited by hand, as its record was just
+    /// read or written by the lyrics' worker (the queue's badge).
+    Audited {
+        /// The file.
+        path: PathBuf,
+        /// Audited.
+        audited: bool,
     },
     /// A failure outside the engine (a config file that could not be
     /// written, a device that could not be opened).
@@ -766,10 +802,17 @@ pub enum Effect {
     /// ready as [`Job::Story`]); the songs no longer asked for are given
     /// up.
     WantStories(Vec<crate::core::StorySong>),
-    /// Keep a song's lyrics as edited by hand (`None`: forget its edits),
-    /// and time it again with them (answered with [`Action::Lyrics`] once
-    /// timed).
-    SaveLyricEdits(PathBuf, Option<jodel_lyrics::Lyrics>),
+    /// Keep a song's hand work (its lyrics confirmed by hand, its labels)
+    /// as its record; none: forget its edits, the text as found again.
+    SaveLyricEdits(PathBuf, Option<crate::work::lyrics::edits::HandWork>),
+    /// Read saved comparison takes and the record's labels for the editor.
+    LyricVersions(PathBuf, u64),
+    /// Read saved takes without running an engine.
+    ReadTakes(PathBuf, u64),
+    /// Retrieve acoustic evidence without timing or saving lyrics.
+    InspectVoice(PathBuf, u64),
+    /// Play a bounded word on the desk without moving the transport.
+    AuditionWord(PathBuf, std::ops::Range<f64>, jodel_lyrics::WordAt),
     /// Give the mixer the voice's curve over the song's words, or end it
     /// ([`crate::core::voice_curve`]).
     VoiceCurve(crate::core::voice_curve::VoiceCurve),

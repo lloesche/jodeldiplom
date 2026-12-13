@@ -537,8 +537,20 @@ impl Paint {
             )));
         }
         self.last_backdrop = backdrop.is_some().then_some(drawing);
-        let spots =
-            super::screens::lane_spots(&app.state, place.points, place.scale, metrics, heard);
+        // Inspect's rows, made once this frame for its lanes and its
+        // widgets; the room its panels take over the stage's lane.
+        let rows = stage.inspect_rows(&app.state);
+        stage.reserve(super::screens::karaoke::edit::inspect::reserved(
+            &app.state,
+            place.points,
+        ));
+        let spots = super::screens::lane_spots(
+            &app.state,
+            (place.points, place.scale),
+            metrics,
+            heard,
+            &rows,
+        );
         lanes.show(spots, place.scale, false, &app.state.theme().ui);
         lanes.frame(heard);
         if crate::core::karaoke::stage_shown(&app.state) {

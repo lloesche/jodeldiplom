@@ -1,0 +1,171 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Jodeldiplom · Alignment inspector</title>
+<style>
+body{background:#101622;color:#edf4ff;font:15px system-ui;margin:2.5vw}
+header,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:22px;letter-spacing:-.4px}small,footer{color:#aac0d5}
+button,select{background:#202d42;color:inherit;padding:8px 14px;border:1px solid #49566b;border-radius:6px}
+button,input,select{cursor:pointer}input{flex:auto;accent-color:#69e0c3}
+canvas{width:100%;margin:16px 0;background:#151e30;cursor:crosshair}
+output{font-variant-numeric:tabular-nums}footer{margin-top:14px;line-height:1.6}
+</style>
+<header><h1>Alignment inspector</h1><small id="maker"></small></header>
+<nav><button id="listen">Play</button><output id="time"></output>
+<input type="range" min="0" step=".01" value="0" id="position" aria-label="Recording position">
+<select id="zoom" aria-label="Visible duration"><option>3</option><option selected>8</option><option>16</option><option>30</option></select>seconds
+<select id="jump" aria-label="Jump to word"><option value="">Jump to word</option></select></nav>
+<canvas id="view" width="1600" height="660" aria-label="Aligned vocal evidence and lyric timings"></canvas>
+<output id="detail"></output>
+<footer>Click the waveform to seek. Space plays or pauses. The pink ticks show supplied word times and the white ticks show supplied line starts.
+Letters show the strongest nonblank, nonseparator emission above 2%. Brighter letters indicate stronger evidence.
+Layout uses the player's automatic Karaoke zoom. This private file contains the isolated vocal and lyrics.</footer>
+<script type="application/json" id="recording">__REPLAY__</script>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const data=JSON.parse(byId('recording').textContent);
+byId('recording').remove();
+function decodeAudio(encoded){
+  if(Uint8Array.fromBase64)return Uint8Array.fromBase64(encoded);
+  const raw=atob(encoded), bytes=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+  return bytes;
+}
+const pcm=Float32Array.from(new Int16Array(decodeAudio(data.audio).buffer),s=>s/32767);
+delete data.audio;
+const view=byId('view'), pen=view.getContext('2d'), position=byId('position'), zoom=byId('zoom');
+const rate=16000, duration=pcm.length/rate, left=160, width=view.width-left;
+let at=0, origin=0, scale=1, ctx, buffer, source, started;
+position.max=duration;
+byId('maker').textContent='v'+data.maker+'   /   '+duration.toFixed(2)+' s';
+for(const w of data.words){
+  if(w.start!=null) byId('jump').add(new Option(w.start.toFixed(2)+'   '+w.word,w.start));
+}
+const x=t=>left+(t-origin)*scale;
+function rect(a,b,y,h,color){
+  pen.fillStyle=color;
+  pen.fillRect(x(a),y,Math.max(1,x(b)-x(a)),h);
+}
+function label(t,y,text,color,end){
+  if(end===undefined && t<origin)return;
+  end??=t+1;
+  if(t==null || x(end)<left || x(t)>view.width)return;
+  const start=Math.max(left,x(t));
+  pen.save();
+  pen.beginPath();
+  pen.rect(start,y-17,Math.max(1,x(end)-start),22);
+  pen.clip();
+  pen.fillStyle=color;
+  pen.fillText(text,start+3,y);
+  pen.restore();
+}
+function draw(){
+  const span=Number(zoom.value);
+  origin=Math.max(0,Math.min(at-span*.4,duration-span));
+  scale=width/span;
+  position.value=at;
+  byId('time').textContent=at.toFixed(2)+' s';
+  pen.clearRect(0,0,view.width,view.height);
+  pen.font='16px system-ui';
+  pen.save();
+  pen.beginPath();pen.rect(left,0,width,view.height);pen.clip();
+  const step=span>10?2:span>4?1:.25;
+  for(let t=Math.ceil(origin/step)*step;t<origin+span;t+=step){
+    rect(t,t,0,660,'#38445b');
+    label(t,22,t.toFixed(2),'#a6b8cf',t+step);
+  }
+  pen.fillStyle='#82d5f7';
+  for(let i=0;i<width;i++){
+    const start=Math.floor((origin+i/scale)*rate);
+    const stop=Math.min(pcm.length,Math.ceil((origin+(i+1)/scale)*rate));
+    let peak=0;
+    for(let j=start;j<stop;j++)peak=Math.max(peak,Math.abs(pcm[j]));
+    const h=Math.min(54,peak*120);
+    pen.fillRect(left+i,86-h,1,2*h);
+  }
+  for(let i=Math.floor(origin*100);i<Math.min(data.pitch.length,(origin+span)*100);i++){
+    const note=data.pitch[i];
+    if(note!=null)rect(i/100,(i+1)/100,Math.max(148,Math.min(220,184-(note-60)*1.6)),4,'#67dfbd');
+  }
+  for(const [t,letter,p] of data.peaks){
+    if(t<origin || t>origin+span)continue;
+    pen.globalAlpha=.4+.6*p;
+    label(t,252-20*p,letter,'#ffcb73');
+  }
+  pen.globalAlpha=1;
+  function phrases(list,y){
+    list.forEach(([a,b,text],i)=>{
+      if(b<origin || a>origin+span)return;
+      const row=y+(i%2)*30;
+      rect(a,b,row,26,'#2d405b');
+      label(a,row+19,text,'#d7e6fb',b);
+    });
+  }
+  phrases(data.parts,270);
+  phrases(data.glimpses,336);
+  for(const w of data.words){
+    if(w.line!=null)rect(w.line,w.line,410,28,'white');
+    if(w.supplied!=null){rect(w.supplied,w.supplied,414,23,'#f8aad5');label(w.supplied,433,w.word,'#f8aad5');}
+    const interval=(a,b,y,color)=>{
+      if(a==null || b==null || b<origin || a>origin+span)return;
+      rect(a,b,y,29,color);rect(a,a,y,29,'#c9dded');label(a,y+21,w.word,'white',b);
+    };
+    if(w.raw)interval(...w.raw,460,'#664d87');
+    interval(w.start,w.end,510,'#186056');
+    if(w.display!=null){
+      rect(w.display,w.display,566,24,'#81baff');label(w.display,585,w.word,'#81baff');
+    }
+  }
+  pen.fillStyle='#ffd867';pen.fillRect(x(at),30,2,582);
+  pen.restore();
+  pen.fillStyle='#b8cce1';
+  for(const [y,title] of [[90,'Vocals'],[188,'Pitch'],[250,'Letters'],[302,'Transcript'],[365,'Short windows'],[430,'Supplied'],[481,'Raw CTC'],[531,'Aligned'],[584,'Layout']]){
+    pen.fillText(title,15,y);
+  }
+  const active=data.words.filter(w=>w.start!=null && w.start<=at && at<w.end);
+  byId('detail').textContent=active.map(w=>w.word+'   '+w.start.toFixed(2)+'–'+w.end.toFixed(2)+' s   ·   confidence '+w.confidence.toFixed(2)+'   ·   layout '+(w.display==null?'hidden':Math.round(1000*(w.display-w.start))+' ms')).join('   / ')||'No timed word here';
+}
+function stop(){
+  if(source){source.stop();source=null;}
+  byId('listen').textContent='Play';
+}
+function play(){
+  if(at>=duration)at=0;
+  if(!ctx){
+    ctx=new AudioContext();
+    buffer=ctx.createBuffer(1,pcm.length,rate);
+    buffer.copyToChannel(pcm,0);
+  }
+  ctx.resume();
+  const node=source=ctx.createBufferSource();
+  node.buffer=buffer;node.connect(ctx.destination);
+  started=ctx.currentTime-at;
+  node.start(0,at);
+  byId('listen').textContent='Pause';
+  function tick(){
+    if(node!==source)return;
+    at=Math.min(duration,ctx.currentTime-started);
+    draw();
+    if(at>=duration)stop();else requestAnimationFrame(tick);
+  }
+  tick();
+}
+function seek(t){
+  const wasPlaying=!!source;
+  stop();at=Math.max(0,Math.min(duration,t));draw();
+  if(wasPlaying && at<duration)play();
+}
+byId('listen').onclick=()=>source?stop():play();
+position.oninput=()=>seek(Number(position.value));
+zoom.onchange=draw;
+byId('jump').onchange=e=>seek(Number(e.target.value));
+view.onclick=e=>{
+  const px=e.offsetX*view.width/view.clientWidth;
+  if(px>=left)seek(origin+(px-left)/scale);
+};
+document.onkeydown=e=>{
+  if(e.code==='Space' && e.target===document.body){e.preventDefault();byId('listen').click();}
+};
+draw();
+</script>

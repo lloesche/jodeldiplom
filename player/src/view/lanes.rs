@@ -143,6 +143,8 @@ pub const HOLD: char = '─';
 pub struct Label {
     /// Where it starts, in the lane's units (cells, or pixels).
     pub at: f64,
+    /// Available character cells. Crowded inspector text can be scaled to fit.
+    pub slots: usize,
     /// Its characters, one a character's width, [`HOLD`] where a sound is
     /// held.
     pub text: String,
@@ -300,7 +302,9 @@ pub fn lane_labels(
             return true;
         }
         let w = words[k];
-        let text = if w.letters.is_empty() {
+        let text = if lines.anchored && wide < w.text.chars().count() {
+            w.text.clone()
+        } else if w.letters.is_empty() {
             word_label(&w.text, wide)
         } else {
             timed_label(&w.text, &w.letters, chars_per_second, wide)
@@ -308,6 +312,7 @@ pub fn lane_labels(
         let heard = playhead
             .is_some_and(|p| w.start.is_some_and(|s| p >= s) && w.end.is_some_and(|e| p < e));
         out.push(Label {
+            slots: wide,
             at,
             text,
             heard,
@@ -430,6 +435,8 @@ mod tests {
             "the echo zooms in: {all} against {fitted}"
         );
         assert_eq!(lanes::fitted_words(&lyrics).len(), 5);
+        // Karaoke keeps the echo, unlike the transition lane.
+        assert!(lanes::karaoke_speed(&lyrics).unwrap() > fitted);
     }
 
     #[test]
@@ -471,6 +478,34 @@ mod tests {
         )
     }
 
+    #[test]
+    fn crowded_inspector_labels_never_borrow_the_next_onset() {
+        let words = [
+            word(27.4, 28.18, "hand,", &[]),
+            word(28.18, 28.54, "you", &[]),
+            word(28.54, 29.48, "and", &[]),
+            word(29.48, 29.74, "I", &[]),
+        ];
+        let timed = words.iter().collect::<Vec<_>>();
+        let labels = lane_labels(
+            &timed,
+            &|t| t * 100.,
+            100.,
+            20.,
+            WordLines::INSPECT,
+            Some(29.6),
+            (2700., 3100.),
+        );
+        assert_eq!(labels.len(), 4);
+        for (w, l) in words.iter().zip(&labels) {
+            assert_eq!(l.at, w.start.unwrap() * 100.);
+        }
+        assert!(labels[3].heard);
+        assert!(labels[3].text.starts_with('I'));
+        assert_eq!(labels[1].text, "you");
+        assert!(labels[1].at + labels[1].slots as f64 * 20. <= labels[2].at);
+    }
+
     /// On two lines a word crowding the one before goes under it, where it
     /// is sung, and the next goes back on the first line; a word with no
     /// room on either goes after the one that frees first, kept (on the
@@ -494,7 +529,7 @@ mod tests {
             1.0,
             WordLines {
                 rows: 2,
-                keep_all: true,
+                ..WordLines::KARAOKE
             },
             None,
             (0.0, 100.0),
@@ -527,6 +562,7 @@ mod tests {
             l[0],
             Label {
                 at: 10.0,
+                slots: 10,
                 text: "Mis────ter".into(),
                 heard: true,
                 row: 0,

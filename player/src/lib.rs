@@ -36,7 +36,8 @@
 //!   in and the user's over them) of the instruments (the synth's sounds)
 //!   and the jingles (short tunes of tracks of instruments).
 //! - [`single`], [`icon`], [`calendar`], [`trace`]: one player at a time,
-//!   its icon, the day, a timing trace.
+//!   its icon, the day, a timing trace; `children`: no child processes, on
+//!   Windows.
 //! - [`gui`]: the iced window; every screen in iced's widgets, the lanes
 //!   and Karaoke mode's stage on the GPU through iced's shader widget.
 
@@ -45,6 +46,8 @@
 pub mod app;
 pub mod browser;
 pub mod calendar;
+#[cfg(windows)]
+pub mod children;
 pub mod cli;
 pub mod clock;
 pub mod config;

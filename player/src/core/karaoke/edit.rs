@@ -16,19 +16,27 @@
 //!   middle its whole pitch moves by whole semitones, by an end that end's
 //!   onto a semitone (a slide from its start's pitch to its end's); let go
 //!   of, a drag is one change (while it is held the game's notes follow it,
-//!   the scoring kept: [`holding`]). A click selects it, a second soon after writes its text
-//!   ([`Writing`]); a double click on the line sung or the next under the
-//!   lane writes that line (backing words, words put in or taken out).
-//!   `delete` or `backspace` takes the word selected out. Every change is
-//!   [`crate::core::lyric_edit`]'s.
+//!   the scoring kept: [`holding`]). A click selects it, a second soon after
+//!   writes its text ([`Writing`]); a double click on the line sung or the
+//!   next under the lane writes that line (backing words, words put in or
+//!   taken out). `delete` or `backspace` takes the word selected out. Every
+//!   change is [`crate::core::lyric_edit`]'s.
 //! - **One copy:** the edits are a draft the song shows and is sung by at
 //!   once, bubbles and lines alike (the song's lyrics as shown are the
 //!   draft), until Save writes them ([`Effect::SaveLyricEdits`]: the song's
-//!   edits file, then the worker times the song again, the words set by
-//!   hand held and their neighbours fitted round them; the timing comes
-//!   back as any lyrics do and is taken: [`arrived`]). Discard puts the
-//!   lyrics as saved back. Revert ([`Ask::Revert`], asked first) forgets
-//!   every edit of the song: its text as found, timed again.
+//!   record keeps the entire timing as shown, saved, never timed again, and
+//!   its labels: [`crate::work::lyrics::edits`]). Audit, with nothing
+//!   unsaved, marks the song verified (every word heard correct); it is
+//!   refused while a word sung has no times (the aligner lost it: time it,
+//!   or mark it not to be sung). A change saved after an audit is saved, not
+//!   audited, until audited again (the record keeps the audit apart). B
+//!   shows an automatic take in the draft's place ([`Showing::Take`]), read
+//!   only: nothing changes the draft or its history until A shows it again.
+//!   Discard puts the lyrics as saved back. Revert ([`Ask::Revert`], asked
+//!   first) forgets every edit of the song: its text as found, timed again,
+//!   its record set aside; nothing else does.
+//! - **Inspect** ([`inspect`]): comparison rows under the waveform, read
+//!   only, and the label lane ([`labels`]).
 //! - **History:** the app's one history ([`crate::core::history`]), each
 //!   song edited a scope of its own ([`crate::core::history::Scope::lyrics`]:
 //!   undo steps through the song being edited only): every change
@@ -39,21 +47,19 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use jodel_lyrics::{Lyrics, WordAt};
+use jodel_lyrics::{Hand, Lyrics, WordAt};
 use jodel_playback::{Command, PlayState};
 
 use super::{in_mode, result::clock_ms, song_index, SongLyrics, Written};
-use crate::core::history::{Item, Scope, Snapshot};
+use crate::core::history::{Item, Snapshot};
 use crate::core::keymap::{self, Context, Op};
-use crate::core::lyric_edit::{same_words, sung_line, Change, LyricEditor, Part};
+use crate::core::lyric_edit::{same_words, sung_line, Change, LyricEditor, Part, Selected};
 use crate::core::{DoubleClick, Effect, State};
 
 /// How long the fog and the waveform take to come in and to go, in
 /// milliseconds.
 pub const SLIDE_MS: u64 = 250;
-/// What the question before Revert says.
-pub const ASK_REVERT: &str =
-    "Forget every edit of this song: the words as the player found and timed them?";
+
 /// What the question before leaving with edits not saved says.
 pub const ASK_LEAVE: &str = "Your edits are not saved.";
 /// A step of a pitch set by hand: a semitone, in hundredths of one.
@@ -109,19 +115,48 @@ pub struct Held {
     across: Option<bool>,
 }
 
-/// What Edit Mode is doing: nothing but showing, a word held, a text
-/// written, a question asked; one at a time.
+/// What the pointer holds in Edit Mode.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Holding {
+    /// A word on the pill lane.
+    Word(Held),
+    /// A label on Inspect's label lane ([`labels`]).
+    Label(labels::Held),
+}
+
+/// What Edit Mode is doing: nothing but showing, a word or a label held, a
+/// text written, a question asked; one at a time.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Doing {
     /// Waiting for the pointer or a key.
     #[default]
     Idle,
-    /// A word held by the pointer.
-    Held(Held),
+    /// A word or a label held by the pointer.
+    Held(Holding),
     /// A text being written.
     Writing(Writing),
     /// A question asked.
     Asking(Ask),
+}
+
+/// The automatic takes kept of the song Edit Mode is on.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Takes {
+    /// Being read, by the read's number ([`Effect::LyricVersions`]).
+    Reading(u64),
+    /// Read (none where they could not be).
+    Read(Vec<Arc<Lyrics>>),
+}
+
+/// Which timing the song shows in Edit Mode: the draft (A), or an
+/// automatic take in its place (B), read only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Showing {
+    /// The draft: what is edited.
+    #[default]
+    Draft,
+    /// The take at this place among those read.
+    Take(usize),
 }
 
 /// Edit Mode, while it is on.
@@ -129,6 +164,17 @@ pub enum Doing {
 pub struct EditMode {
     /// The song's lyrics as edited ([`LyricEditor`]).
     pub editor: LyricEditor,
+    /// The lyrics the waveform shows: the timing shown, with the guides a
+    /// word's drag leaves ([`crate::core::lyric_edit::waveform`]).
+    pub(crate) waveform: Arc<Lyrics>,
+    /// The automatic takes kept of the song.
+    takes: Takes,
+    /// Which timing the song shows.
+    showing: Showing,
+    /// Inspect's controls ([`inspect`]).
+    pub(crate) inspector: inspect::Inspector,
+    /// The labels of what else is heard ([`labels`]).
+    pub(crate) labels: labels::Labels,
     /// What it is doing.
     pub doing: Doing,
     /// The last press on a word or a line: a second one soon after writes
@@ -136,13 +182,79 @@ pub struct EditMode {
     clicked: DoubleClick<Target>,
 }
 
+/// A word's excerpt asked for ([`Effect::AuditionWord`]): it plays while
+/// the word is still shown so (the same take, text and times), its levels
+/// following the word's as they change.
+pub(crate) struct Audition {
+    /// The timing shown as it was asked.
+    showing: Showing,
+    /// The word.
+    at: WordAt,
+    /// Its text then.
+    text: String,
+    /// Its times then.
+    span: std::ops::Range<f64>,
+}
+
 impl EditMode {
+    /// The excerpt of the word at `at`, shown over `span`.
+    pub(crate) fn audition(&self, at: WordAt, span: std::ops::Range<f64>) -> Option<Audition> {
+        let word = self.displayed().word(at)?;
+        Some(Audition {
+            showing: self.showing,
+            at,
+            text: word.text.clone(),
+            span,
+        })
+    }
+
+    /// The word `clip` plays, while it is still shown as it was asked.
+    pub(crate) fn audition_word(&self, clip: &Audition) -> Option<&jodel_lyrics::Word> {
+        self.displayed().word(clip.at).filter(|w| {
+            self.showing == clip.showing
+                && w.text == clip.text
+                && w.start == Some(clip.span.start)
+                && w.end == Some(clip.span.end)
+        })
+    }
+
+    /// The automatic takes read (none while they are being read).
+    pub(crate) fn takes(&self) -> &[Arc<Lyrics>] {
+        match &self.takes {
+            Takes::Reading(_) => &[],
+            Takes::Read(takes) => takes,
+        }
+    }
+
+    /// Which timing the song shows.
+    pub fn showing(&self) -> Showing {
+        self.showing
+    }
+
+    /// The timing the song shows: the draft, or the take shown in its place.
+    pub(crate) fn displayed(&self) -> &Lyrics {
+        match self.showing {
+            Showing::Take(i) => self.takes().get(i).map_or(&self.editor.lyrics, |l| l),
+            Showing::Draft => &self.editor.lyrics,
+        }
+    }
+
+    /// Whether anything is not saved: the lyrics, or the labels.
+    pub fn unsaved(&self) -> bool {
+        self.editor.unsaved() || self.labels.unsaved()
+    }
+
     /// The word held, if one is.
     pub fn held(&self) -> Option<&Held> {
         match &self.doing {
-            Doing::Held(held) => Some(held),
+            Doing::Held(Holding::Word(held)) => Some(held),
             _ => None,
         }
+    }
+
+    /// Whether the pointer holds anything (a word, a label).
+    pub fn holding(&self) -> bool {
+        matches!(self.doing, Doing::Held(_))
     }
 
     /// The text being written, if one is.
@@ -175,6 +287,21 @@ pub struct Slide {
 /// What is done in Edit Mode (the pointer, its buttons, the text field).
 #[derive(Clone, Debug, PartialEq)]
 pub enum EditAct {
+    /// A right-click on the `word`th word of the `line`th line with words
+    /// (as the stage counts them) of the timing shown: heard ([`listen`]).
+    Listen(usize, usize),
+    /// Inspect's controls.
+    Inspect(inspect::Act),
+    /// The label lane ([`labels`]).
+    Label(labels::LabelAct),
+    /// `delete`: what is selected taken out, a word or a label.
+    Delete,
+    /// A and B: the draft shown, or the first automatic take in its place.
+    Compare,
+    /// The next automatic take shown in the draft's place.
+    NextTake,
+    /// The song as saved confirmed correct: audited.
+    Audit,
     /// `home`, Done: Edit Mode on, or off (asked first with edits not
     /// saved).
     Toggle,
@@ -222,6 +349,44 @@ pub enum EditAct {
     Cancel,
 }
 
+impl EditAct {
+    /// Whether it changes the draft or writes it (its words, its labels, a
+    /// question about them): never while a take is shown in its place.
+    fn drafts(&self) -> bool {
+        match self {
+            EditAct::Listen(..)
+            | EditAct::Inspect(_)
+            | EditAct::Compare
+            | EditAct::NextTake
+            | EditAct::Toggle => false,
+            EditAct::Label(a) => !matches!(a, labels::LabelAct::Kind(_)),
+            EditAct::Delete
+            | EditAct::Audit
+            | EditAct::Save
+            | EditAct::Discard
+            | EditAct::Stay
+            | EditAct::AskRevert
+            | EditAct::Revert
+            | EditAct::Hold { .. }
+            | EditAct::Drag { .. }
+            | EditAct::Drop
+            | EditAct::PressLine(_)
+            | EditAct::Draft(_)
+            | EditAct::Keep
+            | EditAct::Cancel => true,
+        }
+    }
+
+    /// Whether it needs the draft's words timed first (a press on them,
+    /// Save, Audit).
+    fn needs_timing(&self) -> bool {
+        matches!(
+            self,
+            EditAct::Hold { .. } | EditAct::PressLine(_) | EditAct::Audit | EditAct::Save
+        )
+    }
+}
+
 /// Where a key goes in Karaoke mode, Edit Mode asked first ([`apply`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Routed {
@@ -259,6 +424,12 @@ pub fn holding(state: &State) -> bool {
     edit_mode(state).is_some_and(|e| e.held().is_some())
 }
 
+/// Whether Edit Mode shows an automatic take in the draft's place (read
+/// only).
+fn previewing(state: &State) -> bool {
+    edit_mode(state).is_some_and(|e| e.showing != Showing::Draft)
+}
+
 /// Whether Edit Mode is on the song the mode is about.
 fn on_its_song(state: &State) -> bool {
     edit_mode(state).is_some_and(|e| song_path(state) == Some(e.editor.path.as_path()))
@@ -294,7 +465,7 @@ fn song_path(state: &State) -> Option<&Path> {
 }
 
 /// The song's text as found, where it is at hand.
-fn found_text<'a>(state: &'a State, path: &Path) -> Option<&'a Arc<Lyrics>> {
+pub(crate) fn found_text<'a>(state: &'a State, path: &Path) -> Option<&'a Arc<Lyrics>> {
     match state.karaoke.lyrics.get(path) {
         Some(SongLyrics::Found { found, .. }) => found.as_ref(),
         _ => None,
@@ -304,10 +475,22 @@ fn found_text<'a>(state: &'a State, path: &Path) -> Option<&'a Arc<Lyrics>> {
 /// `lyrics` as the song at `path` shows them (the bubbles and the lines
 /// alike, and the game's notes made from them).
 fn set_shown(state: &mut State, path: &Path, lyrics: Arc<Lyrics>) {
+    if let Some(e) = edit_mut(state).filter(|e| e.editor.path == path) {
+        e.waveform = crate::core::lyric_edit::waveform(&lyrics);
+    }
     if let Some(SongLyrics::Found { shown, .. }) = state.karaoke.lyrics.get_mut(path) {
         *shown = lyrics;
     }
 }
+
+pub mod inspect;
+pub mod labels;
+pub mod takes;
+use takes::show_draft;
+mod words;
+use words::{drag, hold, keep, press_line};
+mod writes;
+use writes::{audit, discard, revert, save, write};
 
 /// The draft as the song shows it.
 fn show(state: &mut State) {
@@ -322,12 +505,15 @@ fn show(state: &mut State) {
 }
 
 /// Where `op` goes in Karaoke mode, Edit Mode asked first ([`Routed`]).
-/// Off, only `home` is its (turning it on). On: `N` and `P` wait for it
-/// to be left; while a text is written, `enter` keeps it and `esc` leaves
-/// it; while a question is asked, `enter` answers it (Save, Revert) and
-/// `home`, `esc`, undo and redo call it off; else `home` and `esc` leave
-/// it, `del` takes the word out, `enter` starts no song (none under the
-/// fog), undo and redo are the app's.
+/// Off, only `home` is its (turning it on). On, Inspect's keys first
+/// ([`inspect::apply`]); `N` and `P` wait for it to be left; while a text
+/// is written, `enter` keeps it and `esc` leaves it; while a question is
+/// asked, `enter` answers it (Save, Revert) and `home`, `esc`, undo and
+/// redo call it off; else `home` and `esc` leave it (what is held let go
+/// of first), `del` takes out what is selected ([`EditAct::Delete`]), the
+/// number keys pick the label lane's kind ([`labels::LabelAct::Kind`]),
+/// `enter` starts no song (none under the fog), undo and redo are the
+/// app's (none while a take is shown in the draft's place).
 pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> Routed {
     let Some((writing, asking)) = edit_mode(state).map(|e| (e.writing().is_some(), e.asking()))
     else {
@@ -337,6 +523,9 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> Routed {
         }
         return Routed::Mode;
     };
+    if !writing && asking.is_none() && inspect::apply(state, op) {
+        return Routed::Taken;
+    }
     let next = matches!(op, Op::Accept | Op::KaraokeNext | Op::Open);
     if matches!(op, Op::Skip | Op::Previous) {
         let key = keymap::hint(Context::KaraokeEdit, Op::KaraokeEdit);
@@ -355,16 +544,19 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> Routed {
             _ => return Routed::Mode,
         }
     } else {
-        let held = holding(state);
         match op {
-            // A word held is let go of first (its drag one change).
+            // What is held is let go of first (its drag one change).
             Op::KaraokeEdit | Op::Back => {
-                drop_held(state);
+                let_go(state);
                 act(state, EditAct::Toggle, fx);
             }
-            // Not the word held.
-            Op::KaraokeEditDelete if held => {}
-            Op::KaraokeEditDelete => delete(state),
+            Op::KaraokeEditDelete => act(state, EditAct::Delete, fx),
+            Op::KaraokeLabelKind(k) => {
+                if let Some(&kind) = labels::LabelKind::ALL.get(usize::from(k)) {
+                    act(state, EditAct::Label(labels::LabelAct::Kind(kind)), fx);
+                }
+            }
+            Op::Undo | Op::Redo if previewing(state) => {}
             Op::Undo | Op::Redo => return Routed::Global,
             _ if next => {}
             _ => return Routed::Mode,
@@ -373,7 +565,62 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> Routed {
     Routed::Taken
 }
 
-/// Carries out `what` in Edit Mode.
+/// A transport event can arrive before TrackStarted or while the next
+/// song is held in the editor. Only the matching loaded song can seek.
+fn active_track(state: &State) -> bool {
+    state.playing.track.as_ref().is_some_and(|track| {
+        Some(track.index) == super::song_index(state)
+            && edit_mode(state).is_some_and(|e| track.info.path == e.editor.path)
+    })
+}
+
+/// Whether a click may seek the song: it is loaded, Edit Mode's, and the
+/// engine takes a seek now.
+fn seekable(state: &State) -> bool {
+    state.playing.state != PlayState::Stopped && !super::seek_refused(state) && active_track(state)
+}
+
+/// A playing song seeks and carries on. Otherwise audition the shown
+/// take on its own input, leaving the transport and the draft untouched.
+fn listen(state: &mut State, line: usize, word: usize, fx: &mut Vec<Effect>) {
+    let Some(e) = edit_mode(state).filter(|e| matches!(e.doing, Doing::Idle) && on_its_song(state))
+    else {
+        return;
+    };
+    let lyrics = e.displayed();
+    let Some(line) = sung_line(lyrics, line) else {
+        return;
+    };
+    let Some(w) = lyrics.lines[line].words.get(word) else {
+        return;
+    };
+    let Some((a, b)) = w
+        .start
+        .zip(w.end)
+        .filter(|(a, b)| a.is_finite() && b.is_finite() && *a >= 0. && a < b)
+    else {
+        return state.info("This word has no timed interval");
+    };
+    if state.playing.state == PlayState::Playing {
+        if !seekable(state) {
+            return;
+        }
+        if let Some(e) = edit_mut(state) {
+            e.inspector.view.follow();
+        }
+        fx.push(Effect::Engine(Command::Seek(a)));
+    } else {
+        fx.push(Effect::AuditionWord(
+            e.editor.path.clone(),
+            a..b,
+            WordAt { line, word },
+        ));
+    }
+}
+
+/// Carries out `what` in Edit Mode: off, only Toggle (turning it on); what
+/// changes the draft not while a take is shown in its place; a press on
+/// the words, Save and Audit not before the words are timed.
 pub(crate) fn act(state: &mut State, what: EditAct, fx: &mut Vec<Effect>) {
     if !on(state) {
         if what == EditAct::Toggle {
@@ -381,12 +628,30 @@ pub(crate) fn act(state: &mut State, what: EditAct, fx: &mut Vec<Effect>) {
         }
         return;
     }
+    if what.drafts() && previewing(state) {
+        return;
+    }
+    if what.needs_timing()
+        && edit_mode(state).is_some_and(|e| !crate::core::lyric_edit::ready(&e.editor.lyrics))
+    {
+        return state.info("Wait for word timing before editing");
+    }
     // A press anywhere while a text is written keeps it first.
     if matches!(what, EditAct::Hold { .. } | EditAct::PressLine(_)) && writing(state) {
         keep(state);
     }
     match what {
-        EditAct::Toggle => toggle(state),
+        EditAct::Toggle => {
+            show_draft(state);
+            toggle(state)
+        }
+        EditAct::Compare => takes::compare(state, false),
+        EditAct::NextTake => takes::compare(state, true),
+        EditAct::Listen(line, word) => listen(state, line, word, fx),
+        EditAct::Inspect(a) => inspect::handle(state, a, fx),
+        EditAct::Label(a) => labels::act(state, a),
+        EditAct::Delete => delete(state),
+        EditAct::Audit => audit(state, fx),
         EditAct::Save => save(state, fx),
         EditAct::Discard => discard(state),
         EditAct::Stay => idle_from(state, |d| matches!(d, Doing::Asking(_))),
@@ -394,7 +659,7 @@ pub(crate) fn act(state: &mut State, what: EditAct, fx: &mut Vec<Effect>) {
         EditAct::Revert => revert(state, fx),
         EditAct::Hold { line, word, part } => hold(state, (line, word), part),
         EditAct::Drag { secs, up, across } => drag(state, (secs, up), across),
-        EditAct::Drop => drop_held(state),
+        EditAct::Drop => let_go(state),
         EditAct::PressLine(line) => press_line(state, line),
         EditAct::Draft(text) => {
             if let Some(Doing::Writing(w)) = edit_mut(state).map(|e| &mut e.doing) {
@@ -403,6 +668,32 @@ pub(crate) fn act(state: &mut State, what: EditAct, fx: &mut Vec<Effect>) {
         }
         EditAct::Keep => keep(state),
         EditAct::Cancel => idle_from(state, |d| matches!(d, Doing::Writing(_))),
+    }
+}
+
+/// What the pointer holds let go of: a word's drag or a label's, one
+/// change each (a click on a word, a second soon after, writes it).
+fn let_go(state: &mut State) {
+    // Also as Edit Mode goes another way than its own ([`settle`]).
+    match state.karaoke.edit.as_deref().map(|e| &e.doing) {
+        Some(Doing::Held(Holding::Word(_))) => words::drop_held(state),
+        Some(Doing::Held(Holding::Label(_))) => labels::drop_held(state),
+        _ => {}
+    }
+}
+
+/// `delete`, idle: what is selected taken out, a word or a label (a
+/// change); nothing while anything is held.
+fn delete(state: &mut State) {
+    let Some(selected) = edit_mode(state)
+        .filter(|e| matches!(e.doing, Doing::Idle))
+        .and_then(|e| e.editor.selected)
+    else {
+        return;
+    };
+    match selected {
+        Selected::Word(_) => words::delete(state),
+        Selected::Label(k) => labels::remove(state, Some(k)),
     }
 }
 
@@ -421,19 +712,38 @@ fn idle_from(state: &mut State, what: impl Fn(&Doing) -> bool) {
 
 /// Edit Mode on, on the song the mode is about, its lyrics as shown: the
 /// song paused where it plays (a paused song's count-in called off, and
-/// none when it goes on), the
-/// run of the game not sung whole. Not without lyrics to edit (said).
+/// none when it goes on), the run of the game not sung whole; its takes
+/// and its labels read in the background. A write in flight or failed is
+/// the draft and the labels again (a read overtaken by it left aside:
+/// [`labels::Labels::read`]). Not without lyrics to edit (said).
 fn enter(state: &mut State, fx: &mut Vec<Effect>) {
     let Some(path) = song_path(state).map(Path::to_path_buf) else {
         return state.info("No song to edit the lyrics of");
     };
-    let shown = match state.karaoke.lyrics.get(&path) {
-        Some(SongLyrics::Found { shown, .. }) => Arc::clone(shown),
+    // A draft whose save failed is the draft again, not saved: what was
+    // saved is what was answered.
+    let written = state.karaoke.written.get(&path);
+    let labels = match written {
+        Some(Written::Edits { work, .. }) => work.labels.clone().map(labels::Labels::known),
+        Some(Written::Failed(work)) => work.labels.clone().map(labels::Labels::failed),
+        Some(Written::AsFound) => Some(labels::Labels::known(Vec::new())),
+        None => None,
+    };
+    let (shown, saved) = match state.karaoke.lyrics.get(&path) {
+        Some(SongLyrics::Found { lyrics, shown, .. }) => match written {
+            Some(Written::Edits { work, .. }) => (Arc::new(work.lyrics.clone()), None),
+            Some(Written::Failed(draft)) => {
+                (Arc::new(draft.lyrics.clone()), Some(Lyrics::clone(lyrics)))
+            }
+            _ if lyrics.timing.origin.hand().is_some() => (lyrics.clone(), None),
+            _ => (shown.clone(), None),
+        },
         _ => {
             let title = crate::core::shown_title(state, &path);
             return state.info(format!("No lyrics of {title} to edit yet"));
         }
     };
+
     if state.playing.state == PlayState::Playing {
         fx.push(Effect::Engine(Command::Pause));
     }
@@ -444,17 +754,36 @@ fn enter(state: &mut State, fx: &mut Vec<Effect>) {
     // or after it ([`super::play_state_told`]).
     k.count_in_on_resume = false;
     k.run_edited = true;
+    k.take_menu = false;
+    k.take_serial += 1;
+    let id = k.take_serial;
+    let mut editor = LyricEditor::open(path.clone(), &shown);
+    if let Some(saved) = saved {
+        editor.saved = saved;
+    }
+
     k.edit = Some(Box::new(EditMode {
-        editor: LyricEditor::open(path, &shown),
+        waveform: shown.clone(),
+        editor,
+        takes: Takes::Reading(id),
+        showing: Showing::Draft,
+        inspector: inspect::Inspector {
+            original: Some(shown.clone()),
+            ..Default::default()
+        },
+        labels: labels.unwrap_or_default(),
         doing: Doing::Idle,
         clicked: DoubleClick::default(),
     }));
     k.edit_slide = Some(Slide { on: true, at });
+    set_shown(state, &path, shown);
+    fx.push(Effect::LyricVersions(path, id));
 }
 
 /// Edit Mode off (its edits saved or dropped before): the fog and the
 /// waveform go.
 fn close(state: &mut State) {
+    show_draft(state);
     if state.karaoke.edit.take().is_some() {
         let at = clock_ms(state);
         state.karaoke.edit_slide = Some(Slide { on: false, at });
@@ -463,270 +792,10 @@ fn close(state: &mut State) {
 
 /// `home`: Edit Mode off, asked first with edits not saved.
 fn toggle(state: &mut State) {
-    if edit_mode(state).is_some_and(|e| e.editor.unsaved()) {
+    if edit_mode(state).is_some_and(EditMode::unsaved) {
         set_doing(state, Doing::Asking(Ask::Leave));
     } else {
         close(state);
-    }
-}
-
-/// The edits written where they are not saved (no edits where they are
-/// known to be the text as found: [`LyricEditor::as_found`]), and the song
-/// timed again with them by the lyrics' worker; what is written noted
-/// ([`super::KaraokeState::written`]), so an answer for other words is not
-/// shown. Whether there was anything to write.
-fn write(state: &mut State, fx: &mut Vec<Effect>) -> bool {
-    let Some(edit) = state.karaoke.edit.as_deref().filter(|e| e.editor.unsaved()) else {
-        return false;
-    };
-    let path = edit.editor.path.clone();
-    let found = found_text(state, &path).map(|f| &**f);
-    let edits = (!edit.editor.as_found(found)).then(|| edit.editor.lyrics.edits());
-    let written = edits.clone().map_or(Written::AsFound, Written::Edits);
-    state.karaoke.written.insert(path.clone(), written);
-    fx.push(Effect::SaveLyricEdits(path, edits));
-    if let Some(edit) = edit_mut(state) {
-        edit.editor.saved_now();
-    }
-    true
-}
-
-/// Save: the edits written ([`write`]), said. Asked on leaving, Edit Mode
-/// goes; else a question is answered.
-fn save(state: &mut State, fx: &mut Vec<Effect>) {
-    let leaving = edit_mode(state).is_some_and(|e| e.asking() == Some(Ask::Leave));
-    if write(state, fx) {
-        state.info("Saved: the song is timed again, the words set by hand held where they are");
-    } else {
-        state.info("Nothing to save");
-    }
-    if leaving {
-        close(state);
-    } else {
-        idle_from(state, |d| matches!(d, Doing::Asking(_)));
-    }
-}
-
-/// Discard: the lyrics as saved put back (a change: undone, the edits
-/// come back as a draft), Edit Mode off.
-fn discard(state: &mut State) {
-    let Some(edit) = edit_mut(state) else {
-        return;
-    };
-    let saved = edit.editor.saved.clone();
-    let before = std::mem::replace(&mut edit.editor.lyrics, saved);
-    edit.editor.selected = None;
-    if before != edit.editor.lyrics {
-        changed(state, before);
-    }
-    close(state);
-}
-
-/// Revert: every edit of the song forgotten and Edit Mode off. Where the
-/// text as found is at hand, it takes the place of the lyrics, a change as
-/// any other (undone in Edit Mode, the edits come back as a draft),
-/// written as no edits; else no edits are written, nothing is noted and
-/// the song's steps are forgotten (there is nothing to put in their place,
-/// nor to undo to). Either way the song is timed again.
-fn revert(state: &mut State, fx: &mut Vec<Effect>) {
-    let Some(path) = edit_mode(state).map(|e| e.editor.path.clone()) else {
-        return;
-    };
-    let found = found_text(state, &path).map(|f| Lyrics::clone(f));
-    let reverted = found.and_then(|found| edit_mut(state).map(|e| e.editor.revert(found)));
-    let said = match reverted {
-        Some(before) => {
-            changed(state, before);
-            "Every edit forgotten: the words as found, timed again (undo in Edit Mode brings them back)"
-        }
-        None => {
-            // Nothing to undo to: the song's steps would put the edits
-            // forgotten back over the lyrics found again.
-            state.history.forgot(&Item::Lyrics(path.clone()));
-            "Every edit forgotten: the words as found, timed again"
-        }
-    };
-    state.karaoke.written.insert(path.clone(), Written::AsFound);
-    fx.push(Effect::SaveLyricEdits(path, None));
-    close(state);
-    state.info(said);
-}
-
-/// `delete`: the word selected taken out, a change.
-fn delete(state: &mut State) {
-    let Some(edit) = edit_mut(state) else {
-        return;
-    };
-    if let Some(before) = edit.editor.apply(Change::DeleteWord) {
-        changed(state, before);
-    }
-}
-
-/// The `word`th word of the `line`th line with words as the game's notes
-/// have it (where they are the song at `path`'s): its pitch at its start
-/// and its end in the song's own key, and the hundredths of a semitone from
-/// the lane's middle to its top at its first note.
-fn notes_at(
-    state: &State,
-    path: &Path,
-    (line, word): (usize, usize),
-) -> Option<((f64, f64), Option<f64>)> {
-    let singing = &state.karaoke.singing;
-    if !singing.is_of(path) {
-        return None;
-    }
-    let own = SEMITONE * f64::from(singing.shift());
-    let lines = &singing.notes.lines;
-    let mut notes = (lines.get(line)?.notes.iter().enumerate()).filter(|(_, n)| n.word == word);
-    let (k, first) = notes.next()?;
-    let last = notes.next_back().map_or(first, |(_, n)| n);
-    let reach = singing.notes.lane_reach(line, k);
-    Some(((first.cents - own, last.cents - own), reach))
-}
-
-/// A press on a word's `part`: it is selected and held (on the song Edit
-/// Mode is on only).
-fn hold(state: &mut State, (line, word): (usize, usize), part: Part) {
-    if !on_its_song(state) {
-        return;
-    }
-    let Some(edit) = edit_mode(state) else {
-        return;
-    };
-    let Some(at) = edit.editor.sung_word(line, word) else {
-        return;
-    };
-    let path = edit.editor.path.clone();
-    let own = edit.editor.lyrics[at].edit.pitch;
-    let notes = notes_at(state, &path, (line, word));
-    let Some(edit) = edit_mut(state) else {
-        return;
-    };
-    edit.editor.select(at);
-    edit.doing = Doing::Held(Held {
-        word: at,
-        part,
-        from: edit.editor.lyrics.clone(),
-        pitch: own.or(notes.map(|n| n.0)),
-        reach: notes.and_then(|n| n.1),
-        across: None,
-    });
-}
-
-/// `cents` on whole semitones.
-fn semitone(cents: f64) -> f64 {
-    (cents / SEMITONE).round() * SEMITONE
-}
-
-/// The word held, its part dragged `secs` later across or `up` of the
-/// lane higher from where it was pressed (whichever way it first went:
-/// `across`): its times or its pitch as the press found them, changed by as
-/// much (its middle by whole semitones, an end onto one, the other end as
-/// it was); shown at once, a change once let go of. Up and down does
-/// nothing to a word with no pitch scale on the lane.
-fn drag(state: &mut State, (secs, up): (f64, f64), across: bool) {
-    let Some(edit) = edit_mut(state) else {
-        return;
-    };
-    let Doing::Held(held) = &mut edit.doing else {
-        return;
-    };
-    let change = if *held.across.get_or_insert(across) {
-        Change::nudge(held.part, secs)
-    } else {
-        let (Some((a, b)), Some(reach)) = (held.pitch, held.reach) else {
-            return;
-        };
-        let cents = up * reach;
-        // Moved by no whole semitone (a wobble): as it was, no change.
-        let (a2, b2) = match held.part {
-            Part::Middle => (a + semitone(cents), b + semitone(cents)),
-            Part::Start if semitone(a + cents) != semitone(a) => (semitone(a + cents), b),
-            Part::End if semitone(b + cents) != semitone(b) => (a, semitone(b + cents)),
-            Part::Start | Part::End => (a, b),
-        };
-        if (a2, b2) == (a, b) {
-            edit.editor.lyrics = held.from.clone();
-            show(state);
-            return;
-        }
-        Change::Pitch(Some((a2, b2)))
-    };
-    edit.editor.drag(&held.from, change);
-    show(state);
-}
-
-/// The word held let go of: a drag is one change; a click (it never
-/// moved), a second soon after on the same word, writes it.
-fn drop_held(state: &mut State) {
-    let now = state.now_ms;
-    let Some(edit) = edit_mut(state) else {
-        return;
-    };
-    let held = match std::mem::take(&mut edit.doing) {
-        Doing::Held(held) => held,
-        other => {
-            edit.doing = other;
-            return;
-        }
-    };
-    if held.across.is_some() {
-        if edit.editor.lyrics != held.from {
-            changed(state, held.from);
-        }
-        return;
-    }
-    if edit.clicked.press(Target::Word(held.word), now) {
-        let text = edit.editor.lyrics[held.word].text.clone();
-        edit.doing = Doing::Writing(Writing {
-            target: Target::Word(held.word),
-            text,
-        });
-    }
-}
-
-/// A press on the `sung`th line with words under the lane: a second soon
-/// after writes it.
-fn press_line(state: &mut State, sung: usize) {
-    if !on_its_song(state) {
-        return;
-    }
-    let now = state.now_ms;
-    let Some(edit) = edit_mut(state) else {
-        return;
-    };
-    let Some(line) = sung_line(&edit.editor.lyrics, sung) else {
-        return;
-    };
-    if edit.clicked.press(Target::Line(line), now) {
-        let text = edit.editor.lyrics.lines[line].text();
-        edit.doing = Doing::Writing(Writing {
-            target: Target::Line(line),
-            text,
-        });
-    }
-}
-
-/// What was written kept: the word's text (none takes it out, several
-/// put the rest in after it) or the line's, a change.
-fn keep(state: &mut State) {
-    let Some(edit) = edit_mut(state) else {
-        return;
-    };
-    let Writing { target, text } = match std::mem::take(&mut edit.doing) {
-        Doing::Writing(writing) => writing,
-        other => {
-            edit.doing = other;
-            return;
-        }
-    };
-    let (at, change) = match target {
-        Target::Word(at) => (at, Change::ReplaceWord(text)),
-        Target::Line(line) => (WordAt { line, word: 0 }, Change::ReplaceLine(text)),
-    };
-    edit.editor.select(at);
-    if let Some(before) = edit.editor.apply(change) {
-        changed(state, before);
     }
 }
 
@@ -779,7 +848,7 @@ pub(crate) fn put_back(
 /// A song's lyrics arrived: Edit Mode on it takes them where they are its
 /// draft timed again ([`LyricEditor::timed_again`]); else they are a
 /// timing of what was saved at most (taken as that), and the song goes on
-/// showing the draft.
+/// showing the draft (or the take shown in its place).
 pub(crate) fn arrived(state: &mut State, path: &Path) {
     let Some(SongLyrics::Found { shown, .. }) = state.karaoke.lyrics.get(path) else {
         return;
@@ -788,13 +857,31 @@ pub(crate) fn arrived(state: &mut State, path: &Path) {
     let Some(edit) = edit_mut(state).filter(|e| e.editor.path == path) else {
         return;
     };
-    if edit.editor.timed_again(&shown) {
-        return;
+    // Confirmed by hand: the record's status (saved back as they were
+    // audited, they are audited) on what was saved.
+    let saved = &mut edit.editor.saved;
+    let hand = saved.timing.origin.hand().is_some() && shown.timing.origin.hand().is_some();
+    if hand && crate::core::lyric_edit::same_record(&shown, saved) {
+        saved.timing.origin = shown.timing.origin.clone();
+        edit.editor.lyrics.timing.origin = shown.timing.origin.clone();
     }
-    if same_words(&shown, &edit.editor.saved) {
-        edit.editor.saved = Lyrics::clone(&shown);
+    if !edit.editor.unsaved() && edit.editor.saved.timing.origin.hand().is_none() {
+        let timed = edit.editor.timed_again(&shown);
+        if timed || same_words(&shown, &edit.editor.saved) {
+            edit.inspector.original = Some(shown.clone());
+            if !timed {
+                edit.editor.saved = Lyrics::clone(&shown);
+            }
+        }
     }
-    show(state);
+    match edit.showing {
+        Showing::Take(i) => {
+            if let Some(take) = edit.takes().get(i).cloned() {
+                set_shown(state, path, take);
+            }
+        }
+        Showing::Draft => show(state),
+    }
 }
 
 /// After every action: while Edit Mode is on its song in Karaoke mode, the
@@ -811,142 +898,17 @@ pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
         state.karaoke.run_edited = true;
         return;
     }
-    // A word held is let go of first: its drag is saved too.
-    drop_held(state);
-    let saved = write(state, fx);
+    // What is held is let go of first: its drag is saved too.
+    let_go(state);
+    let saved = write(state, fx, Hand::Saved);
     close(state);
     if saved {
-        state.info("Edit Mode closed: its edits were saved");
+        state.info("Saving your edits");
     }
 }
 
-/// A word on the stage: the `word`th of the `line`th line with words.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SungWord {
-    /// Its line, among those with words.
-    pub line: usize,
-    /// Its place there.
-    pub word: usize,
-}
-
-/// The word held, as the stage counts it, and what of it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HeldShown {
-    /// The word.
-    pub word: SungWord,
-    /// What of it.
-    pub part: Part,
-}
-
-/// The text being written, as the stage counts it: of the `line`th line
-/// with words, its `word`th word (none: the whole line).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WritingShown {
-    /// The line, among those with words.
-    pub line: usize,
-    /// The word in it; none: the line.
-    pub word: Option<usize>,
-    /// As written so far.
-    pub text: String,
-}
-
-/// Whether there is a change to undo, and one undone to redo.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Steps {
-    /// One to undo.
-    pub undo: bool,
-    /// One to redo.
-    pub redo: bool,
-}
-
-/// What Edit Mode shows of itself (its fog, its waveform, the word held or
-/// selected, the text written, its question), for the stage and the
-/// window.
-#[derive(Clone, Debug, PartialEq)]
-pub struct EditShown {
-    /// How far its fog and waveform are in (0 to 1).
-    pub shown: f32,
-    /// Whether it is on (else going).
-    pub on: bool,
-    /// The word selected.
-    pub selected: Option<SungWord>,
-    /// The word held.
-    pub held: Option<HeldShown>,
-    /// The text being written.
-    pub writing: Option<WritingShown>,
-    /// The question asked.
-    pub asking: Option<Ask>,
-    /// Edits not saved.
-    pub unsaved: bool,
-    /// Undo and redo there is to do on its song.
-    pub steps: Steps,
-}
-
-/// The place among the lines with words of `lyrics`'s line `line`.
-fn sung_of(lyrics: &Lyrics, line: usize) -> Option<usize> {
-    let l = lyrics.lines.get(line)?;
-    (!l.words.is_empty()).then(|| {
-        lyrics.lines[..line]
-            .iter()
-            .filter(|l| !l.words.is_empty())
-            .count()
-    })
-}
-
-/// What Edit Mode shows now: none while it neither shows nor goes.
-pub fn view(state: &State) -> Option<EditShown> {
-    let share = shown(state);
-    let edit = edit_mode(state);
-    if share <= 0.0 && edit.is_none() {
-        return None;
-    }
-    let mut out = EditShown {
-        shown: share,
-        on: edit.is_some(),
-        selected: None,
-        held: None,
-        writing: None,
-        asking: None,
-        unsaved: false,
-        steps: Steps::default(),
-    };
-    let Some(edit) = edit else {
-        return Some(out);
-    };
-    let (back, on) = (state.history).depth(Scope::lyrics(&edit.editor.path));
-    out.steps = Steps {
-        undo: back > 0,
-        redo: on > 0,
-    };
-    let lyrics = &edit.editor.lyrics;
-    let word = |at: WordAt| {
-        Some(SungWord {
-            line: sung_of(lyrics, at.line)?,
-            word: at.word,
-        })
-    };
-    out.selected = edit.editor.selected.and_then(word);
-    out.held = (edit.held()).and_then(|h| {
-        Some(HeldShown {
-            word: word(h.word)?,
-            part: h.part,
-        })
-    });
-    out.writing = edit.writing().and_then(|w| {
-        let (line, word) = match w.target {
-            Target::Word(at) => (at.line, Some(at.word)),
-            Target::Line(line) => (line, None),
-        };
-        Some(WritingShown {
-            line: sung_of(lyrics, line)?,
-            word,
-            text: w.text.clone(),
-        })
-    });
-    out.asking = edit.asking();
-    out.unsaved = edit.editor.unsaved();
-    Some(out)
-}
+mod display;
+pub use display::*;
 
 #[cfg(test)]
 mod tests;

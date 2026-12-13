@@ -100,6 +100,24 @@ fn shines_of(n: &Notes, frames: &[(f64, Option<f32>)], y: &[Option<Yardstick>]) 
 }
 
 #[test]
+fn a_breath_is_not_a_pitch_or_sustain_target() {
+    let (lyrics, mut melody) = song();
+    melody.sure[125..150].fill(0);
+    let n = Notes::new(&lyrics, &melody);
+    let mut frames = sung(&n, |_| 0., 1., always);
+    let baseline = yardsticks(&n, &frames);
+    for (_, pitch) in &mut frames[125..150] {
+        *pitch = Some(6800.);
+    }
+    let changed = yardsticks(&n, &frames);
+    let a = baseline[0].as_ref().unwrap();
+    let b = changed[0].as_ref().unwrap();
+    assert_eq!(a.held, b.held);
+    assert_eq!(a.range, b.range);
+    assert_eq!(a.voiced, b.voiced);
+}
+
+#[test]
 fn the_original_shines_as_itself_and_silence_not_at_all() {
     let n = notes();
     let original = sung(&n, |_| 0.0, 0.6, always);

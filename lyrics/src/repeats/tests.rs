@@ -375,6 +375,31 @@ fn a_line_is_heard_by_most_of_its_words_in_a_row_not_one() {
 }
 
 #[test]
+fn recognised_neighbours_need_independent_local_support() {
+    let line = |start: f64| {
+        let mut l = Line::from_text("On the road");
+        l.heard = Some(Heard {
+            start,
+            end: start + 3.,
+            text: "on the road".into(),
+        });
+        l.words[2].confidence = 0.6;
+        l.words[2].raw = Some((start + 2., start + 2.4));
+        assert!(sureness(&l) < SURELY);
+        l
+    };
+    let mut lines = [line(1.), line(4.)];
+    assert_eq!(supported_pairs(&lines), [true, true]);
+    lines[1].words[2].raw = Some((1., 2.));
+    assert_eq!(supported_pairs(&lines), [false, false]);
+    lines[1] = line(20.);
+    assert_eq!(supported_pairs(&lines), [false, false]);
+    lines[1] = line(4.);
+    lines[1].heard.as_mut().unwrap().text = "on the bus".into();
+    assert_eq!(supported_pairs(&lines), [false, false]);
+}
+
+#[test]
 fn a_line_put_in_that_the_speech_model_does_not_hear_comes_out_again() {
     // "one", "two", "three" sung at 1, 3 and 5 s; "home" put in where the
     // recogniser heard it, at 7 s.

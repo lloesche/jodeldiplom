@@ -228,6 +228,9 @@ struct Due {
 /// mixing, the song playing told on a head, its lyrics with words of their
 /// own levels.
 fn due(state: &State) -> Option<Due> {
+    if karaoke::edit::inspect::solo(state) {
+        return None;
+    }
     let draft = &state.transition.draft;
     if !karaoke::in_mode(state) || draft.status != Status::Draft || draft.in_force().is_some() {
         return None;

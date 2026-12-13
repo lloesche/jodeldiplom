@@ -37,6 +37,77 @@ impl WordEdit {
     }
 }
 
+/// A word as the user confirms it by hand ([`Word::confirmed`]): what a
+/// record of a song's lyrics keeps of it, and nothing an aligner noted.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Confirmed {
+    /// As written.
+    pub text: String,
+    /// Its start and end ([`Word::span`]).
+    pub span: Option<(f64, f64)>,
+    /// Whether it is a backing word.
+    pub backing: bool,
+    /// Whether it is marked as not to be sung.
+    pub not_sung: bool,
+    /// Whether its times were set by hand.
+    pub pinned: bool,
+    /// Its pitch set by hand, at its start and its end, where finite.
+    pub pitch: Option<(f64, f64)>,
+    /// The voice's level over it set by hand, where finite.
+    pub voice_db: Option<f32>,
+    /// When each character is sung after its start, where it is timed
+    /// and they are all finite (for the display only).
+    pub letters: Vec<f32>,
+}
+
+/// A line as the user confirms it: a break in the singing, or its words.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConfirmedLine {
+    /// Whether it is a break.
+    pub is_break: bool,
+    /// Its words.
+    pub words: Vec<Confirmed>,
+}
+
+impl Word {
+    /// Its times, as one rule says wherever lyrics confirmed by hand are
+    /// checked or kept: those set by hand where they were, else its own;
+    /// both there, finite, its end after its start. None for a word left
+    /// out ([`Word::omitted`]) whose times were not set by hand.
+    pub fn span(&self) -> Option<(f64, f64)> {
+        if self.omitted && self.edit.pin.is_none() {
+            return None;
+        }
+        (self.edit.pin.or(self.start.zip(self.end)))
+            .filter(|(a, b)| a.is_finite() && b.is_finite() && b > a)
+    }
+
+    /// Whether it is sung and not timed ([`Word::span`]): neither marked
+    /// not to be sung nor a backing word. An audit has none.
+    pub fn lacks_times(&self) -> bool {
+        self.span().is_none() && !self.edit.not_sung && !self.backing
+    }
+
+    /// It as the user confirms it.
+    pub fn confirmed(&self) -> Confirmed {
+        let span = self.span();
+        let letters = match span {
+            Some(_) if self.letters.iter().all(|t| t.is_finite()) => self.letters.clone(),
+            _ => Vec::new(),
+        };
+        Confirmed {
+            text: self.text.clone(),
+            span,
+            backing: self.backing,
+            not_sung: self.edit.not_sung,
+            pinned: self.edit.pin.is_some() && span.is_some(),
+            pitch: (self.edit.pitch).filter(|(a, b)| a.is_finite() && b.is_finite()),
+            voice_db: self.edit.voice_db.filter(|v| v.is_finite()),
+            letters,
+        }
+    }
+}
+
 impl Lyrics {
     /// What is kept of these lyrics (a song's as shown, edited): every line
     /// and word, each word with only what was set on it by hand (its times
@@ -91,6 +162,24 @@ impl Lyrics {
             }
         }
         Some(out)
+    }
+
+    /// These lyrics as the user confirms them: every line with words and
+    /// every break, each word as [`Word::confirmed`].
+    pub fn confirmed(&self) -> Vec<ConfirmedLine> {
+        (self.lines.iter())
+            .filter(|l| !l.words.is_empty() || l.is_break)
+            .map(|l| ConfirmedLine {
+                is_break: l.is_break,
+                words: l.words.iter().map(Word::confirmed).collect(),
+            })
+            .collect()
+    }
+
+    /// How many words an audit of these lyrics lacks: sung and not timed
+    /// ([`Word::lacks_times`]).
+    pub fn untimed(&self) -> usize {
+        self.words().filter(|(_, w)| w.lacks_times()).count()
     }
 
     /// What names a timing made with these edits: a hash of their words
@@ -172,6 +261,30 @@ mod tests {
         assert_ne!(edits.edits_stamp(), reworded.edits_stamp());
     }
 
+    /// One rule says whether a word is timed: its times set by hand, else
+    /// its own, lasting; a word left out, or of no length, is not; an audit
+    /// lacks a sung one so, never one not to be sung or a backing word.
+    #[test]
+    fn a_word_is_timed_by_one_rule() {
+        let mut w = Word::new("la");
+        assert_eq!(w.span(), None);
+        (w.start, w.end) = (Some(1.0), Some(1.0));
+        assert_eq!(w.span(), None, "no length");
+        w.end = Some(1.5);
+        assert_eq!(w.span(), Some((1.0, 1.5)));
+        w.omitted = true;
+        assert_eq!(w.span(), None, "left out");
+        w.pin_to(2.0, 2.25);
+        assert_eq!(w.span(), Some((2.0, 2.25)));
+        let mut lost = Word::new("go");
+        assert!(lost.lacks_times());
+        lost.edit.not_sung = true;
+        assert!(!lost.lacks_times());
+        let mut backing = Word::new("(oh)");
+        backing.backing = true;
+        assert!(!backing.lacks_times());
+        assert!(!w.lacks_times() && w.confirmed().pinned);
+    }
     #[test]
     fn a_kept_timing_gets_the_marks_back_and_only_for_the_same_words() {
         let edits = sample();

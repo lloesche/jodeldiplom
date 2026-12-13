@@ -8,7 +8,6 @@
 //! seconds) and where the speech model is. Nothing is played.
 
 use std::io::Write;
-use std::process::Command;
 
 use crate::cli::{self, Args};
 
@@ -180,27 +179,73 @@ fn build() -> Vec<String> {
     ]
 }
 
-/// The first line a command prints, if it runs.
-fn first_line(program: &str, args: &[&str]) -> Option<String> {
-    let output = Command::new(program).args(args).output().ok()?;
-    let text = String::from_utf8_lossy(&output.stdout);
-    text.lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty())
-        .map(str::to_owned)
+#[cfg(target_os = "macos")]
+fn system_value(key: &std::ffi::CStr) -> Option<String> {
+    let mut bytes = [0u8; 256];
+    let mut len = bytes.len();
+    // SAFETY: key is terminated, the writable buffer has len bytes and no
+    // new value is supplied. sysctlbyname reports an oversized response.
+    if unsafe {
+        libc::sysctlbyname(
+            key.as_ptr(),
+            bytes.as_mut_ptr().cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    } != 0
+    {
+        return None;
+    }
+    Some(
+        std::ffi::CStr::from_bytes_until_nul(&bytes)
+            .ok()?
+            .to_string_lossy()
+            .into_owned(),
+    )
+}
+
+#[cfg(windows)]
+fn windows_version() -> Option<String> {
+    use windows::{
+        Wdk::System::SystemServices::RtlGetVersion,
+        Win32::System::SystemInformation::OSVERSIONINFOW,
+    };
+    let mut v = OSVERSIONINFOW {
+        dwOSVersionInfoSize: std::mem::size_of::<OSVERSIONINFOW>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: v is writable and its size identifies the supplied structure.
+    unsafe { RtlGetVersion(&mut v) }.ok().ok()?;
+    Some(format!(
+        "Windows {}.{} build {}",
+        v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber
+    ))
+}
+
+/// Whether this process may start others: the player disables that at
+/// its start, where Windows lets it.
+#[cfg(windows)]
+fn child_processes() -> String {
+    match crate::children::children_disabled() {
+        Ok(true) => "child processes: disabled".into(),
+        Ok(false) => "child processes: allowed (Windows did not disable them)".into(),
+        Err(e) => format!("child processes: not known ({e})"),
+    }
 }
 
 fn system() -> Vec<String> {
     let mut lines = Vec::new();
     match std::env::consts::OS {
+        #[cfg(target_os = "macos")]
         "macos" => {
-            let version = first_line("sw_vers", &["-productVersion"]).unwrap_or_default();
-            let build = first_line("sw_vers", &["-buildVersion"]).unwrap_or_default();
+            let version = system_value(c"kern.osproductversion").unwrap_or_default();
+            let build = system_value(c"kern.osversion").unwrap_or_default();
             lines.push(format!("macOS {version} ({build})"));
-            if let Some(cpu) = first_line("sysctl", &["-n", "machdep.cpu.brand_string"]) {
+            if let Some(cpu) = system_value(c"machdep.cpu.brand_string") {
                 lines.push(format!("processor: {cpu}"));
             }
-            if let Some(model) = first_line("sysctl", &["-n", "hw.model"]) {
+            if let Some(model) = system_value(c"hw.model") {
                 lines.push(format!("model: {model}"));
             }
         }
@@ -211,8 +256,8 @@ fn system() -> Vec<String> {
                 .find_map(|l| l.strip_prefix("PRETTY_NAME="))
                 .map(|n| n.trim_matches('"').to_owned())
                 .unwrap_or_else(|| "Linux".into());
-            let kernel = first_line("uname", &["-r"]).unwrap_or_default();
-            lines.push(format!("{name}, kernel {kernel}"));
+            let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
+            lines.push(format!("{name}, kernel {}", kernel.trim()));
             let cpuinfo = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
             if let Some(cpu) = cpuinfo
                 .lines()
@@ -222,13 +267,13 @@ fn system() -> Vec<String> {
                 lines.push(format!("processor: {}", cpu.trim()));
             }
         }
+        #[cfg(windows)]
         "windows" => {
-            if let Some(version) = first_line("cmd", &["/C", "ver"]) {
-                lines.push(version);
-            }
+            lines.push(windows_version().unwrap_or_else(|| "Windows".into()));
             if let Ok(cpu) = std::env::var("PROCESSOR_IDENTIFIER") {
                 lines.push(format!("processor: {cpu}"));
             }
+            lines.push(child_processes());
         }
         other => lines.push(other.to_owned()),
     }

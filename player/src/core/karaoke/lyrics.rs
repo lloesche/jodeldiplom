@@ -5,7 +5,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use jodel_lyrics::{Detail, Lyrics, Source};
+use jodel_lyrics::{Detail, Hand, Lyrics, Origin, Source};
+
+use crate::core::lyric_edit::same_record;
 
 use super::{in_mode, song_index, Written, SONGS_AHEAD};
 use crate::core::{Effect, Side, State};
@@ -64,7 +66,9 @@ impl SongLyrics {
             }
             Answer::Instrumental => SongLyrics::Instrumental,
             Answer::NotFound => SongLyrics::NotFound,
-            Answer::Failed(why) => SongLyrics::Failed(why),
+            Answer::Failed(why) | Answer::NotSaved { why, .. } => SongLyrics::Failed(why),
+            // Edits kept: the song is looked up with them next.
+            Answer::Kept(_) => SongLyrics::Pending,
         }
     }
 
@@ -96,6 +100,8 @@ pub fn describe_answer(answer: &Answer) -> String {
         Answer::Instrumental => "instrumental".into(),
         Answer::NotFound => "none found".into(),
         Answer::Failed(why) => format!("not looked up: {why}"),
+        Answer::NotSaved { why, .. } => format!("edits not saved: {why}"),
+        Answer::Kept(_) => "edits kept".into(),
     }
 }
 
@@ -110,8 +116,16 @@ pub fn describe_found(source: &Source, shown: &Lyrics) -> String {
         Source::Transcribed(_) => "heard from the voice by machine learning (no trusted source)",
         Source::Unknown => "found",
     };
-    let timed = match (&shown.timing.by, shown.timing.detail) {
-        (Some(by), Detail::Words) => format!("words timed ({})", by.name),
+    let timed = match (&shown.timing.origin, shown.timing.detail) {
+        (
+            Origin::Hand {
+                status: Hand::Audited,
+                ..
+            },
+            _,
+        ) => "words audited by you".into(),
+        (Origin::Hand { .. }, _) => "words timed by you".into(),
+        (Origin::Aligner(by), Detail::Words) => format!("words timed ({})", by.name),
         _ => "not timed yet".into(),
     };
     let fit = match shown.timing.fit {
@@ -124,6 +138,35 @@ pub fn describe_found(source: &Source, shown: &Lyrics) -> String {
         None => String::new(),
     };
     format!("{from}, {timed}{fit}")
+}
+
+/// What a timing of a song's lyrics is, for its name where its takes are
+/// chosen, in Edit Mode and in Inspect (the window words it, once).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TakeName {
+    /// Confirmed by hand and audited.
+    Audited,
+    /// Confirmed by hand, saved.
+    Saved,
+    /// An aligner's, by its version.
+    Aligner(u32),
+    /// The source's own.
+    Original,
+}
+
+impl TakeName {
+    /// What the timing `l` is.
+    pub fn of(l: &Lyrics) -> TakeName {
+        match &l.timing.origin {
+            Origin::Hand {
+                status: Hand::Audited,
+                ..
+            } => TakeName::Audited,
+            Origin::Hand { .. } => TakeName::Saved,
+            Origin::Aligner(m) => TakeName::Aligner(m.version),
+            Origin::Source => TakeName::Original,
+        }
+    }
 }
 
 /// The songs whose lyrics are wanted: while the tab or the mode shows, the one
@@ -164,9 +207,12 @@ pub(crate) fn want_lyrics(state: &mut State, fx: &mut Vec<Effect>) {
         return;
     }
     let k = &mut state.karaoke;
-    k.lyrics
-        .retain(|p, l| wanted.contains(p) && !matches!(l, SongLyrics::Failed(_)));
-    k.written.retain(|p, _| wanted.contains(p));
+    k.lyrics.retain(|p, l| {
+        (wanted.contains(p) || k.written.contains_key(p)) && !matches!(l, SongLyrics::Failed(_))
+    });
+    k.takes.retain(|p, _| wanted.contains(p));
+    k.take_reads.retain(|p, _| wanted.contains(p));
+    k.take_menu = false;
     let ask: Vec<PathBuf> = wanted
         .iter()
         .filter(|p| !k.lyrics.contains_key(*p))
@@ -182,17 +228,62 @@ pub(crate) fn want_lyrics(state: &mut State, fx: &mut Vec<Effect>) {
 }
 
 /// A song's lyrics arrived.
-pub(crate) fn lyrics_arrived(state: &mut State, path: PathBuf, answer: Answer) {
+pub(crate) fn lyrics_arrived(
+    state: &mut State,
+    path: PathBuf,
+    answer: Answer,
+    fx: &mut Vec<Effect>,
+) {
+    match answer {
+        Answer::NotSaved { why, rescued } => {
+            return not_saved(state, &path, &why, rescued.as_deref())
+        }
+        Answer::Kept(serial) => return kept(state, &path, serial),
+        _ => {}
+    }
+    // Lyrics confirmed by hand are never replaced by a timing a worker
+    // already had in flight, even of the same words at other times.
+    let by_hand = |l: &Lyrics| l.timing.origin.hand().is_some();
+    let pending = state.karaoke.written.get(&path);
+    let incoming = match &answer {
+        Answer::Found { timed: Some(l), .. } => Some(l),
+        _ => None,
+    };
+    match pending {
+        Some(Written::Edits { work: expected, .. } | Written::Failed(expected)) => {
+            // The record answered holds what was written: the same words
+            // as confirmed (its status the record's).
+            let Some(incoming) = incoming.filter(|l| same_record(l, &expected.lyrics)) else {
+                return;
+            };
+            state.info(match incoming.timing.origin.hand() {
+                Some(Hand::Audited) => "Audit saved",
+                _ => "Edits saved",
+            });
+        }
+        Some(Written::AsFound) => {
+            if incoming.is_some_and(by_hand) {
+                return;
+            }
+        }
+        None => {
+            if let Some(SongLyrics::Found { lyrics, .. }) = state.karaoke.lyrics.get(&path) {
+                if by_hand(lyrics) && !incoming.is_some_and(by_hand) {
+                    return;
+                }
+            }
+        }
+    }
     // Words timed by us: the speech model is here (fetched meanwhile).
     if let Answer::Found {
         timed: Some(timed), ..
     } = &answer
     {
-        if timed.timing.detail == Detail::Words && timed.timing.by.is_some() {
+        if timed.timing.detail == Detail::Words && timed.timing.origin.aligner().is_some() {
             state.karaoke.model = ModelState::Ready;
         }
     }
-    if state.karaoke.lyrics_wanted.contains(&path) {
+    if state.karaoke.lyrics_wanted.contains(&path) || state.karaoke.written.contains_key(&path) {
         let mut lyrics = SongLyrics::from_answer(answer);
         // An answer for words other than Edit Mode last saved (edits since
         // changed or undone, its timing under way): what the song shows
@@ -209,18 +300,85 @@ pub(crate) fn lyrics_arrived(state: &mut State, path: PathBuf, answer: Answer) {
         ) = (&mut lyrics, k.written.get(&path))
         {
             let landed = match written {
-                Written::Edits(edits) => crate::core::lyric_edit::same_words(words, edits),
+                // Only once this very write was kept: an answer to an
+                // earlier write of the same words (labels changed since)
+                // leaves it in flight.
+                Written::Edits { work, kept } => {
+                    *kept && crate::core::lyric_edit::same_words(words, &work.lyrics)
+                }
+                Written::Failed(edits) => crate::core::lyric_edit::same_words(words, &edits.lyrics),
                 // A text found (not the user's edits): its own text as found.
                 Written::AsFound => found.as_ref().is_some_and(|f| **f == **words),
             };
             if landed {
-                k.written.remove(&path);
+                // The draft written stays as it is shown: the record holds
+                // what was confirmed of it, nothing it shows is changed but
+                // its status, as the record gives it.
+                if let Some(Written::Edits { work, .. }) = k.written.remove(&path) {
+                    let mut draft = work.lyrics;
+                    draft.timing.origin = words.timing.origin.clone();
+                    let draft = Arc::new(draft);
+                    (*words, *shown) = (Arc::clone(&draft), draft);
+                }
             } else if let Some(SongLyrics::Found { shown: was, .. }) = k.lyrics.get(&path) {
                 *shown = Arc::clone(was);
             }
         }
+        if matches!(lyrics, SongLyrics::Found { .. }) {
+            k.take_serial += 1;
+            k.take_reads.insert(path.clone(), k.take_serial);
+            fx.push(Effect::ReadTakes(path.clone(), k.take_serial));
+        }
         k.lyrics.insert(path.clone(), lyrics);
         super::edit::arrived(state, &path);
+    }
+}
+
+/// Edit Mode's write for `path` could not be made, for `why`: a Revert's,
+/// the lyrics as answered shown again; edits', kept as the song's draft to
+/// save again ([`Written::Failed`], never let go of), with their labels,
+/// Edit Mode on the song told neither is saved (what it last saved is what
+/// was answered; the record's labels not known). Said, with where a copy
+/// of them was left (`rescued`).
+fn not_saved(state: &mut State, path: &Path, why: &str, rescued: Option<&Path>) {
+    let k = &mut state.karaoke;
+    let answered = match k.lyrics.get(path) {
+        Some(SongLyrics::Found { lyrics, .. }) => Some(Arc::clone(lyrics)),
+        _ => None,
+    };
+    let copy = rescued.map_or_else(String::new, |p| {
+        format!(" A copy of your edits is in {}.", p.display())
+    });
+    let said = match k.written.remove(path) {
+        Some(Written::AsFound) => {
+            if let Some(SongLyrics::Found { shown, lyrics, .. }) = k.lyrics.get_mut(path) {
+                *shown = lyrics.clone();
+            }
+            format!("Could not save lyrics: {why}. Revert failed.")
+        }
+        Some(Written::Edits { work: draft, .. } | Written::Failed(draft)) => {
+            k.written.insert(path.to_owned(), Written::Failed(draft));
+            let edit = k.edit.as_deref_mut().filter(|e| e.editor.path == path);
+            if let Some(edit) = edit {
+                if let Some(answered) = answered {
+                    edit.editor.saved = Lyrics::clone(&answered);
+                }
+                edit.labels.write_failed();
+            }
+            format!("Could not save lyrics: {why}.{copy} Retry with Save in Edit Mode.")
+        }
+        None => format!("Could not save lyrics: {why}.{copy}"),
+    };
+    state.info(said);
+}
+/// Edit Mode's write `serial` of the song at `path` was kept: the write in
+/// flight marked kept where it is that very write (the record's answer then
+/// lands it); an earlier write's, nothing.
+fn kept(state: &mut State, path: &Path, serial: u64) {
+    if let Some(Written::Edits { work, kept }) = state.karaoke.written.get_mut(path) {
+        if work.serial == serial {
+            *kept = true;
+        }
     }
 }
 

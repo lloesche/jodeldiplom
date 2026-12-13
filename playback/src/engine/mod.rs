@@ -144,6 +144,8 @@ struct Engine {
     switch_fade: Duration,
     /// [`PlayerOptions::offline`].
     offline: bool,
+    /// A solo audition must never fall back to the full mix.
+    require_parts: bool,
     /// A transition from the playing track into the next, under way.
     transition: Option<transition::Transition>,
     /// [`Command::JumpWindow`]: seconds kept behind, decoded ahead.
@@ -187,6 +189,7 @@ impl Engine {
             heard: None,
             switch_fade: options.switch_fade,
             offline: options.offline,
+            require_parts: false,
             transition: None,
             jump_window: (0.0, 0.0),
             lead_in: 0.0,

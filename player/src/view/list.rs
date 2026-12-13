@@ -334,6 +334,8 @@ pub struct QueueRow {
     pub current: Option<PlayState>,
     /// How far it is got ready.
     pub readiness: Readiness,
+    /// Persisted human audit, also visible on narrow rows without status icons.
+    pub audited: bool,
     /// What its preparation is doing, or found just now
     /// ([`crate::view::prep::caption`]).
     pub caption: Option<crate::view::prep::Caption>,
@@ -621,7 +623,7 @@ fn facts(state: &State, path: &Path) -> Vec<Status> {
     let done = |job| crate::core::job_done(state, path, job);
     let mut out = Vec::new();
     for job in [Job::Rhythm, Job::Lyrics, Job::Story] {
-        if !state.preparing.contains(&job) {
+        if !state.prepares(job) {
             continue;
         }
         match job {
@@ -718,6 +720,7 @@ impl Queue {
                     }),
                 current: (q.current == Some(i)).then_some(state.playing.state),
                 readiness: readiness(state, path),
+                audited: state.facts.get(path).is_some_and(|f| f.audited),
                 caption: crate::view::prep::caption(state, path),
                 facts: if width >= FACTS_WIDTH {
                     facts(state, path)

@@ -403,9 +403,10 @@ really found, as its workers tell it: never a progress they did not tell.
   (Q5: its analysis and waveforms, and its stems where they are separated;
   its lyrics, found or heard from the voice, and timed, or found where
   they cannot be timed: no speech model, or the timing failed; with the
-  game on, its story made, where stories are), and it has lyrics to sing
+  game and Story Mode on, its story made where stories are available),
+  and it has lyrics to sing
   (not none found, an instrumental, or the look-up failed); with the game
-  on, a song left with no story for good (no timed sung lines, or a plan
+  and Story Mode on, a song left with no story for good (no timed sung lines, or a plan
   whose tries all failed) is refused, the why saying it can be sung with the
   game off. What cannot be done on the machine counts as done, as for the
   icons, so no song waits for it for ever. Until then the tab's button is
@@ -592,6 +593,11 @@ really found, as its workers tell it: never a progress they did not tell.
   - `no_scrub_without_the_stems_kept` (engine)
   - `short_of_tape_it_eases_to_a_stand_and_goes_on_when_there_is_more` (unit)
   - `the_drawn_clock_goes_the_way_the_track_does` (unit)
+  - `karaoke_pause_does_not_step_back_to_a_late_report`,
+    `a_new_report_at_the_same_position_ends_the_pause_hold` (in Karaoke
+    mode a pause keeps the frame drawn while the report it came with is
+    the engine's last; a new report, a seek to the same place too, ends
+    it)
   - `the_rules_between_moves` (unit)
   - `a_grab_and_a_let_go_move_on_smoothly` (unit)
   - `a_long_hold_backwards_reads_the_stems_backwards` (unit)
@@ -1417,22 +1423,52 @@ really found, as its workers tell it: never a progress they did not tell.
   - `an_analysis_read_in_waits_for_its_stems_and_loudness` (`karaoke_ready`)
 - **K26.** A song's lyrics edited by hand (Edit Mode's, K27) are the
   user's own, kept beside the lyrics' cache and never forgotten with it,
-  read where they are while the data folder moves; a file of the first
-  version (no pitches) reads as written. Their text is the song's; a word
-  moved or made longer or shorter stays exactly where it was set whenever
-  the song is timed again (a new aligner too), the other words fitted
-  around it, and the bubbles' notes read from the melody over its new
-  time; a word's pitch set by hand is its notes in place of the melody's
-  (one note, or a slide's two halves), moved with the key, and times
-  nothing again. A word marked as not to be sung (an older player's edits)
+  read where they are while the data folder moves. They are a record of
+  their own (not the player's lyrics as it holds them): the words as last
+  saved (times, pins, marks, pitches, voice levels), the last audit kept
+  apart from them (a later save leaves it; a new audit or Revert replaces
+  it), what was heard (the song's key, which must be its folder's, its
+  length, its stems), the conventions its times and pitches are meant by,
+  labels, and the aligner's timing apart, each of its words paired with the
+  word it timed. Changing the aligner or preparing vocal tracks leaves a
+  record intact. Nothing is lost: a file that cannot be read now, is
+  damaged, is another song's or a newer player's is never written over
+  (the save refused, said); a save that fails leaves what it would have
+  written beside the record, each failure its own copy named by when
+  (`lyric-edits.unsaved.<secs>.txt`); Revert sets the record aside, each
+  Revert its own copy named by when (`lyric-edits.reverted.<secs>.txt`,
+  a set-aside audit never written over). An older
+  player's files are taken over: its audit as an audited record (made
+  before the conventions were written down, when not known, its untimed
+  sung words counted), its sparse corrections, the first version's without
+  pitches too, timed around their pins and then taken over as a saved
+  record by the lyrics' worker alone (a look-up never writes), the old file
+  kept beside it as it was (`lyric-edits.v<version>.txt`). The bubbles
+  use the melody over each edited interval. A pitch set by hand replaces it
+  with a note or slide that follows key changes. A word marked as
+  not to be sung (an older player's edits)
   gets no bubble and is not scored; in the mode the voice is turned up
   over it (6 dB over the slider's level, to at least -6 dB), smoothed over
   50 ms, or played at the level set over a word. Every change is undone
   and redone (the app's history, Z9).
   - `edits_are_kept_and_found_while_the_data_folder_moves`,
-    `edits_read_back_as_they_were_written`,
-    `a_file_without_pitches_still_reads` (`work::lyrics::edits`)
-  - `lyric_edit_files_are_pinned_and_every_version_is_read` (schemas)
+    `a_record_keeps_the_truth_and_reads_back_as_it_was_written`,
+    `a_save_after_an_audit_keeps_the_audit`,
+    `keep_never_writes_over_a_file_it_cannot_read`,
+    `revert_sets_the_record_aside_and_loses_none`,
+    `records_under_earlier_conventions_stay_readable`,
+    `an_older_players_pins_read_as_they_were`,
+    `an_older_players_file_is_kept_before_it_is_written_over`,
+    `a_damaged_record_is_not_read`,
+    `a_save_carries_over_what_the_lyrics_do_not_hold`,
+    `a_proposal_pairs_with_the_words_it_timed`,
+    `a_proposal_known_by_its_version_finds_its_words`,
+    `the_dataset_holds_every_audit_a_line` (`work::lyrics::edits`)
+  - `an_older_players_edits_are_timed_then_taken_over_as_a_saved_record`,
+    `hand_timed_words_survive_reload_with_a_different_timer_and_no_cache` (`work::lyrics`)
+  - `export_writes_every_audit_a_line_and_pairs_runs_by_recording_key` (alignment example)
+  - `lyric_edit_files_are_pinned_and_every_version_is_read`,
+    `a_version_3_audit_is_taken_over_field_by_field` (schemas)
   - `a_timing_is_named_by_the_words_and_their_times_not_the_marks` (lyrics)
   - `clean_cache_forgets_every_cache_in_both_places` (`store::dirs`)
   - `a_word_set_by_hand_stays_and_its_neighbours_fit_around_it` (lyrics)
@@ -1466,9 +1502,25 @@ really found, as its workers tell it: never a progress they did not tell.
   was); a press elsewhere keeps it. `del` or `backspace` takes the word
   selected out. The bubbles and the lines are one copy of the lyrics: an
   edit shows in both at once and is sung and scored at once, a draft until
-  Save writes it (the song timed again with it; its timing taken as it
-  comes, the draft shown meanwhile). Revert asks first, then forgets every
-  edit of the song. `enter` (and Next's other keys) starts no song in
+  Save writes it (saved, never realigned; what it shows stays as it is).
+  Audit, nothing unsaved, marks the song verified (an unchanged song too);
+  it is refused, and said, while a sung word is not timed (no times, or
+  none of any length: time it, or mark it not to be sung). The band's main
+  button says what it does: Save, Audit, or Audited (nothing to do). A
+  change saved after an audit is saved, not audited, the audit kept. A
+  save that fails is said, with where a copy of it was left, and its draft
+  kept, unsaved, to save again (never let go of). Nothing reads such a copy
+  back: to recover one by hand, close the player and copy the song's
+  `lyric-edits.unsaved.<secs>.txt` over its `lyric-edits.txt` (each copy
+  is a whole record, in the same format; the song's folder is
+  `songs/ab/cd/<key>` in the data folder). A Save that brings back the lines
+  last audited is audited again, as the record has it.
+  B previews a saved take and A returns to the draft. Queue preprocessing
+  runs the engines checked in Settings and saves the spectrogram and speech
+  tracks independently. Inspect only reads saved tracks. Outside Edit Mode,
+  the bottom bar switches between available timings. Revert asks first (of
+  a song with a record, saying its audit, where it holds one, and any labels are set aside too), then forgets every
+  edit of the song, its record set aside. `enter` (and Next's other keys) starts no song in
   Edit Mode, asked or not; `N` and `P` wait for it to be left, a question
   open or not; undo and redo with a question open only call it off. Left
   any other way (the song gone on to another, Karaoke mode left round its
@@ -1478,7 +1530,12 @@ really found, as its workers tell it: never a progress they did not tell.
   - `home_pauses_the_song_and_turns_edit_mode_on_and_off`,
     `a_word_is_moved_made_longer_and_its_pitch_set_by_dragging`,
     `words_are_selected_taken_out_and_written_and_lines_written`,
-    `save_writes_the_draft_and_the_timing_coming_back_is_taken`,
+    `save_keeps_the_whole_draft_even_if_a_stale_timing_arrives`,
+    `confirm_without_changes_freezes_the_displayed_timing`,
+    `a_failed_save_keeps_the_draft_to_save_again`,
+    `a_save_back_to_the_audited_lines_is_audited_again`,
+    `a_failed_audit_is_offered_again`,
+    `transport_switches_takes_without_changing_the_audit`,
     `leaving_with_edits_not_saved_asks_save_discard_or_keep_editing`,
     `edit_mode_keeps_the_keys_that_would_start_or_change_the_song`,
     `a_run_edit_mode_was_on_in_is_not_sung_whole`,
@@ -1488,6 +1545,9 @@ really found, as its workers tell it: never a progress they did not tell.
     `revert_asks_then_forgets_every_edit`,
     `edit_mode_left_another_way_saves_its_edits`,
     `the_view_counts_words_as_the_stage_does` (`core::karaoke::edit`)
+  - `an_audit_needs_every_sung_word_timed`,
+    `a_save_after_an_audit_keeps_the_audit` (`work::lyrics::edits`)
+  - `a_word_is_timed_by_one_rule` (lyrics)
   - `a_press_takes_a_bubble_s_end_or_middle_or_a_line`,
     `a_short_bubble_keeps_a_middle` (`gui::stage::edit`)
   - `the_strip_stays_over_the_lane_and_goes_out_whole`
@@ -1511,6 +1571,124 @@ really found, as its workers tell it: never a progress they did not tell.
     (`core::lyric_edit`)
   - `karaoke_sings_a_line_put_in_as_any_and_shows_nothing_of_words_missing`
     (karaoke)
+- **K27c.** Inspect, in Edit Mode: its button on the band (Inspect, then
+  Close inspector) opens comparison rows under the waveform, read only
+  (nothing of it changes the draft or writes): the voice's spectrogram,
+  the times the text found gives, the raw path of the take shown, each
+  aligner's take, the recogniser's letters, windows and phrases (each
+  window's or phrase's whole text in its tip), and what was last saved by
+  hand (Audited, or Saved). The vocal tracks are read once it opens (a
+  read overtaken by a newer one, or another song's, is dropped; none
+  read, it says so). The pill lane, the waveform, every row and the label
+  lane lie on one time map: a word's pill starts at its sung time where its
+  marks are in the rows, the spectrogram and the waveform (a dense
+  phrase's pills overlap, the one under the playhead over the others; zoom parts
+  them), and the lane runs left to right whatever the song's script.
+  Under a pill its text made longer than the word is sung, a thin rail
+  shows the sung time (in Edit Mode only). The panel keeps room for its
+  rows and four rows of labels whatever is in them: the lane under it
+  keeps its place as rows come and go and as labels stack. On the
+  pill lane, the waveform and the rows: the wheel zooms (one scale for
+  all, bounded); a right-click on a word listens to it while paused
+  (its excerpt, the take shown, at its levels: its stems where kept or
+  separated, else the whole mix) and seeks to it while playing; a
+  right-click off every word jumps there (only on the song loaded,
+  following again); a right-drag pans the view (the time under the
+  pointer stays under it). `z` the game's zoom again, `.` the playhead
+  followed again, each leaving the other as it is. Solo vocals plays the
+  voice alone (Restore mix, or closing Inspect, gives the mix back;
+  refused, and said why, where the mixer or the song keeps the voice from
+  playing alone). The Tracks menu checks the rows shown (`esc` closes it
+  first, and the keys that would change the draft do nothing while it is
+  open); on a window too short for every row, Next rows pages round them.
+  B shows the first automatic take in the draft's place, read only (no
+  edit, save or undo), Next B the next, A the draft again, exactly as it
+  was.
+  - `inspector_is_read_only_and_rejects_stale_voice_results`,
+    `vocal_tracks_arriving_during_a_drag_show_at_once`,
+    `inspector_audit_stays_fixed_during_a_drag`,
+    `right_click_follows_transport_and_the_visible_take`,
+    `audition_stops_on_take_or_interval_change_but_follows_gain`,
+    `audition_plays_the_whole_mix_without_stems`,
+    `empty_click_keeps_the_view_when_the_edited_song_is_not_seekable`,
+    `inspector_zoom_is_continuous_bounded_and_shared_across_takes`,
+    `editor_zoom_reset_and_follow_are_independent`,
+    `inspector_restores_the_mix_and_discards_preview_evidence`,
+    `inspector_tracks_take_escape_before_editor_shortcuts`,
+    `next_rows_pages_round_the_rows_shown`,
+    `comparing_is_read_only_and_returns_to_the_exact_draft`
+    (`core::karaoke::edit`)
+  - `editor_right_click_seeks_only_the_loaded_song` (karaoke)
+  - `an_edit_pan_follows_the_pointer_and_a_click_listens` (`gui::pointer`)
+  - `wheel_targets_only_the_waveform_and_rows`,
+    `transcript_boxes_clip_at_the_viewport_and_hover_shows_the_whole_clip`,
+    `the_label_lane_takes_presses_by_the_one_time_map`,
+    `the_first_view_after_opening_shows_the_rows`
+    (`gui::screens::karaoke::edit::inspect`)
+  - `edit_and_inspect_lay_pills_on_the_one_time_map_and_restore_them`,
+    `the_timing_rail_shows_only_in_edit_mode`,
+    `the_word_at_the_playhead_is_drawn_over_overlapping_pills`
+    (`gui::stage::words`)
+  - `a_press_takes_a_bubble_s_end_or_middle_or_a_line` (`gui::stage::edit`)
+  - `the_tracks_keep_the_frame_clock_and_part_repeated_letters`
+    (`work::lyrics::tracks`)
+- **K27d.** Inspect's label lane, under its rows: what else is heard over a
+  stretch of the song (a breath, backing vocals, extra singing, a
+  vocalise, speech, a shout or a laugh, two lead voices, a heavy effect,
+  something unclear, an instrument like a voice), for the dataset the
+  audits make. The kind a drag places is picked on the lane's palette or
+  with the number keys (`1` the first … `0` the tenth). A press on the lane
+  off every label, dragged across (either way), places one (a press with
+  no drag places none); a press on a label's edge makes it longer or
+  shorter there, on its body moves it, and selects it (shown turned over:
+  dark, in its kind's colour; one thing is
+  selected at a time, a word or a label: `delete` takes it out); a
+  right-click takes out the label under it. While a label is held, as
+  while a word is, nothing else is done (`delete` and a right-click wait
+  for it to be let go of). Labels may overlap: the lane stacks them, each
+  in the first row free over its span, as many rows as needed (more than
+  four share the room of four). Each change is a step of the song's
+  history among its words' (undo and redo as for them); a drag is one
+  once let go of. Nothing changes them while a take is shown in the
+  draft's place (`delete` included), or while what the record holds is
+  not known (not read yet, or it cannot be read: a save then keeps the
+  record's). Save and Audit write them with the lyrics (labels only
+  changed, Save still saves); a write lands only once that very write is
+  kept (the answers to an earlier save of the same words leave a later
+  one in flight), and one that fails leaves them not saved, kept with the
+  failed write (Save writes them again, leaving asks). A save that takes
+  the place of one still waiting to be written carries its labels.
+  Discard puts them back as saved. Edit Mode on again takes them from a
+  write still in flight or failed (none after Revert), never from a read
+  of the record that write overtook; an undo before the read puts its
+  labels in place, kept over what the read brings.
+  - `labels_are_placed_moved_resized_and_taken_out_a_step_each`,
+    `labels_save_with_the_lyrics_and_come_back`,
+    `labels_not_read_are_left_as_the_record_has_them`,
+    `delete_and_remove_wait_while_a_label_is_held`,
+    `a_failed_save_of_labels_keeps_them_to_save_again`,
+    `labels_known_before_the_read_outlast_it`,
+    `an_earlier_write_s_answer_does_not_land_a_later_one`
+    (`core::karaoke::edit`)
+  - `a_save_in_place_of_one_waiting_carries_its_labels`
+    (`work::lyrics::worker`)
+  - `overlapping_labels_stack_into_the_first_free_row`,
+    `a_read_fills_only_what_is_not_known` (`core::karaoke::edit::labels`)
+  - `labels_are_kept_with_the_lyrics_and_read_back` (`work::lyrics::edits`)
+  - `the_label_lane_takes_presses_by_the_one_time_map`
+    (`gui::screens::karaoke::edit::inspect`)
+- **Story Mode** in Settings → Karaoke defaults to on. Switching it off
+  cancels queued story work and hides the story, picture and 3D icons.
+  The game keeps its notes and scoring over the blurred cover. Switching
+  it back on resumes preparation using saved results.
+  - `story_mode_cancels_the_queue_without_disabling_the_game_or_losing_facts`
+- **Lyrics aligners** in Settings: a row each installed aligner, off, run
+  on new songs, or the default (its timing shown; saved audits come
+  first), stepped with the keys or a click on a segment like any row. One
+  always runs, the default: it is neither turned off nor made only run
+  before another is made the default. A row each, by version, as the
+  player has them installed.
+  - `the_aligners_are_rows_stepped_like_any` (`view::settings`)
 - **K28.** The game's theme is a row of the settings (Karaoke theme: its
   value the theme set, a click or `enter` opening the list of every
   theme under it as the device list opens, the one set marked; while it
@@ -2579,15 +2757,11 @@ really found, as its workers tell it: never a progress they did not tell.
   draft back, not saved, and selects the first word whose text or what is set on it it
   changes (not its times alone). While a text is written they are the
   field's, so nothing written is lost; while a word is held they wait for
-  it to be let go of. The draft is written only by Save: no edits only
-  where the lyrics are known to be as found (the text as found at hand,
-  the same text, no word set by hand or marked); what is not known is
-  edited ("edited by hand", the edits kept). An answer for other words than
-  Edit Mode last saved never takes the song's place; once the answer for
-  what was saved comes, later answers are taken as they come, and Edit
-  Mode takes its draft timed again (as saved too where nothing was
-  unsaved); another timing coming while a draft is unsaved leaves the
-  draft shown. Revert without the text as found at hand writes no edits,
+  it to be let go of. Save and the automatic save on a song change keep
+  the entire draft as it is, saved (never audited; the last audit kept).
+  A late timing result leaves the saved or audited record and unsaved
+  changes intact. Previewing a take leaves undo history alone.
+  Revert without the text as found at hand writes no edits,
   noting nothing and forgetting the song's steps (no undo puts the edits
   back over the lyrics found). Out of Edit Mode its history is not undone.
   - `undo_and_redo_put_the_draft_back_a_gesture_at_a_time`,
@@ -2596,7 +2770,7 @@ really found, as its workers tell it: never a progress they did not tell.
     `a_run_edit_mode_was_on_in_is_not_sung_whole`,
     `a_drag_moves_the_notes_without_starting_the_scoring_over`,
     `a_word_without_a_pitch_scale_still_moves_in_time`,
-    `save_writes_the_draft_and_the_timing_coming_back_is_taken`,
+    `save_keeps_the_whole_draft_even_if_a_stale_timing_arrives`,
     `revert_asks_then_forgets_every_edit` (`core::karaoke::edit`)
   - `lyrics_put_back_select_the_word_they_change`,
     `what_is_unsaved_is_what_differs_from_what_was_saved`,

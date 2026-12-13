@@ -36,6 +36,7 @@ use super::fx::{self, At};
 
 mod arrow;
 mod atlas;
+pub mod axis;
 mod badge;
 mod band;
 pub mod comet;
@@ -65,6 +66,7 @@ use self::gpu::{Instance, Shape, StageFrame};
 use self::palette::{rgba, Rgb, ACTIVE, CORAL, GOLD, GOLD_TOP, WHITE};
 use self::shade::Shade;
 use self::shapes::made::{self, role};
+pub use axis::Axis;
 pub use lane_map::LaneMap;
 pub use lines::dress_line_sung;
 pub use result::Tint;
@@ -119,6 +121,12 @@ pub const SIZES: [(f32, f32); 6] = [
 const BAND: (f32, f32) = (0.18, 0.56);
 /// A pill's height, a share of the window's height.
 const PILL: f32 = 0.052;
+/// How far the lane's glass reaches over and under its band, a share of a
+/// pill's height ([`Lane::glass`]).
+const GLASS_OVER: f32 = 0.55;
+/// The most of a window's height Edit Mode's panels push the lane down
+/// ([`Lane::inset_for`]).
+const INSET_MOST: f32 = 0.65;
 /// The air round the HUD's band ([`Lane::hud`]), a share of the height.
 const AIR: f32 = 0.008;
 /// The HUD's band at its tallest ([`Lane::hud`]), a share of the height.
@@ -220,6 +228,9 @@ type PairKey = (&'static str, u64, Option<u64>, Option<Box<str>>);
 
 /// What the stage is made from, besides the picture.
 pub struct Song<'a> {
+    /// Edit Mode's one time map in the stage's pixels, while it is on: the
+    /// pill lane is laid by it ([`Stage::song_lane`]).
+    pub edit_map: Option<Axis>,
     /// The singing, scored.
     pub singing: &'a crate::core::singing::Singing,
     /// The song's sung lines (those with words), as its notes are of.
@@ -316,6 +327,7 @@ impl<'a> Song<'a> {
             backdrop: super::backdrop::theme_shown(state),
             scene: None,
             depths: None,
+            edit_map: None,
             edit: crate::core::karaoke::edit::view(state),
         }
     }
@@ -346,6 +358,7 @@ impl<'a> Song<'a> {
             backdrop: true,
             scene: None,
             depths: None,
+            edit_map: None,
             edit: None,
         }
     }
@@ -452,6 +465,17 @@ impl Lane {
         }
     }
 
+    /// How far down a window `height` high the stage's area starts for
+    /// Edit Mode's lane (its pill as high as the whole window's: the
+    /// song's lane in Edit Mode) to have its glass's top at `top` or below:
+    /// what Edit Mode's panels over it reserve; none where it is already,
+    /// no more than [`INSET_MOST`] of the height.
+    pub fn inset_for(height: f32, top: f32) -> f32 {
+        let pill = Lane::new((0.0, 0.0, 1.0, height), 0.0).pill;
+        let inset = (top + pill * GLASS_OVER - height * BAND.0) / (1.0 - BAND.0);
+        inset.clamp(0.0, height * INSET_MOST)
+    }
+
     /// It running right to left if `rtl` in the window `(x, _, w, _)`:
     /// its playhead mirrored about the window's middle, all else as it is.
     pub fn facing(self, rtl: bool, (x, _, w, _): (f32, f32, f32, f32)) -> Lane {
@@ -547,7 +571,7 @@ impl Lane {
     /// more than a pill over).
     pub fn glass(&self, (x, _, w, _): (f32, f32, f32, f32)) -> LaneBox {
         let middle = (x + w * 0.5, (self.band.0 + self.band.1) / 2.0);
-        let half_high = (self.band.1 - self.band.0) / 2.0 + self.pill * 0.55;
+        let half_high = (self.band.1 - self.band.0) / 2.0 + self.pill * GLASS_OVER;
         LaneBox {
             middle,
             half: (w * 0.4875, half_high),

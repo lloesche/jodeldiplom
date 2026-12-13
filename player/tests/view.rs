@@ -579,7 +579,19 @@ fn the_karaoke_tab_shows_the_voice_with_every_word() {
     );
     let lyrics = lanes::lyrics(&state, Block::Now).unwrap();
     let words = lanes::timed_words(&lyrics);
-    let per = lanes::lyrics_per_second(&words, 1).unwrap();
+    let per = lanes::karaoke_speed(&lyrics).unwrap();
+    // The karaoke lane keeps all labels and limits accumulated delay.
+    lanes::lay_out_words(
+        &words,
+        &|t| t * per,
+        per,
+        1.,
+        lanes::WordLines::KARAOKE,
+        &mut |i, x, _, _| {
+            assert!(x / per <= words[i].start.unwrap() + 0.1);
+            true
+        },
+    );
     assert_eq!(lanes::words_left_out(&words, per, 1), 0);
     assert!(
         lanes::words_left_out(&words, per / 1.5, 1) > 0,
@@ -704,7 +716,7 @@ fn the_words_go_on_the_voice_lane_where_they_are_sung() {
     words[0].end = Some(at + span * 0.1);
     words[1].start = Some(at + span * 0.15);
     words[1].end = Some(at + span * 0.2);
-    timed.timing.by = Some(jodel_lyrics::Maker::new("ctc:test", 1));
+    timed.timing.origin = jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("ctc:test", 1));
     timed.timing.detail = jodel_lyrics::Detail::Words;
     update(
         &mut state,

@@ -985,6 +985,14 @@ fn help_and_palette_come_from_the_keymap() {
             assert!(section.lines.iter().any(|(keys, _)| keys == line), "{line}");
             continue;
         }
+        if let Op::KaraokeLabelKind(_) = binding.op {
+            // Ten keys in one line.
+            let section = (help.iter())
+                .find(|s| s.title == binding.context.title())
+                .unwrap();
+            assert!(section.lines.iter().any(|(keys, _)| keys == "1 … 0"));
+            continue;
+        }
         if let Op::SynthNote(_) = binding.op {
             // Eighteen keys in one line.
             let section = help.iter().find(|s| s.title == "Synth tab").unwrap();
@@ -1487,7 +1495,7 @@ fn a_varying_tempo_shows_the_tempo_here_and_the_range_and_m_turns_it_off() {
 
 /// Selects settings row `row` and steps it once.
 fn step_row(state: &mut State, row: SettingsRow) -> Vec<Effect> {
-    let index = SettingsRow::ALL.iter().position(|r| *r == row).unwrap();
+    let index = SettingsRow::all().iter().position(|r| *r == row).unwrap();
     update(state, Action::SettingsClick(index, 1))
 }
 
@@ -1503,7 +1511,7 @@ fn the_next_track_mix_is_a_setting() {
         state.config.skip_preset, None,
         "the Transition tab's by default"
     );
-    let row = |r: SettingsRow| SettingsRow::ALL.iter().position(|x| *x == r).unwrap();
+    let row = |r: SettingsRow| SettingsRow::all().iter().position(|x| *x == r).unwrap();
     let fx = update(
         &mut state,
         Action::SettingsClick(row(SettingsRow::SkipMix), 1),
@@ -1549,7 +1557,7 @@ fn the_karaoke_theme_is_chosen_from_a_list_and_saved() {
     use jodeldiplom::view::settings::{Control, Settings};
     let mut state = common::playing_state(120, 36);
     assert_eq!(state.theme(), &CLASSIC, "classic by default");
-    let row = SettingsRow::ALL
+    let row = SettingsRow::all()
         .iter()
         .position(|r| *r == SettingsRow::Theme)
         .unwrap();
@@ -1643,7 +1651,7 @@ fn the_data_folder_is_chosen_in_a_folder_list() {
     let mut state = common::playing_state(120, 40);
     state.screen = jodeldiplom::core::Screen::Settings;
     state.data_dir = Some(at("old/Jodeldiplom Data"));
-    let row = SettingsRow::ALL
+    let row = SettingsRow::all()
         .iter()
         .position(|r| *r == SettingsRow::DataFolder)
         .unwrap();

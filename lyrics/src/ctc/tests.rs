@@ -54,6 +54,83 @@ pub(crate) fn lyrics(lines: &[&str]) -> Lyrics {
     }
 }
 
+#[test]
+fn omissions_and_evidence_survive_a_cache_round_trip() {
+    let mut l = Lyrics::parse_text(
+        "[00:01.00]<00:01.00>hello <00:01.50>there <00:02.00>world",
+        Source::Unknown,
+    );
+    let words = &mut l.lines[0].words;
+    assert_eq!(words[1].source_start, Some(1.5));
+    words[0].start = Some(1.);
+    words[0].end = Some(1.4);
+    words[0].raw = Some((1.1, 1.3));
+    words[1].omitted = true;
+    words[2].start = Some(2.);
+    words[2].end = Some(3.);
+    let mut back = Lyrics::parse(&l.to_lrc(), Source::Unknown);
+    let out = &mut back.lines[0].words;
+    assert_eq!(out[0].raw, Some((1.1, 1.3)));
+    assert_eq!(out[0].end, Some(1.4));
+    assert!(out[1].omitted && !out[1].is_timed());
+    assert_eq!(out[1].source_start, Some(1.5));
+    out[1].pin_to(1.5, 1.9);
+    assert!(!out[1].omitted && out[1].is_timed());
+}
+
+#[test]
+fn silent_lead_deletion_never_deletes_a_pin() {
+    let v = &WAV2VEC2_960H;
+    let mut on = vec![v.blank; 200];
+    plant(&mut on, "go", 10, 2);
+    on[20] = v.separator;
+    plant(&mut on, "home", 160, 2);
+    let e = emissions_of(&on, 0.999);
+    let mut text = lyrics(&["go straight home"]);
+    let hints = Hints {
+        singing: crate::singing::Track(vec![crate::singing::Frame::default(); 400]),
+        ..Hints::default()
+    };
+    let run = |l: &Lyrics| align_emissions(&e, l, v, &CtcSettings::default(), &hints).unwrap();
+    let out = run(&text);
+    let missing = &out.lines[0].words[1];
+    assert!(missing.omitted && !missing.is_timed());
+    assert_eq!(out.lines[0].words[2].raw.unwrap().0, 160. * FS);
+    let observed = Hints {
+        windows: vec![None, Some((0.5, 2.)), None],
+        ..hints.clone()
+    };
+    let heard = align_emissions(&e, &text, v, &CtcSettings::default(), &observed).unwrap();
+    assert!(!heard.lines[0].words[1].omitted);
+    text.lines[0].words[1].pin_to(1., 2.);
+    let out = run(&text);
+    let pin = &out.lines[0].words[1];
+    assert_eq!(pin.start.zip(pin.end), Some((1., 2.)));
+    assert!(!pin.omitted);
+}
+
+#[test]
+fn blanks_cannot_confirm_weak_letters() {
+    let v = &WAV2VEC2_960H;
+    let mut e = planted(150, &[], 0.99);
+    for (f, c) in [(10, 'A'), (110, 'B')] {
+        set(&mut e, f, v.id(c).unwrap(), 0.05, 0.94);
+    }
+    let align = |text| {
+        align_emissions(
+            &e,
+            &lyrics(&[text]),
+            v,
+            &CtcSettings::default(),
+            &Hints::default(),
+        )
+    };
+    let out = align("ab").unwrap();
+    assert!((out.lines[0].words[0].confidence - 0.05).abs() < 1e-5);
+    assert!(align("東京").is_none());
+    assert!(align("東京 一 二 三 hello").is_none());
+}
+
 fn times(l: &Lyrics) -> Vec<(f64, f64)> {
     l.lines
         .iter()

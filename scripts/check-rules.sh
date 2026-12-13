@@ -2,6 +2,10 @@
 # The project's rules that the compiler does not hold, checked over the
 # tracked files:
 #
+# - the player is a single executable: no runtime source (`*/src/*.rs`)
+#   launches another program (a `Command`, `CreateProcess`,
+#   `ShellExecute`, `posix_spawn`); build scripts, tests and offline
+#   experiments are outside those sources;
 # - a word that stays out of this project is nowhere, in no file's text
 #   (as it is in the working tree) and no file's name; binary files are
 #   passed over (`git grep -I`), where its three letters turn up by chance
@@ -51,6 +55,18 @@ g() {
 
 # The word, spelled so that this file does not hold it.
 word='m''q''a'
+
+echo "== Single executable player"
+# Build scripts, tests and offline experiments are outside runtime sources.
+hits=$(g grep -nE 'process::(Command|\{[^}]*Command)|Command::new[[:space:]]*\(|CreateProcess[A-Z]|ShellExecute[A-Z]|posix_spawn' -- '*/src/*.rs')
+case $? in
+0)
+    printf '%s\n' "$hits"
+    fail "runtime code must not launch external programs"
+    ;;
+1) ;;
+*) fail "git grep failed" ;;
+esac
 
 echo "== The word"
 # git grep: 0 found, 1 nothing found, more an error.

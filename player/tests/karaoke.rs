@@ -599,7 +599,7 @@ fn timed(state: &mut State, index: usize, starts: &[f64]) {
         })
         .collect();
     let mut ours = jodel_lyrics::spread::split_lines(&Lyrics::parse(&lrc, Source::Lrclib));
-    ours.timing.by = Some(jodel_lyrics::Maker::new("ctc:test", 1));
+    ours.timing.origin = jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("ctc:test", 1));
     let path = state.queue.paths[index].clone();
     if !state.karaoke.lyrics_wanted.contains(&path) {
         state.karaoke.lyrics_wanted.push(path.clone());
@@ -742,7 +742,7 @@ fn the_title_shows_once_and_not_again_after_the_count_in() {
     let lrc = "[00:00.42]<00:00.42>Ja,<00:00.70> <00:01.50>Dynamite<00:02.08>\n\
                [00:05.54]<00:05.54>null<00:05.78> <00:05.94>null<00:06.16>\n";
     let mut timed = Lyrics::parse(lrc, Source::Transcribed(Maker::new("asr", 2)));
-    timed.timing.by = Some(Maker::new("ctc:test", 1));
+    timed.timing.origin = jodel_lyrics::Origin::Aligner(Maker::new("ctc:test", 1));
     let mut text = timed.clone();
     text.drop_times();
     for path in state.queue.paths.clone() {
@@ -895,7 +895,7 @@ fn lyrics_are_asked_for_on_the_tab_and_follow_the_song() {
     // lines at 10, 14 and 30 s and splits them by syllables).
     let lrc = "[00:10.00]one two three\n[00:14.00]four five\n[00:30.00]six\n";
     let mut ours = jodel_lyrics::spread::split_lines(&Lyrics::parse(lrc, Source::Lrclib));
-    ours.timing.by = Some(jodel_lyrics::Maker::new("ctc:test", 1));
+    ours.timing.origin = jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("ctc:test", 1));
     let path = state.queue.paths[playing].clone();
     update(
         &mut state,
@@ -991,7 +991,7 @@ fn karaoke_sings_a_line_put_in_as_any_and_shows_nothing_of_words_missing() {
     let text = "[00:10.00]one two three\n[00:14.00]four five\n";
     let lrc = format!("{text}[00:30.00]four five\n");
     let mut ours = jodel_lyrics::spread::split_lines(&Lyrics::parse(&lrc, Source::Lrclib));
-    ours.timing.by = Some(jodel_lyrics::Maker::new("ctc:test", 1));
+    ours.timing.origin = jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("ctc:test", 1));
     let heard = |start: f64, end: f64, text: &str| Heard {
         start,
         end,
@@ -1591,7 +1591,8 @@ fn the_tab_says_how_well_the_text_fits_the_song() {
         let lyrics = Lyrics::parse_text("One line\nTwo lines", Source::Lrclib);
         let mut timed = lyrics.clone();
         timed.timing.detail = jodel_lyrics::Detail::Words;
-        timed.timing.by = Some(jodel_lyrics::Maker::new("ctc:test", 1));
+        timed.timing.origin =
+            jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("ctc:test", 1));
         timed.timing.fit = fit;
         SongLyrics::from_answer(Answer::Found {
             lyrics,
@@ -1677,7 +1678,7 @@ fn a_theme_changed_mid_song_is_the_next_frame_s() {
     assert_eq!(theme, &CLASSIC);
     assert!(!fog(&classic));
     assert_eq!(dressed(&classic), CLASSIC.uniform());
-    let row = SettingsRow::ALL
+    let row = SettingsRow::all()
         .iter()
         .position(|r| *r == SettingsRow::Theme)
         .unwrap();
@@ -1936,6 +1937,34 @@ fn sung_on() -> State {
     let index = state.playing.track.as_ref().unwrap().index;
     heard(&mut state, index, 30.0);
     state
+}
+
+#[test]
+fn editor_right_click_seeks_only_the_loaded_song() {
+    use karaoke::edit::{inspect::Act, EditAct};
+    let mut state = sung_on();
+    common::sung_every(&mut state, 0.5);
+    let track = state.playing.track.as_mut().unwrap();
+    std::sync::Arc::make_mut(&mut track.info).path = state.queue.paths[track.index].clone();
+    op(&mut state, Op::KaraokeEdit);
+    engine_paused(&mut state);
+    let jump = Action::KaraokeEdit(EditAct::Inspect(Act::Jump(17.)));
+    assert_eq!(
+        engine(&update(&mut state, jump.clone())),
+        [&Command::Seek(17.)]
+    );
+    assert!(space_resumes_at_once(&mut state));
+    engine_playing(&mut state);
+    let word = Action::KaraokeEdit(EditAct::Listen(0, 1));
+    assert_eq!(
+        engine(&update(&mut state, word.clone())),
+        [&Command::Seek(5.5)]
+    );
+    std::sync::Arc::make_mut(&mut state.playing.track.as_mut().unwrap().info).path =
+        "/other.flac".into();
+    for click in [word, jump] {
+        assert!(engine(&update(&mut state, click)).is_empty());
+    }
 }
 
 /// Space pauses the song playing, and the engine says so.

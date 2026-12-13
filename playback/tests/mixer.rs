@@ -205,6 +205,28 @@ fn play_at_starts_a_share_of_the_length_in() {
     assert!(streams[0].1 == device_bytes(&samples[2 * from..], S24In32Low));
 }
 
+#[test]
+fn excerpt_is_exact_to_both_source_frames() {
+    let dir = TempDir::new("mixer-excerpt");
+    let wav = dir.join("ramp.wav");
+    let samples = ramp_wav(&wav, 44100, 44101);
+    let (a, b) = (9017, 13779);
+    let (lead, captures, mixer) = mixer_lead(caps(&[44100], &[S24In32Low]));
+    let (player, events) = Player::excerpt(
+        Box::new(lead),
+        player_options(),
+        wav,
+        a as f64 / 44100. ..b as f64 / 44100.,
+        jodel_playback::MakeStems::Never,
+    );
+    until_queue_end(&events);
+    drop(player);
+    drop(mixer);
+    let streams = captured(&captures);
+    assert_eq!(streams.len(), 1);
+    assert!(streams[0].1 == device_bytes(&samples[2 * a..2 * b], S24In32Low));
+}
+
 /// On a desk (stereo only), a mono file plays doubled onto both sides,
 /// exactly, and a 5.1 file folded down to stereo ([`Remix`]), each said so
 /// in its route; neither opens the device again.

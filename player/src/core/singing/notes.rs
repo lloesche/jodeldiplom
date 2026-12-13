@@ -68,8 +68,8 @@ impl LineNotes {
 const NOTE_RANGE: f64 = 400.0;
 /// The most: notes further out (an octave each way) stay at the edge.
 const NOTE_RANGE_MOST: f64 = 1200.0;
-/// The least of a character a note is drawn under.
-const NOTE_LEAST_CHARS: f32 = 0.25;
+/// Keep sustained notes even when several share a single written vowel.
+const NOTE_SECONDS: f64 = Melody::LEAST_NOTE as f64 / jodel_rhythm::waveform::FPS;
 
 /// Where in `w` (in characters, a fraction through one) the voice is at
 /// `t`: by its letters' times where it has them (each letter from its
@@ -200,7 +200,10 @@ pub fn notes_of(line: &jodel_lyrics::Line, melody: &Melody) -> LineNotes {
         // the lead's. A lead word heard weakly is timed between its
         // neighbours, close enough for the melody sung there. Not a word
         // marked as not to be sung: the record sings it.
-        let lead = w.start.is_some() && w.end.is_some() && !w.backing && !w.edit.not_sung;
+        let lead = !w.omitted
+            && w.start.zip(w.end).is_some_and(|(a, b)| b > a)
+            && !w.backing
+            && !w.edit.not_sung;
         let (ws, we) = (w.start.unwrap_or(0.0), w.end.unwrap_or(0.0));
         let mut own: Vec<(Note, f64)> = Vec::new();
         if let (true, Some(pitch)) = (lead, w.edit.pitch) {
@@ -208,9 +211,10 @@ pub fn notes_of(line: &jodel_lyrics::Line, melody: &Melody) -> LineNotes {
         } else if lead {
             for (a, b, c) in melody.notes_between(ws, we) {
                 let (from, to) = (at + char_at(w, a), at + char_at(w, b));
-                // Too short under the letters to read (a note on a quick
-                // consonant).
-                if to - from >= NOTE_LEAST_CHARS {
+                // The melody already rejects unstable short runs. Keep a
+                // fragment clipped by a word boundary when it fills most
+                // of that word, including quick sung syllables.
+                if b - a + 1e-8 >= NOTE_SECONDS.min((we - ws) * 0.5) {
                     let note = Note {
                         from,
                         to,
@@ -336,6 +340,11 @@ pub struct Notes {
     /// Each note's scale on the game's lane (that of its section), by its
     /// line and index there.
     scales: Vec<Vec<Scale>>,
+    /// The original voice's pitched frames, independent of how far
+    /// adjacent notes are extended to carry their labels.
+    supported: Vec<bool>,
+    /// Manual pitches remain scorable even if the tracker missed them.
+    manual: std::collections::HashSet<(usize, usize)>,
 }
 
 impl Notes {
@@ -377,6 +386,25 @@ impl Notes {
             .map(|(k, &(l, w, _))| ((l, w), k))
             .collect();
         let scales = scales(&lines, &order);
+        let supported = melody
+            .cents
+            .iter()
+            .zip(&melody.sure)
+            .map(|(&c, &s)| c > 0 && s >= Melody::SURE)
+            .collect();
+        let manual = lyrics
+            .lines
+            .iter()
+            .filter(|l| !l.words.is_empty())
+            .enumerate()
+            .flat_map(|(l, line)| {
+                line.words
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, w)| w.edit.pitch.is_some())
+                    .map(move |(k, _)| (l, k))
+            })
+            .collect();
         Notes {
             lines,
             order,
@@ -385,6 +413,8 @@ impl Notes {
             phrases,
             shift: 0,
             scales,
+            supported,
+            manual,
         }
     }
 
@@ -434,6 +464,16 @@ impl Notes {
         (t < n.1).then_some((n.2, n.3))
     }
 
+    /// A target for this microphone frame. A drawn note can extend over
+    /// a consonant or breath that should contribute neither a hit nor a miss.
+    pub fn target_at(&self, t: f64) -> Option<(usize, usize)> {
+        let (l, k) = self.note_at(t)?;
+        let n = &self.lines[l].notes[k];
+        let f = (t * jodel_rhythm::waveform::FPS + 1e-7).floor() as usize;
+        (n.any_pitch || self.supported.get(f) == Some(&true) || self.manual.contains(&(l, n.word)))
+            .then_some((l, k))
+    }
+
     /// The note sung at `t` seconds into the song (none between the
     /// notes): the word it is of (its line and its index there) and its
     /// pitch, in hundredths of a MIDI note.
@@ -446,7 +486,7 @@ impl Notes {
     /// The note sung at `t`, as [`Notes::word_at`], if it has a pitch to
     /// hold a voice to (not an any-pitch note: [`Note::any_pitch`]).
     pub fn pitched_at(&self, t: f64) -> Option<((usize, usize), f64)> {
-        let (l, k) = self.note_at(t)?;
+        let (l, k) = self.target_at(t)?;
         let n = &self.lines[l].notes[k];
         (!n.any_pitch).then_some(((l, n.word), n.cents))
     }

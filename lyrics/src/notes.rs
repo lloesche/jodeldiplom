@@ -34,6 +34,9 @@
 //!   the one nearest where the path put it; by syllables where there are
 //!   fewer notes than words, or no sure neighbour on a side
 //!   ([`spread::interpolate`]).
+//! - **A held vowel across a line boundary**: when a weak final syllable
+//!   moves back across a pause, its original note can belong to the next
+//!   line's opening vocalisation.
 //! - **Held to the end**: a word lasts until the next one starts, or until
 //!   the voice breaks ([`HOLD_MOST`] at most); a line's last word holds on
 //!   until the voice does.
@@ -46,8 +49,11 @@
 //! not known the breaks are the pauses alone and no word is held.
 
 use crate::ctc::{Emissions, FrameClock};
+use crate::spread::{self, Pacing};
 use crate::tokens::Vocab;
-use crate::{spread, Line, Word, VOCALS_RATE};
+#[cfg(test)]
+use crate::VOCALS_RATE;
+use crate::{Line, Word};
 
 /// The pitch's frames a second.
 pub const PITCH_FPS: f64 = 100.0;
@@ -126,44 +132,6 @@ pub struct Voice {
     /// the tracker's sure frames on it and one either side, where at least
     /// two are; `None` where it has none.
     pub pitch: Vec<Option<f32>>,
-}
-
-impl Voice {
-    /// The voice `vocals_16k` (mono at [`VOCALS_RATE`]) and its `pitch`, on
-    /// `clock`'s frames.
-    pub fn of(vocals_16k: &[f32], pitch: &Pitch, clock: FrameClock) -> Voice {
-        let rate = f64::from(VOCALS_RATE);
-        let sample = |t: f64| ((t * rate).round().max(0.0) as usize).min(vocals_16k.len());
-        let level = (0..clock.frames)
-            .map(|f| {
-                let chunk = &vocals_16k[sample(clock.time(f))..sample(clock.time(f + 1))];
-                let power = chunk.iter().map(|&s| f64::from(s).powi(2)).sum::<f64>()
-                    / chunk.len().max(1) as f64;
-                (10.0 * power.max(1e-12).log10()) as f32
-            })
-            .collect();
-        let count = pitch.cents.len();
-        let at = |t: f64| ((t * PITCH_FPS).round().max(0.0) as usize).min(count);
-        let sure = |i: usize| pitch.cents[i] > 0 && pitch.sure.get(i).is_some_and(|&s| s >= SURE);
-        let pitch = (0..clock.frames)
-            .map(|f| {
-                let (a, b) = (
-                    at(clock.time(f)).saturating_sub(1),
-                    at(clock.time(f + 1)) + 1,
-                );
-                let mut near: Vec<u16> = (a..b.min(count))
-                    .filter(|&i| sure(i))
-                    .map(|i| pitch.cents[i])
-                    .collect();
-                if near.len() < 2 {
-                    return None;
-                }
-                near.sort_unstable();
-                Some(f32::from(near[near.len() / 2]) / 100.0)
-            })
-            .collect();
-        Voice { level, pitch }
-    }
 }
 
 /// For each of `emissions`' frames, the letter (of `vocab`, upper case) the
@@ -373,8 +341,9 @@ impl Map {
     /// (`heard`, each word's start on the path, else its start now), in
     /// order, one a word, each ending at the next or a break, the word
     /// before them by the first. Where the notes are fewer than the words,
-    /// they are left as they are.
-    fn place_unsure(&self, line: &mut Line, sure: &[bool], heard: &[Option<f64>]) {
+    /// they are left as they are. Only the words `pacing` paces go on the
+    /// notes.
+    fn place_unsure(&self, line: &mut Line, sure: &[bool], heard: &[Option<f64>], pacing: Pacing) {
         let words = &mut line.words;
         let mut i = 0;
         while i < words.len() {
@@ -394,23 +363,24 @@ impl Map {
                 continue;
             };
             let onsets = self.onsets(self.frame(left) + 1, self.frame(right));
-            if onsets.len() < b - a {
+            let lead: Vec<_> = (a..b).filter(|&k| pacing.paces(&words[k])).collect();
+            if lead.is_empty() || onsets.len() < lead.len() {
                 continue;
             }
-            let priors: Vec<f64> = (a..b)
-                .map(|k| heard[k].or(words[k].start).unwrap_or(left))
+            let priors: Vec<_> = lead
+                .iter()
+                .map(|&k| heard[k].or(words[k].start).unwrap_or(left))
                 .collect();
-            for (k, at) in (a..b).zip(nearest_in_order(&onsets, &priors)) {
-                words[k].start = Some(at);
-            }
-            for k in a..b {
-                let (start, next) = (words[k].start.unwrap_or(left), words[k + 1].start);
-                let next = next.unwrap_or(right);
+            let starts = nearest_in_order(&onsets, &priors);
+            for (i, &k) in lead.iter().enumerate() {
+                let start = starts[i];
+                let next = starts.get(i + 1).copied().unwrap_or(right);
                 let broken = (self.frame(start) + 1..self.frame(next)).find(|&f| self.broken_at(f));
                 let end = broken.map_or(next, |f| self.clock.time(f));
+                words[k].start = Some(start);
                 words[k].end = Some(end.max(start + self.clock.frame_seconds));
             }
-            let first = words[a].start;
+            let first = words[lead[0]].start;
             let before = &mut words[a - 1];
             if let (Some(end), Some(first), None) = (before.end, first, before.edit.pin) {
                 before.end = Some(end.min(first));
@@ -464,9 +434,35 @@ impl Map {
 /// under it timed between their neighbours ([`spread::interpolate`]) and
 /// put on the notes there; and each word held on until the next starts or
 /// the voice breaks. No start moves, and no word is held, over a break or
-/// another word's letters. Words set by hand keep their times.
-pub fn settle(lines: &mut [Line], map: &Map, confident: f32) {
-    let is_sure = |w: &Word| w.is_timed() && (w.edit.pin.is_some() || w.confidence >= confident);
+/// another word's letters. Words set by hand keep their times. A word
+/// under `confident` is sure all the same where it is held over a voiced
+/// note longer than its letters need. The unsure words are given the time
+/// as `pacing` says.
+pub fn settle(lines: &mut [Line], map: &Map, confident: f32, pacing: Pacing) {
+    let is_sure = |w: &Word| {
+        let Some((a, b)) = w.start.zip(w.end) else {
+            return false;
+        };
+        if w.edit.pin.is_some() || w.confidence >= confident {
+            return true;
+        }
+        // Singing can support a sustained interval even when the English
+        // spelling is a poor description of it. Require a real voiced core,
+        // beyond the frames needed simply to walk the CTC token sequence.
+        let (from, to) = (map.frame(a), map.frame(b));
+        let letters = spelt(&w.text).len();
+        let least = letters.max(3) + 2;
+        if to < from + least || !map.heard {
+            return false;
+        }
+        let first = map.notes.partition_point(|n| n.end <= from);
+        let voiced: usize = map.notes[first..]
+            .iter()
+            .take_while(|n| n.from < to)
+            .map(|n| n.end.min(to) - n.from.max(from))
+            .sum();
+        voiced >= least && voiced * 2 >= to - from
+    };
     let sure: Vec<Vec<bool>> = (lines.iter())
         .map(|l| l.words.iter().map(is_sure).collect())
         .collect();
@@ -490,7 +486,27 @@ pub fn settle(lines: &mut [Line], map: &Map, confident: f32) {
             if sure[k - 1] {
                 map.close_gap(&before[k - 1], &mut after[0]);
             } else if let Some(floor) = floor {
-                map.onto_its_note(&mut after[0], floor);
+                // Leave a frame per intervening word. When the path found
+                // a short syllable there, don't take its entire interval
+                // for the next word just because both share a pitch.
+                let weak = sure[..k]
+                    .iter()
+                    .zip(before.iter())
+                    .rev()
+                    .take_while(|(s, _)| !**s)
+                    .filter(|(_, w)| pacing.paces(w))
+                    .count();
+                let reserve = floor + weak as f64 * map.clock.frame_seconds;
+                let occupied = before[k - 1].raw.filter(|&(a, b)| {
+                    a >= floor
+                        && b - a <= 0.16
+                        && before[k - 1].confidence >= 0.15
+                        && !before[k - 1].backing
+                });
+                map.onto_its_note(
+                    &mut after[0],
+                    occupied.map_or(reserve, |(_, b)| reserve.max(b)),
+                );
             }
         }
     }
@@ -501,9 +517,44 @@ pub fn settle(lines: &mut [Line], map: &Map, confident: f32) {
                 .collect()
         })
         .collect();
-    spread::interpolate(lines, confident);
+    spread::interpolate_with(lines, pacing, |l, i, _| sure[l][i]);
     for ((line, sure), heard) in lines.iter_mut().zip(&sure).zip(&heard) {
-        map.place_unsure(line, sure, heard);
+        map.place_unsure(line, sure, heard, pacing);
+    }
+    // Interpolation can pull a weak final syllable back across a pause.
+    // Its raw start can still locate the next line's opening vocalisation.
+    for i in 1..lines.len() {
+        let (before, after) = lines.split_at_mut(i);
+        let (Some(last), Some(first), Some(&Some(raw))) = (
+            before[i - 1].words.last(),
+            after[0].words.first_mut(),
+            heard[i - 1].last(),
+        ) else {
+            continue;
+        };
+        if !sure[i][0]
+            || first.edit.pin.is_some()
+            || first.backing
+            || last.backing
+            || first.edit.not_sung
+            || last.edit.not_sung
+            || !crate::glimpses::vocable(&first.text)
+        {
+            continue;
+        }
+        let (Some(end), Some(start), Some(note)) =
+            (last.end, first.start, map.note_at(map.frame(raw)))
+        else {
+            continue;
+        };
+        let from = map.frame(end);
+        if raw < start
+            && start - map.clock.time(note.onset) <= HOLD_MOST
+            && from < note.onset
+            && map.long[from..note.onset].contains(&true)
+        {
+            map.start_at(first, note.onset);
+        }
     }
     map.hold(lines);
 }

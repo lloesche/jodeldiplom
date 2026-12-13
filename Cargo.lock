@@ -1685,8 +1685,10 @@ version = "0.1.0"
 dependencies = [
  "ab_glyph",
  "arboard",
+ "base64",
  "bytemuck",
  "durable",
+ "fontdb",
  "harfrust",
  "iced",
  "iced_test",

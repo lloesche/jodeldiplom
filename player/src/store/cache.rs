@@ -10,8 +10,11 @@
 //! | [`LYRICS_TEXT`] | its lyrics as found (`<song>/lyrics.lrc`) |
 //! | [`LYRICS_NONE`] | that none were found, and when (`<song>/lyrics.none`) |
 //! | [`LYRICS_TIMED`] | its lyrics timed word by word (`<song>/lyrics.timed.lrc`) |
-//! | [`LYRIC_EDITS`] | its lyrics as edited by hand (`<song>/lyric-edits.txt`) |
+//! | [`LYRIC_EDITS`] | its lyrics confirmed by hand, saved or audited (`<song>/lyric-edits.txt`) |
 //! | [`LYRICS_EDITED`] | its lyrics as edited, timed word by word (`<song>/lyrics.edited.lrc`) |
+//! | [`VOICE_EVIDENCE`] | the evidence of its voice its words are timed on (`<song>/voice-evidence.<hash>.bin`, binary: `voice evidence 1`) |
+//! | [`VOCAL_TRACKS`] | its vocal tracks for the editor's inspector (`<song>/vocal-tracks.<hash>.bin`: a line of JSON, then the spectrogram) |
+//! | [`ALIGNMENT_TAKE`] | another aligner's timing of its lyrics, to compare (`<song>/alignments/v<version>.lrc`, Enhanced LRC) |
 //! | [`GRID`] | a song's beat grid fixed by hand (`<song>/grid.txt`) |
 //! | [`SCORES`] | the best scores sung, a song each by its key (`scores.txt`) |
 //! | [`SHINE`] | the original singer's phrases measured, the shine's yardstick (`<song>/shine.txt`) |
@@ -140,7 +143,22 @@ pub struct Schema {
 /// it is: its text did not change. The instruments' `.layers` files were
 /// dropped from 10 in place (an instrument's layers are in its `.txt`
 /// now): nothing moves, the files are no longer read.
-pub const LAYOUT: Schema = Schema::cache("layout", 10).reads_as_is_from(9);
+/// Version 11 adds each song's copies of its edits file set aside
+/// (`lyric-edits.<aside>.txt`: a save that failed, the last Revert's, an
+/// older player's file kept as it was), its other aligners' timings
+/// (`alignments/v<version>.lrc`), its voice's evidence
+/// (`voice-evidence.<hash>.bin`) and its vocal tracks
+/// (`vocal-tracks.<hash>.bin`). Taken over by the lyrics' worker, where
+/// they stand by the rule they were kept by, from a player of the 11
+/// before manifests named them: the voice's evidence kept as
+/// `alignment-evidence-v2.bin` (whole, of its song, by these models;
+/// `crate::work::lyrics::evidence::adopt`), and the takes in
+/// `alignments/` (but for copies of the song's own timing;
+/// `crate::work::lyrics::versions::adopt`). Its vocal tracks kept before
+/// are of evidence no manifest names: made again. `alignment-evidence-v1.bin`
+/// and `lyric-versions.json` are never read (`--clean-cache` forgets the
+/// former). A data mover's plan written under 9 or 10 is read as it is.
+pub const LAYOUT: Schema = Schema::cache("layout", 11).reads_as_is_from(9);
 
 /// The songs known ([`crate::store::song`]): a line a song, its key, its
 /// file's quick fingerprint ([`crate::store::song::fingerprint`]) and its
@@ -162,7 +180,8 @@ pub const WAVEFORM: Schema = Schema::cache("waveform", jodel_rhythm::waveform::F
 /// first line. Version 1 kept the times they came with as the lines' own;
 /// version 2 kept no times at all; version 3 no stanzas, and is still read as
 /// it is (its lines start none: [`Schema::reads_as_is_from`]).
-pub const LYRICS_TEXT: Schema = Schema::cache("lyrics", 4).reads_as_is_from(3);
+/// Version 5 also preserves optional Enhanced LRC word hints.
+pub const LYRICS_TEXT: Schema = Schema::cache("lyrics", 5).reads_as_is_from(3);
 
 /// That no lyrics were found (or the track has no words), and when.
 pub const LYRICS_NONE: Schema = Schema::cache("lyrics-none", 1);
@@ -173,18 +192,40 @@ pub const LYRICS_NONE: Schema = Schema::cache("lyrics-none", 1);
 /// (`jodel_lyrics::prepare::fitting`), version 4 kept no fit (`[fit:...]`),
 /// and version 5 no stanzas (a blank line before a stanza's first line); it is
 /// still read as it is, its lines starting none ([`Schema::reads_as_is_from`]).
-pub const LYRICS_TIMED: Schema = Schema::cache("lyrics-timed", 6).reads_as_is_from(5);
+/// Version 7 records raw intervals and omissions.
+pub const LYRICS_TIMED: Schema = Schema::cache("lyrics-timed", 7).reads_as_is_from(5);
 
-/// A song's lyrics as edited by hand ([`crate::work::lyrics::edits`]): its text
-/// and, word by word, the times set by hand, the pitches and the marks
-/// (version 2: the pitches; version 1, without them, read as it is).
-pub const LYRIC_EDITS: Schema = Schema::user("lyric-edits", 2);
+/// A song's lyrics confirmed by hand ([`crate::work::lyrics::edits`]):
+/// version 4 is its record (saved or audited, the words as confirmed, what
+/// was heard, the aligner's proposal apart:
+/// [`crate::work::lyrics::edits::record`]). Versions 1 to 3 kept its text
+/// and, word by word, the times set by hand, the pitches (from 2) and the
+/// marks; 3 an audit as the player's lyrics in JSON. Each is read and taken
+/// over.
+pub const LYRIC_EDITS: Schema = Schema::user("lyric-edits", 4);
 
 /// A song's lyrics as edited, timed word by word by us with the words set
 /// by hand held (`crate::work::lyrics::edits`): the edits' stamp
 /// (`jodel_lyrics::Lyrics::edits_stamp`), then Enhanced LRC as
 /// [`LYRICS_TIMED`] has it.
-pub const LYRICS_EDITED: Schema = Schema::cache("lyrics-edited", 1);
+/// Version 2 records the same optional timing evidence.
+pub const LYRICS_EDITED: Schema = Schema::cache("lyrics-edited", 2).reads_as_is_from(1);
+
+/// The evidence of a song's voice its words are timed on
+/// ([`crate::work::lyrics::evidence`]): `voice evidence 1`, whether it is
+/// complete (a byte, 0 or 1), the transcript's token ids, then a capture's
+/// bytes (`alignment capture 1`), its voice and all.
+pub const VOICE_EVIDENCE: Schema = Schema::cache("voice-evidence", 1);
+
+/// A song's vocal tracks for the editor's inspector
+/// ([`crate::work::lyrics::tracks`]): their rows of marks as a line of
+/// JSON, then the spectrogram's columns, 64 bytes each.
+pub const VOCAL_TRACKS: Schema = Schema::cache("vocal-tracks", 1);
+
+/// Another aligner's timing of a song's lyrics, to compare
+/// ([`crate::work::lyrics::versions`]): Enhanced LRC as the lyrics crate
+/// writes it, without a header (its manifest says its version).
+pub const ALIGNMENT_TAKE: Schema = Schema::cache("alignment-take", 1);
 
 /// A song's beat grid fixed by hand ([`crate::store::grids`]): its beats and
 /// downbeats. Version 1 was kept beside the settings, named by its track's
@@ -278,7 +319,7 @@ pub const SCENE_LIMITS: Schema = Schema::cache("scene-limits", 2);
 pub const MOODS: Schema = Schema::cache("moods", 1);
 
 /// Every schema.
-pub const ALL: [Schema; 22] = [
+pub const ALL: [Schema; 25] = [
     LAYOUT,
     SONG_INDEX,
     ANALYSIS,
@@ -288,6 +329,9 @@ pub const ALL: [Schema; 22] = [
     LYRICS_TIMED,
     LYRIC_EDITS,
     LYRICS_EDITED,
+    VOICE_EVIDENCE,
+    VOCAL_TRACKS,
+    ALIGNMENT_TAKE,
     GRID,
     SCORES,
     SHINE,
@@ -488,9 +532,10 @@ mod tests {
         assert_eq!(
             older,
             [
-                ("layout", 9, 10),
-                ("lyrics", 3, 4),
-                ("lyrics-timed", 5, 6),
+                ("layout", 9, 11),
+                ("lyrics", 3, 5),
+                ("lyrics-timed", 5, 7),
+                ("lyrics-edited", 1, 2),
                 ("scene-parts", 1, 2)
             ]
         );

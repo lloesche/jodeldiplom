@@ -66,7 +66,8 @@ pub fn glimpses_of(seconds: f64) -> Vec<(f64, f64)> {
 
 /// The glimpses of `voice` (16 kHz mono), each heard by `hear` (the words
 /// it heard); one where the voice is not heard at all
-/// ([`crate::spread::vocal_stretches`]) heard as nothing without asking.
+/// ([`crate::spread::vocal_stretches`]) is omitted. A returned empty text
+/// means the recogniser actually listened and heard no words.
 pub fn hear_glimpses(
     voice: &[f32],
     mut hear: impl FnMut(&[f32]) -> Result<String, String>,
@@ -89,15 +90,15 @@ pub fn hear_glimpses_at_once(
         if sung.iter().any(|&(a, b)| a < end && start < b) {
             let from = ((start * rate) as usize).min(voice.len());
             let to = ((end * rate) as usize).min(voice.len());
-            pieces.push((out.len(), &voice[from..to]));
+            pieces.push(&voice[from..to]);
+            out.push(Part {
+                start,
+                end,
+                text: String::new(),
+            });
         }
-        out.push(Part {
-            start,
-            end,
-            text: String::new(),
-        });
     }
-    let heard = hear(&pieces.iter().map(|p| p.1).collect::<Vec<_>>())?;
+    let heard = hear(&pieces)?;
     if heard.len() != pieces.len() {
         return Err(format!(
             "{} glimpses heard of {}",
@@ -105,8 +106,8 @@ pub fn hear_glimpses_at_once(
             pieces.len()
         ));
     }
-    for ((at, _), text) in pieces.into_iter().zip(heard) {
-        out[at].text = text;
+    for (part, text) in out.iter_mut().zip(heard) {
+        part.text = text;
     }
     Ok(out)
 }
@@ -334,7 +335,7 @@ mod tests {
         .unwrap();
         assert_eq!(asked, vec![3 * rate, 3 * rate]);
         let texts: Vec<&str> = g.iter().map(|p| p.text.as_str()).collect();
-        assert_eq!(texts, ["La.", "La.", ""]);
+        assert_eq!(texts, ["La.", "La."]);
     }
 
     #[test]

@@ -19,8 +19,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use jodel_lyrics::aligner::Acoustic;
 use jodel_lyrics::ctc::{align_path, heard, voice_pauses, CtcSettings, Hints};
+use jodel_lyrics::speech::Acoustic;
 use jodel_lyrics::speech::Wav2Vec2;
 use jodel_lyrics::tokens::WAV2VEC2_960H;
 use jodel_lyrics::{Detail, Lyrics, Source};

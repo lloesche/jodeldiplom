@@ -23,7 +23,9 @@ use jodel_rhythm::yin::{Yin, WINDOW};
 /// one is measured again ([`crate::store::cache::SHINE`] is the file's layout).
 /// 4: the live tracker hears the voice's band only
 /// ([`jodel_rhythm::yin::BAND_LOW`]).
-pub const VERSION: u32 = 4;
+/// 5: pitched frames exclude unsupported extensions and any-pitch targets.
+/// 6: sustain bins and range are limited to supported pitch frames.
+pub const VERSION: u32 = 6;
 
 /// The delay the reference's microphone-rate hearings are off by (s).
 pub const REFERENCE_DELAY: f64 = 0.03;
@@ -345,7 +347,7 @@ pub fn keyed(notes: &Notes, frames: &[Raw]) -> Vec<Frame> {
     frames
         .iter()
         .map(|&(t, cents)| {
-            if let (Some(c), Some((_, note))) = (cents, notes.word_at(t)) {
+            if let (Some(c), Some((_, note))) = (cents, notes.pitched_at(t)) {
                 key.hear(f64::from(c), note);
             }
             Frame {

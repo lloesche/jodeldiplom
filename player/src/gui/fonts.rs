@@ -18,14 +18,33 @@
 //!
 //! Each system has a list of fonts known to cover what the others lack; a
 //! font is read only when a character first needs it, and kept for the
-//! rest of the run. On Linux, fontconfig (`fc-match`) is asked for any
-//! character none of the listed fonts has.
+//! rest of the run. On Linux a missing glyph then tries the installed
+//! fonts ([`system`]), read once on a thread of their own as the window
+//! starts (`system::start`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use ab_glyph::{Font, FontRef};
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub(crate) mod system;
+
+/// The installed fonts beyond the known ones: none on Windows and macOS,
+/// whose lists ([`super::known_fonts`]) cover what the window's fonts lack.
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) mod system {
+    use std::path::PathBuf;
+
+    /// Nothing to read.
+    pub(crate) fn start() {}
+
+    /// None.
+    pub(super) fn font_for(_c: char) -> Option<(PathBuf, u32)> {
+        None
+    }
+}
 
 /// The embedded font: Cascadia Mono, SIL Open Font License 1.1
 /// (`assets/CascadiaMono-OFL.txt`); the main font when the player ships
@@ -112,9 +131,12 @@ pub fn built_in_fonts() -> (bool, bool) {
     (fonts.main.is_some(), fonts.emoji.is_some())
 }
 
-/// The fonts read so far, by file (`None`: missing or unreadable).
-fn loaded() -> &'static Mutex<HashMap<PathBuf, Option<FontRef<'static>>>> {
-    static LOADED: OnceLock<Mutex<HashMap<PathBuf, Option<FontRef<'static>>>>> = OnceLock::new();
+/// The font files read so far, by path (`None`: missing or unreadable).
+type Files = HashMap<PathBuf, Option<&'static [u8]>>;
+
+/// [`Files`], kept for the rest of the run.
+fn loaded() -> &'static Mutex<Files> {
+    static LOADED: OnceLock<Mutex<Files>> = OnceLock::new();
     LOADED.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -129,27 +151,30 @@ pub fn font_for(c: char) -> Option<FontRef<'static>> {
         return Some(emoji);
     }
     for path in candidates() {
-        if let Some(font) = load(path).filter(|f| f.glyph_id(c).0 != 0) {
+        if let Some(font) = load(path, 0).filter(|f| f.glyph_id(c).0 != 0) {
             return Some(font);
         }
     }
-    let path = fontconfig_match(c)?;
-    load(&path).filter(|f| f.glyph_id(c).0 != 0)
+    let (path, index) = system::font_for(c)?;
+    load(&path, index).filter(|f| f.glyph_id(c).0 != 0)
 }
 
-/// The font in `path` (the first face of a collection), read once.
-fn load(path: &Path) -> Option<FontRef<'static>> {
+/// Face `index` of the font in `path` (0 for a font that is not a
+/// collection), read once: the file read once for all its faces.
+fn load(path: &Path, index: u32) -> Option<FontRef<'static>> {
     let mut loaded = loaded().lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(font) = loaded.get(path) {
-        return font.clone();
-    }
-    let font = std::fs::read(path).ok().and_then(|data| {
-        // Kept for the rest of the run: glyphs refer to it.
-        let data: &'static [u8] = Box::leak(data.into_boxed_slice());
-        FontRef::try_from_slice_and_index(data, 0).ok()
-    });
-    loaded.insert(path.to_path_buf(), font.clone());
-    font
+    let data = match loaded.get(path) {
+        Some(data) => *data,
+        None => {
+            // Kept for the rest of the run: glyphs refer to it.
+            let data = std::fs::read(path)
+                .ok()
+                .map(|data| &*Box::leak(data.into_boxed_slice()));
+            loaded.insert(path.to_path_buf(), data);
+            data
+        }
+    };
+    FontRef::try_from_slice_and_index(data?, index).ok()
 }
 
 /// The fonts to try, in order, that exist on this system.
@@ -216,34 +241,4 @@ fn known_fonts() -> Vec<PathBuf> {
     .iter()
     .map(PathBuf::from)
     .collect()
-}
-
-/// The font fontconfig picks for `c` (Linux and other Unix systems), asked
-/// once per character.
-#[cfg(not(any(windows, target_os = "macos")))]
-fn fontconfig_match(c: char) -> Option<PathBuf> {
-    static ASKED: OnceLock<Mutex<HashMap<char, Option<PathBuf>>>> = OnceLock::new();
-    let asked = ASKED.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(found) = asked.lock().unwrap_or_else(|e| e.into_inner()).get(&c) {
-        return found.clone();
-    }
-    let found = std::process::Command::new("fc-match")
-        .arg("--format=%{file}")
-        .arg(format!(":charset={:x}", u32::from(c)))
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|file| PathBuf::from(file.trim()))
-        .filter(|path| path.is_file());
-    asked
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(c, found.clone());
-    found
-}
-
-#[cfg(any(windows, target_os = "macos"))]
-fn fontconfig_match(_c: char) -> Option<PathBuf> {
-    None
 }

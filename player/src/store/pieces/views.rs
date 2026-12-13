@@ -145,7 +145,7 @@ fn pins(name: &str) -> Option<Vec<&'static str>> {
 /// A model's fingerprint: its one file's pinned SHA-256; for a model of
 /// several files (or one made here from them, or built in) the XXH3 of what
 /// pins them.
-fn weights(name: &str) -> Option<Digest> {
+pub(crate) fn weights(name: &str) -> Option<Digest> {
     match name {
         // Built into the player: its bytes (some 70 MB, hashed once a run).
         "separator" => {
@@ -293,6 +293,8 @@ pub const MELODY: View = output_view("melody");
 pub const VOCAL_BYTES: View = output_view("vocal-bytes");
 /// The stems' levels the waveforms keep, by the waveforms' output hash.
 pub const STEM_LEVELS: View = output_view("stem-levels");
+/// The voice's evidence, by its output hash.
+pub const EVIDENCE_BYTES: View = output_view("evidence-bytes");
 
 /// The karaoke's voice level the loudness is measured at, in hundredths
 /// of a dB.

@@ -165,6 +165,94 @@ fn the_song_s_time_as_drawn_moves_by_the_frame_with_the_device() {
     }
 }
 
+/// The last frame can already have drawn past the pause position while
+/// the engine's reply is on its way. A deliberate short seek still lands.
+#[test]
+fn karaoke_pause_does_not_step_back_to_a_late_report() {
+    use jodel_playback::{Event, Position};
+    let _one = one_at_a_time();
+    let (mut app, window, _) = playing("pause-clock", 800);
+    app.state.screen = jodeldiplom::core::Screen::Karaoke;
+    let index = app.state.playing.track.as_ref().unwrap().index;
+    let report = |frame: u64, pace| {
+        Action::Engine(Event::Position(Position {
+            index,
+            head: 0,
+            frame,
+            output_frame: frame,
+            key: 0,
+            pace,
+            seconds: frame as f64 / f64::from(RATE),
+        }))
+    };
+    app.dispatch(report(480_000, 1.));
+    assert_eq!(app.heard_for_frame(), 10.);
+    window.clock.step(Duration::from_millis(16));
+    let before = app.heard_for_frame();
+    assert!(before > 10.015);
+    app.dispatch(report(480_720, 0.));
+    app.dispatch(Action::Engine(Event::State(PlayState::Paused)));
+    let paused = app.heard_for_frame();
+    assert_eq!(
+        paused,
+        before,
+        "pause stepped back by {} samples",
+        (before - paused) * f64::from(RATE)
+    );
+    assert_eq!(app.state.playing.position, 10.015);
+    window.clock.step(Duration::from_secs(2));
+    assert_eq!(app.heard_for_frame(), paused);
+    window.clock.step(Duration::from_secs(2));
+    app.dispatch(Action::Engine(Event::State(PlayState::Playing)));
+    assert_eq!(app.heard_for_frame(), paused);
+    app.dispatch(Action::Engine(Event::State(PlayState::Paused)));
+    assert_eq!(app.heard_for_frame(), paused);
+    app.dispatch(Action::Engine(Event::Seeked {
+        index,
+        seconds: 10.01,
+    }));
+    assert_eq!(app.heard_for_frame(), 10.01);
+    app.shutdown();
+}
+
+/// The pause's frame is held only while the report it was held at is the
+/// one the engine last made (by when it came, never by the position it
+/// gave): a seek that lands on the very position reported ends the hold.
+#[test]
+fn a_new_report_at_the_same_position_ends_the_pause_hold() {
+    use jodel_playback::{Event, Position};
+    let _one = one_at_a_time();
+    let (mut app, window, _) = playing("pause-report", 800);
+    app.state.screen = jodeldiplom::core::Screen::Karaoke;
+    let index = app.state.playing.track.as_ref().unwrap().index;
+    let report = |frame: u64, pace| {
+        Action::Engine(Event::Position(Position {
+            index,
+            head: 0,
+            frame,
+            output_frame: frame,
+            key: 0,
+            pace,
+            seconds: frame as f64 / f64::from(RATE),
+        }))
+    };
+    app.dispatch(report(480_000, 1.));
+    app.heard_for_frame();
+    window.clock.step(Duration::from_millis(16));
+    let before = app.heard_for_frame();
+    app.dispatch(report(480_720, 0.));
+    app.dispatch(Action::Engine(Event::State(PlayState::Paused)));
+    assert_eq!(app.heard_for_frame(), before, "held");
+    window.clock.step(Duration::from_millis(16));
+    let reported = app.state.playing.position;
+    app.dispatch(Action::Engine(Event::Seeked {
+        index,
+        seconds: reported,
+    }));
+    assert_eq!(app.heard_for_frame(), reported, "a new report: not held");
+    app.shutdown();
+}
+
 /// A frame of the look: where the song is heard, and the downbeat's and
 /// the kick's pulses its passes are moved by.
 #[derive(Clone, Copy, Debug)]

@@ -8,15 +8,14 @@
 //! - **Times:** a word moved or made longer or shorter is set by hand
 //!   ([`jodel_lyrics::WordEdit::pin`]): never across a word set by hand
 //!   before it or after it, never shorter than [`SHORTEST`]; the words
-//!   not set by hand that it now covers make room at once (the aligner fits
-//!   them around it when it times the song again). Its letters keep their
-//!   places in it, stretched with it.
+//!   not set by hand that it now covers make room during the gesture.
+//!   Saving never moves them again. Its letters stretch with the word.
 //! - **Pitch:** a word's pitch at its start and its end set by hand
 //!   ([`jodel_lyrics::WordEdit::pitch`]): one note, or a slide.
 //! - **Text:** a word or a line replaced (several words where the text has
 //!   several, none taking it out), or a word taken out. A word replaced
 //!   keeps its times and what is set on it; words put in are timed between
-//!   their neighbours until the song is timed again; a line replaced by as
+//!   their neighbours. A line replaced by as
 //!   many words keeps their times, else its new words are spread over its
 //!   time.
 //! - **Lines put in:** the timing of the text as found may put lines in
@@ -34,6 +33,79 @@ use jodel_lyrics::{Line, Lyrics, Word, WordAt};
 
 /// The shortest a word can be made by hand, in seconds.
 pub const SHORTEST: f64 = 0.05;
+
+/// Display-only guide shared by waveform, stage and drag handling.
+/// A skipped token may have no emission. Use its neighbours or line clock.
+pub(crate) fn guide(line: &Line, k: usize) -> Option<(f64, f64)> {
+    let w = line.words.get(k)?;
+    if !w.omitted || w.backing || w.edit.not_sung {
+        return None;
+    }
+    if let Some((a, b)) = w
+        .raw
+        .filter(|(a, b)| a.is_finite() && b.is_finite() && *a >= 0. && b > a)
+    {
+        return Some((a, b.max(a + SHORTEST)));
+    }
+    let next = line.words[k + 1..].iter().find_map(|w| w.start);
+    let start = line.words[..k]
+        .iter()
+        .rev()
+        .find_map(|w| w.end)
+        .or(w.source_start)
+        .or(line.time)
+        .or(line.synced.map(|s| s.start))
+        .or(line.heard.as_ref().map(|h| h.start))
+        .or(next.map(|b| b - 0.2))
+        .unwrap_or_default()
+        .max(0.);
+    Some((
+        start,
+        next.unwrap_or(start + 0.2)
+            .clamp(start + SHORTEST, start + 0.4),
+    ))
+}
+
+/// Whether `l` is timed for Edit Mode: every word timed
+/// ([`jodel_lyrics::Word::span`]), left out by the aligner, not to be sung,
+/// or a backing word.
+pub(crate) fn ready(l: &Lyrics) -> bool {
+    l.words()
+        .all(|(_, w)| w.backing || w.edit.not_sung || w.omitted || w.span().is_some())
+}
+
+/// Whether `a` and `b` are the same as a record of lyrics confirmed by
+/// hand keeps them: their words as confirmed (`Lyrics::confirmed`). What a
+/// record read back is of the lyrics written, whatever status it gives them
+/// (saved back as they were audited, they are audited).
+pub(crate) fn same_record(a: &Lyrics, b: &Lyrics) -> bool {
+    a.confirmed() == b.confirmed()
+}
+
+pub(crate) fn waveform(lyrics: &Arc<Lyrics>) -> Arc<Lyrics> {
+    if !lyrics.words().any(|(_, w)| w.omitted) {
+        return lyrics.clone();
+    }
+    let mut copy = Lyrics::clone(lyrics);
+    for (at, w) in lyrics.words().filter(|(_, w)| w.omitted) {
+        if let Some((a, b)) = guide(&lyrics.lines[at.line], at.word) {
+            copy[at].start = Some(a);
+            copy[at].end = Some(b);
+            copy[at].text = format!("[{}]", w.text);
+        }
+    }
+    Arc::new(copy)
+}
+
+fn as_guide(w: &mut Word) {
+    if w.raw.is_none() {
+        w.raw = w.start.zip(w.end);
+    }
+    w.start = None;
+    w.end = None;
+    w.omitted = true;
+    w.letters.clear();
+}
 
 /// What a press on a word holds: its start, its middle (all of it) or its
 /// end.
@@ -82,6 +154,16 @@ impl Change {
     }
 }
 
+/// What is selected in Edit Mode: one thing at a time, a word or one of
+/// Inspect's labels (`delete` takes it out).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selected {
+    /// A word.
+    Word(WordAt),
+    /// A label, by its place among the song's labels.
+    Label(usize),
+}
+
 /// One song's lyrics being edited: as edited (the draft the song shows and
 /// is sung by) and as saved.
 #[derive(Clone, Debug, PartialEq)]
@@ -94,8 +176,8 @@ pub struct LyricEditor {
     /// told unsaved against ([`LyricEditor::unsaved`]) and Discard puts
     /// back.
     pub saved: Lyrics,
-    /// The word selected.
-    pub selected: Option<WordAt>,
+    /// What is selected: a word (what the changes change), or a label.
+    pub selected: Option<Selected>,
     /// Its lyrics as the history's last step left them: the next step's
     /// start shares them while they are the same.
     pub(crate) noted: Option<Arc<Lyrics>>,
@@ -199,12 +281,15 @@ impl LyricEditor {
             return false;
         };
         let unsaved = self.unsaved();
-        let k = (self.selected).and_then(|s| places(&self.lyrics).iter().position(|w| *w == s));
+        let k =
+            (self.selected_word()).and_then(|s| places(&self.lyrics).iter().position(|w| *w == s));
         self.lyrics = timed.clone();
         if !unsaved {
             self.saved_now();
         }
-        self.selected = k.and_then(|k| to.get(k).copied());
+        if self.selected_word().is_some() {
+            self.selected = k.and_then(|k| to.get(k).copied()).map(Selected::Word);
+        }
         true
     }
 
@@ -224,7 +309,15 @@ impl LyricEditor {
     /// Selects the word at `at`, where there is one.
     pub fn select(&mut self, at: WordAt) {
         if self.lyrics.word(at).is_some() {
-            self.selected = Some(at);
+            self.selected = Some(Selected::Word(at));
+        }
+    }
+
+    /// The word selected, if a word is.
+    pub fn selected_word(&self) -> Option<WordAt> {
+        match self.selected {
+            Some(Selected::Word(at)) => Some(at),
+            _ => None,
         }
     }
 
@@ -258,11 +351,12 @@ impl LyricEditor {
         let first = (was.words().zip(self.lyrics.words()))
             .position(|(a, b)| !same(a, b))
             .or((n != all.len()).then_some(n.min(all.len())));
-        let kept = self.selected.filter(|s| all.contains(s));
+        let kept = self.selected_word().filter(|s| all.contains(s));
         self.selected = match first {
             Some(k) => all.get(k).or(all.last()).copied(),
             None => kept.or(all.last().copied()),
-        };
+        }
+        .map(Selected::Word);
     }
 
     /// Whether its lyrics are known to be as found (`found`: the song's
@@ -298,7 +392,7 @@ impl LyricEditor {
     /// A change to the lyrics (not a step of the history): whether it could
     /// be made.
     fn change(&mut self, change: Change) -> bool {
-        let Some(at) = self.selected else {
+        let Some(at) = self.selected_word() else {
             return false;
         };
         match change {
@@ -326,8 +420,9 @@ impl LyricEditor {
                 }
                 let line = &mut self.lyrics.lines[at.line];
                 line.words[at.word].retext(new.remove(0).text);
+                let end = at.word + 1 + new.len();
                 line.words.splice(at.word + 1..at.word + 1, new);
-                self.fill_untimed();
+                self.fill_new(at.line, at.word..end);
                 true
             }
             Change::DeleteWord => {
@@ -336,10 +431,12 @@ impl LyricEditor {
                 line.words.remove(at.word);
                 if line.words.is_empty() {
                     self.lyrics.lines.remove(at.line);
+                } else {
+                    line.mark_backing();
                 }
                 let all = places(&self.lyrics);
-                self.selected = k.and_then(|k| all.get(k).or(all.last())).copied();
-                self.fill_untimed();
+                self.selected =
+                    (k.and_then(|k| all.get(k).or(all.last())).copied()).map(Selected::Word);
                 true
             }
             Change::ReplaceLine(text) => {
@@ -349,7 +446,8 @@ impl LyricEditor {
                     let all = places(&self.lyrics);
                     self.selected = (all.iter().find(|w| w.line >= at.line))
                         .or(all.last())
-                        .copied();
+                        .copied()
+                        .map(Selected::Word);
                     return true;
                 }
                 let line = &mut self.lyrics.lines[at.line];
@@ -357,20 +455,43 @@ impl LyricEditor {
                     for (w, n) in line.words.iter_mut().zip(new) {
                         w.retext(n.text);
                     }
+                    let count = line.words.len();
+                    self.fill_new(at.line, 0..count);
                 } else {
-                    let start = line.words.iter().find_map(|w| w.start);
-                    let end = line.words.iter().rev().find_map(|w| w.end);
-                    if let (Some(a), Some(b)) = (start, end) {
-                        // By their letters.
-                        let weights: Vec<f64> =
-                            new.iter().map(|w| w.text.chars().count() as f64).collect();
-                        jodel_lyrics::spread::across(&mut new, a, b - a, &weights);
+                    // Keep unchanged words, including their pins and pitch,
+                    // on both sides of the actual replacement.
+                    let old = &line.words;
+                    let prefix = old
+                        .iter()
+                        .zip(&new)
+                        .take_while(|(a, b)| a.text == b.text)
+                        .count();
+                    let suffix = old[prefix..]
+                        .iter()
+                        .rev()
+                        .zip(new[prefix..].iter().rev())
+                        .take_while(|(a, b)| a.text == b.text)
+                        .count();
+                    new[..prefix].clone_from_slice(&old[..prefix]);
+                    let end = new.len() - suffix;
+                    new[end..].clone_from_slice(&old[old.len() - suffix..]);
+                    let replaced = &old[prefix..old.len() - suffix];
+                    let start = replaced.iter().find_map(|w| w.start);
+                    let stop = replaced.iter().rev().find_map(|w| w.end);
+                    if let (Some(a), Some(b)) = (start, stop) {
+                        let weights: Vec<f64> = new[prefix..end]
+                            .iter()
+                            .map(|w| w.text.chars().count() as f64)
+                            .collect();
+                        jodel_lyrics::spread::across(&mut new[prefix..end], a, b - a, &weights);
                     }
                     line.words = new;
+                    self.fill_new(at.line, prefix..end);
                 }
+                let line = &mut self.lyrics.lines[at.line];
                 line.is_break = false;
-                self.selected = Some(WordAt { word: 0, ..at });
-                self.fill_untimed();
+                line.mark_backing();
+                self.selected = Some(Selected::Word(WordAt { word: 0, ..at }));
                 true
             }
         }
@@ -386,7 +507,11 @@ impl LyricEditor {
         let all = places(&self.lyrics);
         let k = all.iter().position(|w| *w == at).unwrap_or(0);
         let word = |w: &WordAt| &self.lyrics[*w];
-        let Some((a, b)) = word(&at).start.zip(word(&at).end) else {
+        let Some((a, b)) = word(&at)
+            .start
+            .zip(word(&at).end)
+            .or_else(|| guide(&self.lyrics.lines[at.line], at.word))
+        else {
             return false;
         };
         let lo = all[..k]
@@ -413,13 +538,28 @@ impl LyricEditor {
         true
     }
 
-    /// After a change of the text: each line's backing words marked again,
-    /// and the words without times timed between their neighbours.
-    fn fill_untimed(&mut self) {
-        for line in &mut self.lyrics.lines {
-            line.mark_backing();
+    /// Borrow the interpolator's suggestions only for newly entered words.
+    /// A text correction must not revive an omitted word on another line.
+    fn fill_new(&mut self, line: usize, range: std::ops::Range<usize>) {
+        self.lyrics.lines[line].mark_backing();
+        if self.lyrics.lines[line].words[range.clone()]
+            .iter()
+            .all(|w| w.start.zip(w.end).is_some_and(|(a, b)| b > a))
+        {
+            return;
         }
-        jodel_lyrics::spread::interpolate(&mut self.lyrics.lines, 0.0);
+        let mut suggestions = self.lyrics.lines.clone();
+        jodel_lyrics::spread::interpolate(&mut suggestions, 0.);
+        for k in range {
+            let w = &mut self.lyrics.lines[line].words[k];
+            if !w.is_timed() && !w.omitted {
+                let proposed = &suggestions[line].words[k];
+                (w.start, w.end) = (proposed.start, proposed.end);
+            }
+            if !w.start.zip(w.end).is_some_and(|(a, b)| b > a) {
+                as_guide(w);
+            }
+        }
     }
 }
 
@@ -436,7 +576,11 @@ fn make_room(lyrics: &mut Lyrics, all: &[WordAt], k: usize, (a, b): (f64, f64)) 
         if end <= a {
             break;
         }
-        let start = w.start.map(|s| s.min(a));
+        if w.start.is_some_and(|s| s >= a) {
+            as_guide(w);
+            continue;
+        }
+        let start = w.start;
         (w.start, w.end) = (start, Some(a));
         w.clip_letters();
     }
@@ -453,7 +597,11 @@ fn make_room(lyrics: &mut Lyrics, all: &[WordAt], k: usize, (a, b): (f64, f64)) 
         for t in &mut w.letters {
             *t = (*t - later).max(0.0);
         }
-        let end = w.end.map(|e| e.max(b));
+        if w.end.is_some_and(|e| e <= b) {
+            as_guide(w);
+            continue;
+        }
+        let end = w.end;
         (w.start, w.end) = (Some(b), end);
         w.clip_letters();
     }

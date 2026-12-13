@@ -245,8 +245,25 @@ fn a_word_without_a_pitch_gets_one_at_the_line_s_middle() {
     assert_eq!(deaf(&later), 5200.0);
 }
 
-/// "la la la la" with no pitch heard under the second word: its note any
-/// pitch, at the line's middle.
+#[test]
+fn consonants_draw_but_do_not_count_as_missed_pitch() {
+    let (lyrics, _) = song();
+    let m = Arc::new(melody(500, &[(15, 48, 6000), (60, 85, 6100)]));
+    let mut singing = Singing::default();
+    singing.prepare(Path::new("a"), &lyrics, &crate::core::singing::melodic(&m));
+    assert!(singing.note_at(0.06).is_some());
+    assert!(singing.pitched_at(0.06).is_none());
+    assert!(singing.pitched_at(0.52).is_none());
+    singing.hear_voiced(0.06, None, false);
+    singing.hear_voiced(0.3, None, false);
+    singing.hear_voiced(0.48, Some(6000.), true);
+    assert!(singing.pitched_at(0.48).is_none());
+    assert_eq!(singing.heard_on(0, 0.48, 0.48).count(), 1);
+    singing.hear_voiced(0.52, None, false);
+    assert_eq!(singing.noted(0, 0), 1);
+}
+
+/// "la la la la" with no pitch heard under the second word.
 fn any_pitch_song() -> (Arc<jodel_lyrics::Lyrics>, Arc<Melody>) {
     let (lyrics, _) = song();
     let m = melody(500, &[(0, 100, 6000), (200, 300, 6700), (300, 400, 6000)]);

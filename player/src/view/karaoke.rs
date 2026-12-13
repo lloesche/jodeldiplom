@@ -12,6 +12,7 @@ use crate::core::lanes::{self, Block, WordLines};
 use crate::core::{Gpu, Rhythmed, State};
 use crate::view::lanes::WavePlot;
 
+pub(crate) mod inspect;
 mod mode;
 mod result;
 mod tab;
@@ -72,13 +73,12 @@ pub const VOICE_TEXT: u16 = 2;
 
 /// The span the voice's lane of the song at queue index `index` shows and
 /// where it starts: at the zoom that leaves out no word of the song's
-/// lyrics, each where it is sung ([`crate::core::lanes::lyrics_per_second`]),
+/// lyrics, limiting label delay ([`crate::core::lanes::karaoke_speed`]),
 /// with each character `scale` cells wide, the playhead a third of the way
 /// in.
 pub fn voice_window(state: &State, index: usize, width: u16, heard: f64, scale: u16) -> (f64, f64) {
-    use crate::core::lanes::{fitted_words, lyrics_per_second};
     let per = shown_lyrics(state, index)
-        .and_then(|l| lyrics_per_second(&fitted_words(&l), WordLines::KARAOKE.rows))
+        .and_then(|l| crate::core::lanes::karaoke_speed(&l))
         .unwrap_or(VOICE_PER);
     let span = f64::from(width.max(1)) / (per * f64::from(scale.max(1)));
     let start = (heard - VOICE_LEAD * span).max(0.0);

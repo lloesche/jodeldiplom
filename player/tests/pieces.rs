@@ -15,7 +15,7 @@ fn pieces_table_is_current() {
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../docs/song-pieces.md");
     let table = jodeldiplom::store::pieces::table();
     if std::env::var_os("UPDATE_PIECES").is_some() {
-        std::fs::write(&file, &table).unwrap();
+        durable::write_atomic(&file, table.as_bytes()).unwrap();
     }
     let kept = std::fs::read_to_string(&file).unwrap_or_default();
     assert!(

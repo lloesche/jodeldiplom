@@ -57,7 +57,7 @@ fn in_reach(state: &State, from_bottom: f32) -> bool {
 
 /// Whether a slider or the seek bar is held: the controls then show.
 fn held(state: &State) -> bool {
-    state.karaoke.dragging.is_some() || state.seek_drag.is_some()
+    state.karaoke.take_menu || state.karaoke.dragging.is_some() || state.seek_drag.is_some()
 }
 
 /// How far a fade from `start` has come at `t` (ms), 0 to 1.

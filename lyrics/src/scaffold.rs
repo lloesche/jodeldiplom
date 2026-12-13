@@ -95,6 +95,13 @@ pub fn attach(text: &mut Lyrics, synced: &Lyrics) -> usize {
     if !enough(ours.words.len()) || !enough(theirs.words.len()) {
         return 0;
     }
+    let from: Vec<_> = synced.words().map(|(_, w)| w.source_start).collect();
+    let mut to: Vec<_> = text.lines.iter_mut().flat_map(|l| &mut l.words).collect();
+    for &(i, j) in &pairs {
+        if ours.words[i] == theirs.words[j] && to[ours.word[i]].source_start.is_none() {
+            to[ours.word[i]].source_start = from[theirs.word[j]];
+        }
+    }
     let mut pair_of = vec![None; ours.words.len()];
     for &(i, j) in &pairs {
         pair_of[i] = Some(j);
@@ -196,6 +203,7 @@ pub fn line_end(lines: &[Line], k: usize) -> Option<f64> {
 pub fn windows(lyrics: &Lyrics, verdict: &Verdict, seconds: f64) -> Vec<Option<(f64, f64)>> {
     let lines = &lyrics.lines;
     let compared = Compared::of(lyrics);
+    let offsets = local_offsets(lines, verdict.offset);
     (0..lines.len())
         .map(|k| {
             let synced = lines[k].synced?;
@@ -205,10 +213,53 @@ pub fn windows(lyrics: &Lyrics, verdict: &Verdict, seconds: f64) -> Vec<Option<(
                 return None;
             }
             let window = (
-                synced.start + verdict.offset - BEFORE,
-                end.map_or(f64::INFINITY, |e| e + verdict.offset + AFTER),
+                synced.start + offsets[k] - BEFORE,
+                end.map_or(f64::INFINITY, |e| e + offsets[k] + AFTER),
             );
             (window.0 < seconds && window.1 > 0.0).then_some(window)
+        })
+        .collect()
+}
+
+/// For each of `lines`, the offset of its source's synced times from the
+/// recording: `global` (the whole song's, [`Verdict::offset`]), but where
+/// the lines near it (three either side) that open with a word heard
+/// surely ([`crate::CONFIDENT`], not set by hand) agree on another, four
+/// of them within [`AGREE`] of their median (a different edit of the song
+/// there), that; never moving a line before the line before it.
+pub(crate) fn local_offsets(lines: &[Line], global: f64) -> Vec<f64> {
+    let mut floor = f64::NEG_INFINITY;
+    (0..lines.len())
+        .map(|i| {
+            let Some(sync) = lines[i].synced else {
+                return global;
+            };
+            let mut offsets: Vec<_> = lines[i.saturating_sub(3)..(i + 4).min(lines.len())]
+                .iter()
+                .filter_map(|line| {
+                    let w = line.words.first()?;
+                    if w.confidence < crate::CONFIDENT || w.edit.pin.is_some() {
+                        return None;
+                    }
+                    Some(w.start? - line.synced?.start)
+                })
+                .collect();
+            offsets.sort_by(f64::total_cmp);
+            let mut offset = global;
+            if offsets.len() >= 4 {
+                let median = offsets[offsets.len() / 2];
+                if (median - global).abs() > AGREE
+                    && offsets
+                        .iter()
+                        .filter(|x| (**x - median).abs() < AGREE)
+                        .count()
+                        >= 4
+                {
+                    offset = median;
+                }
+            }
+            floor = floor.max(sync.start + offset);
+            floor - sync.start
         })
         .collect()
 }
@@ -233,7 +284,7 @@ pub fn held(
     let mut out = windows(free, verdict, clock.seconds());
     let compared = Compared::of(free);
     for (k, (line, window)) in free.lines.iter().zip(&mut out).enumerate() {
-        let (Some((lo, hi)), Some(synced)) = (*window, line.synced) else {
+        let Some((lo, hi)) = *window else {
             continue;
         };
         let (Some(ours), Some(end)) = (
@@ -245,7 +296,7 @@ pub fn held(
         if (lo..=hi).contains(&ours) {
             continue;
         }
-        let theirs = synced.start + verdict.offset;
+        let theirs = lo + BEFORE;
         let length = (end - ours).max(0.5);
         let voiced = |at: f64| voiced(&hints.pauses, clock, at, at + length);
         let first = compared.of_line(k);
@@ -391,9 +442,12 @@ fn within(window: Option<(f64, f64)>, bounds: (f64, f64)) -> Option<(f64, f64)> 
 /// surely than before ([`HEARD_LESS`]) let go, and aligned once more (as
 /// without them when that finds no path). `None` when no path fits.
 ///
-/// When no line is held by its source's times, the song is not aligned
-/// again: held nowhere more, nothing costs more than without them, so the
-/// path, and the lyrics, would be the same.
+/// Where the transcript's sections hold lines ([`Hints::sections`]) and
+/// enough lines are synced ([`LEAST_LINES`]), the song is aligned without
+/// the sections for the check, and held without them too: a repeated
+/// chorus can drag a section's line far enough to reject a source that is
+/// right. Where the source's times do not fit, the song is aligned with the
+/// sections after all.
 pub fn align(
     emissions: &Emissions,
     lyrics: &Lyrics,
@@ -402,10 +456,25 @@ pub fn align(
     hints: &Hints,
 ) -> Option<Lyrics> {
     let heard = heard_windows(lyrics);
-    let free = align_held(emissions, lyrics, vocab, settings, hints, &heard)?;
+    let independent = settings.scaffold > 0.
+        && hints.sections.iter().any(Option::is_some)
+        && lyrics.lines.iter().filter(|l| l.synced.is_some()).count() >= LEAST_LINES;
+    let mut source;
+    let checked = if independent {
+        source = hints.clone();
+        source.sections.clear();
+        &source
+    } else {
+        hints
+    };
+    let free = align_held(emissions, lyrics, vocab, settings, checked, &heard)?;
     let Some(v) = check(&free).filter(|v| v.trusted() && settings.scaffold > 0.0) else {
+        if independent {
+            return align_held(emissions, lyrics, vocab, settings, hints, &heard).or(Some(free));
+        }
         return Some(free);
     };
+    let hints = checked;
     let mut lines = held(&free, &v, hints, emissions.clock());
     if lines.iter().all(Option::is_none) {
         return Some(free);
@@ -761,6 +830,20 @@ mod tests {
         assert_eq!(heard_less(&free, &forced), [9]);
         let out = align(&e, &lyrics, &WAV2VEC2_960H, &settings, &Hints::default()).unwrap();
         assert_eq!(out.lines[9].words[0].start, Some(1150.0 * FS));
+    }
+
+    #[test]
+    fn a_reliable_source_is_checked_without_coarse_section_costs() {
+        let (e, lyrics) = ten_lines((0.5, 0.45));
+        let settings = CtcSettings::default();
+        let run = |hints: &Hints| align(&e, &lyrics, &WAV2VEC2_960H, &settings, hints).unwrap();
+        let expected = run(&Hints::default());
+        assert!(check(&expected).unwrap().trusted());
+        let hints = Hints {
+            sections: vec![Some((0., 2.)); lyrics.lines.len()],
+            ..Hints::default()
+        };
+        assert_eq!(run(&hints), expected);
     }
 
     #[test]

@@ -503,6 +503,123 @@ fn a_prepared_song_whose_lyrics_are_not_read_in_is_as_they_were_settled() {
     assert_eq!(not(&state, song), None);
 }
 
+#[test]
+fn story_mode_keeps_results_committed_during_cancellation() {
+    use jodeldiplom::core::{Facts, GaussiansTold, Heard, SettingsRow, StoryFact, StoryTold};
+    let mut state = prepared_tab();
+    let song = karaoke::song_index(&state).unwrap();
+    let path = state.queue.paths[song].clone();
+    let row = SettingsRow::all()
+        .iter()
+        .position(|r| *r == SettingsRow::StoryMode)
+        .unwrap();
+    update(&mut state, Action::SettingsClick(row, 0));
+    let pictures = std::sync::Arc::new(StoryTold {
+        said: "ready".into(),
+        thumbs: vec![],
+    });
+    let scenes = GaussiansTold {
+        scenes: 2,
+        made: vec![("SHARP", 2)],
+        ..Default::default()
+    };
+    for part in [
+        Heard::Told(pictures.clone()),
+        Heard::Gaussians(scenes.clone()),
+    ] {
+        update(
+            &mut state,
+            Action::Heard {
+                path: path.clone(),
+                part,
+            },
+        );
+    }
+    let lyrics = state.facts[&path].lyrics_print();
+    update(
+        &mut state,
+        Action::Ready {
+            path: path.clone(),
+            job: Job::Story,
+            facts: Some(Facts::Story {
+                lyrics,
+                fact: StoryFact::Made,
+            }),
+        },
+    );
+    assert!(!state.show().story);
+    update(&mut state, Action::SettingsClick(row, 0));
+    let facts = &state.facts[&path];
+    assert_eq!(facts.story, Some(StoryFact::Made));
+    assert_eq!(facts.told.as_ref(), Some(&pictures));
+    assert_eq!(facts.gaussians.as_ref(), Some(&scenes));
+    assert!(state.show().story);
+}
+
+#[test]
+fn story_mode_cancels_the_queue_without_disabling_the_game_or_losing_facts() {
+    use jodeldiplom::core::{prep::StoryStand, SettingsRow, StoryFact};
+    use jodeldiplom::view::list::{Body, Fact, Pane};
+    let mut state = prepared_tab();
+    let song = karaoke::song_index(&state).unwrap();
+    let path = state.queue.paths[song].clone();
+    let row = SettingsRow::all()
+        .iter()
+        .position(|r| *r == SettingsRow::StoryMode)
+        .unwrap();
+    let toggle = |s: &mut State| update(s, Action::SettingsClick(row, 0));
+    let icons = |s: &State| {
+        let mut s = s.clone();
+        s.side = Side::Queue;
+        let Body::Queue(q) = Pane::of(&s, 1500.).body else {
+            panic!("queue")
+        };
+        q.rows[0].facts.iter().map(|f| f.fact).collect::<Vec<_>>()
+    };
+    assert!(state.config.story_mode);
+    state
+        .ready
+        .insert(path.clone(), vec![Job::Rhythm, Job::Lyrics]);
+    update(
+        &mut state,
+        Action::Working {
+            path: path.clone(),
+            job: Job::Story,
+            on: true,
+        },
+    );
+    assert!(karaoke::not_singable(&state, song).is_some());
+    assert!(icons(&state).contains(&Fact::Story));
+    state.facts.entry(path.clone()).or_default().story = Some(StoryFact::NoStory);
+    let fx = toggle(&mut state);
+    assert!(fx.contains(&Effect::SaveConfig));
+    assert!(fx.contains(&Effect::WantStories(vec![])));
+    assert_eq!(StoryStand::of(&state, &path), StoryStand::Off);
+    assert_eq!(
+        icons(&state),
+        [Fact::Key, Fact::Stems, Fact::Tempo, Fact::Lyrics]
+    );
+    assert!(state.show().scored && state.show().lane && !state.show().story);
+    assert_eq!(karaoke::not_singable(&state, song), None);
+    let late = update(
+        &mut state,
+        Action::Working {
+            path: path.clone(),
+            job: Job::Story,
+            on: true,
+        },
+    );
+    assert!(!state.working.contains_key(&path));
+    assert!(!late.iter().any(|e| matches!(e, Effect::WantStories(_))));
+    assert_eq!(state.facts[&path].story, Some(StoryFact::NoStory));
+    let fx = toggle(&mut state);
+    assert!(fx
+        .iter()
+        .any(|e| matches!(e,Effect::WantStories(s) if !s.is_empty())));
+    assert!(state.show().story);
+    assert!(karaoke::not_singable(&state, song).is_some());
+}
+
 /// K1b: the story is wanted for the game alone: with the game off a song
 /// is sung once the rest is done, its story still being made; with it on
 /// it waits for its story, the step its story is at said in the tab's why

@@ -52,21 +52,25 @@
 //!
 //! [`align_held`] puts it together: the tokens, the costs (one source a
 //! function, in `costs`), the path, each word's times and confidence (the
-//! mean posterior of its frames), and the words settled on the voice's
+//! mean peak posterior of its letters), and the words settled on the voice's
 //! notes ([`crate::notes`]: a dip ends a word, the singing between two
 //! words goes to one of them, the words under the confidence threshold go
-//! onto the notes between their neighbours); [`crate::aligner::CtcAligner`]
-//! runs it on a model's emissions.
+//! onto the notes between their neighbours); the aligners
+//! ([`crate::aligner`]) run it on a model's emissions.
 
 use std::ops::Range;
 
 use crate::asr::Part;
+use crate::policy::Policy;
+use crate::spread::Pacing;
 use crate::tokens::{tokenize, TokenWord, Tokens, Vocab};
 use crate::{notes, spread};
-use crate::{Detail, Lyrics, Timing, CONFIDENT};
+use crate::{Detail, Lyrics, Origin, Timing, CONFIDENT};
 
+mod cadence;
 mod costs;
 mod path;
+mod returns;
 
 pub use path::{force_align, Costs, Emissions, FrameClock, Path, Skip, StayCost};
 use path::{state_count, states_of, token_at};
@@ -122,24 +126,36 @@ pub struct CtcSettings {
     /// short line put far away pays for its words, a word held on past its
     /// line's end for the time.
     pub scaffold: f32,
+    /// The choices of the aligner's version ([`Policy`]).
+    pub policy: Policy,
 }
 
+impl CtcSettings {
+    /// The settings of this crate's current aligner.
+    pub const LATEST: CtcSettings = CtcSettings {
+        skip_penalty: SKIP_PENALTY,
+        confident: CONFIDENT,
+        inside_word: INSIDE_WORD,
+        window_penalty: WINDOW_PENALTY,
+        opening_pull: OPENING_PULL,
+        unheard: UNHEARD,
+        glimpse_penalty: GLIMPSE_PENALTY,
+        island_words: ISLAND_WORDS,
+        island_heard: ISLAND_HEARD,
+        scaffold: SCAFFOLD,
+        policy: Policy::LATEST,
+    };
+}
+
+/// This crate's current aligner's ([`CtcSettings::LATEST`]).
 impl Default for CtcSettings {
     fn default() -> Self {
-        CtcSettings {
-            skip_penalty: 4.0,
-            confident: CONFIDENT,
-            inside_word: INSIDE_WORD,
-            window_penalty: WINDOW_PENALTY,
-            opening_pull: OPENING_PULL,
-            unheard: UNHEARD,
-            glimpse_penalty: GLIMPSE_PENALTY,
-            island_words: ISLAND_WORDS,
-            island_heard: ISLAND_HEARD,
-            scaffold: SCAFFOLD,
-        }
+        CtcSettings::LATEST
     }
 }
+
+/// [`CtcSettings::skip_penalty`]'s default.
+pub const SKIP_PENALTY: f32 = 4.0;
 
 /// [`CtcSettings::window_penalty`]'s default. On 138 songs (English and
 /// German, 6,800 lines) the pins, with the opening pull, timed 42 lines
@@ -184,6 +200,25 @@ pub const ISLAND_HEARD: f32 = 0.5;
 /// are sung together.
 pub const ISLAND_GAP: f64 = 2.0;
 
+/// How surely, at least, the model hears a letter on a frame for a lead
+/// word sung where nothing is to be kept ([`Job::optional_leads`]).
+const STRONG: f32 = 0.35;
+
+/// The fewest tokens of a word whose one letter heard surely may be the
+/// next word's first ([`Job::optional_leads`]).
+const LONG_WORD_TOKENS: usize = 4;
+
+/// How soon after that letter, in seconds, the next word starts for it to
+/// be the next word's ([`Job::optional_leads`]).
+const SHARED_ONSET: f64 = 0.10;
+
+/// What leaving out a lead word sung where nothing is costs, in backing
+/// words left out ([`CtcSettings::skip_penalty`]).
+const OPTIONAL_PENALTY: f32 = 2.;
+
+/// What leaving out such a word costs besides, a token.
+const OPTIONAL_LETTER: f32 = 2.;
+
 /// What a frame costs off a word's times set by hand
 /// ([`crate::WordEdit::pin`]): its letters on a frame outside them, or
 /// another word's on a frame inside them. Hard, in effect: a frame of the
@@ -193,6 +228,9 @@ pub const PINNED: f32 = 1000.0;
 /// What is known of the voice besides the model's emissions.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Hints {
+    /// The voice's singing, its activity and attacks, on its own 10 ms
+    /// grid ([`crate::singing`]); empty when not known.
+    pub singing: crate::singing::Track,
     /// Frame by frame, where the voice pauses ([`voice_pauses`]); empty
     /// when that is not known, and then a word may be held over anything.
     pub pauses: Vec<bool>,
@@ -203,6 +241,10 @@ pub struct Hints {
     /// For each word of the lyrics (line after line), the seconds within
     /// which a recogniser heard it start, if it did ([`crate::anchors`]).
     pub windows: Vec<Option<(f64, f64)>>,
+    /// For each line of the lyrics, the seconds of the transcript's part it
+    /// is heard in, where the parts in order say so
+    /// ([`crate::anchors::sections`]); empty when not known.
+    pub sections: Vec<Option<(f64, f64)>>,
     /// What a recogniser heard in short glimpses of the voice
     /// ([`crate::glimpses`]); empty when it was not heard so.
     pub glimpses: Vec<Part>,
@@ -217,7 +259,7 @@ pub struct Hints {
 pub const INSIDE_WORD: f32 = 5.0;
 
 /// `lyrics` timed by `emissions` in `vocab`: each spelt word's start and
-/// end from the path, its confidence the mean posterior of its frames;
+/// end from the path, its confidence the mean peak support per letter;
 /// left-out and unspellable words, and words under the threshold, timed
 /// between their neighbours, by `hints` of the voice; all settled on its
 /// notes ([`notes::settle`]). `None` when no path fits.
@@ -257,6 +299,17 @@ pub fn align_path(
     lines: &[Option<(f64, f64)>],
 ) -> Option<(Lyrics, Path)> {
     let job = Job::new(emissions, lyrics, vocab, settings, hints);
+    // A blank-only path is not a timing. A handful of Latin tokens in
+    // otherwise unsupported lyrics cannot anchor a whole recording.
+    let spelt = job
+        .tokens
+        .words
+        .iter()
+        .filter(|w| w.tokens.is_some())
+        .count();
+    if spelt == 0 || spelt * 4 < job.tokens.words.len() {
+        return None;
+    }
     let mut costs = Costs {
         stay: Vec::new(),
         entry: vec![Vec::new(); job.states()],
@@ -264,6 +317,7 @@ pub fn align_path(
     // A frame's costs are added up in the order they are put in, and a sum
     // of floats depends on its order: keep this one.
     costs::pauses(&job, &mut costs);
+    costs::singing(&job, &mut costs);
     costs::heard_windows(&job, &mut costs);
     costs::unheard(&job, &mut costs);
     costs::scaffold(&job, &mut costs, lines);
@@ -276,8 +330,19 @@ pub fn align_path(
     // pulled together.
     let near = costs::glimpsed(&job, &mut costs, &path);
     let pulled = costs::opening(&job, &mut costs, &path);
-    if near || pulled {
+    let supplied = costs::supplied(&job, &mut costs, &path);
+    let repeated = returns::add(&job, &mut costs, &path);
+    let cadence = settings.policy.cadence && cadence::add(&job, &mut costs, &path);
+    if near || pulled || supplied || repeated || cadence {
         if let Some(p) = align(&costs) {
+            path = p;
+        }
+    }
+    let optional = job.optional_leads(&path);
+    if !optional.is_empty() {
+        let mut edges = skips;
+        edges.extend(optional);
+        if let Some(p) = force_align(emissions, &job.tokens.ids, vocab.blank, &edges, &costs) {
             path = p;
         }
     }
@@ -443,6 +508,81 @@ impl<'a> Job<'a> {
             .collect()
     }
 
+    /// The lead words `path` sings wholly where nothing is sung
+    /// ([`crate::singing::Track::silent`]), which the voice stem may have
+    /// left out: each may be left out at a cost ([`OPTIONAL_PENALTY`],
+    /// [`OPTIONAL_LETTER`] a token), with its spelt neighbours in its line
+    /// both of the lead too. Never a word a recogniser heard, one set by
+    /// hand, nor one with a letter the model hears surely ([`STRONG`]):
+    /// unless it is the one letter of a long word ([`LONG_WORD_TOKENS`]) the next
+    /// word starts with, just after it ([`SHARED_ONSET`]), which the path
+    /// may have taken from the next word. None where the singing is not
+    /// known.
+    fn optional_leads(&self, path: &Path) -> Vec<Skip> {
+        if self.hints.singing.0.is_empty() {
+            return Vec::new();
+        }
+        let spans = path.token_frames(self.tokens.ids.len());
+        self.tokens
+            .words
+            .windows(3)
+            .enumerate()
+            .filter_map(|(i, trio)| {
+                let w = &trio[1];
+                let word = &self.lyrics[w.at];
+                if word.backing
+                    || word.edit.pin.is_some()
+                    || word.edit.pitch.is_some()
+                    || self.heard_window(i + 1).is_some()
+                    || trio.iter().any(|t| {
+                        t.at.line != w.at.line || t.tokens.is_none() || self.lyrics[t.at].backing
+                    })
+                {
+                    return None;
+                }
+                let range = w.tokens.as_ref()?;
+                let a = spans[range.start].as_ref()?.start;
+                let b = spans[range.end - 1].as_ref()?.end;
+                if !self
+                    .hints
+                    .singing
+                    .silent(self.clock.time(a), self.clock.time(b))
+                {
+                    return None;
+                }
+                // The forced path can steal a following onset. A single
+                // shared letter on the edge of a long unsupported spelling
+                // should not veto the alternative that gives it back.
+                let next = trio[2].tokens.as_ref()?.start;
+                let entry = spans[next].as_ref()?.start;
+                let mut strong = range.clone().filter(|&k| {
+                    spans[k]
+                        .clone()
+                        .into_iter()
+                        .flatten()
+                        .any(|f| self.emissions.at(f, self.tokens.ids[k]).exp() > STRONG)
+                });
+                if let Some(k) = strong.next() {
+                    let shared = range.len() >= LONG_WORD_TOKENS
+                        && self.tokens.ids[k] == self.tokens.ids[next]
+                        && self.clock.time(entry) - self.clock.time(spans[k].as_ref()?.end)
+                            <= SHARED_ONSET;
+                    if !shared || strong.next().is_some() {
+                        return None;
+                    }
+                }
+                if entry < b {
+                    return None;
+                }
+                Some(Skip {
+                    tokens: range.start..range.end + 1,
+                    penalty: self.settings.skip_penalty * OPTIONAL_PENALTY
+                        + range.len() as f32 * OPTIONAL_LETTER,
+                })
+            })
+            .collect()
+    }
+
     /// The lyrics timed by `path`.
     fn read(&self, path: &Path) -> Lyrics {
         let (emissions, tokens, vocab, clock) =
@@ -457,17 +597,24 @@ impl<'a> Job<'a> {
                 Some((range, first.start..last.end))
             });
             if let Some((range, frames)) = on_path {
-                let sum: f32 = frames
-                    .clone()
-                    .map(|f| {
-                        let s = path.states[f] as usize;
-                        let token = token_at(s).map_or(vocab.blank, |k| tokens.ids[k]);
-                        emissions.at(f, token).exp()
+                // One vote per written token. Neither long blank runs nor a
+                // single sustained letter can drown out the other letters.
+                let letters = range.clone().filter(|&k| tokens.ids[k] != vocab.separator);
+                let count = letters.clone().count().max(1);
+                let sum: f32 = letters
+                    .map(|k| {
+                        spans[k]
+                            .clone()
+                            .into_iter()
+                            .flatten()
+                            .map(|f| emissions.at(f, tokens.ids[k]).exp())
+                            .fold(0.0, f32::max)
                     })
                     .sum();
                 word.start = Some(clock.time(frames.start));
                 word.end = Some(clock.time(frames.end));
-                word.confidence = sum / frames.len() as f32;
+                word.raw = word.start.zip(word.end);
+                word.confidence = sum / count as f32;
                 // Set by hand: its letters read from its own start.
                 let first = word
                     .edit
@@ -483,6 +630,13 @@ impl<'a> Job<'a> {
                     first,
                 );
             }
+            if !word.backing
+                && w.tokens.is_some()
+                && word.start.is_none()
+                && word.edit.pin.is_none()
+            {
+                word.omitted = true;
+            }
             // Set by hand: its own times, whatever the path has for it
             // (none where it is unspelt or left out), its letters in them.
             if word.keep_pin() {
@@ -491,10 +645,21 @@ impl<'a> Job<'a> {
         }
         let letters = notes::heard_letters(emissions, vocab);
         let voice = notes::Map::new(&self.hints.voice, &self.hints.pauses, letters, clock);
-        notes::settle(&mut out.lines, &voice, self.settings.confident);
+        let pacing = Pacing::of(self.settings.policy.pace, &self.hints.singing);
+        notes::settle(&mut out.lines, &voice, self.settings.confident, pacing);
+        for w in out
+            .lines
+            .iter_mut()
+            .flat_map(|l| &mut l.words)
+            .filter(|w| w.omitted)
+        {
+            w.start = None;
+            w.end = None;
+            w.letters.clear();
+        }
         out.timing = Timing {
             detail: Detail::Words,
-            by: None,
+            origin: Origin::Source,
             fit: None,
         };
         out

@@ -39,7 +39,7 @@
 use std::fmt::Write as _;
 use std::ops::Range;
 
-use crate::{Detail, Fit, Line, Lyrics, Maker, Source, Timing, Word, GIVEN};
+use crate::{Detail, Fit, Line, Lyrics, Maker, Origin, Source, Timing, Word, GIVEN};
 
 mod marks;
 mod ours;
@@ -234,7 +234,10 @@ impl Placed {
             source: header.source,
             timing: Timing {
                 detail,
-                by: header.by.filter(|_| detail != Detail::None),
+                origin: match header.by {
+                    Some(by) if detail != Detail::None => Origin::Aligner(by),
+                    _ => Origin::Source,
+                },
                 fit: header.fit,
             },
         }
@@ -409,7 +412,8 @@ pub fn write(lyrics: &Lyrics) -> String {
             }
             s.push('\n');
         }
-        ours::write_comments(&mut s, line, lyrics.timing.by.is_some());
+        let ours = lyrics.timing.origin != Origin::Source;
+        ours::write_comments(&mut s, line, ours);
     }
     s
 }
@@ -601,7 +605,7 @@ mod tests {
             source: Source::Lrclib,
             timing: Timing {
                 detail: Detail::Words,
-                by: Some(Maker::new("ctc:wav2vec2-base-960h", 1)),
+                origin: Origin::Aligner(Maker::new("ctc:wav2vec2-base-960h", 1)),
                 fit: Some(Fit {
                     percent: 64,
                     swapped: true,
@@ -698,7 +702,7 @@ mod tests {
             source: Source::Lrclib,
             timing: Timing {
                 detail: Detail::Words,
-                by: Some(Maker::new("ctc:test", 1)),
+                origin: Origin::Aligner(Maker::new("ctc:test", 1)),
                 fit: None,
             },
         };

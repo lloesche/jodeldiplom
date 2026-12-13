@@ -1,23 +1,26 @@
 //! The speech model's word timing, and the voice it times the words
 //! against.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::thread;
+use std::sync::{Arc, Mutex, Weak};
+
 use std::time::{Duration, Instant};
 
 use jodel_gpu::{GpuAsr, GpuSpeech, Kept, Resident};
-use jodel_lyrics::aligner::{Acoustic, CtcAligner};
+use jodel_lyrics::aligner::Aligner;
 use jodel_lyrics::asr::{Part, Transcript};
 use jodel_lyrics::ctc::Emissions;
 use jodel_lyrics::lines::transcript_lyrics;
 use jodel_lyrics::notes::Pitch;
 use jodel_lyrics::prepare::{self, Text};
-use jodel_lyrics::speech::Wav2Vec2;
+use jodel_lyrics::speech::{Acoustic, Wav2Vec2};
 use jodel_lyrics::{Lyrics, Maker};
 use jodel_rhythm::waveform::Melody;
 
+use super::evidence::{self, Capture};
 use super::models::{Models, ASR_FILE, MODEL_FILE};
+use super::{aligners, tracks};
 use super::{relined, WordTimer, TOO_LITTLE_HEARD};
 use crate::setup::Unreadable;
 use crate::store::song::Songs;
@@ -25,8 +28,7 @@ use crate::work::stages::{self, Stage};
 use crate::work::voice::{voice, voice_16k, Voice};
 
 /// The word timing of the speech model: the voice separated on the GPU,
-/// wav2vec2 on the GPU or half the processor's threads (the rest left to
-/// playback), and the CTC alignment over the whole song (the words' times
+/// wav2vec2 on the GPU, and CTC alignment over the whole song (the words' times
 /// ours; the lines held near their source's synced times only where those
 /// fit the recording: [`jodel_lyrics::scaffold`]). Any text is first
 /// checked against what the speech recogniser hears in the voice (on the
@@ -42,21 +44,45 @@ use crate::work::voice::{voice, voice_16k, Voice};
 /// recogniser ([`Stage::Hearing`]), timed by the speech model
 /// ([`Stage::Timing`]). Both models are kept on the GPU as the stages
 /// plan ([`Kept`], registered for their stages as the timer is made), set
-/// up in their turns.
+/// up in their turns. What they make of the voice is kept as the song's
+/// evidence ([`evidence`]), and its vocal tracks with it ([`tracks`]):
+/// timed again, a song's words are aligned on its evidence alone.
 pub struct SpeechTimer {
+    /// The aligner it times with ([`WordTimer::set_aligner`]).
+    aligner: Mutex<&'static dyn Aligner>,
     models: Arc<Models>,
+    /// Each song's evidence gathered by one at a time (the timing thread,
+    /// the inspector).
+    gathering: Gathering,
     /// The songs' folders, the voice taken from the stems kept there.
     stems: Option<Songs>,
     /// The speech model on the GPU.
     gpu: Arc<Kept<GpuSpeech>>,
-    /// The speech model on the processor, read where the GPU's does not
-    /// set up.
-    cpu: Mutex<Option<Arc<Wav2Vec2>>>,
+
     /// The recogniser on the GPU.
     asr: Arc<Kept<GpuAsr>>,
     /// Told of a model gone, or that could not be read (checked, and got
     /// again where it is gone or damaged).
     unreadable: Unreadable,
+}
+
+/// A lock for each song whose evidence is being gathered: only the same
+/// song's wait for one another.
+#[derive(Default)]
+struct Gathering(Mutex<HashMap<PathBuf, Weak<Mutex<()>>>>);
+
+impl Gathering {
+    /// The lock of the song whose folder (or file) is `key`.
+    fn of(&self, key: &Path) -> Arc<Mutex<()>> {
+        let mut locks = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(lock) = locks.get(key).and_then(Weak::upgrade) {
+            return lock;
+        }
+        locks.retain(|_, v| v.strong_count() > 0);
+        let lock = Arc::new(Mutex::new(()));
+        locks.insert(key.to_owned(), Arc::downgrade(&lock));
+        lock
+    }
 }
 
 /// The bytes of the file at `path`, where it is there.
@@ -81,7 +107,8 @@ impl SpeechTimer {
     /// The timer for `models` (each read when first needed), the voice
     /// taken from the stems kept in the songs' folders in `stems` where they are there; its
     /// models registered for their stages; one gone, or that cannot be
-    /// read or set up, told to `unreadable`.
+    /// read or set up, told to `unreadable`. It times with the default
+    /// aligner ([`aligners::default`]) until told otherwise.
     pub fn new(models: Arc<Models>, stems: Option<Songs>, unreadable: Unreadable) -> SpeechTimer {
         let (on_disk, read) = (Arc::clone(&models), Arc::clone(&models));
         let told = unreadable.clone();
@@ -112,20 +139,22 @@ impl SpeechTimer {
         stages::register(Stage::Timing, Arc::clone(&gpu) as Arc<dyn Resident>);
         stages::register(Stage::Hearing, Arc::clone(&asr) as Arc<dyn Resident>);
         SpeechTimer {
+            aligner: Mutex::new(aligners::default()),
+            gathering: Gathering::default(),
             models,
             stems,
             gpu,
-            cpu: Mutex::new(None),
+
             asr,
             unreadable,
         }
     }
 
-    /// The folder of the song at `path`, where it is known (not read for
-    /// it: one not known has no stems kept).
+    /// The folder of the song at `path`, found (or made) on the worker,
+    /// for a song not in the index too.
     fn song(&self, path: &Path) -> Option<PathBuf> {
         let songs = self.stems.as_ref()?;
-        Some(songs.folder_of(songs.lookup(path)?))
+        songs.folder(path)
     }
 
     /// The speech recogniser, where it is there.
@@ -153,40 +182,134 @@ impl SpeechTimer {
         })
     }
 
-    /// `f` given the speech model that times the words: in its turn.
-    fn timing<T>(
-        &self,
-        path: &Path,
-        mut f: impl FnMut(Arc<dyn Acoustic + Send + Sync>) -> T,
-    ) -> Result<T, String> {
-        if !(self.unreadable).present(MODEL_FILE, &self.models.speech_now()) {
-            return Err("the speech model is not here".into());
-        }
-        let name = crate::work::song_name(path);
-        stages::run(&[Stage::Timing], &name, || Ok(f(self.acoustic()?)))
+    /// The aligner it times with.
+    fn aligner(&self) -> &'static dyn Aligner {
+        *self.aligner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The speech model that times the words: on the GPU where it sets up
-    /// (25 times as fast, and the processor left to playback), else on half
-    /// the processor's threads (read once).
-    fn acoustic(&self) -> Result<Arc<dyn Acoustic + Send + Sync>, String> {
-        if self.gpu.usable() {
-            return Ok(Arc::new(OnGpu(Arc::clone(&self.gpu))));
+    /// The evidence of the voice of `path` (its song's folder `song`, where
+    /// it has one): as kept, where it is whole; else gathered now (its
+    /// recognition run again where it was not complete), on the GPU, and
+    /// kept, with the vocal tracks made from it. `require_transcript`: an
+    /// error where the recogniser hears nothing (none to time without).
+    ///
+    /// The song's lock ([`Gathering`]) is held only to read what is kept
+    /// and to keep what was gathered, never while its turn on the GPU is
+    /// waited for: the inspector's gather (for the song sung) never waits
+    /// behind a timing's that waits for Karaoke mode to end. Two gathering
+    /// the same song both gather; the first kept whole stands.
+    fn gather(
+        &self,
+        path: &Path,
+        song: Option<&Path>,
+        steps: &mut Steps,
+        require_transcript: bool,
+    ) -> Result<evidence::KeptEvidence, String> {
+        let lock = self.gathering.of(song.unwrap_or(path));
+        let held = || lock.lock().unwrap_or_else(|e| e.into_inner());
+        let kept = {
+            let _read = held();
+            song.and_then(evidence::read)
+        };
+        let (r, changed) = if let Some(kept) = kept {
+            steps.complete = kept.complete;
+            let mut r = kept.capture;
+            let mut changed = false;
+            if !kept.complete {
+                // The signal and the emissions kept; only the hearing again.
+                match self.heard(path, steps, (self.recogniser(), &r.voice), |_| Ok(())) {
+                    Ok((transcript, glimpses)) => {
+                        changed = steps.complete
+                            || (!transcript.parts.is_empty() && r.transcript != transcript);
+                        if !transcript.parts.is_empty() {
+                            r.transcript = transcript;
+                        }
+                        if !glimpses.is_empty() {
+                            r.glimpses = glimpses;
+                        }
+                    }
+                    Err(e) if require_transcript && r.transcript.parts.is_empty() => return Err(e),
+                    Err(_) => {}
+                }
+            }
+            (r, changed)
+        } else {
+            if !self.ready() || (require_transcript && self.recogniser().is_none()) {
+                return Err("Speech models unavailable".into());
+            }
+            let voice = steps.voice(song, path)?;
+            let heard = self.heard(path, steps, (self.recogniser(), &voice), |_| Ok(()));
+            let (transcript, glimpses) = if require_transcript {
+                heard?
+            } else {
+                heard.unwrap_or_default()
+            };
+            let pitch = steps.pitch(&voice);
+            let emissions = stages::run(&[Stage::Timing], &crate::work::song_name(path), || {
+                OnGpu(Arc::clone(&self.gpu))
+                    .emissions(&voice)
+                    .ok_or_else(|| "GPU timing unavailable".to_string())
+            })?;
+            let capture = Capture {
+                voice,
+                pitch,
+                transcript,
+                glimpses,
+                emissions,
+            };
+            (capture, true)
+        };
+        if let Some(song) = song {
+            let _keep = held();
+            // Kept whole meanwhile by another gather: that stands.
+            if let Some(whole) = changed.then(|| evidence::read(song)).flatten() {
+                if whole.complete {
+                    tracks::keep(song, &whole.capture, true);
+                    return Ok(whole);
+                }
+            }
+            if changed {
+                if let Err(e) = evidence::save(song, &r, steps.complete) {
+                    crate::trace::note(format_args!(
+                        "lyrics: {}: its voice's evidence not kept: {e}",
+                        path.display()
+                    ));
+                }
+            }
+            tracks::keep(song, &r, steps.complete);
         }
-        let mut cpu = self.cpu.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(model) = cpu.as_ref() {
-            return Ok(Arc::clone(model) as _);
-        }
-        let opened = Wav2Vec2::open(&self.models.speech_now());
-        let mut model = self.unreadable.report(MODEL_FILE, opened)?;
-        let threads = (thread::available_parallelism().map_or(2, |n| n.get()) / 2).max(1);
-        crate::trace::note(format_args!(
-            "lyrics: the speech model runs on {threads} processor threads (not on the GPU)"
-        ));
-        model.set_threads(threads);
-        let model = Arc::new(model);
-        *cpu = Some(Arc::clone(&model));
-        Ok(model)
+        Ok(evidence::KeptEvidence {
+            capture: r,
+            complete: steps.complete,
+        })
+    }
+
+    /// The words of `input` (none: those heard) timed against the voice of
+    /// `path`: by the aligner it times with, the edits by hand by the
+    /// default aligner.
+    fn decode(&self, path: &Path, input: Option<(&Lyrics, &Text)>) -> Result<Lyrics, String> {
+        let mut steps = Steps::default();
+        let song = self.song(path);
+        let aligner = match input {
+            Some((_, Text::Edited)) => aligners::default(),
+            _ => self.aligner(),
+        };
+        let r = (self.gather(path, song.as_deref(), &mut steps, input.is_none())?).capture;
+        let (source, fit) = match input {
+            Some((l, Text::Found(others))) => prepare::fitting(l, &r.transcript.text, *others),
+            Some((l, Text::Edited)) => (l.clone(), None),
+            None => {
+                if !prepare::enough_heard(&r.transcript.text) {
+                    return Err(TOO_LITTLE_HEARD.into());
+                }
+                (transcript_lyrics(&r.transcript, asr_maker()), None)
+            }
+        };
+        let start = Instant::now();
+        let timed = aligner.align(&r.recording(), &source, fit)?;
+        steps.aligned = start.elapsed();
+        steps.note(path);
+        Ok(timed)
     }
 }
 
@@ -196,52 +319,24 @@ impl WordTimer for SpeechTimer {
     }
 
     fn maker(&self) -> Maker {
-        jodel_lyrics::aligner::aligner_maker(&jodel_lyrics::speech::maker())
+        self.aligner().maker()
     }
 
     fn time(&self, path: &Path, lyrics: &Lyrics, text: &Text) -> Result<Lyrics, String> {
-        let mut steps = Steps::default();
-        let voice = steps.voice(self.song(path).as_deref(), path)?;
-        // The text checked against what is sung, as `text` lets it be made
-        // (one from LRCLIB swapped for one of its others when it does not
-        // fit; one edited as it is); what was heard, in the transcript's
-        // parts and in glimpses, also pins the words to where it was.
-        let heard = self.heard(path, &mut steps, (self.recogniser(), &voice), |_| Ok(()));
-        let (transcript, glimpses) = match &heard {
-            Ok((t, g)) => (Some(t), g.as_slice()),
-            Err(_) => (None, &[][..]),
-        };
-        let (lyrics, fit) = prepare::text(lyrics, transcript, glimpses, text);
-        let (parts, glimpses) =
-            heard.map_or_else(|_| (Vec::new(), Vec::new()), |(t, g)| (t.parts, g));
-        let pitch = steps.pitch(&voice);
-        let mut timed = self.timing(path, |model| {
-            steps.align(model, (&voice, &pitch), &lyrics, (&parts, &glimpses))
-        })?;
-        timed.timing.fit = fit;
-        steps.note(path);
-        Ok(timed)
+        self.decode(path, Some((lyrics, text)))
     }
 
     fn transcribe(&self, path: &Path) -> Result<(Lyrics, Lyrics), String> {
-        let asr = self.recogniser().ok_or("no speech recogniser here")?;
-        let mut steps = Steps::default();
-        let voice = steps.voice(self.song(path).as_deref(), path)?;
-        let (heard, glimpses) = self.heard(path, &mut steps, (Some(asr), &voice), |heard| {
-            if prepare::enough_heard(&heard.text) {
-                Ok(())
-            } else {
-                Err(TOO_LITTLE_HEARD.to_owned())
-            }
-        })?;
-        let text = transcript_lyrics(&heard, asr_maker());
-        let pitch = steps.pitch(&voice);
-        let timed = self.timing(path, |model| {
-            steps.align(model, (&voice, &pitch), &text, (&heard.parts, &glimpses))
-        })?;
-        steps.note(path);
-        // The lines made again where the words' timing says they break.
-        Ok(relined(&timed))
+        self.decode(path, None).map(|l| relined(&l))
+    }
+
+    fn set_aligner(&self, aligner: &'static dyn Aligner) {
+        *self.aligner.lock().unwrap_or_else(|e| e.into_inner()) = aligner;
+    }
+
+    fn evidence(&self, path: &Path) -> Result<evidence::KeptEvidence, String> {
+        let song = self.song(path);
+        self.gather(path, song.as_deref(), &mut Steps::default(), false)
     }
 }
 
@@ -256,6 +351,8 @@ struct Steps {
     separator: Option<jodel_gpu::pace::Tally>,
     heard: Step,
     glimpsed: Step,
+    /// Both recognition passes succeeded, even if they heard silence.
+    complete: bool,
     pitched: Duration,
     aligned: Duration,
 }
@@ -292,22 +389,6 @@ impl Steps {
         pitch
     }
 
-    /// The words of `lyrics` timed by `model` against `voice` and its
-    /// pitch, what was heard (its `parts` and `glimpses`) pinning them; how
-    /// long it took.
-    fn align(
-        &mut self,
-        model: Arc<dyn Acoustic + Send + Sync>,
-        (voice, pitch): (&[f32], &Pitch),
-        lyrics: &Lyrics,
-        (parts, glimpses): (&[Part], &[Part]),
-    ) -> Lyrics {
-        let started = Instant::now();
-        let timed = CtcAligner::new(model).align(voice, pitch, lyrics, parts, glimpses);
-        self.aligned = started.elapsed();
-        timed
-    }
-
     /// What the recogniser `asr` (none: it does not set up here) hears in
     /// `voice`: its transcript, checked by `enough` before its glimpses
     /// are heard (none where they fail).
@@ -320,10 +401,9 @@ impl Steps {
         let asr = asr.ok_or("the speech recogniser does not set up here")?;
         let heard = self.hear(asr, || asr.run(|a| a.transcribe(voice)), |s| &mut s.heard)?;
         enough(&heard)?;
-        let glimpses = self
-            .hear(asr, || asr.run(|a| a.glimpses(voice)), |s| &mut s.glimpsed)
-            .unwrap_or_default();
-        Ok((heard, glimpses))
+        let glimpses = self.hear(asr, || asr.run(|a| a.glimpses(voice)), |s| &mut s.glimpsed);
+        self.complete = glimpses.is_ok();
+        Ok((heard, glimpses.unwrap_or_default()))
     }
 
     /// `f`, a step of the recogniser `asr`'s, into the step `step` picks.

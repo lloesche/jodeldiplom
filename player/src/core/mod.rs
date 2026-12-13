@@ -39,7 +39,7 @@ pub mod prep;
 pub mod preview;
 pub(crate) mod queue;
 pub mod sequencer;
-mod settings;
+pub(crate) mod settings;
 pub mod shader_tab;
 pub mod shine;
 pub mod singing;
@@ -551,15 +551,31 @@ pub enum SettingsRow {
     SkipMix,
     /// The preset it mixes in by: the Transition tab's, or one of its own.
     SkipPreset,
+    /// Prepare story backgrounds for the queue.
+    StoryMode,
     /// The karaoke game's theme ([`crate::theme::THEMES`]).
     Theme,
+    /// An installed lyrics aligner, by its version
+    /// ([`crate::work::lyrics::aligners::INSTALLED`]): off, run on new
+    /// songs, or the default.
+    Aligner(u32),
     /// Where the player's data is kept (chosen in a folder list; moved there).
     DataFolder,
 }
 
 impl SettingsRow {
-    /// Every row, top to bottom.
-    pub const ALL: [SettingsRow; 12] = [
+    /// Every row, top to bottom: an aligner's for each installed
+    /// ([`crate::work::lyrics::aligners::INSTALLED`]), in their order;
+    /// made once.
+    pub fn all() -> &'static [SettingsRow] {
+        static ALL: std::sync::LazyLock<Vec<SettingsRow>> = std::sync::LazyLock::new(rows);
+        &ALL
+    }
+}
+
+/// The settings rows, top to bottom ([`SettingsRow::all`]).
+fn rows() -> Vec<SettingsRow> {
+    let mut rows = vec![
         SettingsRow::Device,
         SettingsRow::Headroom,
         SettingsRow::Tempo,
@@ -571,9 +587,15 @@ impl SettingsRow {
         SettingsRow::SkipMix,
         SettingsRow::SkipPreset,
         SettingsRow::Theme,
-        SettingsRow::DataFolder,
+        SettingsRow::StoryMode,
     ];
+    let aligners = crate::work::lyrics::aligners::INSTALLED.iter();
+    rows.extend(aligners.map(|a| SettingsRow::Aligner(a.version())));
+    rows.push(SettingsRow::DataFolder);
+    rows
+}
 
+impl SettingsRow {
     /// The row's label (the next-track key's from the keymap).
     pub fn label(self) -> String {
         let label = match self {
@@ -593,6 +615,14 @@ impl SettingsRow {
             }
             SettingsRow::SkipPreset => "Its transition",
             SettingsRow::Theme => "Karaoke theme",
+            SettingsRow::StoryMode => "Story Mode",
+            SettingsRow::Aligner(v) => {
+                let installed = crate::work::lyrics::aligners::INSTALLED.iter();
+                return match installed.into_iter().find(|a| a.version() == v) {
+                    Some(a) => format!("Aligner v{v} · {}", a.name()),
+                    None => format!("Aligner v{v}"),
+                };
+            }
             SettingsRow::DataFolder => "Data folder",
         };
         label.to_owned()
@@ -1037,7 +1067,8 @@ impl State {
 
     /// The selected settings row.
     pub fn settings_row(&self) -> SettingsRow {
-        SettingsRow::ALL[self.settings.row.min(SettingsRow::ALL.len() - 1)]
+        let all = SettingsRow::all();
+        all[self.settings.row.min(all.len() - 1)]
     }
 
     /// The device the settings name, for people.

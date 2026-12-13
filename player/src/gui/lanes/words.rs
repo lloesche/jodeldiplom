@@ -15,6 +15,7 @@ use crate::view::lanes::{self, WavePlot};
 #[derive(Clone, Debug, PartialEq)]
 struct WaveLabel {
     col: i64,
+    slots: usize,
     text: String,
     heard: bool,
     /// Its line ([`crate::core::lanes::WordLines`]).
@@ -29,6 +30,8 @@ type Piece = (f64, f64, Option<(String, f32)>);
 pub(super) struct Words {
     /// The words that show.
     labels: Vec<WaveLabel>,
+    /// Acoustic starts, including words whose labels did not fit.
+    onsets: Vec<(usize, Option<usize>)>,
     /// The first line's top in the lane's rect, where the words show.
     row: Option<usize>,
     /// A character's size in cells, a slot's width and a line's height at
@@ -68,10 +71,26 @@ impl Words {
             .saturating_sub(tch / 2)
             .min(full.saturating_sub(tch * lines));
         let row = (middle >= above && middle - above + tch <= h).then(|| middle - above);
+        let mut onsets = Vec::new();
         let labels: Vec<WaveLabel> = match (plot.lyrics.as_deref(), row) {
             (Some(lyrics), Some(_)) => {
                 let words = crate::core::lanes::timed_words(lyrics);
                 let x_of = |t: f64| (t / cols.px).floor();
+                let local = |t: f64| {
+                    let x = x_of(t) as i64 - cols.n0;
+                    (0..w as i64).contains(&x).then_some(x as usize)
+                };
+                let trace = crate::trace::on();
+                onsets.extend(
+                    words
+                        .iter()
+                        .filter(|w| !w.backing && !w.edit.not_sung)
+                        .filter_map(|word| {
+                            let start = local(word.start?)?;
+                            let raw = word.raw.filter(|_| trace).and_then(|(a, _)| local(a));
+                            Some((start, raw))
+                        }),
+                );
                 // A word just past either edge too: its outline reaches in.
                 let reach = (step * text) as f64 + 1.0;
                 let view = (cols.n0 as f64 - reach, (cols.n0 + w as i64) as f64 + reach);
@@ -88,6 +107,7 @@ impl Words {
                 .filter(|l| middle + (l.row + 1) * tch <= full)
                 .map(|l| WaveLabel {
                     col: l.at as i64,
+                    slots: l.slots,
                     text: l.text,
                     heard: l.heard,
                     row: l.row,
@@ -98,6 +118,7 @@ impl Words {
         };
         Words {
             labels,
+            onsets,
             row,
             text,
             cw,
@@ -116,6 +137,21 @@ impl Words {
         };
         let (text, cw, tch, lines, step) = (self.text, self.cw, self.tch, self.lines, self.step);
         let (edge, heard, unheard) = (pen.base(), pen.accent(), pen.ink());
+        // Ticks are tied to the audio, independently of label collisions.
+        // In tracing mode compare the raw path on the opposite edge.
+        for &(x, raw) in &self.onsets {
+            let tick = (step * 4).min(h);
+            target.fill(
+                x0 + x,
+                y0 + h - tick,
+                x0 + (x + step).min(w),
+                y0 + h,
+                unheard,
+            );
+            if let Some(raw) = raw {
+                target.fill(x0 + raw, y0, x0 + (raw + step).min(w), y0 + tick, heard);
+            }
+        }
         let big = pen.faces.get(Face::Lyrics);
         // A cell high, the letters fill their line, as the cells' glyphs
         // did; larger, at the font's size the cells count in.
@@ -179,6 +215,19 @@ impl Words {
             // would not fit its slots), a held sound's line from just
             // after the letters before it.
             let mut pieces: Vec<Piece> = Vec::new();
+            if chars.len() > l.slots {
+                // A crowded word comes through without hold marks. Fit it as
+                // one run and clip the tail once it would be too small to read.
+                let limit = (l.slots * cw) as f32 - 2. * outline as f32;
+                let natural = big.measure(&l.text, text_px).max(1.);
+                let size = text_px * (limit / natural).clamp(0.55, 1.);
+                let mut run: String = chars.iter().take(l.slots * 3).collect();
+                while !run.is_empty() && big.measure(&run, size) > limit {
+                    run.pop();
+                }
+                pieces.push((x, x + f64::from(limit), Some((run, size))));
+                runs.clear();
+            }
             let mut after: Option<f64> = None;
             for (n, &(i, j, held)) in runs.iter().enumerate() {
                 let (slot0, slot1) = (x + (i * cw) as f64, x + (j * cw) as f64);

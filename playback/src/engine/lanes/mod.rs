@@ -825,6 +825,15 @@ impl Engine {
         }
         let main = &track.out_buf[track.out_at..track.out_at + frames * channels];
         let wide = self.head.lanes.lay_out(main, channels, from, &followed);
+        if self.require_parts
+            && wide
+                .chunks_exact(channels * (1 + STEMS) + 1)
+                .any(|frame| frame.last() != Some(&Parts::Present.word()))
+        {
+            return Err(Error::Output(jodel_output::Error::InvalidArgument(
+                "Missing required stems for word preview".into(),
+            )));
+        }
         // A scrub's reading crossfaded into what follows it.
         let blended = super::scrub::blend(&mut self.blend, from, wide);
         let out = self.head.out.as_mut().ok_or(Error::Stopped)?;

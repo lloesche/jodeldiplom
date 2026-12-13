@@ -134,7 +134,7 @@ fn lyrics_kept_before_manifests_are_taken_over() {
     // Another aligner's: kept and read, not standing, not taken over.
     let (_dir2, other) = folder("lyrics-before-older");
     let mut older = timed_by(&found, "marker");
-    older.timing.by = Some(jodel_lyrics::Maker::new("marker", 0));
+    older.timing.origin = jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("marker", 0));
     store::store_text(&other, &found).unwrap();
     store::store_timed(&other, &found, &older).unwrap();
     let m = commit::read(&other, WORD_TIMING).unwrap().unwrap();
@@ -149,8 +149,8 @@ fn lyrics_kept_before_manifests_are_taken_over() {
     assert!(other.join("lyrics.timed.lrc").is_file());
     let kept = store::timing(&other, &found, false, Some(&Marker)).unwrap();
     assert_eq!(
-        kept.map(|(t, s)| (t.timing.by, s)),
-        Some((older.timing.by, false))
+        kept.map(|(t, s)| (t.timing.origin.aligner().cloned(), s)),
+        Some((older.timing.origin.aligner().cloned(), false))
     );
 }
 

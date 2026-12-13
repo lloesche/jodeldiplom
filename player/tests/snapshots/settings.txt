@@ -27,6 +27,15 @@
 [section] Karaoke
 [row] Karaoke theme [open] Classic ▾
   a karaoke night: spotlights, gold and disco balls
+[row] Story Mode [switch on]
+  Prepare stories, images and 3D scenes for the queue
+[section] Lyrics aligners
+[row] Aligner v44 · Latest: joint word choice, transcript sections, repeat cadence [choice] off | run | <default>
+  run on new songs, its timing shown (saved audits come first)
+[row] Aligner v35 · Joint word choice, before transcript sections [choice] <off> | run | default
+  not run
+[row] Aligner v27 · Step by step, every word on elapsed time [choice] <off> | run | default
+  not run
 [section] Data
 [row] Data folder [open] none ▾
 [dim] Saved to /home/me/.config/jodeldiplom/config.toml

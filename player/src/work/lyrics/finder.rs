@@ -36,7 +36,7 @@ pub struct Finder {
 /// none until it can).
 pub(super) fn still_current(timed: &Lyrics, timer: Option<&dyn WordTimer>) -> bool {
     match timer {
-        Some(t) if t.ready() => timed.timing.by.as_ref() == Some(&t.maker()),
+        Some(t) if t.ready() => timed.timing.origin.aligner() == Some(&t.maker()),
         _ => true,
     }
 }
@@ -72,30 +72,57 @@ impl Finder {
     /// time for the cache's records, `wait` waits out a busy service (saying
     /// `false` to give up). With what its words are timed as: edits as they
     /// are, a text found as found: whether they are the song's edits
-    /// (what the timing thread makes of them).
+    /// (what the timing thread makes of them). The last field says whether
+    /// the song has an audit, independently of retrieval; `None` where its
+    /// edits cannot be read now.
     pub fn lookup(
         &self,
         track: &Track,
         now: u64,
         wait: &dyn Fn(Duration) -> bool,
         fetching: &dyn Fn(bool),
-    ) -> (Answer, bool) {
+    ) -> (Answer, bool, Option<bool>) {
         // Its folder, found once (read for its key where the index does
         // not know it).
         let song = self.songs.as_ref().and_then(|s| s.folder(&track.path));
         let song = song.as_deref();
-        match song.and_then(edits::load) {
-            Some(edits) => (self.edited(track, song, &edits), true),
-            None => (self.found(track, song, now, wait, fetching), false),
+        match song.map(edits::checked).transpose() {
+            Ok(Some(Some(kept))) => {
+                let audited = kept.is_audited();
+                (self.edited(track, song, kept), true, Some(audited))
+            }
+            Ok(empty) => (
+                self.found(track, song, now, wait, fetching),
+                false,
+                empty.map(|_| false),
+            ),
+            Err(e) => (Answer::Failed(e.to_string()), true, None),
         }
     }
 
-    /// The lyrics of a song edited by hand as `edits`: their text, with the
-    /// line times of the text found here ([`local_text`]) as its scaffold,
-    /// and our times of it when kept for these edits by the timer in use;
-    /// with the text as found they were made from where it is found here
-    /// (none where it is not: never a guess).
-    fn edited(&self, track: &Track, song: Option<&Path>, edits: &Lyrics) -> Answer {
+    /// The lyrics of a song edited by hand as `kept` says: a record's as
+    /// they are (never timed again); an older player's edits' text, with
+    /// the line times of the text found here ([`local_text`]) as its
+    /// scaffold, and our times of it when kept for these edits; with the
+    /// text as found they were made from where it is found here (none where
+    /// it is not: never a guess). Nothing is written ([`takes_over`] says
+    /// what the worker takes over).
+    fn edited(&self, track: &Track, song: Option<&Path>, kept: edits::Kept) -> Answer {
+        let found = || match local_text(track, song) {
+            Kept::Current(l) => Some(Box::new(l)),
+            _ => None,
+        };
+        let edits = match kept {
+            edits::Kept::Record(record) => {
+                let lyrics = record.lyrics();
+                return Answer::Found {
+                    lyrics: lyrics.clone(),
+                    timed: Some(lyrics),
+                    found: found(),
+                };
+            }
+            edits::Kept::Pins(edits) => edits,
+        };
         let mut text = edits.clone();
         let local = match local_text(track, song) {
             Kept::Current(found) => Some(found),
@@ -108,7 +135,9 @@ impl Finder {
         }
         let timed = match song.map(|s| store::timing(s, &text, true, self.timer.as_deref())) {
             Some(Err(e)) => return Answer::Failed(format!("its timing could not be read: {e}")),
-            Some(Ok(kept)) => kept.filter(|(_, stands)| *stands).map(|(t, _)| t),
+            // Legacy pin-only edits may still have the user's last complete
+            // timing. Keep that matching take across engine upgrades.
+            Some(Ok(kept)) => kept.map(|(t, _)| t),
             None => None,
         };
         Answer::Found {
@@ -117,7 +146,6 @@ impl Finder {
             found: local.map(Box::new),
         }
     }
-
     /// The lyrics of a song not edited, from the first source that has
     /// them ([`local_text`], else LRCLIB), saying to `fetching` when a web
     /// request starts (`true`) and ends.
@@ -202,6 +230,18 @@ impl Finder {
     }
 }
 
+/// The timing of an older player's edits a look-up gave (its `answer`, of
+/// the song's edits where `edited`): our times of them, not confirmed by
+/// hand. The lyrics' worker takes the song over with it as a saved record
+/// ([`edits::take_over`]); a look-up never writes.
+pub(super) fn takes_over(answer: &Answer, edited: bool) -> Option<&Lyrics> {
+    match answer {
+        Answer::Found {
+            timed: Some(timed), ..
+        } if edited && timed.timing.origin.hand().is_none() => Some(timed),
+        _ => None,
+    }
+}
 /// What a track is, for its lyrics: its tags and length from its headers.
 pub fn track_of(path: &Path) -> Option<Track> {
     let info = jodel_playback::probe_header(path).ok()?;

@@ -13,7 +13,7 @@ use iced::{Point, Rectangle};
 use crate::app::App;
 use crate::core::desk::Channel;
 use crate::core::history::Gesture;
-use crate::core::karaoke::edit::EditAct;
+use crate::core::karaoke::edit::{inspect::Act as Inspect, labels::LabelAct, EditAct};
 use crate::core::lanes::{self, Block};
 use crate::core::lyric_edit::Part;
 use crate::core::sequencer::grid::GridAction;
@@ -36,6 +36,7 @@ pub enum MouseButton {
     /// The wheel button.
     Middle,
 }
+use crate::gui::stage::Axis;
 use crate::gui::widgets::piano;
 
 /// What a widget's press holds until its button is let go of: the
@@ -66,11 +67,35 @@ pub enum Grab {
         /// Where its lanes are.
         bounds: Rectangle,
     },
-    /// A view held with the secondary button (a Transition block's, over
-    /// its lanes or its whole track),
-    /// `bounds` what it was pressed on: it moves with the pointer. Let go
-    /// of where it was pressed (a click, not a drag: [`SLOP`]), the view's
-    /// playhead goes to the time pressed ([`Grab::clicked`]).
+    /// Edit Mode's lanes (the pill lane, the waveform, Inspect's rows: one
+    /// time map, [`Axis`]) held with the secondary button: dragged, the
+    /// view pans; a click hears the word pressed, else seeks there.
+    EditPan {
+        /// Time at the normal head.
+        focus: f64,
+        /// Seconds per logical point.
+        seconds: f64,
+        /// Time under the pointer for click seeking.
+        time: f64,
+        /// A click here auditions this word instead.
+        word: Option<(usize, usize)>,
+    },
+    /// Inspect's label lane pressed (its rows `row` points high from `top`
+    /// down, laid by `axis`): a label there held by an edge within `edge`
+    /// points or its body, else one placed from there; dragged across, it
+    /// follows the pointer.
+    Label {
+        /// Edit Mode's time map.
+        axis: Axis,
+        /// The lane's top, in the window's points.
+        top: f32,
+        /// A row's height.
+        row: f32,
+        /// How near an edge takes it, in points.
+        edge: f32,
+    },
+    /// A Transition view held with the secondary button. A release
+    /// within the click tolerance seeks to the initial press.
     Pan {
         /// The view.
         of: PanOf,
@@ -118,7 +143,7 @@ pub enum Grab {
     /// The Synth tab's keyboard (its bounds): the key under the pointer
     /// sounds while it is held, the pointer sliding from key to key.
     Piano(Rectangle),
-    /// The Story tab's viewer (its bounds), pressed at rom: the camera
+    /// The Story tab's viewer (its bounds), pressed at `from`: the camera
     /// turned about the scene's middle (the main button) or moved across
     /// (the secondary, pan) by how far the pointer is from there.
     Scene {
@@ -132,19 +157,33 @@ pub enum Grab {
 }
 
 impl Grab {
+    /// Edit Mode's lanes held with the secondary button at `at`, by their
+    /// time map `axis` (the window's points): dragged, the view pans; let go
+    /// of where it was pressed, the word `word` heard, else the song sought
+    /// to the time there.
+    pub fn edit_pan(axis: Axis, at: Point, word: Option<(usize, usize)>) -> Grab {
+        Grab::EditPan {
+            focus: axis.focus(),
+            seconds: axis.seconds(),
+            time: axis.time(at.x),
+            word,
+        }
+    }
+
     /// The button that holds it.
-    fn button(self) -> MouseButton {
-        match self {
+    fn button(&self) -> MouseButton {
+        match *self {
             Grab::Seek(_)
             | Grab::QueueRow { .. }
             | Grab::Lanes { .. }
             | Grab::Slider(..)
             | Grab::KaraokeWord { .. }
+            | Grab::Label { .. }
             | Grab::SynthKnob(..)
             | Grab::SeqKnob(..)
             | Grab::ShaderKnob(..)
             | Grab::Piano(_) => MouseButton::Left,
-            Grab::Pan { .. } => MouseButton::Right,
+            Grab::Pan { .. } | Grab::EditPan { .. } => MouseButton::Right,
             Grab::Scene { pan: true, .. } => MouseButton::Right,
             Grab::Scene { pan: false, .. } => MouseButton::Left,
         }
@@ -152,8 +191,8 @@ impl Grab {
 
     /// What the press at `at` does (a queue row's click is told by the
     /// row itself).
-    fn pressed(self, at: Point, state: &State) -> Option<Action> {
-        match self {
+    fn pressed(&self, at: Point, state: &State) -> Option<Action> {
+        match *self {
             Grab::Seek(_)
             | Grab::Slider(..)
             | Grab::SynthKnob(..)
@@ -167,6 +206,13 @@ impl Grab {
                 time: lanes_time(state, block, bounds, at),
                 extend: false,
             }),
+            Grab::EditPan { focus, seconds, .. } => {
+                Some(Action::KaraokeEdit(EditAct::Inspect(Inspect::PanStart {
+                    at: at.x,
+                    focus,
+                    seconds,
+                })))
+            }
             Grab::Pan { of, bounds } => Some(Action::Pan {
                 of,
                 input: PanInput::Start {
@@ -177,14 +223,30 @@ impl Grab {
             Grab::KaraokeWord {
                 line, word, part, ..
             } => Some(Action::KaraokeEdit(EditAct::Hold { line, word, part })),
+            Grab::Label {
+                axis,
+                top,
+                row,
+                edge,
+            } => Some(Action::KaraokeEdit(EditAct::Label(LabelAct::Press {
+                time: axis.time(at.x),
+                row: ((at.y - top) / row.max(1.0)).max(0.0) as usize,
+                slack: f64::from(edge) * axis.seconds(),
+            }))),
         }
     }
 
     /// What a click pressed at `at` does, let go of where it was pressed
     /// (a pan's: the playhead to the time there, as that view's main
     /// button seeks; the next track's view goes there).
-    fn clicked(self, at: Point, state: &State) -> Option<Action> {
-        let Grab::Pan { of, bounds } = self else {
+    fn clicked(&self, at: Point, state: &State) -> Option<Action> {
+        if let Grab::EditPan { time, word, .. } = *self {
+            return Some(Action::KaraokeEdit(match word {
+                Some((line, word)) => EditAct::Listen(line, word),
+                None => EditAct::Inspect(Inspect::Jump(time)),
+            }));
+        }
+        let Grab::Pan { of, bounds } = *self else {
             return None;
         };
         match of {
@@ -209,8 +271,8 @@ impl Grab {
     }
 
     /// What the pointer at `at` does while it holds.
-    pub fn moved(self, at: Point, state: &State) -> Option<Action> {
-        match self {
+    pub fn moved(&self, at: Point, state: &State) -> Option<Action> {
+        match *self {
             Grab::Seek(track) => Some(Action::SeekDrag(share_across(track, at))),
             Grab::QueueRow { rows, row } => {
                 if !rows.contains(at) || row <= 0.0 {
@@ -231,6 +293,12 @@ impl Grab {
                     extend: true,
                 })
             }
+            Grab::EditPan { .. } => {
+                Some(Action::KaraokeEdit(EditAct::Inspect(Inspect::PanTo(at.x))))
+            }
+            Grab::Label { axis, .. } => Some(Action::KaraokeEdit(EditAct::Label(LabelAct::Drag(
+                axis.time(at.x),
+            )))),
             Grab::Pan { of, .. } => Some(Action::Pan {
                 of,
                 input: PanInput::To(at.x),
@@ -277,17 +345,19 @@ impl Grab {
     }
 
     /// What letting go at `at` does.
-    fn released(self, at: Point) -> Option<Action> {
-        match self {
+    fn released(&self, at: Point) -> Option<Action> {
+        match *self {
             Grab::Seek(track) => Some(Action::SeekTo(share_across(track, at))),
             Grab::QueueRow { .. } => Some(Action::QueueDragEnd),
             Grab::Lanes { .. } => None,
+            Grab::EditPan { .. } => Some(Action::KaraokeEdit(EditAct::Inspect(Inspect::PanEnd))),
             Grab::Pan { of, .. } => Some(Action::Pan {
                 of,
                 input: PanInput::End,
             }),
             Grab::Slider(..) => Some(Action::KaraokeSlideEnd),
             Grab::KaraokeWord { .. } => Some(Action::KaraokeEdit(EditAct::Drop)),
+            Grab::Label { .. } => Some(Action::KaraokeEdit(EditAct::Drop)),
             Grab::SynthKnob(..) => Some(Action::Synth(SynthAction::SlideEnd)),
             Grab::SeqKnob(..) => Some(Action::Sequencer(SeqAction::Grid(GridAction::KnobEnd))),
             Grab::ShaderKnob(..) => Some(Action::Shader(ShaderAction::SlideEnd)),
@@ -298,16 +368,26 @@ impl Grab {
 
     /// Whether the core took the press (with nothing to seek, no drag
     /// starts; a row is held on the queue's side): it holds on only then.
-    fn taken(self, state: &State) -> bool {
-        match self {
+    fn taken(&self, state: &State) -> bool {
+        match *self {
             Grab::Seek(_) => state.seek_drag.is_some(),
             Grab::QueueRow { .. } => state.queue.dragging,
             Grab::Lanes { block, .. } => lanes::rhythmed(state, block).is_some(),
+            Grab::EditPan { .. } => crate::core::karaoke::edit::edit_mode(state)
+                .is_some_and(|e| e.inspector.view.panning()),
             Grab::Pan { of, .. } => timeview::panning(state, of),
             Grab::Slider(..) => state.karaoke.dragging.is_some(),
             Grab::KaraokeWord { .. } => {
                 crate::core::karaoke::edit::edit_mode(state).is_some_and(|e| e.held().is_some())
             }
+            Grab::Label { .. } => crate::core::karaoke::edit::edit_mode(state).is_some_and(|e| {
+                matches!(
+                    e.doing,
+                    crate::core::karaoke::edit::Doing::Held(
+                        crate::core::karaoke::edit::Holding::Label(_)
+                    )
+                )
+            }),
             Grab::SynthKnob(..) => state.synth.dragging.is_some(),
             Grab::SeqKnob(..) => state.sequencer.dragging.is_some(),
             Grab::ShaderKnob(..) => state.shader.dragging.is_some(),
@@ -397,6 +477,9 @@ impl PointerState {
         if self.click.as_ref().is_some_and(|(from, _)| left(*from, at)) {
             self.click = None;
         }
+        if matches!(grab, Grab::EditPan { .. }) && self.click.is_some() {
+            return false;
+        }
         let Some(action) = grab.moved(at, &app.state) else {
             return false;
         };
@@ -408,9 +491,9 @@ impl PointerState {
     /// where the pointer was last seen, then its click if it still is one;
     /// any other is dropped.
     pub fn up(&mut self, app: &mut App, button: MouseButton) -> bool {
-        match self.grab {
-            Some((grab, at)) if grab.button() == button => {
-                self.grab = None;
+        match self.grab.as_ref() {
+            Some((grab, _)) if grab.button() == button => {
+                let (grab, at) = self.grab.take().unwrap();
                 if let Some(action) = grab.released(at) {
                     dispatch(app, action);
                 }
@@ -428,6 +511,16 @@ impl PointerState {
 fn dispatch(app: &mut App, action: Action) {
     app.dispatch(Action::Tick(app.now_ms()));
     app.dispatch(action);
+}
+
+/// The wheel turned by `delta` over Edit Mode's lanes: their zoom, by its
+/// lines (a touchpad's pixels a twentieth of one each).
+pub fn edit_zoom(delta: ScrollDelta) -> Action {
+    let lines = match delta {
+        ScrollDelta::Lines { y, .. } => y,
+        ScrollDelta::Pixels { y, .. } => y / 20.,
+    };
+    Action::KaraokeEdit(EditAct::Inspect(Inspect::Zoom(f64::from(lines))))
 }
 
 /// What the wheel turns.
@@ -477,6 +570,44 @@ impl Wheel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Edit Mode's lanes held with the secondary button: on a word, a
+    /// click hears it, off one it seeks; dragged, the view pans with the
+    /// pointer one for one (the lanes share one time map); let go of, the
+    /// pan ends.
+    #[test]
+    fn an_edit_pan_follows_the_pointer_and_a_click_listens() {
+        let state = State::new("/m".into(), Default::default());
+        let grab = Grab::EditPan {
+            focus: 2.,
+            seconds: 0.02,
+            time: 2.1,
+            word: Some((3, 4)),
+        };
+        assert_eq!(grab.button(), MouseButton::Right);
+        assert!(matches!(
+            grab.clicked(Point::ORIGIN, &state),
+            Some(Action::KaraokeEdit(EditAct::Listen(3, 4)))
+        ));
+        let empty = Grab::EditPan {
+            focus: 2.,
+            seconds: 0.02,
+            time: 2.1,
+            word: None,
+        };
+        assert!(matches!(
+            empty.clicked(Point::ORIGIN, &state),
+            Some(Action::KaraokeEdit(EditAct::Inspect(Inspect::Jump(t)))) if t == 2.1
+        ));
+        assert!(matches!(
+            grab.moved(Point::new(450., 80.), &state),
+            Some(Action::KaraokeEdit(EditAct::Inspect(Inspect::PanTo(x)))) if x == 450.
+        ));
+        assert!(matches!(
+            grab.released(Point::ORIGIN),
+            Some(Action::KaraokeEdit(EditAct::Inspect(Inspect::PanEnd)))
+        ));
+    }
 
     /// A seek grab reads the share across its track wherever the pointer
     /// is: before the track 0, past it 1; the drag as it moves, the seek

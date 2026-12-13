@@ -601,7 +601,7 @@ pub fn sung_every(state: &mut State, gap: f64) {
         source: Source::Unknown,
         timing: Timing {
             detail: jodel_lyrics::Detail::Words,
-            by: Some(jodel_lyrics::Maker::new("ctc:test", 2)),
+            origin: jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("ctc:test", 2)),
             fit: None,
         },
     });

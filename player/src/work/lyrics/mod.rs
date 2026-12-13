@@ -28,24 +28,26 @@
 //! - `lyrics.timed.lrc`: our own word times, as Enhanced LRC, with a header
 //!   naming the source and the aligner, kept by
 //!   [`store::Cache::store_timed`];
-//! - `lyrics.edited.lrc`: our word times of the lyrics as edited by hand,
-//!   named by the edits they were made with ([`store::Cache::store_edited`]).
+//! - `lyrics.edited.lrc`: our word times of an older player's edits by
+//!   hand (only the times set by hand: [`edits::Kept::Pins`]), named by the
+//!   edits they were made with ([`store::store_edited`]).
 //!
-//! A song edited by hand ([`edits`], kept apart as the user's work) has its
-//! edits in place of all that: their text is its text (the one found only
-//! lays its source's line times on it as the scaffold,
-//! [`jodel_lyrics::scaffold::attach`]), timed as it is
-//! ([`Text::Edited`]: the words moved by hand held where they were set, the
-//! rest fitted around them), its words marked as edited.
-//! [`LyricsWorker::edited`] keeps new edits and times the song with them,
-//! delivering the song only once timed.
+//! A song's lyrics confirmed by hand, saved or audited, are its record
+//! ([`edits`]): the lookup returns it as it is, never timed again,
+//! independent of the model and the cache. An older player's pin-only
+//! edits are timed around their pins, and taken over as a saved record
+//! once that timing is at hand. Explicit comparison takes live in
+//! [`versions`].
 //!
 //! The modules: `finder` (a track's text looked up: [`Finder`]), `worker`
 //! (the look-up thread, and where each answer goes from there),
-//! `timing` (the timing and hearing thread), [`web`] (the requests,
-//! LRCLIB), [`store`] (the cache), [`edits`] (the edits kept), [`models`]
-//! (the models' files), [`timer`] (the speech model's timing and the voice
-//! it times against).
+//! `timing` (the timing and hearing thread, and the comparisons after),
+//! [`web`] (the requests, LRCLIB), [`store`] (the cache), [`edits`] (the
+//! edits kept), [`models`] (the models' files), [`timer`] (the speech
+//! model's timing and the voice it times against), [`evidence`] (what is
+//! kept of the voice), [`tracks`] (the inspector's vocal tracks),
+//! [`aligners`] (the aligners installed, and which run), [`versions`] (the
+//! other aligners' timings, to compare).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -54,12 +56,16 @@ use std::time::Duration;
 use jodel_lyrics::prepare::Text;
 use jodel_lyrics::{lrclib, Lyrics, Maker, Track};
 
+pub mod aligners;
 pub mod edits;
+pub mod evidence;
 mod finder;
 pub mod models;
 pub mod store;
 pub mod timer;
 mod timing;
+pub mod tracks;
+pub mod versions;
 pub mod web;
 mod worker;
 
@@ -102,6 +108,19 @@ pub enum Answer {
     NotFound,
     /// It could not be looked up (it may be on another try).
     Failed(String),
+    /// The edits by hand asked to be kept (or forgotten) could not be
+    /// written: the song's file is as it was.
+    NotSaved {
+        /// Why.
+        why: String,
+        /// Where what would have been written was left instead, where it
+        /// could be ([`edits::UNSAVED`]).
+        rescued: Option<std::path::PathBuf>,
+    },
+    /// The edits by hand asked to be kept were written, whole: the write's
+    /// number ([`edits::HandWork::serial`]). The song is looked up with
+    /// them next, as ever.
+    Kept(u64),
 }
 
 /// Reads a track's details from its path.
@@ -136,6 +155,9 @@ pub struct Options {
     /// ([`crate::core::prep::Words`]): a look-up on LRCLIB, the words found
     /// (fetched now, or to be timed), heard, timed.
     pub told: Option<Arc<Told>>,
+    /// Told whether a song's lyrics are audited by hand, each time its
+    /// record is read or written (never where it cannot be read now).
+    pub audited: Option<Arc<Audited>>,
 }
 
 /// Told when a file's lyrics are settled: how (for the queue's icons), and
@@ -147,6 +169,9 @@ pub type Working = dyn Fn(&Path, bool) + Send + Sync;
 
 /// Told of a step of a file's work and what it finds.
 pub type Told = dyn Fn(&Path, Words) + Send + Sync;
+
+/// Told whether a file's lyrics are audited by hand.
+pub type Audited = dyn Fn(&Path, bool) + Send + Sync;
 
 impl Options {
     /// The player's own, without a cache (the player gives its own):
@@ -162,6 +187,7 @@ impl Options {
             working: None,
             done: None,
             told: None,
+            audited: None,
         }
     }
 }
@@ -179,7 +205,7 @@ pub fn settled(options: &Options, path: &Path) -> Result<Option<Lyrics>, String>
         ..Finder::of(options, lrclib)
     };
     let track = (options.probe)(path).ok_or("its file could not be read")?;
-    let (answer, edited) = finder.lookup(&track, store::now(), &|_| false, &|_| {});
+    let (answer, edited, _) = finder.lookup(&track, store::now(), &|_| false, &|_| {});
     match answer {
         Answer::Found {
             timed: Some(timed), ..
@@ -196,8 +222,8 @@ pub fn settled(options: &Options, path: &Path) -> Result<Option<Lyrics>, String>
             };
             Ok(Some(kept.map_or(lyrics, |(timed, _)| timed)))
         }
-        Answer::Instrumental | Answer::NotFound => Ok(None),
-        Answer::Failed(why) => Err(why),
+        Answer::Instrumental | Answer::NotFound | Answer::Kept(_) => Ok(None),
+        Answer::Failed(why) | Answer::NotSaved { why, .. } => Err(why),
     }
 }
 
@@ -231,6 +257,16 @@ pub trait WordTimer: Send + Sync {
     /// Whether it may fetch what it is missing (the lyrics' online
     /// setting).
     fn set_online(&self, _online: bool) {}
+
+    /// Times with `aligner` from now on ([`aligners::selected`]'s first):
+    /// what its timings are made by ([`WordTimer::maker`]).
+    fn set_aligner(&self, _aligner: &'static dyn jodel_lyrics::aligner::Aligner) {}
+
+    /// The evidence of the voice of `path` its words are timed on: as kept
+    /// in its folder, else gathered now (on the GPU) and kept.
+    fn evidence(&self, _path: &Path) -> Result<evidence::KeptEvidence, String> {
+        Err("no speech model".into())
+    }
 }
 
 /// Timed heard lyrics with their lines made again where the words' timing

@@ -140,6 +140,135 @@ pub fn windows(lyrics: &Lyrics, parts: &[Part], glimpses: &[Part]) -> Vec<Option
     out
 }
 
+/// The most cells of the table matching the text's word pairs against
+/// what was heard ([`sections`]): with more, no line gets a section.
+const MOST_CELLS: usize = 4_000_000;
+
+/// The fewest word pairs the best match loses without a line for the
+/// line to get a section ([`sections`]); at least one pair for every
+/// [`SECTION_SHARE`] of its words, too.
+const SECTION_PAIRS: usize = 2;
+
+/// At most this many of a line's words for each pair the best match
+/// loses without it ([`SECTION_PAIRS`]).
+const SECTION_SHARE: usize = 5;
+
+/// [`SECTION_PAIRS`] for a line whose part is not the line's before.
+const ALONE_PAIRS: usize = 3;
+
+/// [`SECTION_SHARE`] for a line whose part is not the line's before.
+const ALONE_SHARE: usize = 3;
+
+/// For each line of `lyrics`, the seconds of the transcript's part it is
+/// heard in ([`SLACK`] either side), from the best match in order of the
+/// text's word pairs (two words of a line, both the lead's) with what was
+/// heard (two words of one part, a part heard looping passed over),
+/// matched across the whole transcript, so a repeat is told by what is
+/// around it. Only a line whose matches every best match puts in one part,
+/// its first pair and its last among them, and without which the best
+/// match loses enough ([`SECTION_PAIRS`], [`ALONE_PAIRS`]); a line and the
+/// one before in the same part both get it. A coarse window for a line,
+/// never a word heard.
+pub fn sections(lyrics: &Lyrics, parts: &[Part]) -> Vec<Option<(f64, f64)>> {
+    let text = Compared::of(lyrics);
+    let heard: Vec<_> = parts
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| !looped(p))
+        .flat_map(|(k, p)| words(&p.text).into_iter().map(move |w| (k, w)))
+        .collect();
+    // Single common words in distant ad libs can give a spurious tie.
+    // Match overlapping pairs, never across either kind of boundary.
+    let (n, m) = (text.words.len(), heard.len().saturating_sub(1));
+    let lead: Vec<_> = lyrics
+        .words()
+        .map(|(_, w)| !w.backing && !w.edit.not_sung)
+        .collect();
+    let same = |i: usize, j: usize| {
+        i + 1 < n
+            && text.line[i] == text.line[i + 1]
+            && lead[text.word[i]]
+            && lead[text.word[i + 1]]
+            && heard[j].0 == heard[j + 1].0
+            && text.words[i] == heard[j].1
+            && text.words[i + 1] == heard[j + 1].1
+    };
+    let mut result = vec![None; text.lines()];
+    if m == 0 || n == 0 || n.saturating_mul(m) > MOST_CELLS {
+        return result;
+    }
+    let stride = m + 1;
+    let mut suffix = vec![0u32; (n + 1) * stride];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            let k = i * stride + j;
+            suffix[k] = if same(i, j) {
+                1 + suffix[k + stride + 1]
+            } else {
+                suffix[k + 1].max(suffix[k + stride])
+            };
+        }
+    }
+    let best = suffix[0];
+    // Tie-break prefix scores by whether this same path matched the
+    // opening pair. Two incompatible paths cannot supply opposite edges.
+    let mut prefix = vec![(0u32, false); stride];
+    let mut previous = None;
+    for line in 0..text.lines() {
+        let start = text.first_of(line);
+        let end = text.first_of(line + 1);
+        let without = (0..=m)
+            .map(|j| prefix[j].0 + suffix[end * stride + j])
+            .max()
+            .unwrap_or(0);
+        let mut part = None;
+        let mut split = false;
+        let mut covered = false;
+        for score in &mut prefix {
+            score.1 = false;
+        }
+        for i in start..end {
+            let mut diagonal = (0, false);
+            for (j, (p, _)) in heard.iter().take(m).enumerate() {
+                let old = prefix[j + 1];
+                let mut next = old.max(prefix[j]);
+                if same(i, j) {
+                    let matched = (diagonal.0 + 1, diagonal.1 || i == start);
+                    if matched.0 + suffix[(i + 1) * stride + j + 1] == best {
+                        split |= part.replace(*p).is_some_and(|prev| prev != *p);
+                        covered |= matched.1 && i + 2 == end;
+                    }
+                    next = next.max(matched);
+                }
+                prefix[j + 1] = next;
+                diagonal = old;
+            }
+        }
+        let required = (best - without) as usize;
+        // Two neighbouring lines can share some matching pairs. Leaving
+        // either line out then loses less than the support for the pair.
+        // Never extend a part across an unmatched prefix or suffix.
+        let current = part.filter(|_| {
+            covered
+                && !split
+                && required >= SECTION_PAIRS
+                && required * SECTION_SHARE >= end - start
+        });
+        if let Some(k) = current {
+            let p = &parts[k];
+            let span = Some((p.start - SLACK, p.end + SLACK));
+            if previous == current {
+                result[line - 1] = span;
+                result[line] = span;
+            } else if required >= ALONE_PAIRS && required * ALONE_SHARE >= end - start {
+                result[line] = span;
+            }
+        }
+        previous = current;
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,6 +288,67 @@ mod tests {
             end,
             text: text.to_owned(),
         }
+    }
+
+    #[test]
+    fn section_order_disambiguates_repeats_but_never_guesses_an_extra_copy() {
+        assert_eq!(
+            sections(
+                &lyrics(&["one two three four five six seven eight"]),
+                &[part(0., 20., "five six seven eight one two three four")]
+            ),
+            [None]
+        );
+        let line = "keep it off my wave";
+        let parts = [part(0., 20., line), part(20., 40., line)];
+        assert_eq!(
+            sections(&lyrics(&[line, line]), &parts),
+            [Some((-1., 21.)), Some((19., 41.))]
+        );
+        assert_eq!(sections(&lyrics(&[line]), &parts), [None]);
+        assert_eq!(
+            sections(
+                &lyrics(&[line]),
+                &[part(0., 20., "keep it off my"), part(20., 40., "wave")]
+            ),
+            [None]
+        );
+        let mut backing = lyrics(&[line]);
+        for w in &mut backing.lines[0].words[1..] {
+            w.backing = true;
+        }
+        assert_eq!(sections(&backing, &parts[..1]), [None]);
+        let pair = lyrics(&["keep it off", "under my wave"]);
+        assert_eq!(
+            sections(&pair, &[part(0., 20., "keep it off under my wave")]),
+            [Some((-1., 21.)); 2]
+        );
+        assert_eq!(
+            sections(
+                &pair,
+                &[
+                    part(0., 20., "keep it off"),
+                    part(20., 40., "under my wave")
+                ]
+            ),
+            [None; 2]
+        );
+        let partial = "keep it off again today my wave";
+        assert_eq!(
+            sections(
+                &lyrics(&[line, partial]),
+                &[part(0., 20., "keep it off my wave keep it off my wave")]
+            ),
+            [Some((-1., 21.)); 2]
+        );
+        assert_eq!(sections(&lyrics(&[line, line, line]), &parts), [None; 3]);
+        assert_eq!(
+            sections(
+                &lyrics(&[line]),
+                &[part(0., 20., "keep it off"), part(20., 40., "my wave")]
+            ),
+            [None]
+        );
     }
 
     #[test]

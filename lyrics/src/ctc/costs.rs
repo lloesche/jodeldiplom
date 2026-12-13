@@ -4,6 +4,59 @@
 
 use super::path::{blank_before, states_of, token_at, token_state};
 use super::{Costs, Job, Path, StayCost, PINNED};
+use crate::policy::Supplied;
+use crate::singing::FPS;
+
+/// How far either side of a frame, in frames of the singing's grid
+/// (50 ms), the singing is looked at for whether a letter may be there.
+const SUNG_AROUND_FRAMES: usize = 5;
+
+/// How far, in seconds, the path's start of a word may be from its
+/// supplied start, beyond the median of how far they are apart, for the
+/// two to agree.
+const SUPPLIED_AGREE: f64 = 0.5;
+
+/// How far, in seconds, the path's start of a word may be from its
+/// supplied start, beyond that median, for the supplied start to hold it.
+const SUPPLIED_NEAR: f64 = 1.5;
+
+/// How far either side of a supplied start (moved by the median), in
+/// seconds, its word may start without cost.
+const SUPPLIED_WINDOW: f64 = 0.18;
+
+/// What a word costs to start outside the window of its supplied start.
+const SUPPLIED_PENALTY: f32 = 3.0;
+
+/// A letter costs where nothing is sung near its frame
+/// ([`SUNG_AROUND_FRAMES`]): the square of how surely nothing is. The blanks and
+/// word breaks cost nothing there: breaths, instruments and singing the
+/// text does not have. A quiet pitched frame counts as sung
+/// ([`crate::singing::Frame::active`]). A word set by hand costs nothing.
+pub(super) fn singing(job: &Job, costs: &mut Costs) {
+    let track = &job.hints.singing.0;
+    if track.is_empty() {
+        return;
+    }
+    let signal = (0..job.clock.frames)
+        .map(|f| {
+            let i = (job.clock.time(f) * FPS).round() as usize;
+            let around = i.saturating_sub(SUNG_AROUND_FRAMES).min(track.len())
+                ..(i + SUNG_AROUND_FRAMES + 1).min(track.len());
+            let active = track[around].iter().map(|x| x.active).fold(0., f32::max);
+            (1. - active).powi(2)
+        })
+        .collect();
+    let mut weights = vec![0.; job.states()];
+    for w in &job.tokens.words {
+        if job.lyrics[w.at].edit.pin.is_some() {
+            continue;
+        }
+        for k in w.tokens.clone().into_iter().flatten() {
+            weights[token_state(k)] = 1.;
+        }
+    }
+    costs.stay.push(StayCost::Acoustic { weights, signal });
+}
 
 /// The blanks inside a word (the blank before its letter i, between its
 /// letters i - 1 and i) cost where the voice pauses
@@ -31,6 +84,96 @@ pub(super) fn pauses(job: &Job, costs: &mut Costs) {
         by_state,
         frames: Some(job.hints.pauses.clone()),
     });
+}
+
+/// Of `pairs` (a word's first token, its supplied start and how far the
+/// path's start is from it), the longest run in order of their starts
+/// (each later than the one before), those with no time passed over: a
+/// start copied, a clock reset or one far out costs only its own place.
+fn ordered_hints(mut pairs: Vec<(usize, f64, f64)>) -> Vec<(usize, f64, f64)> {
+    pairs.retain(|(_, t, d)| t.is_finite() && *t >= 0. && d.is_finite());
+    let mut tails: Vec<usize> = vec![];
+    let mut prev = vec![None; pairs.len()];
+    for (i, &(_, t, _)) in pairs.iter().enumerate() {
+        let n = tails.partition_point(|&k| pairs[k].1 < t);
+        prev[i] = n.checked_sub(1).map(|p| tails[p]);
+        if n == tails.len() {
+            tails.push(i);
+        } else if pairs[tails[n]].1 > t {
+            tails[n] = i;
+        }
+    }
+    let mut out = Vec::with_capacity(tails.len());
+    let mut next = tails.last().copied();
+    while let Some(k) = next {
+        out.push(pairs[k]);
+        next = prev[k];
+    }
+    out.reverse();
+    out
+}
+
+/// The starts the source supplied for the words ([`crate::Word::source_start`],
+/// none for a word set by hand), each moved by the median of how far
+/// `path` (the first pass) is off them, held as hints where the path
+/// agrees ([`SUPPLIED_AGREE`], two thirds of them, three at least): a word costs [`SUPPLIED_PENALTY`] to start outside the
+/// [`SUPPLIED_WINDOW`] around its own, where the path is near it and the
+/// voice does not pause there. Out of order, they are taken as the
+/// policy says ([`Supplied`]). Whether
+/// any is held.
+pub(super) fn supplied(job: &Job, costs: &mut Costs, path: &Path) -> bool {
+    if !job.lyrics.words().any(|(_, w)| w.source_start.is_some()) {
+        return false;
+    }
+    let spans = path.token_frames(job.tokens.ids.len());
+    let mut pairs = Vec::new();
+    for tw in &job.tokens.words {
+        let w = &job.lyrics[tw.at];
+        if w.edit.pin.is_some() {
+            continue;
+        }
+        if let (Some(t), Some(range)) = (w.source_start, tw.tokens.as_ref()) {
+            if let Some(span) = &spans[range.start] {
+                pairs.push((range.start, t, job.clock.time(span.start) - t));
+            }
+        }
+    }
+    let pairs = match job.settings.policy.supplied {
+        Supplied::LongestRun => ordered_hints(pairs),
+        Supplied::AllInOrder if pairs.windows(2).any(|p| p[1].1 <= p[0].1) => return false,
+        Supplied::AllInOrder => pairs,
+    };
+    if pairs.len() < 3 {
+        return false;
+    }
+    let mut d: Vec<_> = pairs.iter().map(|p| p.2).collect();
+    d.sort_by(f64::total_cmp);
+    let offset = d[d.len() / 2];
+    if d.iter()
+        .filter(|x| (**x - offset).abs() < SUPPLIED_AGREE)
+        .count()
+        * 3
+        < d.len() * 2
+    {
+        return false;
+    }
+    for (k, t, delta) in pairs {
+        let at = t + offset;
+        if (delta - offset).abs() < SUPPLIED_NEAR
+            && !job
+                .hints
+                .pauses
+                .get(job.clock.nearest(at))
+                .copied()
+                .unwrap_or(false)
+        {
+            let window = job
+                .clock
+                .entry_window(at - SUPPLIED_WINDOW, at + SUPPLIED_WINDOW);
+            costs.entry[token_state(k)].push((window, SUPPLIED_PENALTY));
+        }
+    }
+    true
 }
 
 /// Each word set by hand ([`crate::WordEdit::pin`]) holds the path: its
@@ -67,10 +210,17 @@ pub(super) fn pinned(job: &Job, costs: &mut Costs) {
 /// ([`super::CtcSettings::window_penalty`]).
 pub(super) fn heard_windows(job: &Job, costs: &mut Costs) {
     let penalty = job.settings.window_penalty;
-    if penalty <= 0.0 || job.hints.windows.is_empty() {
+    if penalty <= 0.0 {
         return;
     }
     for (k, w) in job.tokens.words.iter().enumerate() {
+        if let (Some(range), Some(Some((a, b)))) = (&w.tokens, job.hints.sections.get(w.at.line)) {
+            let word = &job.lyrics[w.at];
+            if !word.backing && word.edit.pin.is_none() && job.heard_window(k).is_none() {
+                costs.entry[token_state(range.start)]
+                    .push((job.clock.entry_window(*a, *b), penalty));
+            }
+        }
         let (Some(range), Some((a, b))) = (&w.tokens, job.heard_window(k)) else {
             continue;
         };
@@ -184,4 +334,25 @@ pub(super) fn opening(job: &Job, costs: &mut Costs, path: &Path) -> bool {
         frames: None,
     });
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_bad_stamp_does_not_remove_other_hints() {
+        let stamps = [0., 1., 1., 98., 2., 3., f64::NAN, 4.];
+        let ids: Vec<_> = ordered_hints(
+            stamps
+                .into_iter()
+                .enumerate()
+                .map(|(i, t)| (i, t, 0.))
+                .collect(),
+        )
+        .into_iter()
+        .map(|p| p.0)
+        .collect();
+        assert_eq!(ids, [0, 1, 4, 5, 7]);
+    }
 }

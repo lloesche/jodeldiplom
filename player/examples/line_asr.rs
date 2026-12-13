@@ -14,6 +14,8 @@
 //! cargo run --release -p jodeldiplom --example line_asr -- DATA_DIR LIST OUT_DIR
 //! ```
 
+use jodel_lyrics::aligner::{Aligner, Current, Recording};
+use jodel_lyrics::speech::Acoustic;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -71,7 +73,7 @@ fn main() {
         &models.join(jodeldiplom::work::lyrics::models::MODEL_FILE),
     )
     .unwrap();
-    let speech: Arc<dyn jodel_lyrics::aligner::Acoustic + Send + Sync> =
+    let speech: Arc<dyn Acoustic + Send + Sync> =
         Arc::new(jodel_gpu::GpuSpeech::new(&cpu).expect("the speech model on the GPU"));
     let cached = analyses(data);
     let recipe = jodeldiplom::core::RhythmRecipe {
@@ -121,13 +123,17 @@ fn main() {
         );
         let glimpses = asr.glimpses(&voice).unwrap_or_default();
         let pitch = jodeldiplom::work::lyrics::timer::voice_pitch(&voice);
-        let timed = jodel_lyrics::aligner::CtcAligner::new(Arc::clone(&speech)).align(
-            &voice,
-            &pitch,
-            &text,
-            &heard.parts,
-            &glimpses,
-        );
+        let emissions = speech.emissions(&voice);
+        let recording = Recording {
+            voice: &voice,
+            pitch: &pitch,
+            transcript: &heard,
+            glimpses: &glimpses,
+            emissions: emissions.as_ref(),
+        };
+        let timed = Current
+            .align(&recording, &text, None)
+            .expect("the current aligner always times");
         let mut words = Vec::new();
         let mut first = Vec::new();
         for l in &timed.lines {

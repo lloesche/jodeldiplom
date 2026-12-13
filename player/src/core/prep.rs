@@ -592,7 +592,7 @@ impl StoryStand {
     /// Where `path`'s story stands in `state`.
     pub fn of(state: &State, path: &Path) -> StoryStand {
         use crate::core::StoryFact;
-        if !state.preparing.contains(&Job::Story) {
+        if !state.prepares(Job::Story) {
             return StoryStand::Off;
         }
         if let Some(step) = doing(state, path, Job::Story) {

@@ -25,7 +25,7 @@ use jodeldiplom::store::grids;
 use jodeldiplom::store::pieces::commit;
 use jodeldiplom::store::pieces::registry::{EDITED_TIMING, LYRICS_TEXT, WORD_TIMING};
 use jodeldiplom::store::pieces::PieceId;
-use jodeldiplom::work::lyrics::edits::{from_text, to_text};
+use jodeldiplom::work::lyrics::edits::{self, record, Record};
 use jodeldiplom::work::lyrics::store::{self, Kept};
 use jodeldiplom::work::rhythm;
 
@@ -74,8 +74,8 @@ fn pinned(schema: &Schema, extension: &str, written: &[u8]) -> Vec<u8> {
             kept
         }
         Err(_) if std::env::var_os("UPDATE_SCHEMAS").is_some() => {
-            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-            std::fs::write(&file, &written).unwrap();
+            durable::create_dir_all(file.parent().unwrap()).unwrap();
+            durable::write_atomic(&file, &written).unwrap();
             written
         }
         Err(_) => panic!(
@@ -211,7 +211,7 @@ fn lyrics_files_are_pinned() {
     // As found: its words, and when the source synced its lines (no line
     // or word times of their own).
     let found = Lyrics::parse_text(
-        "[00:01.00]One line\n\n[00:03.50]Two\n[00:05.00]\nThree\n",
+        "[00:01.00]<00:01.00>One <00:01.40>line\n\n[00:03.50]Two\n[00:05.00]\nThree\n",
         Source::Lrclib,
     );
     assert!(found.lines[1].stanza);
@@ -245,9 +245,10 @@ fn lyrics_files_are_pinned() {
         Source::Lrclib,
     );
     assert!(timed.lines[1].stanza);
-    timed.timing.by = Some(jodel_lyrics::Maker::new("ctc:test", 2));
+    timed.timing.origin = jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("ctc:test", 2));
     // When the source synced its lines is the text's, not kept with it.
     timed.lines[0].synced = found.lines[0].synced;
+    timed.lines[0].words[0].raw = Some((1.02, 1.35));
     timed.lines[0].words[0].letters = vec![0.0, 0.1, 0.3];
     timed.lines[0].words[1].letters = vec![0.0, 0.04, 0.2, 0.5];
     store::store_timed(&c.join("t"), &found, &timed).unwrap();
@@ -315,20 +316,188 @@ fn edits() -> Lyrics {
     l.edits()
 }
 
+/// A song's record (version 4): saved after an audit with every field set,
+/// a word moved and sliding in pitch, one not to be sung and untimed, one
+/// with the voice set over it, a break, the letters of a word, a label,
+/// what was heard, the aligner's proposal paired with the audit: pinned,
+/// read back the same. The user's work: every older version's sample is
+/// still read (versions 1 to 3 the edits of an older player, taken over).
 #[test]
 fn lyric_edit_files_are_pinned_and_every_version_is_read() {
-    let key = "/music/a song.flac 31415926";
-    let edits = edits();
-    let kept = pinned(&cache::LYRIC_EDITS, "txt", to_text(key, &edits).as_bytes());
+    use jodel_lyrics::Hand;
+    use record::{Audio, Audit, Conventions, Label, LabelKind, Proposal, Proposed, Stems, When};
+    let mut timed = edits();
+    let words = timed.lines.iter_mut().flat_map(|l| &mut l.words);
+    for (k, w) in words.enumerate() {
+        if w.edit.pin.is_none() && !w.edit.not_sung {
+            (w.start, w.end) = (Some(10.0 + k as f64), Some(10.5 + k as f64));
+        }
+    }
+    timed.lines[0].words[0].letters = vec![0.0, 0.125, 0.25, 0.375];
+    let audited = record::lines_of(&timed);
+    timed.lines[0].words[0].pin_to(9.75, 10.5);
+    let key = "0123456789abcdef0123456789abcdef";
+    let record = Record {
+        version: cache::LYRIC_EDITS.version,
+        conventions: Conventions::current(),
+        audio: Audio {
+            key: key.into(),
+            duration: Some(214.5),
+            stems: Some(Stems {
+                maker: "separator".into(),
+                version: 1,
+                weights: Some(format!("xxh3={:032x}", 0x0c4d4_u128)),
+            }),
+        },
+        source: timed.source.clone(),
+        lines: record::lines_of(&timed),
+        saved: When::At(1_765_600_100),
+        audit: Some(Audit::now(audited, 1_765_600_000)),
+        labels: vec![Label {
+            kind: LabelKind::Breath,
+            start: 9.5,
+            end: 9.75,
+        }],
+        proposal: Some(Proposal {
+            maker: Some("ctc:test".into()),
+            version: 44,
+            words: vec![
+                Proposed {
+                    text: "Hold".into(),
+                    start: Some(10.125),
+                    end: Some(10.5),
+                    word: Some(0),
+                },
+                Proposed {
+                    text: "me".into(),
+                    start: None,
+                    end: None,
+                    word: Some(1),
+                },
+            ],
+        }),
+        player: cache::PLAYER.into(),
+    };
+    assert!(record.valid(key));
+    assert_eq!(record.status(), Hand::Saved);
+    assert_eq!(record.lyrics().confirmed(), timed.confirmed());
+    let kept = pinned(
+        &cache::LYRIC_EDITS,
+        "txt",
+        edits::to_text(&record).as_bytes(),
+    );
     let kept = String::from_utf8(kept).unwrap();
-    assert_eq!(from_text(&kept), Some(edits));
-    // The user's work: every version's sample is still read.
+    let back = Record {
+        player: "jodeldiplom x".into(),
+        ..record
+    };
+    assert_eq!(
+        edits::from_text(&kept, key),
+        Ok(edits::Kept::Record(Box::new(back)))
+    );
     for version in 1..=cache::LYRIC_EDITS.version {
         let text = std::fs::read_to_string(sample(&cache::LYRIC_EDITS, version, "txt")).unwrap();
-        assert!(from_text(&text).is_some(), "version {version}");
+        assert!(edits::from_text(&text, key).is_ok(), "version {version}");
     }
 }
 
+/// A version 3 audit as the player at 0aefa7cf wrote it (its whole lyrics
+/// as JSON, a word the aligner lost among them): taken over as an audited
+/// record, field by field, nothing lost: its audit made before the
+/// conventions were written down, when not known, its untimed sung word
+/// counted; its aligner known by its version alone; a mark of words heard
+/// missing dropped.
+#[test]
+fn a_version_3_audit_is_taken_over_field_by_field() {
+    use jodel_lyrics::{Hand, Maker, Source};
+    use record::{Audit, Line, Pitch, Proposal, When, Word};
+    let file =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/schemas/lyric-edits-3-audit.txt");
+    let text = std::fs::read_to_string(file).unwrap();
+    let key = "0123456789abcdef0123456789abcdef";
+    let Ok(edits::Kept::Record(r)) = edits::from_text(&text, key) else {
+        panic!("not taken over");
+    };
+    let word = |text: &str, span: Option<(f64, f64)>| Word {
+        text: text.into(),
+        start: span.map(|s| s.0),
+        end: span.map(|s| s.1),
+        backing: false,
+        not_sung: false,
+        pinned: false,
+        pitch: None,
+        voice_db: None,
+        letters: Vec::new(),
+    };
+    let lines = vec![
+        Line {
+            is_break: false,
+            words: vec![
+                Word {
+                    letters: vec![0.0, 0.125, 0.25, 0.375],
+                    ..word("Hold", Some((10.0, 10.5)))
+                },
+                Word {
+                    pinned: true,
+                    pitch: Some(Pitch {
+                        start: 6200.0,
+                        end: 6550.5,
+                    }),
+                    voice_db: Some(-3.0),
+                    ..word("me", Some((12.34, 12.9)))
+                },
+                Word {
+                    backing: true,
+                    not_sung: true,
+                    ..word("(close)", None)
+                },
+            ],
+        },
+        Line {
+            is_break: true,
+            words: Vec::new(),
+        },
+        Line {
+            is_break: false,
+            words: vec![
+                word("Never", Some((13.0, 13.5))),
+                word("let", Some((14.0, 14.5))),
+                word("go", None),
+            ],
+        },
+    ];
+    let player = "jodeldiplom 0.1.0";
+    let taken = When::TakenOver {
+        player: player.into(),
+    };
+    assert_eq!(r.version, cache::LYRIC_EDITS.version);
+    assert_eq!(r.audio.key, key);
+    assert_eq!((r.audio.duration, &r.audio.stems), (None, &None));
+    assert_eq!(r.source, Source::Transcribed(Maker::new("qwen3-asr", 2)));
+    assert_eq!(r.lines, lines);
+    assert_eq!(r.saved, taken);
+    assert_eq!(
+        r.audit,
+        Some(Audit {
+            lines,
+            at: taken,
+            conventions: None,
+            untimed: 1,
+        })
+    );
+    assert_eq!(r.status(), Hand::Audited);
+    assert!(r.labels.is_empty());
+    assert_eq!(
+        r.proposal,
+        Some(Proposal {
+            maker: None,
+            version: 44,
+            words: Vec::new(),
+        })
+    );
+    assert_eq!(r.player, player);
+    assert!(r.valid(key));
+}
 #[test]
 fn edited_lyrics_timed_are_pinned() {
     let dir = jodel_testkit::TempDir::new("edited");
@@ -342,8 +511,9 @@ fn edited_lyrics_timed_are_pinned() {
             (w.start, w.end) = (Some(k as f64), Some(k as f64 + 0.25));
         }
     }
+    timed.lines[2].words[1].raw = Some((4.04, 4.18));
     timed.lines[2].words[1].letters = vec![0.0, 0.05, 0.1];
-    timed.timing.by = Some(jodel_lyrics::Maker::new("ctc:test", 8));
+    timed.timing.origin = jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("ctc:test", 8));
     timed.timing.detail = jodel_lyrics::Detail::Words;
     store::store_edited(&c.join("e"), &edits, &timed).unwrap();
     let file = dir.join("e/lyrics.edited.lrc");
@@ -358,6 +528,74 @@ fn edited_lyrics_timed_are_pinned() {
     let mut other = edits.clone();
     other.lines[2].words[2].text = "go!".into();
     assert_eq!(store::edited(&c.join("e"), &other), None);
+}
+
+/// A song's voice's evidence, its vocal tracks, and another aligner's
+/// take of its lyrics (the timing before, timed again by another): pinned,
+/// read back the same.
+#[test]
+fn voice_evidence_vocal_tracks_and_takes_are_pinned() {
+    use jodel_lyrics::asr::{Part, Transcript};
+    use jodel_lyrics::ctc::Emissions;
+    use jodel_lyrics::notes::Pitch;
+    use jodel_lyrics::{Maker, Origin};
+    use jodeldiplom::work::lyrics::evidence::{self, Capture};
+    use jodeldiplom::work::lyrics::tracks::VocalTracks;
+    let tokens = jodel_lyrics::tokens::WAV2VEC2_960H.tokens.len();
+    let mut logp = vec![-20.0f32; tokens * 3];
+    logp[tokens + 5] = -0.25;
+    let part = |start, end, text: &str| Part {
+        start,
+        end,
+        text: text.into(),
+    };
+    let capture = Capture {
+        voice: (0..480).map(|i| (i as f32 * 0.05).sin() * 0.25).collect(),
+        pitch: Pitch {
+            cents: vec![6500, 6600],
+            sure: vec![150, 200],
+        },
+        transcript: Transcript {
+            language: "en".into(),
+            parts: vec![part(0.0, 0.03, "hey you")],
+            ids: vec![17, 42],
+            text: "hey you".into(),
+        },
+        glimpses: vec![part(0.0, 0.02, "hey"), part(0.01, 0.03, "you")],
+        emissions: Emissions {
+            tokens,
+            frame_seconds: 0.02,
+            logp,
+        },
+    };
+    let written = evidence::to_bytes(&capture, true);
+    let kept = pinned(&cache::VOICE_EVIDENCE, "bin", &written);
+    assert_eq!(evidence::from_bytes(&kept), Some((capture.clone(), true)));
+    let tracks = VocalTracks::of(&capture, true);
+    let kept = pinned(&cache::VOCAL_TRACKS, "bin", &tracks.to_bytes().unwrap());
+    assert_eq!(VocalTracks::from_bytes(&kept), Some(tracks));
+    let dir = jodel_testkit::TempDir::new("takes");
+    let song = dir.join("t");
+    let found = Lyrics::parse_text("[00:01.00]Hold me\n", Source::Lrclib);
+    let mut take = Lyrics::parse(
+        "[00:01.00]<00:01.00>Hold <00:01.40>me<00:01.90>\n",
+        Source::Lrclib,
+    );
+    take.timing.origin = Origin::Aligner(Maker::new("ctc:test", 27));
+    take.lines[0].words[0].letters = vec![0.0, 0.1, 0.2, 0.3];
+    store::store_text(&song, &found).unwrap();
+    store::store_timed(&song, &found, &take).unwrap();
+    let mut again = take.clone();
+    again.timing.origin = Origin::Aligner(Maker::new("ctc:test", 44));
+    store::store_timed(&song, &found, &again).unwrap();
+    let written = std::fs::read(song.join("alignments/v27.lrc")).unwrap();
+    let kept = pinned(&cache::ALIGNMENT_TAKE, "lrc", &written);
+    let back = Lyrics::parse(std::str::from_utf8(&kept).unwrap(), Source::Unknown);
+    assert_eq!(back.timing.origin, take.timing.origin);
+    assert_eq!(
+        back.lines[0].words[0].letters,
+        take.lines[0].words[0].letters
+    );
 }
 
 #[test]

@@ -36,10 +36,11 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use jodel_lyrics::aligner::Acoustic;
 use jodel_lyrics::asr::Part;
 use jodel_lyrics::ctc::{align_emissions, voice_pauses, CtcSettings, Hints};
+use jodel_lyrics::speech::Acoustic;
 use jodel_lyrics::speech::Wav2Vec2;
+use jodel_lyrics::tokens::WAV2VEC2_960H;
 use jodel_lyrics::{Lyrics, Source};
 
 #[path = "research/melody.rs"]
@@ -223,10 +224,17 @@ fn main() {
         };
         let pauses = voice_pauses(&voice, &emissions);
         let pitch = melody_in(dir, &voice);
-        let sung = jodel_lyrics::notes::Voice::of(&voice, &pitch, emissions.clock());
+        let singing = jodel_lyrics::singing::Track::analyse(&voice, &pitch);
+        let sung = singing.voice(emissions.clock());
         let mut row = format!("{name}");
         for (v, total) in variants.iter().zip(&mut totals) {
             let hints = Hints {
+                singing: singing.clone(),
+                sections: if v.pins {
+                    jodel_lyrics::anchors::sections(&lyrics, &parts)
+                } else {
+                    Vec::new()
+                },
                 pauses: pauses.clone(),
                 voice: sung.clone(),
                 windows: if v.pins {
@@ -241,7 +249,7 @@ fn main() {
                 },
             };
             let Some(timed) =
-                align_emissions(&emissions, &lyrics, &model.vocab(), &v.settings, &hints)
+                align_emissions(&emissions, &lyrics, &WAV2VEC2_960H, &v.settings, &hints)
             else {
                 continue;
             };

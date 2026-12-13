@@ -31,13 +31,13 @@ Work agreed on but not started, roughly in the order it was raised.
   Where it is outdated or missing Edit Mode treats the song as
   edited and keeps writing its edits, so nothing is lost, but it cannot
   tell. Keep the base text inside `lyric-edits.txt` (a version bump of
-  `LYRIC_EDITS` that still reads versions 1 and 2) so it never depends on the
+  `LYRIC_EDITS`, the record's, that still reads every older version) so it never depends on the
   cache.
 - **Reading the stanza breaks** (`jodel_lyrics::Line::stanza`, kept since
   2026-12-02 from the text's blank lines; nothing reads them yet), for
   the story's scene cuts or the karaoke: the first reader must carry the
   flag through the edits (`LYRIC_EDITS`, the user's own data: a version
-  bump that still reads versions 1 and 2), decide what happens when a stanza's
+  bump of the record that still reads every older version), decide what happens when a stanza's
   first line is deleted in Edit Mode (the next line starts it, or
   the stanza joins the one before), and know that the found and timed
   lyrics kept before the breaks (`lyrics` 3, `lyrics-timed` 5, read as
@@ -84,6 +84,26 @@ Work agreed on but not started, roughly in the order it was raised.
     its last chorus line put in at 226.5 s over a fading voice.
   - *At most eight times in a row* (`repeats::TIMES`): Yuksek's "Off The
     Wall" uses all eight.
+- **Two fixes to the joint choice of each word's times**
+  (`lyrics/src/decoder.rs`, tried 2026-12-13, not landed): they moved no
+  word of the 20 Jamendo songs, so they wait for the next maker that
+  changes something, as a policy choice with the version before frozen.
+  - *An attack cut that costs less the deeper it goes*: the penalty
+    (`CLIPPED_ATTACK`) applies only while the cut is still before the
+    letters the path heard; past them it drops away (fitted 1.0–2.0, letters
+    1.3–1.9, confidence 0.6: a cut to 1.2 costs 1.2, to 1.4 costs 0.5).
+    Charge it whenever the letters start after the proposal's start.
+  - *A heard word left out when every span is refused over silence*: the
+    skip edge is then the only step. Offer the spans refused only for
+    silence, at a cost, but always push the omission too and price the
+    rescued spans against it (one can cost about 7 against omission's 5,
+    and it can squeeze a sung neighbour).
+- **Lyrics with under a quarter of their words spellable lose the CTC path**
+  (`ctc::align_path`, the 25 % guard): English lines in such a song are
+  spread, not aligned. Dropping the guard gives the spelt words a raw span,
+  and `phrases::multilingual` then refuses every glimpse run with such a
+  word in it, so mixed-script lines would lose the recogniser's timing;
+  that needs changing too, measured on songs the Jamendo set does not have.
 
 ## Story scenes in 3D
 

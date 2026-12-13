@@ -4,19 +4,24 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use jodel_lyrics::aligner::Aligner;
 use jodel_lyrics::Lyrics;
 
-use super::finder::Finder;
+use super::aligners;
+use super::finder::{takes_over, Finder};
 use super::store::now;
-use super::timing::{time_words, Job, Sinks};
+use super::timing::{queue_comparing, time_words, Job, Sinks};
+use super::tracks::VocalTracks;
 use super::web::Lrclib;
 use super::{Answer, Options, WordTimer, FAILED_PAUSE};
 use crate::core::prep::{Origin, Words};
 use crate::core::SettledLyrics;
+use crate::store::song::Songs;
+use crate::work::stages;
 use crate::work::{Lane as Ask, Lanes, Queue};
 
 /// Where a track no source has lyrics for stands in this run's hearing.
@@ -43,12 +48,20 @@ pub(super) struct Wanted {
     pub(super) timing_now: Option<PathBuf>,
     /// Songs edited by hand, their new edits to keep (`None`: forgotten),
     /// then the song timed with them ([`LyricsWorker::edited`]).
-    edited: VecDeque<(PathBuf, Option<Lyrics>)>,
+    edited: VecDeque<(PathBuf, Option<super::edits::HandWork>)>,
     /// Tracks no source has lyrics for, to be heard by the speech
     /// recogniser ([`WordTimer::transcribe`]), in order: wanted, and ahead.
     pub(super) hearing: Lanes<PathBuf>,
     /// The tracks heard this run, each once.
     pub(super) heard: HashMap<PathBuf, Hearing>,
+    /// The aligners compared with the one the songs are timed by, as the
+    /// settings choose ([`LyricsWorker::set_aligners`]).
+    pub(super) compare: Vec<&'static dyn Aligner>,
+    /// Songs' texts found and timed, to be timed by the aligners compared
+    /// too, in order: after everything else.
+    pub(super) comparing: VecDeque<(PathBuf, Lyrics)>,
+    /// The songs compared this run (or to be), each once.
+    pub(super) compared: HashSet<PathBuf>,
     /// Whether LRCLIB is asked.
     pub(super) online: bool,
 }
@@ -116,6 +129,34 @@ impl Route {
 pub struct LyricsWorker {
     queue: Arc<Queue<Wanted>>,
     timer: Option<Arc<dyn WordTimer>>,
+    /// The inspector's asks for a song's vocal tracks
+    /// ([`LyricsWorker::inspect`]).
+    inspecting: mpsc::Sender<(PathBuf, Reply)>,
+}
+
+/// Takes the vocal tracks the inspector asked for
+/// ([`LyricsWorker::inspect`]), or why there are none.
+pub type Inspected = Box<dyn FnOnce(Result<VocalTracks, String>) + Send>;
+
+/// An inspector's ask's answer, made once: dropped unmade (the ask passed
+/// over for a later one, its thread gone), it answers why.
+struct Reply(Option<Inspected>);
+
+impl Reply {
+    /// Answers with `tracks`.
+    fn give(mut self, tracks: Result<VocalTracks, String>) {
+        if let Some(reply) = self.0.take() {
+            reply(tracks);
+        }
+    }
+}
+
+impl Drop for Reply {
+    fn drop(&mut self) {
+        if let Some(reply) = self.0.take() {
+            reply(Err("Vocal tracks not made: asked again meanwhile".into()));
+        }
+    }
 }
 
 impl LyricsWorker {
@@ -133,6 +174,9 @@ impl LyricsWorker {
             edited: VecDeque::new(),
             hearing: Lanes::default(),
             heard: HashMap::new(),
+            compare: Vec::new(),
+            comparing: VecDeque::new(),
+            compared: HashSet::new(),
             online: options.online,
         }));
         let sinks = Arc::new(Sinks {
@@ -141,6 +185,7 @@ impl LyricsWorker {
             told: (options.told.clone()).unwrap_or_else(|| Arc::new(|_, _| {})),
             done: (options.done.clone()).unwrap_or_else(|| Arc::new(|_, _| {})),
         });
+        let audited = (options.audited.clone()).unwrap_or_else(|| Arc::new(|_, _| {}));
         // One LRCLIB for both threads, so they keep to its spacing together.
         let lrclib = Lrclib::new(Arc::clone(&options.http), options.base.clone());
         if let Some(timer) = options.timer.clone() {
@@ -156,6 +201,7 @@ impl LyricsWorker {
             });
         }
         let kept_timer = options.timer.clone();
+        let inspecting = inspector(options.songs.clone(), options.timer.clone());
         let worker = Arc::clone(&queue);
         thread::spawn(move || {
             let queue = &*worker;
@@ -168,6 +214,8 @@ impl LyricsWorker {
             // The tracks told found from what was kept (not fetched), each
             // once a run: asked again, nothing new was found.
             let mut told_kept: HashSet<PathBuf> = HashSet::new();
+            // Each track's length as its header said when it was last read.
+            let mut lengths: HashMap<PathBuf, Option<f64>> = HashMap::new();
             loop {
                 // A song edited (kept first), else a track wanted, else one
                 // to get ready ahead.
@@ -195,14 +243,43 @@ impl LyricsWorker {
                 };
                 let ahead = lane == Ask::Ahead;
                 // New edits kept, whole or not at all, before the song is
-                // looked up (and so timed) with them.
-                let song = (edited.is_some()).then(|| finder.songs.as_ref()?.folder(&path));
-                if let (Some(edits), Some(song)) = (&edited, song.flatten()) {
-                    if let Err(e) = super::edits::save(&song, edits.as_ref()) {
-                        crate::trace::note(format_args!(
-                            "lyrics: the edits of {} were not kept: {e}",
-                            path.display()
-                        ));
+                // looked up with them (its length as its header said when
+                // it was last read: the write waits on no reading).
+                if let Some(confirmed) = &edited {
+                    let duration = *lengths
+                        .entry(path.clone())
+                        .or_insert_with(|| (options.probe)(&path).and_then(|t| t.duration));
+                    let song = finder.songs.as_ref().and_then(|s| s.folder(&path));
+                    let result = match (song, confirmed) {
+                        (None, _) => Err(super::edits::NotKept {
+                            why: "no song folder available".into(),
+                            rescued: None,
+                        }),
+                        (Some(song), Some(work)) => {
+                            super::edits::keep_work(&song, work, duration, now())
+                                .map(|r| Some(r.status()))
+                        }
+                        (Some(song), None) => super::edits::forget(&song, now())
+                            .map(|()| None)
+                            .map_err(|e| super::edits::NotKept {
+                                why: e.to_string(),
+                                rescued: None,
+                            }),
+                    };
+                    let status = match result {
+                        Ok(status) => status,
+                        Err(e) => {
+                            let (why, rescued) = (e.why, e.rescued);
+                            sinks.deliver(path, Answer::NotSaved { why, rescued });
+                            continue;
+                        }
+                    };
+                    // The edit committed (as the record has it: saved back as
+                    // they were audited, audited), told even if the audio
+                    // probe fails next.
+                    audited(&path, status == Some(jodel_lyrics::Hand::Audited));
+                    if let Some(work) = confirmed {
+                        sinks.deliver(path.clone(), Answer::Kept(work.serial));
                     }
                 }
                 let Some(track) = (options.probe)(&path) else {
@@ -211,6 +288,7 @@ impl LyricsWorker {
                     }
                     continue;
                 };
+                lengths.insert(path.clone(), track.duration);
                 let resting = failed
                     .get(&path)
                     .is_some_and(|at| at.elapsed() < FAILED_PAUSE);
@@ -227,10 +305,31 @@ impl LyricsWorker {
                 };
                 // The song's edits are timed as they are; a text found may
                 // give way to a better fitting one.
-                let (answer, edits) = asked.lookup(&track, now(), &wait, &fetching);
+                let (mut answer, edits, audit) = asked.lookup(&track, now(), &wait, &fetching);
+                // An older player's edits with their timing at hand: taken
+                // over as a saved record, here alone (a look-up never writes).
+                let song = finder.songs.as_ref().and_then(|s| s.folder(&path));
+                if let (Some(song), Some(timed)) = (&song, takes_over(&answer, edits)) {
+                    match super::edits::take_over(song, timed, track.duration, now()) {
+                        Ok(record) => {
+                            if let Answer::Found { lyrics, timed, .. } = &mut answer {
+                                *lyrics = record.lyrics();
+                                *timed = Some(record.lyrics());
+                            }
+                        }
+                        Err(e) => crate::trace::note(format_args!(
+                            "lyrics: {}: an older player's edits not taken over now: {}",
+                            path.display(),
+                            e.why
+                        )),
+                    }
+                }
+                if let (None, Some(saved)) = (&edited, audit) {
+                    audited(&path, saved);
+                }
                 // What was kept of its lyrics before manifests, taken over
                 // where it stands (nothing fetched nor timed again for it).
-                if let Some(song) = finder.songs.as_ref().and_then(|s| s.folder(&path)) {
+                if let Some(song) = song {
                     let text = match &answer {
                         Answer::Found { lyrics, .. } => Some((lyrics, edits)),
                         _ => None,
@@ -274,7 +373,21 @@ impl LyricsWorker {
                                 wanted.hearing.hurry(&path);
                             }
                         }
-                        Route::Settle { .. } => (sinks.done)(&path, SettledLyrics::of(&answer)),
+                        Route::Settle { .. } => {
+                            // A text found, timed and kept: compared after
+                            // all else.
+                            if let Answer::Found {
+                                lyrics,
+                                timed: Some(_),
+                                ..
+                            } = &answer
+                            {
+                                if !edits && edited.is_none() {
+                                    queue_comparing(wanted, &path, lyrics);
+                                }
+                            }
+                            (sinks.done)(&path, SettledLyrics::of(&answer));
+                        }
                     }
                     route
                 });
@@ -297,6 +410,7 @@ impl LyricsWorker {
         LyricsWorker {
             queue,
             timer: kept_timer,
+            inspecting,
         }
     }
 
@@ -315,23 +429,70 @@ impl LyricsWorker {
     /// times the words of what is found, into the cache only (nothing is
     /// delivered; what was asked for before and not started is dropped).
     pub fn prepare(&self, paths: Vec<PathBuf>) {
+        let keep: HashSet<_> = paths.iter().cloned().collect();
         self.queue.change(|wanted| {
-            (wanted.timing.lane(Ask::Ahead)).retain(|(p, _)| paths.contains(p));
+            wanted
+                .timing
+                .lane(Ask::Ahead)
+                .retain(|(p, _)| keep.contains(p));
+            wanted.comparing.retain(|(p, _)| keep.contains(p));
+            wanted.compared.retain(|p| keep.contains(p));
             wanted.looking.prepare(paths);
         });
     }
 
-    /// Keeps `edits` as the song at `path`'s lyrics edited by hand (`None`:
-    /// forgets them, its text as found again), then times the song with
-    /// them, before anything else; delivered once timed (at once when a
-    /// timing of these edits is kept, or when nothing times the words),
-    /// for a track still wanted.
-    pub fn edited(&self, path: PathBuf, edits: Option<Lyrics>) {
+    /// Keeps `edits`, lyrics confirmed by hand (saved or audited:
+    /// [`jodel_lyrics::Timing::hand`]) and their labels, as the song at
+    /// `path`'s record (`None`: forgets its edits, its text as found again,
+    /// timed again), then looks the song up with them, before anything
+    /// else; delivered as they are (the text as found once timed), or why
+    /// they could not be kept ([`Answer::NotSaved`]; kept: [`Answer::Kept`]).
+    /// Edits that take the place of others still waiting ([`carried`]).
+    pub fn edited(&self, path: PathBuf, edits: Option<super::edits::HandWork>) {
         self.queue.change(|wanted| {
+            let waiting = (wanted.edited.iter()).find(|(p, _)| *p == path);
+            let edits = carried(waiting.map(|(_, e)| e.as_ref()), edits);
             wanted.edited.retain(|(p, _)| *p != path);
             (wanted.timing.lane(Ask::Now)).retain(|(p, _)| *p != path);
             wanted.edited.push_back((path, edits));
         });
+    }
+
+    /// The aligners the settings choose by their versions (`chosen`,
+    /// [`aligners::selected`]): the songs timed by the first from now on,
+    /// their texts found timed by the others too, to compare (each song
+    /// once a run, after all else).
+    pub fn set_aligners(&self, chosen: &[u32]) {
+        let mut all = aligners::selected(chosen);
+        let first = all.remove(0);
+        if let Some(timer) = &self.timer {
+            timer.set_aligner(first);
+        }
+        self.queue.change(|wanted| {
+            wanted.compare = all;
+            wanted.compared.clear();
+        });
+    }
+
+    /// The vocal tracks of the song at `path` for the inspector, to
+    /// `reply` ([`super::tracks::load`]): on the inspector's own thread,
+    /// working for the song sung (Karaoke mode's, which holds the card), the
+    /// last asked for only (one asked before and not started yet is
+    /// dropped, its reply never made).
+    pub fn inspect(
+        &self,
+        path: PathBuf,
+        reply: impl FnOnce(Result<VocalTracks, String>) + Send + 'static,
+    ) {
+        if let Err(mpsc::SendError((path, reply))) =
+            self.inspecting.send((path, Reply(Some(Box::new(reply)))))
+        {
+            crate::trace::note(format_args!(
+                "lyrics: {}: the inspector's thread is gone",
+                path.display()
+            ));
+            reply.give(Err("Vocal tracks unavailable".into()));
+        }
     }
 
     /// Turns the LRCLIB look-ups on or off, from the next track.
@@ -343,16 +504,92 @@ impl LyricsWorker {
     }
 }
 
+/// The inspector's thread: each song's vocal tracks asked for, the last
+/// asked for at a time (those passed over answered so), as the song sung's
+/// work (it gathers their evidence on the GPU while Karaoke mode holds the
+/// card: [`stages::for_the_song_sung`]), giving way to the window's frames.
+/// A making that panics is answered so, and the thread goes on. It ends
+/// with its worker.
+fn inspector(
+    songs: Option<Songs>,
+    timer: Option<Arc<dyn WordTimer>>,
+) -> mpsc::Sender<(PathBuf, Reply)> {
+    let (inspecting, asked) = mpsc::channel::<(PathBuf, Reply)>();
+    thread::spawn(move || {
+        jodel_gpu::pace::background();
+        stages::for_the_song_sung();
+        while let Ok(mut next) = asked.recv() {
+            while let Ok(later) = asked.try_recv() {
+                next = later;
+            }
+            let (path, reply) = next;
+            let load = || super::tracks::load(songs.as_ref(), timer.as_deref(), &path);
+            let tracks = std::panic::catch_unwind(std::panic::AssertUnwindSafe(load))
+                .unwrap_or_else(|_| {
+                    crate::trace::note(format_args!(
+                        "lyrics: {}: making its vocal tracks panicked",
+                        path.display()
+                    ));
+                    Err("Vocal tracks not made: it failed".into())
+                });
+            reply.give(tracks);
+        }
+    });
+    inspecting
+}
+
 impl Drop for LyricsWorker {
     fn drop(&mut self) {
         self.queue.stop();
     }
 }
 
+/// `edits` taking the place of the song's edits still `waiting` to be kept
+/// (none waiting; or a forget, `None`): with the labels those carried where
+/// they carry none (never a save without labels over one with them).
+fn carried(
+    waiting: Option<Option<&super::edits::HandWork>>,
+    mut edits: Option<super::edits::HandWork>,
+) -> Option<super::edits::HandWork> {
+    let labels = waiting.flatten().and_then(|w| w.labels.clone());
+    if let Some(e) = edits.as_mut().filter(|e| e.labels.is_none()) {
+        e.labels = labels;
+    }
+    edits
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jodel_lyrics::Source;
+    use jodel_lyrics::{Lyrics, Source};
+
+    /// A save without labels taking the place of one still waiting carries
+    /// its labels; after a forget waiting, or with labels of its own, it
+    /// carries nothing; a forget stays one.
+    #[test]
+    fn a_save_in_place_of_one_waiting_carries_its_labels() {
+        use super::super::edits::{record::Label, record::LabelKind, HandWork};
+        let lyrics = Lyrics::parse_text("Some words", Source::Lrclib);
+        let label = |start| Label {
+            kind: LabelKind::Breath,
+            start,
+            end: start + 1.0,
+        };
+        let work = |labels: Option<Vec<Label>>| HandWork {
+            lyrics: lyrics.clone(),
+            labels,
+            serial: 1,
+        };
+        let waiting = work(Some(vec![label(1.0)]));
+        let new = carried(Some(Some(&waiting)), Some(work(None))).unwrap();
+        assert_eq!(new.labels, Some(vec![label(1.0)]));
+        let own = carried(Some(Some(&waiting)), Some(work(Some(vec![])))).unwrap();
+        assert_eq!(own.labels, Some(vec![]));
+        let after_forget = carried(Some(None), Some(work(None))).unwrap();
+        assert_eq!(after_forget.labels, None);
+        assert_eq!(carried(None, Some(work(None))).unwrap().labels, None);
+        assert_eq!(carried(Some(Some(&waiting)), None), None);
+    }
 
     #[test]
     fn an_answer_is_timed_heard_or_settled() {

@@ -116,6 +116,7 @@ fn a_text_kept_by_an_older_player_waits_for_the_web() {
         timer: Some(Arc::new(Counting(Arc::clone(&heard)))),
         working: None,
         done: None,
+        audited: None,
         told: None,
     };
     let (tx, rx) = mpsc::channel();
@@ -335,8 +336,8 @@ fn a_busy_service_is_waited_out() {
     let web = Stub::new(|_, _| Err("no network".into()));
     let f = finder(&dir2, web.clone());
     assert_eq!(
-        f.lookup(&track(&file2), 1, &no_wait, &|_| {}).0,
-        Answer::Failed("no network".into())
+        f.lookup(&track(&file2), 1, &no_wait, &|_| {}),
+        (Answer::Failed("no network".into()), false, Some(false))
     );
     assert!(crate::store::song::folders(&dir2.join("cache")).is_empty());
 }
@@ -350,6 +351,10 @@ fn offline_or_nameless_tracks_never_reach_the_web() {
     assert_eq!(
         f.lookup(&track(&file), 1, &no_wait, &|_| {}).0,
         Answer::NotFound
+    );
+    assert_eq!(
+        f.lookup(&track(&dir.join("missing.mp3")), 1, &no_wait, &|_| {}),
+        (Answer::NotFound, false, None)
     );
     f.online = true;
     let nameless = Track {
@@ -365,6 +370,117 @@ fn offline_or_nameless_tracks_never_reach_the_web() {
     assert!(recorded.is_empty(), "nothing recorded");
 }
 
+#[test]
+fn queue_rescans_tell_the_audit_as_read_and_nothing_where_it_cannot_be() {
+    let (dir, path) = place("queue-rescan");
+    let songs = Songs::open(dir.join("cache"));
+    let folder = songs.folder(&path).unwrap();
+    let mut lyrics = timed_by(
+        &Lyrics::parse_text("One two three", Source::Lrclib),
+        "automatic",
+    );
+    lyrics.timing.origin = lyrics.timing.origin.confirmed(jodel_lyrics::Hand::Audited);
+    edits::keep(&folder, &lyrics, None, 1).unwrap();
+    let (tx, rx) = mpsc::channel();
+    let done = tx.clone();
+    let worker = LyricsWorker::new(
+        Options {
+            songs: Some(songs),
+            online: false,
+            http: Arc::new(Web::new()),
+            base: String::new(),
+            probe: Arc::new(|p| Some(track(p))),
+            timer: None,
+            working: None,
+            done: Some(Arc::new(move |_, _| {
+                let _ = done.send(None);
+            })),
+            audited: Some(Arc::new(move |_, saved| {
+                let _ = tx.send(Some(saved));
+            })),
+            told: None,
+        },
+        |_, _| {},
+    );
+    let scan = || {
+        worker.prepare(vec![path.clone()]);
+        std::iter::from_fn(|| rx.recv_timeout(Duration::from_secs(5)).unwrap()).collect::<Vec<_>>()
+    };
+    assert_eq!(scan(), [true]);
+    assert_eq!(scan(), [true]);
+    durable::write_atomic(&folder.join(crate::store::song::LYRIC_EDITS), b"broken").unwrap();
+    assert!(scan().is_empty());
+    edits::forget(&folder, 1).unwrap();
+    assert_eq!(scan(), [false]);
+}
+
+#[test]
+fn audit_badge_follows_successful_writes_even_when_the_audio_probe_fails() {
+    let (dir, path) = place("queue-audit");
+    let songs = Songs::open(dir.join("cache"));
+    let folder = songs.folder(&path).unwrap();
+    let (tx, rx) = mpsc::channel();
+    let worker = LyricsWorker::new(
+        Options {
+            songs: Some(songs),
+            online: false,
+            http: Arc::new(Web::new()),
+            base: String::new(),
+            probe: Arc::new(|_| None),
+            timer: None,
+            working: None,
+            done: None,
+            audited: Some(Arc::new(move |_, saved| {
+                let _ = tx.send(saved);
+            })),
+            told: None,
+        },
+        |_, _| {},
+    );
+    let mut lyrics = timed_by(
+        &Lyrics::parse_text("One two three", Source::Lrclib),
+        "automatic",
+    );
+    lyrics.timing.origin = lyrics.timing.origin.confirmed(jodel_lyrics::Hand::Audited);
+    worker.edited(path.clone(), Some(lyrics.into()));
+    assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap());
+    assert!(edits::checked(&folder).unwrap().unwrap().is_audited());
+    worker.edited(path, None);
+    assert!(!rx.recv_timeout(Duration::from_secs(5)).unwrap());
+    assert!(edits::checked(&folder).unwrap().is_none());
+}
+
+#[test]
+fn hand_timed_words_survive_reload_with_a_different_timer_and_no_cache() {
+    let (dir, file) = place("hand-timed");
+    let mut f = finder(&dir, Stub::new(|_, _| panic!("no lookup for an audit")));
+    f.timer = Some(Arc::new(Marker));
+    let folder = Songs::open(dir.join("cache")).folder(&file).unwrap();
+    let mut l = timed_by(
+        &Lyrics::parse_text("one two three", Source::Lrclib),
+        "older",
+    );
+    l.lines[0].words[0].pin_to(0.7, 1.3);
+    l.lines[0].words[1].start = Some(2.123456789012345);
+    l.lines[0].words[1].letters = vec![0., 0.22, 0.41];
+    l.lines[0].words[1].edit.pitch = Some((6000., 6200.));
+    l.lines[0].words[2].clear_times();
+    l.lines[0].words[2].omitted = true;
+    // Saved: work in progress keeps a word the aligner lost, untimed.
+    l.timing.origin = l.timing.origin.confirmed(jodel_lyrics::Hand::Saved);
+    edits::keep(&folder, &l, None, 1).unwrap();
+    let (answer, edited, audited) = f.lookup(&track(&file), 1, &no_wait, &|_| {});
+    assert!(edited);
+    assert_eq!(audited, Some(false));
+    let Answer::Found {
+        timed: Some(kept), ..
+    } = answer
+    else {
+        panic!("audit went back to timing")
+    };
+    assert_eq!(kept.confirmed(), l.confirmed());
+    assert_eq!(kept.timing.origin, l.timing.origin);
+}
 #[test]
 fn our_word_times_come_with_the_text_they_were_made_from() {
     let (dir, file) = place("timed");
@@ -491,6 +607,7 @@ fn the_worker_answers_in_the_order_asked() {
         timer: None,
         working: None,
         done: None,
+        audited: None,
         told: None,
     };
     let (tx, rx) = mpsc::channel();

@@ -146,12 +146,15 @@ pub struct WordLines {
     /// A word with no room anywhere near where it is sung still goes in,
     /// after the one before (late), rather than being left out.
     pub keep_all: bool,
+    /// Keep word starts fixed and clip text to the next start in the inspector.
+    pub anchored: bool,
 }
 
 impl WordLines {
     /// One line; words with no room left out (the Transition tab's lanes).
     pub const ONE: WordLines = WordLines {
         rows: 1,
+        anchored: false,
         keep_all: false,
     };
     /// One line; every word goes in, each where it is sung (at the zoom
@@ -160,6 +163,12 @@ impl WordLines {
     pub const KARAOKE: WordLines = WordLines {
         rows: 1,
         keep_all: true,
+        anchored: false,
+    };
+    /// One timeline for evidence, waveform and edit targets.
+    pub const INSPECT: Self = Self {
+        anchored: true,
+        ..Self::KARAOKE
     };
 }
 
@@ -198,6 +207,19 @@ pub fn lay_out_words(
             continue;
         }
         let x = x_of(start);
+        if lines.anchored {
+            let next = words
+                .get(k + 1)
+                .and_then(|n| n.start)
+                .map_or(f64::INFINITY, x_of);
+            let room = ((next - x) / cell).floor().clamp(0., 1e6) as usize;
+            let sung = ((end - start) * chars_per_second).floor().max(0.) as usize;
+            let wide = sung.max(letters).min(room);
+            if wide > 0 && !place(k, x, wide, 0) {
+                break;
+            }
+            continue;
+        }
         // The first line free where it is sung, else the one that frees
         // first.
         let (row, at) = match (0..rows).find(|&r| free[r] <= x) {
@@ -235,7 +257,7 @@ pub fn lay_out_words(
 pub fn words_left_out(words: &[&jodel_lyrics::Word], per: f64, rows: usize) -> usize {
     let lines = WordLines {
         rows,
-        keep_all: false,
+        ..WordLines::ONE
     };
     lay_out_words(
         words,
@@ -247,16 +269,44 @@ pub fn words_left_out(words: &[&jodel_lyrics::Word], per: f64, rows: usize) -> u
     )
 }
 
+/// Fit the exact keep-all layout. Even a low-confidence word takes up
+/// space. Count late labels at the fastest readable speed as unavoidable.
+pub fn karaoke_speed(lyrics: &jodel_lyrics::Lyrics) -> Option<f64> {
+    let words = timed_words(lyrics);
+    let late = |per: f64| {
+        let mut count = 0;
+        lay_out_words(
+            &words,
+            &|t| t * per,
+            per,
+            1.,
+            WordLines::KARAOKE,
+            &mut |i, x, _, _| {
+                if x / per > words[i].start.unwrap_or_default() + 0.1 {
+                    count += 1;
+                }
+                true
+            },
+        );
+        count
+    };
+    fit_speed(&words, late)
+}
+
 /// The fewest cells a second at which a lane of `rows` lines leaves out no
 /// more of `words` than it must (those it leaves out even at
 /// [`LYRICS_MOST_PER`]: words sung at the same moment), a little more for
 /// room; `None` without words.
 pub fn lyrics_per_second(words: &[&jodel_lyrics::Word], rows: usize) -> Option<f64> {
+    fit_speed(words, |per| words_left_out(words, per, rows))
+}
+
+fn fit_speed(words: &[&jodel_lyrics::Word], lost: impl Fn(f64) -> usize) -> Option<f64> {
     if words.is_empty() {
         return None;
     }
-    let least = words_left_out(words, LYRICS_MOST_PER, rows);
-    let fits = |per: f64| words_left_out(words, per, rows) <= least;
+    let least = lost(LYRICS_MOST_PER);
+    let fits = |per: f64| lost(per) <= least;
     if fits(LYRICS_LEAST_PER) {
         return Some(LYRICS_LEAST_PER);
     }

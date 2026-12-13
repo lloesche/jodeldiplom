@@ -9,8 +9,25 @@ include!(concat!(env!("OUT_DIR"), "/fonts.rs"));
 
 fn main() -> std::process::ExitCode {
     attach_console();
+    // Best-effort hardening, not a security boundary: where Windows refuses
+    // the policy (an older Windows, a job or a sandbox with its own), the
+    // player says so and runs without it; `--diag` reports which.
+    #[cfg(windows)]
+    if let Err(error) = jodeldiplom::children::restrict_children() {
+        let message = format!("Child processes are not disabled ({error}); carrying on");
+        eprintln!("{message}");
+        jodeldiplom::trace::note(message);
+    }
     jodeldiplom::gui::fonts::use_fonts(EMBEDDED_FONTS);
     jodeldiplom::main()
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn windows_confirms_child_processes_are_disabled() {
+    use jodeldiplom::children::{children_disabled, restrict_children};
+    restrict_children().unwrap();
+    assert!(children_disabled().unwrap());
 }
 
 /// Started from a console, print `--help`, `--diag`, `--list-devices`,

@@ -23,7 +23,7 @@ pub fn enough_heard(heard: &str) -> bool {
 }
 
 /// Of `lyrics` and `others`, the text to time against a voice in which the
-/// recogniser `heard` this: `lyrics` when they fit ([`fits`]) or too
+/// recogniser `heard` this: `lyrics` when they fit ([`fits`]) and cover a substantial part of the recording or too
 /// little was heard to judge ([`enough_heard`]), else the best fitting of
 /// `others` when it fits, else `lyrics` still. And its fit, when judged.
 pub fn fitting(lyrics: &Lyrics, heard: &str, others: &Others) -> (Lyrics, Option<Fit>) {
@@ -31,18 +31,29 @@ pub fn fitting(lyrics: &Lyrics, heard: &str, others: &Others) -> (Lyrics, Option
         return (lyrics.clone(), None);
     }
     let fit = lyrics_fit(lyrics, heard);
-    if fits(fit) {
+    let heard_words = words(heard);
+    // A perfectly matched chorus can still leave most of the recording
+    // unexplained. Fetch alternatives for such fragments as well.
+    let matched = crate::words::Compared::of(lyrics).words.len() as f32 * fit;
+    if fits(fit) && matched >= 0.35 * heard_words.len() as f32 {
         return (lyrics.clone(), Some(Fit::new(fit, false)));
     }
+    // Compare matched coverage in both directions. Keep the existing
+    // acceptance score so a short ASR transcript cannot reject a full text.
+    let rank = |lyrics: &Lyrics, share: f32| {
+        let n = crate::words::Compared::of(lyrics).words.len();
+        2.0 * share * n as f32 / (n + heard_words.len()).max(1) as f32
+    };
     let best = others()
         .into_iter()
         .map(|o| {
             let f = lyrics_fit(&o, heard);
             (o, f)
         })
-        .max_by(|a, b| a.1.total_cmp(&b.1));
+        .filter(|(_, f)| fits(*f))
+        .max_by(|a, b| rank(&a.0, a.1).total_cmp(&rank(&b.0, b.1)));
     match best {
-        Some((other, f)) if fits(f) && f > fit => (other, Some(Fit::new(f, true))),
+        Some((other, f)) if rank(&other, f) > rank(lyrics, fit) => (other, Some(Fit::new(f, true))),
         _ => (lyrics.clone(), Some(Fit::new(fit, false))),
     }
 }
@@ -110,6 +121,11 @@ mod tests {
         assert_eq!(kept, right);
         assert!(fit.unwrap().percent > 90 && !fit.unwrap().swapped);
         assert_eq!(asked.get(), 0);
+        let fragment = text("You search through the years");
+        let (whole, fit) = fitting(&fragment, HEARD, &others);
+        assert_eq!(whole, right);
+        assert!(fit.unwrap().swapped);
+        asked.set(0);
         // Does not fit: the other that does.
         let (swapped, fit) = fitting(&wrong, HEARD, &others);
         assert_eq!(swapped, right);

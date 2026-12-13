@@ -23,6 +23,8 @@
 //! tab's places for it).
 
 mod gpu;
+/// Timing diagnostics on the voice grid.
+pub mod inspect;
 mod keys;
 mod paint;
 mod ruler;

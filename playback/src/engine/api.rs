@@ -468,7 +468,7 @@ pub struct Player {
 impl Player {
     /// Starts the engine on `target`. Events arrive on the receiver.
     pub fn new(target: Box<dyn OutputTarget>, options: PlayerOptions) -> (Player, Receiver<Event>) {
-        Player::start(target, None, options)
+        Player::start(target, None, options, None)
     }
 
     /// Starts the engine on a desk ([`crate::StemDesk::two_heads`]): it
@@ -476,13 +476,29 @@ impl Player {
     /// (the two heads swap at each hand-over). Events arrive on the
     /// receiver.
     pub fn on_desk(lead: Head, guest: Head, options: PlayerOptions) -> (Player, Receiver<Event>) {
-        Player::start(lead.target, Some((lead.faders.input, guest)), options)
+        Player::start(lead.target, Some((lead.faders.input, guest)), options, None)
+    }
+
+    /// Play only the requested source interval on an independent mixer
+    /// input. Its own queue, clock and completion never affect the transport.
+    pub fn excerpt(
+        target: Box<dyn OutputTarget>,
+        mut options: PlayerOptions,
+        path: PathBuf,
+        span: std::ops::Range<f64>,
+        stems: MakeStems,
+    ) -> (Player, Receiver<Event>) {
+        // A short clip needs its parts on the first frame, even when
+        // normally the output would start while the stems are fetched.
+        options.offline = true;
+        Player::start(target, None, options, Some((path, span, stems)))
     }
 
     fn start(
         target: Box<dyn OutputTarget>,
         desk: Option<(jodel_output::mixer::Fader, Head)>,
         options: PlayerOptions,
+        excerpt: Option<(PathBuf, std::ops::Range<f64>, MakeStems)>,
     ) -> (Player, Receiver<Event>) {
         let (command_tx, command_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
@@ -492,7 +508,27 @@ impl Player {
         }
         let thread = std::thread::Builder::new()
             .name("jodel-playback".into())
-            .spawn(move || engine.run(command_rx))
+            .spawn(move || {
+                if let Some((path, span, stems)) = excerpt {
+                    if !(span.start.is_finite()
+                        && span.end.is_finite()
+                        && span.start >= 0.
+                        && span.end > span.start)
+                    {
+                        engine.emit(Event::State(PlayState::Stopped));
+                        return;
+                    }
+                    engine.queue.push(path);
+                    engine.require_parts = stems != MakeStems::Never;
+                    engine.handle(Command::MakeStems(stems));
+                    engine.jump_on(
+                        0,
+                        super::track::StartAt::Excerpt(span.start, span.end),
+                        None,
+                    );
+                }
+                engine.run(command_rx)
+            })
             .expect("spawn the playback thread");
         (
             Player {

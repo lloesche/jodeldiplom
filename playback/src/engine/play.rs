@@ -22,7 +22,10 @@ impl Engine {
         start: StartAt,
         route: Option<Route>,
     ) -> Result<Track, Error> {
-        let source = Source::open(&self.queue[index])?;
+        let mut source = Source::open(&self.queue[index])?;
+        if let StartAt::Excerpt(_, end) = start {
+            source.end_at(end);
+        }
         let info = source.info().clone();
         let route = match route {
             Some(route) => route,
@@ -33,7 +36,9 @@ impl Engine {
         };
         let frame = match start {
             StartAt::Frame(frame) => frame,
-            StartAt::Seconds(seconds) => (seconds.max(0.0) * f64::from(info.rate)).round() as u64,
+            StartAt::Seconds(seconds) | StartAt::Excerpt(seconds, _) => {
+                (seconds.max(0.0) * f64::from(info.rate)).round() as u64
+            }
             StartAt::Share(share) => info.frames.map_or(0, |n| (n as f64 * share).round() as u64),
         };
         let mut track = Track::new(index, info, route, source, self.segments.clone())?;
@@ -56,6 +61,10 @@ impl Engine {
         let lanes = 1 + crate::stems::STEMS as u16;
         if self.head.target.lanes() >= lanes {
             request = request.lanes(lanes);
+        } else if self.require_parts {
+            return Err(Error::Output(jodel_output::Error::InvalidArgument(
+                "Word preview requires a stem input".into(),
+            )));
         }
         let mut output = self.head.target.open(&request)?;
         if paused {

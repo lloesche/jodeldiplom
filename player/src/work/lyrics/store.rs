@@ -268,10 +268,24 @@ fn timed_in(text: &str) -> Option<Lyrics> {
 
 /// Keeps `timed` (the text `text`, timed by us) of the song's folder `song`, as Enhanced LRC: the
 /// words' times only, not when their source synced the lines (the
-/// text keeps that).
+/// text keeps that). The timing of this text it takes the place of, made
+/// by another aligner, is kept as one of its takes ([`super::versions`]),
+/// once this one is kept: where that fails, it is only noted.
 pub fn store_timed(song: &Path, text: &Lyrics, timed: &Lyrics) -> io::Result<()> {
+    let before = timing(song, text, false, None).ok().flatten();
     let body = cache::LYRICS_TIMED.wrap(&unsynced(timed).to_lrc());
-    commit_timing(song, text, false, body.as_bytes(), None)
+    commit_timing(song, text, false, body.as_bytes(), None)?;
+    let by = |l: &Lyrics| l.timing.origin.aligner().map(|m| m.version);
+    if let Some((old, _)) = before.filter(|(old, _)| by(old).is_some_and(|v| Some(v) != by(timed)))
+    {
+        if let Err(e) = super::versions::add(song, text, &[old]) {
+            crate::trace::note(format_args!(
+                "lyrics: {}: the timing before not kept as a take: {e}",
+                song.display()
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Commits `bytes` as the word timing of `text` of the song's folder `song`
@@ -328,9 +342,12 @@ pub fn store_edited(song: &Path, edits: &Lyrics, timed: &Lyrics) -> io::Result<(
 /// manifests, piece by piece where one has no manifest yet, as it is: the
 /// text found where it is of this version; the timing of `text` (the
 /// song's edits by hand where the flag says) where it stands by the rule
-/// it was kept by for `timer`. Nothing is fetched nor timed again for it;
-/// what does not stand stays where it is, read as it is until made again.
-/// The lyrics worker's alone.
+/// it was kept by for `timer`; then, where they stand by their own rules,
+/// the voice's evidence ([`super::evidence::adopt`]) and the other
+/// aligners' takes of a text found ([`super::versions::adopt`]), either
+/// only noted where it fails (never in the way of the lyrics). Nothing is
+/// fetched nor timed again for it; what does not stand stays where it is,
+/// read as it is until made again. The lyrics worker's alone.
 pub fn adopt(
     song: &Path,
     text: Option<(&Lyrics, bool)>,
@@ -347,6 +364,15 @@ pub fn adopt(
         reads,
         how,
     )?;
+    let note = |what: &str, e: io::Error| {
+        crate::trace::note(format_args!(
+            "lyrics: {}: {what} kept before manifests not taken over now: {e}",
+            song.display()
+        ));
+    };
+    if let Err(e) = super::evidence::adopt(song) {
+        note("the voice's evidence", e);
+    }
     let Some((text, edited)) = text else {
         return Ok(());
     };
@@ -356,6 +382,11 @@ pub fn adopt(
         if let (true, Some(bytes)) = (stands, single::before(song, id, &output, name)?) {
             let how = format!("{name} kept before manifests");
             commit_timing(song, text, edited, &bytes, Some(&how))?;
+        }
+    }
+    if !edited {
+        if let Err(e) = super::versions::adopt(song, text) {
+            note("the other aligners' takes", e);
         }
     }
     Ok(())

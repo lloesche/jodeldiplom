@@ -241,7 +241,8 @@ fn timed_by(text: &Lyrics, version: u32, shift: f64) -> Lyrics {
         }
         assert!(n > 0);
     }
-    timed.timing.by = Some(jodel_lyrics::Maker::new("aligner", version));
+    timed.timing.origin =
+        jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("aligner", version));
     timed
 }
 

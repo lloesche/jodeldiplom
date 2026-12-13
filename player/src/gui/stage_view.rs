@@ -29,8 +29,9 @@ use super::backdrop::BackdropFrame;
 use super::pointer::Grab;
 use super::present::Painter;
 use super::stage::edit::Hit;
-use super::stage::{Stage, Tint};
+use super::stage::{Axis, Lane, Stage, Tint};
 use super::window::Message;
+use crate::core::karaoke::edit::inspect::Track;
 use crate::core::karaoke::edit::EditAct;
 use crate::core::keymap::Op;
 use crate::core::lyric_edit::Part;
@@ -80,6 +81,28 @@ struct Shared {
     /// Gaussians (none: nothing), and the last answer.
     quality: Option<Ask>,
     answer: Option<Answer>,
+    /// Edit Mode's time map as the last frame laid it (none: off), what a
+    /// press of the secondary button on the lane goes by.
+    axis: Option<Axis>,
+    /// Where, in the window's points, Edit Mode's panels end over the
+    /// stage's lane (none: nothing over it): the stage's area starts below
+    /// ([`StageView::reserve`]).
+    reserved: Option<f32>,
+    /// Inspect's rows as made for the last frame
+    /// ([`StageView::inspect_rows`]).
+    inspect: crate::view::karaoke::inspect::Rows,
+}
+
+/// What the pointer does on the stage: a press of a button, or a turn of
+/// the wheel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Press {
+    /// The main button.
+    Main,
+    /// The secondary button.
+    Secondary,
+    /// The wheel turned.
+    Wheel(iced::mouse::ScrollDelta),
 }
 
 /// Karaoke mode's stage, shared with the frames iced draws.
@@ -114,6 +137,9 @@ impl Default for StageView {
             depths: None,
             quality: None,
             answer: None,
+            axis: None,
+            reserved: None,
+            inspect: Default::default(),
         })))
     }
 }
@@ -150,11 +176,17 @@ impl StageView {
         let signals = (backdrop.as_ref()).map_or(jodel_looks::Signals::QUIET, |b| b.signals);
         shared.scene = backdrop.as_ref().and_then(|b| b.scene_camera(size));
         shared.backdrop = backdrop;
-        let area = (0.0, 0.0, size.0 as f32, size.1 as f32);
-        // What is placed in the scene goes by its camera and its depth.
+        let inset =
+            (shared.reserved).map_or(0.0, |top| Lane::inset_for(size.1 as f32, top * scale));
+        let area = (0.0, inset, size.0 as f32, (size.1 as f32 - inset).max(1.));
+        shared.axis = crate::core::karaoke::edit::edit_mode(state)
+            .map(|e| Axis::new(&e.inspector, shared.size, heard));
+        // What is placed in the scene goes by its camera and its depth; the
+        // lane, in Edit Mode, by its one time map.
         let song = super::stage::Song {
             scene: shared.scene,
             depths: shared.depths.as_ref(),
+            edit_map: shared.axis.map(|a| a.scaled(scale)),
             ..super::stage::Song::of(state, song, signals, art)
         };
         let song = (&song, super::stage::wanted(state));
@@ -192,6 +224,22 @@ impl StageView {
             });
         }
         shared.backdrop.as_ref()?.loading.filter(|l| l.share > 0.0)
+    }
+
+    /// Inspect's rows for `state`: the rows made last again while what
+    /// they are made from is the same, else made anew; the window's lanes
+    /// and its widgets ask for them alike, so both show one frame's rows.
+    pub(crate) fn inspect_rows(&self, state: &State) -> Arc<Vec<Track>> {
+        let mut shared = self.lock();
+        let last = std::mem::take(&mut shared.inspect);
+        shared.inspect = crate::view::karaoke::inspect::made(state, last);
+        Arc::clone(shared.inspect.all())
+    }
+
+    /// Edit Mode's panels end at `top` (the window's points) over the
+    /// stage's lane from the next frame on (none: nothing over it).
+    pub fn reserve(&self, top: Option<f32>) {
+        self.lock().reserved = top;
     }
 
     /// The window's size in points, as the last frame of the mode had it.
@@ -235,24 +283,35 @@ impl StageView {
             .map(|&(_, op): &(_, Op)| Action::Op(op))
     }
 
-    /// What a press of the main button at `at` (the window's points) is on
-    /// in Edit Mode, as the frame shown drew it: a word's bubble (a grab of
-    /// it, dragged from there: [`Grab::KaraokeWord`]) or a line under the
-    /// lane (a press on it); none off them, or out of Edit Mode.
-    pub fn edit_press(&self, at: Point) -> Option<Message> {
+    /// What a press of `button` (or a turn of the wheel: `wheel`) at `at`
+    /// (the window's points) is on in Edit Mode, as the frame shown drew
+    /// it ([`super::stage::edit::Targets::hit`]). The main button: a word's
+    /// bubble (a grab of it, dragged from there: [`Grab::KaraokeWord`]) or
+    /// a line under the lane (a press on it). The secondary, on the lane's
+    /// glass: its time map held ([`Grab::EditPan`]: a click hears the word
+    /// pressed, else seeks). The wheel on the glass: the zoom. None off
+    /// them, or out of Edit Mode.
+    pub fn edit_press(&self, at: Point, press: Press) -> Option<Message> {
         let shared = self.lock();
         if !shared.shown {
             return None;
         }
         let s = shared.scale.max(0.1);
-        match shared.stage.edit_targets().hit((at.x * s, at.y * s))? {
-            Hit::Word {
-                line,
-                word,
-                part,
-                secs,
-                high,
-            } => {
+        let hit = shared.stage.edit_targets().hit((at.x * s, at.y * s))?;
+        match (press, hit) {
+            (Press::Wheel(delta), Hit::Word { .. } | Hit::Lane) => {
+                Some(Message::Act(super::pointer::edit_zoom(delta)))
+            }
+            (
+                Press::Main,
+                Hit::Word {
+                    line,
+                    word,
+                    part,
+                    secs,
+                    high,
+                },
+            ) => {
                 let grab = Grab::KaraokeWord {
                     line,
                     word,
@@ -263,7 +322,17 @@ impl StageView {
                 };
                 Some(Message::Grab(grab, at))
             }
-            Hit::Line(line) => Some(Message::Act(Action::KaraokeEdit(EditAct::PressLine(line)))),
+            (Press::Main, Hit::Line(line)) => {
+                Some(Message::Act(Action::KaraokeEdit(EditAct::PressLine(line))))
+            }
+            (Press::Secondary, Hit::Word { line, word, .. }) => {
+                let grab = Grab::edit_pan(shared.axis?, at, Some((line, word)));
+                Some(Message::Grab(grab, at))
+            }
+            (Press::Secondary, Hit::Lane) => {
+                Some(Message::Grab(Grab::edit_pan(shared.axis?, at, None), at))
+            }
+            _ => None,
         }
     }
 
@@ -388,14 +457,16 @@ impl shader::Program<Message> for Input {
         cursor: mouse::Cursor,
     ) -> Option<shader::Action<Message>> {
         let event = crate::gui::touch::as_mouse(event);
-        let event = &*event;
-        let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event else {
-            return None;
+        let press = match &*event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => Press::Main,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => Press::Secondary,
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) => Press::Wheel(*delta),
+            _ => return None,
         };
         let at = cursor.position_in(bounds)?;
-        let message = match self.0.pressed(at) {
+        let message = match self.0.pressed(at).filter(|_| press == Press::Main) {
             Some(action) => Message::Act(action),
-            None => self.0.edit_press(at)?,
+            None => self.0.edit_press(at, press)?,
         };
         Some(shader::Action::publish(message).and_capture())
     }
@@ -427,7 +498,7 @@ impl shader::Program<Message> for Input {
             }) => mouse::Interaction::ResizingHorizontally,
             Some(Hit::Word { .. }) => mouse::Interaction::Grab,
             Some(Hit::Line(_)) => mouse::Interaction::Text,
-            None => mouse::Interaction::default(),
+            Some(Hit::Lane) | None => mouse::Interaction::default(),
         }
     }
 }

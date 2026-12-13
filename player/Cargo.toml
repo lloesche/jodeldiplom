@@ -45,7 +45,7 @@ jodel-looks = { path = "../looks" }
 # The karaoke story's plan as the language model writes it (JSON), and
 # as it is kept.
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
 # A theme's files (`theme.toml`, its moments): read; the moments also
 # written (an editor's, the files' own round trip).
 toml = { version = "1.2.3", default-features = false, features = ["std", "serde", "parse", "display", "preserve_order"] }
@@ -57,7 +57,10 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.62.2"
-features = ["Win32_System_Console", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging"]
+features = ["Wdk_System_SystemServices", "Win32_System_Threading", "Win32_System_Console", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging"]
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+fontdb = "0.24"
 
 # Setup's check of the disk's free space and the memory (statvfs, sysctl).
 [target.'cfg(unix)'.dependencies]
@@ -71,9 +74,21 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder", "NSScreen", "NSView", "NSWindow"] }
 
 [dev-dependencies]
+# Embedded 16-bit audio for the private, offline alignment review.
+base64 = "0.23.1"
 # The shader checks run on the GPU by its compute runner.
 jodel-testkit = { path = "../testkit", features = ["gpu"] }
 # The window's widgets run without a window (the shots, the view's cost):
 # iced's headless runtime and renderers, from its repository at the same
 # revision as iced.
 iced_test = { git = "https://github.com/iced-rs/iced.git", rev = "98bd48fe011efc0ec5819fee0fa7673a7169ff11" }
+
+# The word timing's benchmark tools: their tests (the one scoring, the
+# hand-mark scorer on a fixture) run with the workspace's.
+[[example]]
+name = "alignment"
+test = true
+
+[[example]]
+name = "marked"
+test = true

@@ -79,7 +79,7 @@ pub fn not_singable(state: &State, index: usize) -> Option<NotSingable> {
         Words::Nothing(why) => Some(NotSingable::Nothing(why)),
         Words::Found => {
             let story = state.facts.get(path).and_then(|f| f.story.as_ref());
-            let none = state.config.karaoke_game && story == Some(&StoryFact::NoStory);
+            let none = state.show().story && story == Some(&StoryFact::NoStory);
             none.then_some(NotSingable::Nothing(NO_STORY))
         }
     }
@@ -138,8 +138,12 @@ fn words(state: &State, index: usize, path: &Path) -> Words {
 /// story only for the game (it is the game's backdrop; plain lyrics
 /// karaoke sings over the blurred cover).
 fn needed_to_sing(state: &State) -> impl Iterator<Item = Job> + '_ {
-    let game = state.config.karaoke_game;
-    (state.preparing.iter().copied()).filter(move |&job| game || job != Job::Story)
+    let story = state.show().story;
+    state
+        .preparing
+        .iter()
+        .copied()
+        .filter(move |&job| story || job != Job::Story)
 }
 
 /// After every action: a Next waiting for its song

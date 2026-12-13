@@ -1008,7 +1008,7 @@ fn the_settings_keep_the_row_the_keys_are_on_in_view() {
     let Some(mut gui) = window_sized(player(), state, small) else {
         return;
     };
-    let last = jodeldiplom::core::SettingsRow::ALL.len() - 1;
+    let last = jodeldiplom::core::SettingsRow::all().len() - 1;
     for _ in 0..last {
         press(&mut gui, Key::Named(Named::ArrowDown));
     }
@@ -2064,6 +2064,37 @@ fn the_controls_come_up_near_the_bottom_over_the_lines_with_a_seek_bar() {
             .any(|m| matches!(m, Message::Act(Action::PointerLeft))),
         "{messages:?}"
     );
+}
+
+/// Every row has an audit mark even outside Karaoke's playback window.
+#[test]
+fn queue_audit_badges_follow_the_song_and_explain_both_marks() {
+    let mut state = common::karaoke_tab();
+    state.side = Side::Queue;
+    state.karaoke.lyrics.clear();
+    let path = state.queue.paths[0].clone();
+    update(
+        &mut state,
+        Action::Audited {
+            path,
+            audited: true,
+        },
+    );
+    state.queue.paths.swap(0, 1);
+    let Some(gui) = window(state) else { return };
+    for (i, tip) in [(0, "Lyrics not yet audited"), (1, "Lyrics audited by you")] {
+        let mut sim = simulator(&gui);
+        let at = sim
+            .find(Id::from(format!("queue-audit-{i}")))
+            .unwrap()
+            .bounds()
+            .center();
+        sim.point_at(at);
+        sim.simulate([iced::Event::Mouse(mouse::Event::CursorMoved {
+            position: at,
+        })]);
+        assert!(sim.find(tip).is_ok(), "{tip}");
+    }
 }
 
 /// The lyrics' icon on a queue row says what is known of the song's

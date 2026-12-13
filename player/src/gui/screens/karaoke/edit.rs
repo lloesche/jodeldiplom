@@ -14,10 +14,11 @@
 //!   with edits not saved (Save, Discard, Keep editing), or Revert.
 
 use iced::mouse::Cursor;
+pub(crate) mod inspect;
 use iced::widget::{column, container, opaque, pin, row, text, Row, Space, Stack};
 use iced::{Alignment, Color, Element, Fill, Padding, Rectangle, Size, Widget as _};
 
-use crate::core::karaoke::edit::{self, Ask, EditAct, EditShown, ASK_LEAVE, ASK_REVERT};
+use crate::core::karaoke::edit::{self, Ask, Current, EditAct, EditShown, Primary, ASK_LEAVE};
 use crate::core::keymap::{self, Context, Op};
 use crate::core::{Action, State};
 use crate::gui::lanes::{LaneSpot, Metrics, Part, Rows};
@@ -80,7 +81,10 @@ pub fn strip(
     let (top, high) = strip_place(size.height);
     let top = top - lifted(size.height, shown);
     let px = |points: f32| (points * scale).round().max(0.0) as usize;
-    let (x0, x1) = (px(space::XL), px(size.width - space::XL));
+    let (x0, x1) = (
+        px(space::XL + inspect::gutter(state)),
+        px(size.width - space::XL),
+    );
     let full = px(high);
     let above = px((-top).max(0.0)).min(full);
     let y = px(top.max(0.0));
@@ -91,7 +95,15 @@ pub fn strip(
     let (cw, ch) = (metrics.cell.0.max(1), metrics.cell.1.max(1));
     let letters = (rect.2 / cw).min(usize::from(u16::MAX)) as u16;
     let rows = (full / ch).min(usize::from(u16::MAX)) as u16;
-    let plot = crate::view::karaoke::voice_plot_of(state, index, (letters, rows), heard)?;
+    let mut plot = crate::view::karaoke::voice_plot_of(state, index, (letters, rows), heard)?;
+    if let Some(e) = edit::edit_mode(state) {
+        plot.lyrics = Some(e.waveform.clone());
+        if e.inspector.open {
+            plot.lines = crate::core::lanes::WordLines::INSPECT;
+        }
+        (plot.start, plot.end) = inspect::window(&e.inspector, size, heard);
+        plot.follow = None;
+    }
     Some(LaneSpot {
         rect,
         part: Part::Wave(Box::new(plot), Rows { above, full }),
@@ -115,12 +127,15 @@ pub fn view<'a>(state: &State, stage: &StageView, size: Size) -> Element<'a, Mes
     let Some(shown) = edit::view(state) else {
         return Space::new().boxed();
     };
-    let mut layers: Vec<Element<'a, Message>> = vec![bar(&shown, size)];
+    let panel = inspect::panel(state, size, &stage.inspect_rows(state));
+    let inspecting = edit::edit_mode(state).is_some_and(|e| e.inspector.open);
+    let mut layers: Vec<Element<'a, Message>> = vec![bar(&shown, size, inspecting)];
+    layers.extend(panel);
     if let Some(field) = field(&shown, stage, size) {
         layers.push(field);
     }
     if let Some(ask) = shown.asking {
-        layers.push(question(ask, size));
+        layers.push(question(ask, &shown, size));
     }
     Stack::with_children(layers)
         .width(Fill)
@@ -131,20 +146,35 @@ pub fn view<'a>(state: &State, stage: &StageView, size: Size) -> Element<'a, Mes
 /// The band along the top, as far in as Edit Mode is: "Edit Mode" and
 /// whether its edits are saved at its left; undo, redo, Revert, Save and
 /// Done at its right.
-fn bar<'a>(shown: &EditShown, size: Size) -> Element<'a, Message> {
+fn bar<'a>(shown: &EditShown, size: Size, inspecting: bool) -> Element<'a, Message> {
     let a = shown.shown;
     let tone = |c: Color| look::alpha(c, c.a * a);
     let key = |op: Op| keymap::hint(Context::KaraokeEdit, op);
-    let said = if shown.unsaved {
-        "edits not saved: they show and are sung as they are"
+    let current = match shown.current {
+        Current::Draft => "Draft".to_owned(),
+        Current::Unconfirmed => "Unconfirmed".to_owned(),
+        Current::Take(take) => super::take_name(take),
+    };
+    let alternative = shown.alternative.map(super::take_name);
+    let said = if shown.preview {
+        format!("B · {} · read only", alternative.as_deref().unwrap_or(""))
+    } else if shown.loading {
+        format!("A · {current} · loading…")
     } else {
-        "all saved"
+        format!("A · {current}")
     };
     let title = row![
-        text("Edit Mode")
-            .size(size::TITLE)
-            .font(look::font::label())
-            .color(tone(look::accent())),
+        Element::from(
+            widgets::secondary(if inspecting {
+                "Close inspector"
+            } else {
+                "Inspect"
+            })
+            .small()
+            .opacity(a)
+            .id("edit-inspect")
+            .on_press(act(EditAct::Inspect(edit::inspect::Act::Toggle)))
+        ),
         text(said)
             .size(size::CAPTION)
             .font(look::font::body())
@@ -154,7 +184,9 @@ fn bar<'a>(shown: &EditShown, size: Size) -> Element<'a, Message> {
     ]
     .spacing(space::M)
     .align_y(Alignment::Center);
-    let on = shown.on;
+    let idle =
+        shown.on && shown.held.is_none() && shown.writing.is_none() && shown.asking.is_none();
+    let on = idle && !shown.preview;
     let (undo, redo) = (shown.steps.undo, shown.steps.redo);
     let small = |b: button::Button<'a, Message>, id: &'static str, then: Option<Message>| {
         let b = b.small().opacity(a).id(id);
@@ -163,9 +195,30 @@ fn bar<'a>(shown: &EditShown, size: Size) -> Element<'a, Message> {
             None => b,
         })
     };
-    let buttons = Row::<Element<'a, Message>>::new()
+    let mut buttons = Row::<Element<'a, Message>>::new()
         .spacing(space::S)
-        .align_y(Alignment::Center)
+        .align_y(Alignment::Center);
+    if let Some(b) = &alternative {
+        let label = if shown.preview {
+            format!("A · {current}")
+        } else {
+            format!("B · {b}")
+        };
+        buttons = buttons.push(small(
+            widgets::secondary(label),
+            "edit-compare",
+            (idle && !shown.loading).then(|| act(EditAct::Compare)),
+        ));
+        if shown.cycle {
+            buttons = buttons.push(small(
+                widgets::ghost("Next B"),
+                "edit-next-take",
+                (idle && !shown.loading).then(|| act(EditAct::NextTake)),
+            ));
+        }
+    }
+
+    let buttons = buttons
         .push(small(
             button::icon(Icon::Undo),
             "edit-undo",
@@ -182,14 +235,23 @@ fn bar<'a>(shown: &EditShown, size: Size) -> Element<'a, Message> {
             on.then(|| act(EditAct::AskRevert)),
         ))
         .push(small(
-            widgets::primary("Save").leading(Icon::Check),
+            widgets::primary(match shown.primary {
+                Primary::Save => "Save",
+                Primary::Audit => "Audit",
+                Primary::Audited => "Audited",
+            })
+            .leading(Icon::Check),
             "edit-save",
-            (on && shown.unsaved).then(|| act(EditAct::Save)),
+            on.then_some(shown.primary).and_then(|p| match p {
+                Primary::Save => Some(act(EditAct::Save)),
+                Primary::Audit => Some(act(EditAct::Audit)),
+                Primary::Audited => None,
+            }),
         ))
         .push(small(
             widgets::secondary("Done").key(key(Op::KaraokeEdit)),
             "edit-done",
-            on.then(|| act(EditAct::Toggle)),
+            idle.then(|| act(EditAct::Toggle)),
         ));
     let body = widgets::plated(
         row![title, Space::new().width(Fill), buttons]
@@ -255,13 +317,30 @@ fn field<'a>(shown: &EditShown, stage: &StageView, size: Size) -> Option<Element
     )
 }
 
+/// What the question before Revert says: every edit forgotten, and, where
+/// the song has a record (`record`), what it holds besides set aside with
+/// them: its audit where it holds one (`audit`), and any labels (whether
+/// it holds them is not known before they are read).
+fn revert_question(audit: bool, record: bool) -> String {
+    let aside = match (audit, record) {
+        (true, _) => " and set its audit and any labels aside",
+        (false, true) => " and set any labels aside",
+        (false, false) => "",
+    };
+    format!("Forget every edit of this song{aside}: the words as the player found and timed them?")
+}
+
 /// Edit Mode's question on a card of felt in the middle of a window of
 /// `size`: leaving with edits not saved (Save, Discard, Keep editing), or
-/// every edit forgotten (Revert, Keep editing).
-fn question<'a>(ask: Ask, size: Size) -> Element<'a, Message> {
+/// every edit forgotten (Revert, Keep editing; of a song whose record holds
+/// an audit, its audit set aside too).
+fn question<'a>(ask: Ask, shown: &EditShown, size: Size) -> Element<'a, Message> {
     let (said, first) = match ask {
-        Ask::Leave => (ASK_LEAVE, "Leave Edit Mode?"),
-        Ask::Revert => (ASK_REVERT, "Revert?"),
+        Ask::Leave => (ASK_LEAVE.to_owned(), "Leave Edit Mode?"),
+        Ask::Revert => (
+            revert_question(shown.audit_kept, shown.record_kept),
+            "Revert?",
+        ),
     };
     let line = |s: &str, size: f32, color: Color| {
         text(s.to_owned())
@@ -300,7 +379,7 @@ fn question<'a>(ask: Ask, size: Size) -> Element<'a, Message> {
     let body = widgets::plated(
         column![
             line(first, size::TITLE, look::ink()),
-            line(said, size::BODY, look::dim_ink()),
+            line(&said, size::BODY, look::dim_ink()),
             container(buttons).width(Fill).center_x(Fill),
         ]
         .spacing(space::M),

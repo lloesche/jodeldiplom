@@ -426,6 +426,71 @@ fn the_parts_end_with_the_track() {
 // ---- 7. Through the mixer -------------------------------------------------
 
 #[test]
+fn an_excerpt_requiring_stems_never_plays_main_alone() {
+    let dir = TempDir::new("excerpt-no-stems");
+    let file = dir.join("tones.wav");
+    write_wav(&file, RATE, 2, &tones(RATE, RATE as usize));
+    let (target, captures, gate, lanes) = gated_mixer_lanes(caps(&[RATE], &[S24In32Low]));
+    gate.allow_all();
+    let (player, events) = Player::excerpt(
+        Box::new(target),
+        player_options(),
+        file,
+        0.2..0.4,
+        MakeStems::Kept,
+    );
+    loop {
+        match events
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap()
+        {
+            Event::Error { .. } => break,
+            Event::QueueEnded => panic!("Missing stems went unnoticed"),
+            _ => {}
+        }
+    }
+    drop(player);
+    drop(lanes);
+    assert!(captured(&captures)
+        .iter()
+        .all(|(_, bytes)| bytes.iter().all(|b| *b == 0)));
+}
+
+#[test]
+fn an_excerpt_uses_the_same_live_stem_controls() {
+    let dir = TempDir::new("excerpt-stems");
+    let samples = tones(RATE, 3 * RATE as usize);
+    let file = dir.join("tones.wav");
+    write_wav(&file, RATE, 2, &samples);
+    let (target, captures, gate, lanes) = gated_mixer_lanes(caps(&[RATE], &[S24In32Low]));
+    let options = PlayerOptions {
+        stem_store: Some(kept(&dir, &file, &samples)),
+        ..Default::default()
+    };
+    lanes.parts[2].set_solo(true);
+    gate.allow(u64::from(RATE));
+    let (player, events) =
+        Player::excerpt(Box::new(target), options, file, 0.5..2.5, MakeStems::Kept);
+    gate.wait_written(u64::from(RATE));
+    wait_captured(&captures, u64::from(RATE) - 441);
+    lanes.parts[2].set_solo(false);
+    gate.allow_all();
+    until_queue_end(&events);
+    drop(player);
+    drop(lanes);
+    let got = device_samples(&captured(&captures)[0].1);
+    let rate = RATE as usize;
+    assert_eq!(got.len(), 4 * rate);
+    for i in 2000..rate {
+        assert!(
+            (got[i] - samples[rate + i] / 4).abs() <= CLOSE as i32,
+            "sample {i}"
+        );
+    }
+    assert!(got[3 * rate..] == samples[4 * rate..5 * rate]);
+}
+
+#[test]
 fn a_part_touched_on_the_mixer_is_heard_and_untouched_is_main_again() {
     let dir = TempDir::new("lanes-mixer");
     let samples = tones(RATE, 3 * RATE as usize);

@@ -294,6 +294,11 @@ pub const FOLDER: Color = rgb(palette::FOLDER);
 /// The file's rate, the spectrum's curve.
 pub const SOURCE: Color = rgb(palette::SOURCE);
 
+/// The colour of a kind of Inspect's labels.
+pub const fn label(kind: crate::core::karaoke::edit::labels::LabelKind) -> Color {
+    rgb(palette::label(kind))
+}
+
 /// `color` at opacity `alpha`.
 pub const fn alpha(color: Color, alpha: f32) -> Color {
     Color { a: alpha, ..color }

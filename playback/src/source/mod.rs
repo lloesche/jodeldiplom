@@ -377,6 +377,18 @@ impl Source {
         })
     }
 
+    /// Restrict this reader to an exclusive end on the original timeline.
+    /// Use the decoder's existing trim, including partial final packets.
+    pub(crate) fn end_at(&mut self, seconds: f64) {
+        let frame = (seconds * f64::from(self.info.rate)).round() as u64;
+        let end = frame
+            .min(self.info.frames.unwrap_or(u64::MAX))
+            .min(self.end.unwrap_or(u64::MAX))
+            .min(i64::MAX as u64);
+        self.end = Some(end);
+        Arc::make_mut(&mut self.info).frames = Some(end);
+    }
+
     /// Reads the file as stereo from now on, whatever its channels
     /// ([`Remix`]: mono doubled, more channels folded down); nothing
     /// changes for a stereo file.

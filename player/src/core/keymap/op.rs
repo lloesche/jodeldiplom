@@ -243,6 +243,13 @@ pub enum Op {
     KaraokeEdit,
     /// Karaoke mode's Edit Mode: the word selected taken out of the lyrics.
     KaraokeEditDelete,
+    /// Reset the editor to the game's zoom without changing its position.
+    KaraokeEditZoomReset,
+    /// Resume following the playhead without changing the editor zoom.
+    KaraokeEditFollow,
+    /// Inspect's label lane: the kind a drag places, by its place among
+    /// the kinds (0 the first).
+    KaraokeLabelKind(u8),
     /// Synth: the selected instrument's layer so many on (back, when
     /// negative).
     SynthAtom(i8),
@@ -442,6 +449,9 @@ impl Op {
             Op::KeyReset => "Key: the song's own",
             Op::KaraokeEdit => "Karaoke: Edit Mode, to fix the lyrics",
             Op::KaraokeEditDelete => "Karaoke: Edit Mode, take the word out",
+            Op::KaraokeEditZoomReset => "Karaoke: restore the default zoom",
+            Op::KaraokeEditFollow => "Karaoke: follow the playhead",
+            Op::KaraokeLabelKind(_) => "Karaoke: Inspect, the kind of label to place",
             Op::SynthAtom(_) => "Synth: the instrument's next layer",
             Op::SynthNote(_) => "Synth: play a key",
             Op::SynthOctave(_) => "Synth: the keys an octave down or up",
@@ -602,7 +612,10 @@ impl Op {
             Op::KaraokeDemo | Op::KaraokeScrub(_) | Op::BackdropSource | Op::KaraokeEdit => {
                 (KaraokeMode, Key)
             }
-            Op::KaraokeEditDelete => (KaraokeEdit, Key),
+            Op::KaraokeEditDelete
+            | Op::KaraokeEditZoomReset
+            | Op::KaraokeEditFollow
+            | Op::KaraokeLabelKind(_) => (KaraokeEdit, Key),
             Op::SyncKeep | Op::SyncAgain => (Sync, Key),
             Op::DeskPrevStrip | Op::DeskNextStrip => (Desk, Move),
             Op::DeskMute | Op::DeskSolo => (Desk, Command),

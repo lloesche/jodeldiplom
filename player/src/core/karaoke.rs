@@ -62,7 +62,7 @@ pub use countdown::{
 use countdown::{in_lead, note_heard};
 pub use lyrics::{
     describe_answer, describe_found, lyrics_answered, lyrics_of, lyrics_settled, lyrics_wanted,
-    ModelState, SongLyrics, HEARD_WARNING,
+    ModelState, SongLyrics, TakeName, HEARD_WARNING,
 };
 pub(crate) use lyrics::{lyrics_arrived, want_lyrics};
 pub use show::Show;
@@ -139,13 +139,27 @@ pub fn mic_wanted(state: &State) -> bool {
     state.showing(Side::Karaoke) || in_mode(state) || super::desk::listens(state)
 }
 
-/// A write of Edit Mode's in flight ([`KaraokeState::written`]).
+/// A write of Edit Mode's in flight, or one that failed
+/// ([`KaraokeState::written`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Written {
-    /// These words (the edits written).
-    Edits(jodel_lyrics::Lyrics),
-    /// No edits: the lyrics as found (any answer of a text found lands it).
+    /// This hand work: the edits written, confirmed by hand, with their
+    /// labels; whether this very write was kept ([`crate::work::lyrics::Answer::Kept`] of its
+    /// number): only then does the record's answer land it (an answer to
+    /// an earlier write of the same words does not).
+    Edits {
+        /// What was written.
+        work: crate::work::lyrics::edits::HandWork,
+        /// Whether it was kept.
+        kept: bool,
+    },
+    /// No edits: the lyrics as found (any answer of a text found lands
+    /// it), no labels.
     AsFound,
+    /// This hand work could not be written: kept as the song's draft and
+    /// labels, to be saved again from Edit Mode, never let go of (a copy of
+    /// what would have been written is beside the song's record too).
+    Failed(crate::work::lyrics::edits::HandWork),
 }
 
 /// Whose Gaussians the mode's backdrop draws its story scenes from: the
@@ -209,12 +223,23 @@ pub struct KaraokeState {
     pub mic_list: Option<super::mics::MicList>,
     /// The lyrics known, by file.
     pub lyrics: HashMap<PathBuf, SongLyrics>,
+    /// Available performances for the songs still in view.
+    pub takes: HashMap<PathBuf, Vec<Arc<jodel_lyrics::Lyrics>>>,
+    /// Unique request number per pending version read.
+    pub take_reads: HashMap<PathBuf, u64>,
+
+    /// Last issued request.
+    pub take_serial: u64,
+    /// Keep the transport visible while the version list is open.
+    pub take_menu: bool,
     /// The files whose lyrics were last wanted, in order.
     pub lyrics_wanted: Vec<PathBuf>,
     /// What Edit Mode saved last of each song, while that write is in
     /// flight ([`edit`]): an answer for other words (edits since changed
     /// or undone) does not take the place of what the song shows; the
-    /// answer for it lands it (the entry goes).
+    /// answer for it lands it (the entry goes). A write that failed stays
+    /// ([`Written::Failed`]), never let go of, and keeps the song's lyrics
+    /// with it.
     pub written: HashMap<PathBuf, Written>,
     /// Edit Mode, while it is on ([`edit`]).
     pub edit: Option<Box<edit::EditMode>>,
@@ -821,7 +846,14 @@ pub(crate) fn play_state_told(state: &mut State, was: PlayState, new: PlayState)
                 k.count_in_on_resume = k.edit.is_none();
             }
         }
-        PlayState::Playing => k.count_in_on_resume = false,
+        PlayState::Playing => {
+            k.count_in_on_resume = false;
+            if was != new {
+                if let Some(e) = k.edit.as_mut() {
+                    e.inspector.view.follow();
+                }
+            }
+        }
         PlayState::Stopped => {
             k.count_in_on_resume = false;
             k.count_in_kept = None;

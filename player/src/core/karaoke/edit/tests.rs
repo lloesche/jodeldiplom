@@ -16,6 +16,171 @@ use crate::config::Config;
 use crate::core::history::Scope;
 use crate::core::keymap::{lookup, Key, KeyCode, Meaning};
 use crate::core::{update, Action, Screen, Side, DOUBLE_CLICK_MS};
+use inspect::TrackKind;
+
+/// `l` confirmed by hand as `status`, as Edit Mode writes it: correcting
+/// the aligner that timed it, timed word by word.
+fn hand(l: &Lyrics, status: Hand) -> Lyrics {
+    let mut l = l.clone();
+    l.timing.origin = l.timing.origin.confirmed(status);
+    l.timing.detail = jodel_lyrics::Detail::Words;
+    l
+}
+
+/// The number of the song's write in flight, if one is.
+fn writing_serial(s: &State) -> Option<u64> {
+    match s.karaoke.written.get(&path()) {
+        Some(Written::Edits { work, .. }) => Some(work.serial),
+        _ => None,
+    }
+}
+
+/// The lyrics of the song's write that failed, kept to save again.
+fn failed(s: &State) -> Option<&Lyrics> {
+    match s.karaoke.written.get(&path()) {
+        Some(Written::Failed(work)) => Some(&work.lyrics),
+        _ => None,
+    }
+}
+
+/// The worker's answer that the write for the song could not be made.
+fn not_saved() -> Action {
+    let (why, rescued) = ("test".into(), None);
+    Action::Lyrics(
+        path(),
+        crate::work::lyrics::Answer::NotSaved { why, rescued },
+    )
+}
+
+/// A save that failed keeps the draft (no answer of what was saved before
+/// takes its place), unsaved, to save again from Edit Mode; failed again
+/// with the song's lyrics no longer wanted, it is still kept, never let go
+/// of.
+#[test]
+fn a_failed_save_keeps_the_draft_to_save_again() {
+    use crate::work::lyrics::Answer;
+    let mut s = state();
+    let a = hand(&song(), Hand::Audited);
+    if let Some(SongLyrics::Found { lyrics, shown, .. }) = s.karaoke.lyrics.get_mut(&path()) {
+        *lyrics = Arc::new(a.clone());
+        *shown = lyrics.clone();
+    }
+    op(&mut s, Op::KaraokeEdit);
+    drag(&mut s, (0, 1), Part::Middle, (0.2, 0.));
+    let b = saves(&act(&mut s, EditAct::Save)).remove(0).unwrap();
+    assert_ne!(a, b);
+    assert_eq!(b.timing.origin.hand(), Some(Hand::Saved));
+    op(&mut s, Op::KaraokeEdit);
+    update(&mut s, not_saved());
+    assert_eq!(failed(&s), Some(&b));
+    let late = Answer::Found {
+        lyrics: a.clone(),
+        timed: Some(a.clone()),
+        found: None,
+    };
+    update(&mut s, Action::Lyrics(path(), late));
+    assert_eq!(*shown_lyrics(&s), b);
+    op(&mut s, Op::KaraokeEdit);
+    assert_eq!(edit(&s).editor.lyrics, b);
+    assert!(edit(&s).editor.unsaved());
+    assert_eq!(saves(&act(&mut s, EditAct::Save)), [Some(b.clone())]);
+    assert!(matches!(
+        s.karaoke.written.get(&path()),
+        Some(Written::Edits { .. })
+    ));
+    op(&mut s, Op::KaraokeEdit);
+    (s.queue.paths, s.karaoke.held) = (Vec::new(), None);
+    update(&mut s, not_saved());
+    let now = s.now_ms + 1;
+    update(&mut s, Action::Tick(now));
+    assert!(s.karaoke.lyrics_wanted.is_empty());
+    assert_eq!(failed(&s), Some(&b));
+    assert!(s.karaoke.lyrics.contains_key(&path()));
+}
+
+/// An audit whose write failed leaves Edit Mode on the song with the song
+/// as answered: not audited, Audit to press again.
+#[test]
+fn a_failed_audit_is_offered_again() {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    let audit = saves(&act(&mut s, EditAct::Audit)).remove(0).unwrap();
+    assert_eq!(audit, hand(&song(), Hand::Audited), "the draft as it is");
+    assert!(view(&s).unwrap().audited);
+    update(&mut s, not_saved());
+    assert!(!view(&s).unwrap().audited && !view(&s).unwrap().unsaved);
+    assert_eq!(saves(&act(&mut s, EditAct::Audit)), [Some(audit)]);
+}
+
+/// The worker's answers for the song's write in flight: kept, then `l`,
+/// the record read back.
+fn land(s: &mut State, l: &Lyrics) {
+    if let Some(serial) = writing_serial(s) {
+        let kept = crate::work::lyrics::Answer::Kept(serial);
+        update(s, Action::Lyrics(path(), kept));
+    }
+    let answer = crate::work::lyrics::Answer::Found {
+        lyrics: l.clone(),
+        timed: Some(l.clone()),
+        found: Some(Box::new(song())),
+    };
+    update(s, Action::Lyrics(path(), answer));
+}
+
+/// A Save that brings the lines last audited back (audit, edit and Save,
+/// undo, Save) is answered audited, as the record has it: the write lands,
+/// never left unconfirmed, and the song is shown audited.
+#[test]
+fn a_save_back_to_the_audited_lines_is_audited_again() {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    let a = saves(&act(&mut s, EditAct::Audit)).remove(0).unwrap();
+    land(&mut s, &a);
+    drag(&mut s, (0, 1), Part::Middle, (0.2, 0.));
+    let b = saves(&act(&mut s, EditAct::Save)).remove(0).unwrap();
+    assert!(b.timing.origin.audit_kept(), "the audit kept beside");
+    land(&mut s, &b);
+    op(&mut s, Op::Undo);
+    let c = saves(&act(&mut s, EditAct::Save)).remove(0).unwrap();
+    assert_eq!(c.timing.origin.hand(), Some(Hand::Saved));
+    assert_eq!(c.confirmed(), a.confirmed());
+    let mut record = c.clone();
+    record.timing.origin = c.timing.origin.confirmed(Hand::Audited);
+    land(&mut s, &record);
+    assert!(s.karaoke.written.is_empty(), "landed");
+    let shown = view(&s).unwrap();
+    assert!(shown.audited && !shown.pending && shown.audit_kept);
+    assert_eq!(
+        (shown.current, shown.primary),
+        (
+            Current::Take(crate::core::karaoke::TakeName::Audited),
+            Primary::Audited
+        )
+    );
+}
+#[test]
+fn transport_switches_takes_without_changing_the_audit() {
+    let mut s = state();
+    let a = hand(&song(), Hand::Audited);
+    let mut b = song();
+    b.timing.origin = jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("ctc", 27));
+    if let Some(SongLyrics::Found { lyrics, shown, .. }) = s.karaoke.lyrics.get_mut(&path()) {
+        *lyrics = Arc::new(a.clone());
+        *shown = lyrics.clone();
+    }
+    takes::takes(&mut s, path(), vec![Arc::new(b.clone())]);
+    assert_eq!(*shown_lyrics(&s), a);
+    let choice = s.karaoke.takes[&path()][1].clone();
+    takes::take(&mut s, path(), choice);
+    assert_eq!(*shown_lyrics(&s), b);
+    op(&mut s, Op::KaraokeEdit);
+    assert_eq!(edit(&s).editor.lyrics, a);
+    op(&mut s, Op::KaraokeEdit);
+    let choice = s.karaoke.takes[&path()][0].clone();
+    takes::take(&mut s, path(), choice);
+    assert_eq!(*shown_lyrics(&s), a);
+    assert!(s.karaoke.written.is_empty());
+}
 
 /// The song's path.
 fn path() -> PathBuf {
@@ -71,6 +236,96 @@ fn act(s: &mut State, what: EditAct) -> Vec<Effect> {
     update(s, Action::KaraokeEdit(what))
 }
 
+#[test]
+fn audition_respects_word_voice_overrides() {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    s.config.karaoke_voice = 0;
+    let mut w = song().lines[0].words[1].clone();
+    assert_eq!(
+        crate::core::stems::lanes_for(&s, Some(&w)),
+        [1., 1., 0., 1.]
+    );
+    w.edit.voice_db = Some(0.);
+    assert_eq!(crate::core::stems::lanes_for(&s, Some(&w)), [1.; 4]);
+}
+
+#[test]
+fn audition_stops_on_take_or_interval_change_but_follows_gain() {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    let e = edit_mut(&mut s).unwrap();
+    let clip = e.audition(WordAt { line: 0, word: 1 }, 11.0..11.5).unwrap();
+    e.takes = Takes::Read(vec![Arc::new(song())]);
+    e.showing = Showing::Take(0);
+    assert!(e.audition_word(&clip).is_none());
+    e.showing = Showing::Draft;
+    e.editor.lyrics.lines[0].words[1].edit.voice_db = Some(-6.);
+    assert!(e.audition_word(&clip).is_some());
+    e.editor.lyrics.lines[0].words[1].start = Some(11.25);
+    assert!(e.audition_word(&clip).is_none());
+}
+
+#[test]
+fn empty_click_keeps_the_view_when_the_edited_song_is_not_seekable() {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    edit_mut(&mut s).unwrap().inspector.view.hold(12.);
+    for mode in [PlayState::Stopped, PlayState::Paused] {
+        s.playing.state = mode;
+        let fx = act(&mut s, EditAct::Inspect(inspect::Act::Jump(17.)));
+        assert!(!fx
+            .iter()
+            .any(|e| matches!(e, Effect::Engine(Command::Seek(_)))));
+        assert_eq!(edit(&s).inspector.focus(0.), 12.);
+    }
+}
+
+#[test]
+fn right_click_follows_transport_and_the_visible_take() {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    let before = edit(&s).editor.clone();
+    for mode in [PlayState::Paused, PlayState::Stopped] {
+        s.playing.state = mode;
+        let fx = act(&mut s, EditAct::Listen(0, 1));
+        assert!(fx.contains(&Effect::AuditionWord(
+            path(),
+            11.0..11.5,
+            WordAt { line: 0, word: 1 }
+        )));
+        assert!(!fx
+            .iter()
+            .any(|e| matches!(e, Effect::Engine(Command::Seek(_)))));
+        assert_eq!(s.playing.state, mode);
+    }
+    let mut b = song();
+    b.lines[0].words[1].start = Some(11.25);
+    let e = edit_mut(&mut s).unwrap();
+    e.takes = Takes::Read(vec![Arc::new(b)]);
+    e.showing = Showing::Take(0);
+    assert!(
+        act(&mut s, EditAct::Listen(0, 1)).contains(&Effect::AuditionWord(
+            path(),
+            11.25..11.5,
+            WordAt { line: 0, word: 1 }
+        ))
+    );
+    s.playing.state = PlayState::Playing;
+    assert!(!act(&mut s, EditAct::Listen(0, 1))
+        .iter()
+        .any(|e| matches!(e, Effect::Engine(Command::Seek(_)))));
+    s.karaoke.held = None;
+    let fx = act(&mut s, EditAct::Listen(0, 1));
+    assert!(!fx
+        .iter()
+        .any(|e| matches!(e, Effect::Engine(Command::Seek(_)))));
+    assert!(!fx
+        .iter()
+        .any(|e| matches!(e, Effect::AuditionWord(..) | Effect::Engine(Command::Pause))));
+    assert_eq!(edit(&s).editor, before);
+}
+
 fn edit(s: &State) -> &EditMode {
     edit_mode(s).expect("Edit Mode on")
 }
@@ -83,14 +338,62 @@ fn shown_lyrics(s: &State) -> Arc<Lyrics> {
     }
 }
 
-/// The edits written, by every save among `fx`.
+/// The lyrics written, by every save among `fx`.
 fn saves(fx: &[Effect]) -> Vec<Option<Lyrics>> {
+    written(fx)
+        .into_iter()
+        .map(|w| w.map(|w| w.lyrics))
+        .collect()
+}
+
+/// What every save among `fx` writes.
+fn written(fx: &[Effect]) -> Vec<Option<crate::work::lyrics::edits::HandWork>> {
     fx.iter()
         .filter_map(|e| match e {
             Effect::SaveLyricEdits(_, edits) => Some(edits.clone()),
             _ => None,
         })
         .collect()
+}
+
+/// The number of the background read Edit Mode waits for.
+fn reading(s: &State) -> u64 {
+    match edit(s).takes {
+        Takes::Reading(id) => id,
+        Takes::Read(_) => panic!("nothing read"),
+    }
+}
+
+/// The background read `id` of the song answered: `takes`, and the record's
+/// labels `labels`.
+fn read(
+    s: &mut State,
+    id: u64,
+    takes: Result<Vec<Arc<Lyrics>>, String>,
+    labels: Option<Vec<labels::Label>>,
+) -> Vec<Effect> {
+    let read = takes::Read {
+        path: path(),
+        id,
+        takes,
+        labels,
+    };
+    update(s, Action::EditRead(Box::new(read)))
+}
+
+/// Every Inspect row there is, hidden or not.
+fn all_rows(s: &State) -> Vec<inspect::Track> {
+    crate::view::karaoke::inspect::rows(s)
+}
+
+/// Inspect's rows shown.
+fn rows_shown(s: &State) -> Vec<inspect::Track> {
+    crate::view::karaoke::inspect::shown(s, &all_rows(s))
+}
+
+/// The vocal tracks read `id` of the song answered.
+fn evidence(s: &mut State, id: u64, result: Result<Arc<inspect::Evidence>, String>) {
+    update(s, Action::InspectRead(path(), id, result));
 }
 
 fn hold(s: &mut State, (line, word): (usize, usize), part: Part) {
@@ -126,6 +429,36 @@ fn word(s: &State, line: usize, word: usize) -> jodel_lyrics::Word {
 /// The undo and redo there are of the song.
 fn depth(s: &State) -> (usize, usize) {
     s.history.depth(Scope::lyrics(&path()))
+}
+
+/// Reset and follow change only their own part of the editor view.
+#[test]
+fn editor_zoom_reset_and_follow_are_independent() {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    let press = |s: &mut State, c| {
+        let Some(Meaning::Op(key)) = lookup(s, Key::ch(c)) else {
+            panic!("no binding for {c}")
+        };
+        assert!(!op(s, key).iter().any(|e| matches!(e, Effect::Engine(_))));
+    };
+    let before = edit(&s).editor.clone();
+    for inspect in [false, true] {
+        if inspect {
+            act(&mut s, EditAct::Inspect(inspect::Act::Toggle));
+        }
+        let i = &mut edit_mut(&mut s).unwrap().inspector;
+        i.view.hold(12.);
+        i.zoom = 2.;
+        press(&mut s, 'z');
+        assert_eq!(edit(&s).inspector.magnification(), 1.);
+        assert_eq!(edit(&s).inspector.focus(5.), 12.);
+        act(&mut s, EditAct::Inspect(inspect::Act::Zoom(8.)));
+        press(&mut s, '.');
+        assert_eq!(edit(&s).inspector.focus(5.), 5.);
+        assert_eq!(edit(&s).inspector.magnification(), 2.);
+    }
+    assert_eq!(edit(&s).editor, before);
 }
 
 /// `home` pauses a song playing and turns Edit Mode on, its keys in force
@@ -248,7 +581,10 @@ fn a_word_is_moved_made_longer_and_its_pitch_set_by_dragging() {
     op(&mut s, Op::KaraokeEdit);
     drag(&mut s, (0, 1), Part::Middle, (0.2, 0.0));
     assert!(pinned(word(&s, 0, 1).edit.pin, (11.2, 11.7)));
-    assert_eq!(edit(&s).editor.selected, Some(WordAt { line: 0, word: 1 }));
+    assert_eq!(
+        edit(&s).editor.selected_word(),
+        Some(WordAt { line: 0, word: 1 })
+    );
     drag(&mut s, (0, 2), Part::End, (0.3, 0.0));
     assert!(pinned(word(&s, 0, 2).edit.pin, (12.0, 12.8)));
     // "two" on E4 (its notes'), up three semitones and a little.
@@ -383,6 +719,14 @@ fn words_are_selected_taken_out_and_written_and_lines_written() {
         lookup(&s, Key::plain(KeyCode::Enter)),
         Some(Meaning::Op(Op::Accept))
     );
+    for c in ['z', '.'] {
+        assert!(!matches!(
+            lookup(&s, Key::ch(c)),
+            Some(Meaning::Op(
+                Op::KaraokeEditZoomReset | Op::KaraokeEditFollow
+            ))
+        ));
+    }
     act(&mut s, EditAct::Draft("won".into()));
     op(&mut s, Op::Accept);
     assert!(!writing(&s));
@@ -417,11 +761,9 @@ fn words_are_selected_taken_out_and_written_and_lines_written() {
     assert_eq!(shown_lyrics(&s).lines[1].text(), "(oh) five alive");
 }
 
-/// The edits are a draft until Save: written once (their edits, the song
-/// timed again), then nothing unsaved; Save with nothing new saves
-/// nothing. The timing coming back is taken in place of the draft.
+/// Save writes the complete draft once. A late timing cannot replace it.
 #[test]
-fn save_writes_the_draft_and_the_timing_coming_back_is_taken() {
+fn save_keeps_the_whole_draft_even_if_a_stale_timing_arrives() {
     let mut s = state();
     op(&mut s, Op::KaraokeEdit);
     drag(&mut s, (0, 1), Part::Middle, (0.2, 0.0));
@@ -432,7 +774,11 @@ fn save_writes_the_draft_and_the_timing_coming_back_is_taken() {
     assert!(pinned(edits.lines[0].words[1].edit.pin, (11.2, 11.7)));
     assert!(!edit(&s).editor.unsaved() && on(&s));
     assert!(saves(&act(&mut s, EditAct::Save)).is_empty());
-    // The song timed again with them: taken, nothing unsaved.
+    assert_eq!(edits, edit(&s).editor.lyrics);
+    // Saved, not audited: the user's work, never timed again.
+    assert_eq!(edits.timing.origin.hand(), Some(Hand::Saved));
+    assert!(!view(&s).unwrap().audited);
+    // A stale calculation for the same words cannot overwrite a save.
     let mut timed = edit(&s).editor.lyrics.clone();
     timed.lines[0].words[2].start = Some(11.75);
     let answer = crate::work::lyrics::Answer::Found {
@@ -441,8 +787,8 @@ fn save_writes_the_draft_and_the_timing_coming_back_is_taken() {
         found: Some(Box::new(song())),
     };
     update(&mut s, Action::Lyrics(path(), answer));
-    assert_eq!(edit(&s).editor.lyrics, timed);
-    assert_eq!(*shown_lyrics(&s), timed);
+    assert_eq!(edit(&s).editor.lyrics, edits);
+    assert_eq!(*shown_lyrics(&s), edits);
     assert!(!edit(&s).editor.unsaved());
     // A timing of other words (the song's as found) while a draft is under
     // way: the draft stays what the song shows.
@@ -455,6 +801,225 @@ fn save_writes_the_draft_and_the_timing_coming_back_is_taken() {
     };
     update(&mut s, Action::Lyrics(path(), answer));
     assert_eq!(*shown_lyrics(&s), draft);
+}
+
+#[test]
+fn a_stale_read_cannot_replace_the_reopened_editors_takes() {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    let id = reading(&s);
+    op(&mut s, Op::KaraokeEdit);
+    op(&mut s, Op::KaraokeEdit);
+    let retry = reading(&s);
+    assert_ne!(retry, id);
+    let mut b = song();
+    b.timing.origin = jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("ctc", 27));
+    update(
+        &mut s,
+        Action::Lyrics(
+            path(),
+            crate::work::lyrics::Answer::Found {
+                lyrics: song(),
+                timed: Some(b.clone()),
+                found: Some(Box::new(song())),
+            },
+        ),
+    );
+    assert!(read(&mut s, id, Err("old read".into()), None).is_empty());
+    assert_eq!(reading(&s), retry);
+    read(&mut s, retry, Ok(vec![Arc::new(b.clone())]), Some(vec![]));
+    act(&mut s, EditAct::Compare);
+    assert_eq!(*shown_lyrics(&s), b);
+}
+
+#[test]
+fn inspector_tracks_take_escape_before_editor_shortcuts() {
+    use inspect::Act::*;
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    drag(&mut s, (0, 1), Part::Middle, (0.2, 0.));
+    let before = edit(&s).editor.clone();
+    act(&mut s, EditAct::Inspect(Toggle));
+    act(&mut s, EditAct::Inspect(Tracks));
+    for key in [Op::KaraokeEditDelete, Op::Undo, Op::Redo, Op::Back] {
+        op(&mut s, key);
+    }
+    assert_eq!(edit(&s).editor, before);
+    assert!(!edit(&s).inspector.tracks);
+    assert!(edit(&s).asking().is_none());
+}
+#[test]
+fn inspector_zoom_is_continuous_bounded_and_shared_across_takes() {
+    use inspect::Act::*;
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    act(&mut s, EditAct::Inspect(Toggle));
+    let before = edit(&s).editor.clone();
+    for (lines, want) in [
+        (0.5, 2f64.powf(0.5 / 8.)),
+        (-0.5, 1.),
+        (1000., 16.),
+        (-1000., 0.25),
+    ] {
+        assert!(act(&mut s, EditAct::Inspect(Zoom(lines))).is_empty());
+        assert_eq!(edit(&s).inspector.magnification(), want);
+    }
+    assert_eq!(edit(&s).editor, before);
+}
+
+#[test]
+fn inspector_is_read_only_and_rejects_stale_voice_results() {
+    use inspect::Act::*;
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    let id = reading(&s);
+    let mut old = song();
+    old.timing.origin = jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("ctc", 27));
+    old.lines[0].words[0].raw = Some((2., 3.));
+    let fx = act(&mut s, EditAct::Inspect(Toggle));
+    read(&mut s, id, Ok(vec![Arc::new(old)]), Some(vec![]));
+    let kinds = |s: &State| rows_shown(s).iter().map(|r| r.kind).collect::<Vec<_>>();
+    assert_eq!(kinds(&s), [TrackKind::Aligner(27)]);
+    let before = edit(&s).editor.clone();
+    act(&mut s, EditAct::Compare);
+    assert_eq!(rows_shown(&s)[0].kind, TrackKind::RawCtc);
+    assert_eq!(rows_shown(&s)[0].marks[0].start, 2.);
+    act(&mut s, EditAct::Inspect(Row(TrackKind::RawCtc)));
+    assert_eq!(kinds(&s), [TrackKind::Aligner(27)]);
+    assert!(act(&mut s, EditAct::Inspect(Toggle)).is_empty());
+    assert!(act(&mut s, EditAct::Inspect(Toggle)).is_empty());
+    let [Effect::InspectVoice(p, serial)] = fx.as_slice() else {
+        panic!()
+    };
+
+    assert_eq!(p, &path());
+    evidence(&mut s, serial + 1, Err("old".into()));
+    assert_eq!(edit(&s).inspector.pending, Some(*serial));
+    act(&mut s, EditAct::Compare);
+    assert_eq!(edit(&s).editor, before);
+    op(&mut s, Op::KaraokeEdit);
+    op(&mut s, Op::KaraokeEdit);
+    act(&mut s, EditAct::Inspect(Toggle));
+    assert!(edit(&s).inspector.pending.is_some());
+    evidence(&mut s, *serial, Err("old".into()));
+    assert!(edit(&s).inspector.pending.is_some());
+    assert!(!edit(&s).inspector.failed);
+    assert!(s.karaoke.written.is_empty());
+}
+
+#[test]
+fn comparing_is_read_only_and_returns_to_the_exact_draft() {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    let mut old = song();
+    old.lines[0].words[0].start = Some(2.);
+    old.timing.origin = jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("ctc", 12));
+    let mut new = old.clone();
+    new.timing.origin = jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("ctc", 24));
+    let id = reading(&s);
+    read(&mut s, id + 1, Ok(vec![]), Some(vec![]));
+    assert_eq!(reading(&s), id);
+    let takes = vec![Arc::new(old.clone()), Arc::new(new.clone())];
+    read(&mut s, id, Ok(takes), Some(vec![]));
+    drag(&mut s, (0, 1), Part::Middle, (0.2, 0.));
+    let draft = (*shown_lyrics(&s)).clone();
+    let before = depth(&s);
+    assert!(saves(&act(&mut s, EditAct::Compare)).is_empty());
+    assert_eq!(*shown_lyrics(&s), old);
+    assert!(saves(&act(&mut s, EditAct::Save)).is_empty());
+    op(&mut s, Op::Undo);
+    assert_eq!(depth(&s), before);
+    act(&mut s, EditAct::NextTake);
+    assert_eq!(*shown_lyrics(&s), new);
+    act(&mut s, EditAct::Compare);
+    assert_eq!(*shown_lyrics(&s), draft);
+    assert!(edit(&s).editor.unsaved());
+    act(&mut s, EditAct::Compare);
+    act(&mut s, EditAct::Toggle);
+    assert_eq!(*shown_lyrics(&s), draft);
+    assert_eq!(edit(&s).asking(), Some(Ask::Leave));
+}
+
+#[test]
+fn inspector_restores_the_mix_and_discards_preview_evidence() {
+    use inspect::Act::*;
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    let mix = crate::core::stems::lanes_due(&s);
+    let id = reading(&s);
+    let mut old = song();
+    old.timing.origin = jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("ctc", 27));
+    old.lines[0].words[0].raw = Some((2., 3.));
+    read(&mut s, id, Ok(vec![Arc::new(old)]), Some(vec![]));
+    drag(&mut s, (0, 1), Part::Middle, (0.2, 0.));
+    let draft = edit(&s).editor.clone();
+    act(&mut s, EditAct::Inspect(Toggle));
+    use crate::core::desk::StripKind;
+    act(&mut s, EditAct::Inspect(Solo));
+    assert!(!edit(&s).inspector.solo);
+    s.gpu = crate::core::Gpu::Present("test".into());
+    for k in [StripKind::Vocals, StripKind::Bass] {
+        let strip = &mut s.desk.strips[k.index()];
+        strip.mute = k == StripKind::Vocals;
+        strip.solo = k == StripKind::Bass;
+        act(&mut s, EditAct::Inspect(Solo));
+        assert!(!edit(&s).inspector.solo);
+        s.desk.strips[k.index()] = Default::default();
+    }
+    act(&mut s, EditAct::Inspect(Solo));
+    assert_eq!(crate::core::stems::lanes_due(&s), [0., 0., 1., 0.]);
+    let raw = |s: &State| rows_shown(s).iter().any(|r| r.kind == TrackKind::RawCtc);
+    act(&mut s, EditAct::Compare);
+    assert!(raw(&s));
+    act(&mut s, EditAct::Toggle);
+    act(&mut s, EditAct::Stay);
+    assert!(!raw(&s));
+    act(&mut s, EditAct::Inspect(Toggle));
+    assert_eq!(crate::core::stems::lanes_due(&s), mix);
+    assert_eq!(edit(&s).editor, draft);
+}
+
+/// The vocal tracks read while a word is held show at once (the rows are
+/// made from the state as they are drawn), the word still held.
+#[test]
+fn vocal_tracks_arriving_during_a_drag_show_at_once() {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    act(&mut s, EditAct::Inspect(inspect::Act::Toggle));
+    let id = edit(&s).inspector.pending.unwrap();
+    hold(&mut s, (0, 1), Part::Middle);
+    let ev = inspect::Evidence::of(crate::work::lyrics::tracks::VocalTracks {
+        spectrum: crate::work::lyrics::tracks::Spectrum(vec![[0; 64]; 32]),
+        ..Default::default()
+    });
+    evidence(&mut s, id, Ok(Arc::new(ev)));
+    assert!(rows_shown(&s)[0].spectrum.is_some());
+    assert!(holding(&s));
+}
+
+#[test]
+fn inspector_audit_stays_fixed_during_a_drag() {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    act(&mut s, EditAct::Inspect(inspect::Act::Toggle));
+    act(&mut s, EditAct::Audit);
+    drag(&mut s, (0, 1), Part::Middle, (0.2, 0.));
+    let rows = rows_shown(&s);
+    let audit = rows.iter().find(|r| r.kind == TrackKind::Audit).unwrap();
+    assert_eq!(audit.marks[1].start, 11.);
+    assert_ne!(edit(&s).waveform.lines[0].words[1].start, Some(11.));
+}
+
+#[test]
+fn confirm_without_changes_freezes_the_displayed_timing() {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    let fx = act(&mut s, EditAct::Audit);
+    let snapshot = saves(&fx).remove(0).unwrap();
+    assert_eq!(snapshot.timing.origin.hand(), Some(Hand::Audited));
+    assert_eq!(snapshot, hand(&song(), Hand::Audited));
+    assert!(view(&s).unwrap().audited);
+    assert!(!edit(&s).editor.unsaved());
 }
 
 /// Leaving with edits not saved asks: Keep editing stays; Discard puts the
@@ -514,7 +1079,10 @@ fn undo_and_redo_put_the_draft_back_a_gesture_at_a_time() {
     let fx = op(&mut s, Op::Undo);
     assert!(saves(&fx).is_empty());
     assert_eq!(word(&s, 1, 1).edit.pin, None);
-    assert_eq!(edit(&s).editor.selected, Some(WordAt { line: 1, word: 1 }));
+    assert_eq!(
+        edit(&s).editor.selected_word(),
+        Some(WordAt { line: 1, word: 1 })
+    );
     op(&mut s, Op::Undo);
     assert_eq!(edit(&s).editor.lyrics, song());
     assert_eq!(*shown_lyrics(&s), song());
@@ -560,8 +1128,11 @@ fn edit_mode_left_another_way_saves_its_edits() {
     let fx = update(&mut s, Action::ShowSide(Side::Karaoke));
     assert!(s.karaoke.edit.is_none());
     assert_eq!(saves(&fx).len(), 1);
-    assert_eq!(*shown_lyrics(&s), draft);
-    assert!(s.message.as_ref().is_some_and(|m| m.text.contains("saved")));
+    assert_eq!(*shown_lyrics(&s), hand(&draft, Hand::Saved));
+    assert!(s
+        .message
+        .as_ref()
+        .is_some_and(|m| m.text.contains("Saving")));
     let mut s = state();
     s.queue.paths.push(PathBuf::from("/m/b.flac"));
     op(&mut s, Op::KaraokeEdit);
@@ -686,4 +1257,381 @@ fn keys_while_a_word_is_held_let_it_go_first() {
     let fx = update(&mut s, Action::Tick(1));
     assert_eq!(saves(&fx).len(), 1, "{fx:?}");
     assert_eq!(depth(&s), (2, 0));
+}
+
+/// Edit Mode on the song, its takes and its record's `labels` read, and
+/// Inspect open.
+fn labelling(labels: Vec<labels::Label>) -> State {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    let id = reading(&s);
+    read(&mut s, id, Ok(vec![]), Some(labels));
+    act(&mut s, EditAct::Inspect(inspect::Act::Toggle));
+    s
+}
+
+/// A label of `kind` from `start` to `end`.
+fn label(kind: labels::LabelKind, start: f64, end: f64) -> labels::Label {
+    labels::Label { kind, start, end }
+}
+
+/// A press at `time` on the label lane's row `row` (an edge taken within
+/// a tenth of a second), dragged to each of `to`, let go of.
+fn on_lane(s: &mut State, (time, row): (f64, usize), to: &[f64]) {
+    let lane = |s: &mut State, a| act(s, EditAct::Label(a));
+    use labels::LabelAct;
+    lane(
+        s,
+        LabelAct::Press {
+            time,
+            row,
+            slack: 0.1,
+        },
+    );
+    for &t in to {
+        lane(s, LabelAct::Drag(t));
+    }
+    act(s, EditAct::Drop);
+}
+
+/// The kind picked with its number key places labels by a drag across the
+/// lane (either way; a press with no drag places none); a press on a
+/// label's body moves it, on an edge makes it longer or shorter; `delete`
+/// takes the one selected out, a right-click the one under it. Each change
+/// is one step to undo and redo, nothing saved until Save.
+#[test]
+fn labels_are_placed_moved_resized_and_taken_out_a_step_each() {
+    use labels::LabelKind::*;
+    let mut s = labelling(vec![]);
+    let list = |s: &State| edit(s).labels.list().to_vec();
+    let press = |s: &mut State, c| {
+        let Some(Meaning::Op(key)) = lookup(s, Key::ch(c)) else {
+            panic!("no binding for {c}")
+        };
+        op(s, key);
+    };
+    press(&mut s, '3');
+    assert_eq!(edit(&s).labels.kind, ExtraSinging);
+    on_lane(&mut s, (12.0, 0), &[12.5, 13.0]);
+    assert_eq!(list(&s), [label(ExtraSinging, 12.0, 13.0)]);
+    press(&mut s, '1');
+    on_lane(&mut s, (12.8, 1), &[12.2]);
+    on_lane(&mut s, (20.0, 0), &[]);
+    assert_eq!(
+        list(&s),
+        [label(ExtraSinging, 12.0, 13.0), label(Breath, 12.2, 12.8)]
+    );
+    assert_eq!(depth(&s), (2, 0));
+    assert!(edit(&s).unsaved() && view(&s).unwrap().primary == Primary::Save);
+    // The body moved, then the start and the end.
+    on_lane(&mut s, (12.5, 0), &[14.5]);
+    assert_eq!(list(&s)[0], label(ExtraSinging, 14.0, 15.0));
+    on_lane(&mut s, (14.05, 0), &[13.5]);
+    on_lane(&mut s, (14.95, 0), &[16.0]);
+    assert_eq!(list(&s)[0], label(ExtraSinging, 13.5, 16.0));
+    assert_eq!(depth(&s), (5, 0));
+    // Selected by a press, taken out by `delete`; the other by a
+    // right-click.
+    on_lane(&mut s, (12.5, 0), &[]);
+    op(&mut s, Op::KaraokeEditDelete);
+    assert_eq!(list(&s), [label(ExtraSinging, 13.5, 16.0)]);
+    act(
+        &mut s,
+        EditAct::Label(labels::LabelAct::Remove { time: 15.0, row: 0 }),
+    );
+    assert!(list(&s).is_empty());
+    assert_eq!(edit(&s).editor.lyrics, song(), "the words untouched");
+    op(&mut s, Op::Undo);
+    op(&mut s, Op::Undo);
+    assert_eq!(
+        list(&s),
+        [label(ExtraSinging, 13.5, 16.0), label(Breath, 12.2, 12.8)]
+    );
+    op(&mut s, Op::Redo);
+    assert_eq!(list(&s), [label(ExtraSinging, 13.5, 16.0)]);
+    assert!(written(&op(&mut s, Op::Redo)).is_empty());
+}
+
+/// Save writes the labels with the lyrics (only labels changed, it still
+/// saves); Edit Mode on again takes the labels written over a read of the
+/// record that overtook the write; Discard puts the labels saved back.
+#[test]
+fn labels_save_with_the_lyrics_and_come_back() {
+    use labels::LabelKind::*;
+    let kept = vec![label(Unclear, 1.0, 2.0)];
+    let mut s = labelling(kept.clone());
+    on_lane(&mut s, (12.0, 0), &[13.0]);
+    let work = written(&act(&mut s, EditAct::Save)).remove(0).unwrap();
+    let labels = vec![label(Unclear, 1.0, 2.0), label(Breath, 12.0, 13.0)];
+    assert_eq!(work.labels.as_ref(), Some(&labels));
+    assert_eq!(work.lyrics.timing.origin.hand(), Some(Hand::Saved));
+    assert!(!edit(&s).unsaved());
+    op(&mut s, Op::KaraokeEdit);
+    assert!(!on(&s));
+    // Back on: the record as read before the write landed.
+    op(&mut s, Op::KaraokeEdit);
+    let id = reading(&s);
+    read(&mut s, id, Ok(vec![]), Some(kept.clone()));
+    assert_eq!(edit(&s).labels.list(), &labels[..]);
+    // A label placed, then discarded on leaving: as saved again.
+    act(&mut s, EditAct::Inspect(inspect::Act::Toggle));
+    on_lane(&mut s, (30.0, 0), &[31.0]);
+    op(&mut s, Op::KaraokeEdit);
+    assert_eq!(edit(&s).asking(), Some(Ask::Leave));
+    act(&mut s, EditAct::Discard);
+    op(&mut s, Op::KaraokeEdit);
+    let id = reading(&s);
+    read(&mut s, id, Ok(vec![]), Some(kept));
+    assert_eq!(edit(&s).labels.list(), &labels[..]);
+}
+
+/// Labels whose record cannot be read are not changed (the lane takes no
+/// press), and a save keeps the record's as they are; while a take is
+/// shown in the draft's place, none change either.
+#[test]
+fn labels_not_read_are_left_as_the_record_has_them() {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    let id = reading(&s);
+    read(&mut s, id, Ok(vec![Arc::new(song())]), None);
+    act(&mut s, EditAct::Inspect(inspect::Act::Toggle));
+    on_lane(&mut s, (12.0, 0), &[13.0]);
+    assert!(edit(&s).labels.list().is_empty() && !edit(&s).unsaved());
+    drag(&mut s, (0, 1), Part::Middle, (0.2, 0.0));
+    let work = written(&act(&mut s, EditAct::Save)).remove(0).unwrap();
+    assert_eq!(work.labels, None);
+    let mut s = labelling(vec![]);
+    if let Some(e) = edit_mut(&mut s) {
+        e.takes = Takes::Read(vec![Arc::new(song())]);
+    }
+    act(&mut s, EditAct::Compare);
+    on_lane(&mut s, (12.0, 0), &[13.0]);
+    assert!(edit(&s).labels.list().is_empty());
+}
+/// Next rows pages round the rows shown on a window too short for them
+/// all, by as many as showed; a row hidden or shown again starts from the
+/// first.
+#[test]
+fn next_rows_pages_round_the_rows_shown() {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    let mut take = song();
+    take.timing.origin = jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("ctc", 27));
+    let id = reading(&s);
+    read(&mut s, id, Ok(vec![Arc::new(take)]), Some(vec![]));
+    act(&mut s, EditAct::Inspect(inspect::Act::Toggle));
+    let id = edit(&s).inspector.pending.unwrap();
+    let ev = inspect::Evidence::of(crate::work::lyrics::tracks::VocalTracks {
+        spectrum: crate::work::lyrics::tracks::Spectrum(vec![[0; 64]; 32]),
+        ..Default::default()
+    });
+    evidence(&mut s, id, Ok(Arc::new(ev)));
+    let first = |s: &State| rows_shown(s)[0].kind;
+    let kinds: Vec<_> = rows_shown(&s).iter().map(|r| r.kind).collect();
+    assert!(kinds.len() >= 2, "{kinds:?}");
+    act(&mut s, EditAct::Inspect(inspect::Act::Page(1)));
+    assert_eq!(first(&s), kinds[1]);
+    act(
+        &mut s,
+        EditAct::Inspect(inspect::Act::Page(kinds.len() - 1)),
+    );
+    assert_eq!(first(&s), kinds[0], "round");
+    act(&mut s, EditAct::Inspect(inspect::Act::Page(1)));
+    act(&mut s, EditAct::Inspect(inspect::Act::Row(kinds[0])));
+    assert_eq!(first(&s), kinds[1]);
+    assert_eq!(rows_shown(&s).len(), kinds.len() - 1);
+}
+
+/// A word heard on its own plays its stems at its levels where the song's
+/// are kept or the GPU separates them; with none kept and no GPU, the
+/// whole mix at unity, whatever the levels (never refused).
+#[test]
+fn audition_plays_the_whole_mix_without_stems() {
+    use jodel_playback::MakeStems;
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    s.config.karaoke_voice = 0;
+    let w = song().lines[0].words[1].clone();
+    s.gpu = crate::core::Gpu::Absent("none".into());
+    assert_eq!(
+        crate::core::stems::excerpt(&s, &w),
+        (MakeStems::Never, [1.0; 4])
+    );
+    s.gpu = crate::core::Gpu::Present("test".into());
+    let (make, gains) = crate::core::stems::excerpt(&s, &w);
+    assert_eq!(make, MakeStems::Separate);
+    assert_eq!(gains, crate::core::stems::lanes_for(&s, Some(&w)));
+    assert_ne!(gains, [1.0; 4]);
+}
+
+/// A label held (being placed, or moved): `delete` and a right-click on
+/// the lane do nothing until it is let go of (nothing else is done while
+/// something is held), the label then as dragged, one step; with a take
+/// shown in the draft's place, `delete` does nothing either.
+#[test]
+fn delete_and_remove_wait_while_a_label_is_held() {
+    use labels::{LabelAct, LabelKind::*};
+    let mut s = labelling(vec![label(Unclear, 20.0, 21.0)]);
+    let list = |s: &State| edit(s).labels.list().to_vec();
+    let lane = |s: &mut State, a| act(s, EditAct::Label(a));
+    let (slack, row) = (0.1, 0);
+    // Placing, from 12 s on row 0.
+    lane(
+        &mut s,
+        LabelAct::Press {
+            time: 12.0,
+            row,
+            slack,
+        },
+    );
+    lane(&mut s, LabelAct::Drag(13.0));
+    op(&mut s, Op::KaraokeEditDelete);
+    lane(&mut s, LabelAct::Remove { time: 20.5, row });
+    lane(&mut s, LabelAct::Remove { time: 12.5, row });
+    act(&mut s, EditAct::Drop);
+    assert_eq!(
+        list(&s),
+        [label(Unclear, 20.0, 21.0), label(Breath, 12.0, 13.0)]
+    );
+    assert_eq!(depth(&s), (1, 0));
+    // Moving the first, its body by a second.
+    lane(
+        &mut s,
+        LabelAct::Press {
+            time: 20.5,
+            row,
+            slack,
+        },
+    );
+    lane(&mut s, LabelAct::Drag(21.5));
+    op(&mut s, Op::KaraokeEditDelete);
+    lane(&mut s, LabelAct::Remove { time: 12.5, row });
+    act(&mut s, EditAct::Drop);
+    assert_eq!(
+        list(&s),
+        [label(Unclear, 21.0, 22.0), label(Breath, 12.0, 13.0)]
+    );
+    assert_eq!(depth(&s), (2, 0));
+    // Selected (the one moved), a take shown in the draft's place:
+    // `delete` does nothing; the draft again, it takes the label out.
+    if let Some(e) = edit_mut(&mut s) {
+        e.takes = Takes::Read(vec![Arc::new(song())]);
+    }
+    act(&mut s, EditAct::Compare);
+    op(&mut s, Op::KaraokeEditDelete);
+    assert_eq!(list(&s).len(), 2);
+    act(&mut s, EditAct::Compare);
+    op(&mut s, Op::KaraokeEditDelete);
+    assert_eq!(list(&s), [label(Breath, 12.0, 13.0)]);
+}
+
+/// A save of labels alone that fails leaves them not saved (leaving asks,
+/// Save writes them again, never "Nothing to save"), kept with the failed
+/// write: Edit Mode on again has them, not saved.
+#[test]
+fn a_failed_save_of_labels_keeps_them_to_save_again() {
+    use labels::LabelKind::*;
+    let mut s = labelling(vec![]);
+    on_lane(&mut s, (12.0, 0), &[13.0]);
+    let placed = vec![label(Breath, 12.0, 13.0)];
+    let first = written(&act(&mut s, EditAct::Save)).remove(0).unwrap();
+    assert_eq!(first.labels.as_ref(), Some(&placed));
+    update(&mut s, not_saved());
+    assert!(edit(&s).unsaved(), "not saved");
+    let again = written(&act(&mut s, EditAct::Save)).remove(0).unwrap();
+    assert_eq!(again.labels.as_ref(), Some(&placed));
+    update(&mut s, not_saved());
+    op(&mut s, Op::KaraokeEdit);
+    assert_eq!(edit(&s).asking(), Some(Ask::Leave));
+    act(&mut s, EditAct::Discard);
+    assert!(matches!(
+        s.karaoke.written.get(&path()),
+        Some(Written::Failed(w)) if w.labels.as_ref() == Some(&placed)
+    ));
+    op(&mut s, Op::KaraokeEdit);
+    let id = reading(&s);
+    read(&mut s, id, Ok(vec![]), Some(vec![]));
+    assert_eq!(edit(&s).labels.list(), &placed[..]);
+    assert!(edit(&s).unsaved());
+}
+
+/// What Edit Mode knows of the labels before its read comes is never lost
+/// to that read: after Revert (none, the record set aside: a read of the
+/// old record left aside), a write in flight (its labels, a Save before the
+/// read carrying them), an undo (the labels it put back, saved over the
+/// record's).
+#[test]
+fn labels_known_before_the_read_outlast_it() {
+    use labels::LabelKind::*;
+    let old = vec![label(Unclear, 1.0, 2.0)];
+    // Revert, then a stale read of the record set aside.
+    let mut s = labelling(old.clone());
+    act(&mut s, EditAct::AskRevert);
+    act(&mut s, EditAct::Revert);
+    op(&mut s, Op::KaraokeEdit);
+    let id = reading(&s);
+    read(&mut s, id, Ok(vec![]), Some(old.clone()));
+    assert!(edit(&s).labels.list().is_empty() && !edit(&s).unsaved());
+    // A Save in flight: on again, a Save before the read carries its labels.
+    let mut s = labelling(vec![]);
+    on_lane(&mut s, (12.0, 0), &[13.0]);
+    let placed = vec![label(Breath, 12.0, 13.0)];
+    act(&mut s, EditAct::Save);
+    op(&mut s, Op::KaraokeEdit);
+    op(&mut s, Op::KaraokeEdit);
+    drag(&mut s, (0, 1), Part::Middle, (0.2, 0.0));
+    let work = written(&act(&mut s, EditAct::Save)).remove(0).unwrap();
+    assert_eq!(work.labels.as_ref(), Some(&placed));
+    let id = reading(&s);
+    read(&mut s, id, Ok(vec![]), Some(old.clone()));
+    assert_eq!(edit(&s).labels.list(), &placed[..]);
+    // An undo before the read: the labels it put back, not saved.
+    let mut s = labelling(old.clone());
+    on_lane(&mut s, (12.0, 0), &[13.0]);
+    act(&mut s, EditAct::Save);
+    s.karaoke.written.clear();
+    op(&mut s, Op::KaraokeEdit);
+    op(&mut s, Op::KaraokeEdit);
+    op(&mut s, Op::Undo);
+    assert_eq!(edit(&s).labels.list(), &old[..]);
+    let id = reading(&s);
+    let both = vec![label(Unclear, 1.0, 2.0), label(Breath, 12.0, 13.0)];
+    read(&mut s, id, Ok(vec![]), Some(both));
+    assert_eq!(edit(&s).labels.list(), &old[..]);
+    assert!(edit(&s).unsaved());
+    let work = written(&act(&mut s, EditAct::Save)).remove(0).unwrap();
+    assert_eq!(work.labels, Some(old));
+}
+
+/// A labels-only save made while an earlier save is in flight is not
+/// landed by the earlier one's answers (the same words): Edit Mode on again
+/// has its labels, never the record's read from before it was written.
+#[test]
+fn an_earlier_write_s_answer_does_not_land_a_later_one() {
+    use labels::LabelKind::*;
+    let mut s = labelling(vec![]);
+    on_lane(&mut s, (12.0, 0), &[13.0]);
+    let a = vec![label(Breath, 12.0, 13.0)];
+    let first = written(&act(&mut s, EditAct::Save)).remove(0).unwrap();
+    on_lane(&mut s, (20.0, 0), &[21.0]);
+    let b = vec![label(Breath, 12.0, 13.0), label(Breath, 20.0, 21.0)];
+    let second = written(&act(&mut s, EditAct::Save)).remove(0).unwrap();
+    assert_eq!(second.labels.as_ref(), Some(&b));
+    assert_ne!(first.serial, second.serial);
+    // The first write's answers: kept, then the record with its words.
+    let kept = crate::work::lyrics::Answer::Kept(first.serial);
+    update(&mut s, Action::Lyrics(path(), kept));
+    let answer = crate::work::lyrics::Answer::Found {
+        lyrics: first.lyrics.clone(),
+        timed: Some(first.lyrics.clone()),
+        found: Some(Box::new(song())),
+    };
+    update(&mut s, Action::Lyrics(path(), answer));
+    assert_eq!(writing_serial(&s), Some(second.serial), "still in flight");
+    op(&mut s, Op::KaraokeEdit);
+    op(&mut s, Op::KaraokeEdit);
+    let id = reading(&s);
+    read(&mut s, id, Ok(vec![]), Some(a));
+    assert_eq!(edit(&s).labels.list(), &b[..]);
+    assert!(!edit(&s).unsaved());
 }

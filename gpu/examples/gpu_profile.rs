@@ -19,7 +19,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use jodel_gpu::{profile, GpuAsr, GpuDepth, GpuNetwork, GpuSeparator, GpuSpeech};
-use jodel_lyrics::aligner::Acoustic;
+use jodel_lyrics::speech::Acoustic;
 use jodel_playback::{Resampler, Source, Stem, StereoFeed};
 use jodel_rhythm::stems::{Splitter, StemBlock};
 

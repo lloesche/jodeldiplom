@@ -109,6 +109,9 @@ pub fn run(args: &Args) -> Result<(), String> {
     if let Err(e) = &jodel_gpu::chosen().adapter {
         return Err(format!("{NO_GPU}: {e}"));
     }
+    // The installed fonts a missing glyph may come from, read before one
+    // is drawn.
+    fonts::system::start();
     let mut options = crate::cli::app_options(args)?;
     let (wake, wakes) = wake::Wake::new();
     let notify = wake.clone();

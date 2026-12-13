@@ -234,6 +234,7 @@ fn each_input_rebuilds_what_reads_it() {
         "story-plan",
     ];
     let audio = [
+        "alignment-takes",
         "analysis",
         "edited-timing",
         "loudness",
@@ -242,6 +243,8 @@ fn each_input_rebuilds_what_reads_it() {
         "shine",
         "stem-outlines",
         "stems",
+        "vocal-tracks",
+        "voice-evidence",
         "waveforms",
         "word-timing",
     ];
@@ -251,6 +254,8 @@ fn each_input_rebuilds_what_reads_it() {
         "shine",
         "stem-outlines",
         "stems",
+        "vocal-tracks",
+        "voice-evidence",
         "waveforms",
     ];
     let drawn = [
@@ -260,7 +265,15 @@ fn each_input_rebuilds_what_reads_it() {
         "scene-sharp",
         "scene-spans",
     ];
-    let timed = ["edited-timing", "scene-spans", "shine", "word-timing"];
+    let timed = [
+        "alignment-takes",
+        "edited-timing",
+        "scene-spans",
+        "shine",
+        "vocal-tracks",
+        "voice-evidence",
+        "word-timing",
+    ];
     let cases: [(&str, &str, &[&str]); 19] = [
         // The edits by hand (their words, or only a word's times set by
         // hand): their timing and what reads it; never the story, the text
@@ -328,6 +341,8 @@ fn each_input_rebuilds_what_reads_it() {
     }
     // The makers' versions.
     for (id, rebuilt) in [
+        (VOICE_EVIDENCE, &["vocal-tracks", "voice-evidence"][..]),
+        (VOCAL_TRACKS, &["vocal-tracks"][..]),
         (ANALYSIS, &["analysis"][..]),
         (STORY_PLAN, &story[..]),
         (
@@ -355,6 +370,7 @@ fn each_input_rebuilds_what_reads_it() {
     let mut sim = Sim::new();
     sim.refetch(&[]);
     let words = [
+        "alignment-takes",
         "pictures",
         "scene-infinisplat",
         "scene-layers",
@@ -372,6 +388,6 @@ fn each_input_rebuilds_what_reads_it() {
     sim.refetch(&["sung-lines"]);
     assert_eq!(
         sorted(sim.settle()),
-        ["scene-spans", "shine", "word-timing"]
+        ["alignment-takes", "scene-spans", "shine", "word-timing"]
     );
 }

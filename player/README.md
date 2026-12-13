@@ -169,7 +169,7 @@ The player keeps two folders (`store/dirs.rs`):
 | Folder | What | Where |
 |---|---|---|
 | Settings | `config.toml`, the session and the saved queues, the karaoke recordings, the record of a data move under way | fixed: `%APPDATA%\Jodeldiplom`, `~/Library/Application Support/Jodeldiplom`, `~/.config/Jodeldiplom` (`$XDG_CONFIG_HOME`); with `--config FILE`, that file's folder |
-| Data | what the player makes or gets and could make again: `models` (the models setup gets: the speech models, the story scenes' depth and, under `story`, karaoke story mode's) and `songs`, a folder a song (see below); and the user's own: `scores.txt` (the best scores sung, a line a song: its points, words hit, words scored and key), `themes` (your themes, a folder each, layered over the built-in ones a file at a time: each theme's `theme.toml`, the jingle each event plays, `events.toml`, and the instruments it swaps, `swaps.toml`; see `docs/themes.md`), `instruments` (your instruments: the built-in ones edited on the Synth tab and your own, `instruments/<instrument>.txt`, its layers in it), `jingles` (your jingles: the built-in ones edited on the Sequencer tab and your own, `jingles/<jingle>.toml`; `docs/jingles.md`; what older versions kept, `sounds/`, the themes' `sounds.toml`, `moments/` and `instruments/`, is taken into these once, at the start) and `looks` | `Jodeldiplom Data` in a folder of your choice (the settings row Data folder, `data_folder` in the file); by default in `%LOCALAPPDATA%`, `~/Library/Application Support`, `~/.local/share` (`$XDG_DATA_HOME`) |
+| Data | what the player makes or gets and could make again: `models` (the models setup gets: the speech models, the story scenes' depth and, under `story`, karaoke story mode's) and `songs`, a folder a song (see below); and the user's own: `scores.txt` (the best scores sung, a line a song: its points, words hit, words scored and key), `themes` (your themes, a folder each, layered over the built-in ones a file at a time: each theme's `theme.toml`, the jingle each event plays, `events.toml`, and the instruments it swaps, `swaps.toml`; see `docs/themes.md`), `instruments` (your instruments: the built-in ones edited on the Synth tab and your own, `instruments/<instrument>.txt`, its layers in it), `jingles` (your jingles: the built-in ones edited on the Sequencer tab and your own, `jingles/<jingle>.toml`; `docs/jingles.md`; what older versions kept, `sounds/`, the themes' `sounds.toml`, `moments/` and `instruments/`, is taken into these once, at the start), `looks`, and `comparisons` where the alignment benchmark put a comparison pack there (`docs/alignment-benchmark.md`) | `Jodeldiplom Data` in a folder of your choice (the settings row Data folder, `data_folder` in the file); by default in `%LOCALAPPDATA%`, `~/Library/Application Support`, `~/.local/share` (`$XDG_DATA_HOME`) |
 
 **A song's folder.** Everything kept about a song is in one folder,
 `songs/ab/cd/abcd…`, named by the song's key: the 128-bit xxh3 of the
@@ -179,9 +179,15 @@ bytes change (its tags saved again) is another song, with another folder,
 and is made again. In it: `beats.txt` and `beats.wave` (the beat analysis
 and waveforms), `stems.bin` (the stems kept), `lyrics.lrc`, `lyrics.none`,
 `lyrics.timed.lrc`, `lyrics.edited.lrc` (the words found, none found, our
-timings of them and of the edits), `lyric-edits.txt` (the lyrics edited by
-hand: text, words moved, words not to be sung, the voice's level over
-them; the user's own), `grid.txt` (the beat grid fixed by hand on the
+timings of them and of an older player's edits), `lyric-edits.txt` (the
+lyrics confirmed by hand, saved or audited: every word's text and times,
+words moved, words not to be sung, the voice's level over them, what was
+heard and the aligner's timing apart; the user's own; copies set aside as
+`lyric-edits.<aside>.txt`), `voice-evidence.bin` (what the speech models
+heard in its voice, and the voice itself, its words timed on it),
+`vocal-tracks.bin` (the Edit Mode
+inspector's tracks, made from it), `alignments/v<version>.lrc` (the
+aligners compared, each one's timing of the words found), `grid.txt` (the beat grid fixed by hand on the
 Transition tab; the user's own), `loudness.txt`, `shine.txt` (the original singer's
 phrases), `story.txt` with its model log `story.model.txt` (and the one
 before), `scenes/` (the scenes drawn, each picture's depth and layers
@@ -1144,16 +1150,25 @@ key setting moves it as it moves the song). The bubbles and the lines are
 one copy of the lyrics: an edit in either shows in both at once, and the
 song is sung by it at once (while a word is dragged its notes follow it,
 the scoring starting over once it is let go of), but it is a draft until **Save**
-writes it (`lyric-edits.txt` in the song's folder, `work::lyrics::edits`;
-then the lyrics' worker times the song again, the words set by hand held
-exactly where they were set and the rest aligned around them,
-`jodel_lyrics::ctc`; a pitch alone times nothing again). Leaving Edit Mode
+writes it: the whole timing as shown, the song's record (`lyric-edits.txt`
+in the song's folder, `work::lyrics::edits`), saved, never timed again by
+an aligner. **Audit**, with nothing unsaved, marks the song verified, every
+word heard correct: the user's hand-labelled reference for measuring and
+training aligners (`bench audits` gathers them, one song a line). It is
+refused while a sung word is not timed (the aligner found no singing for
+it): time it, or mark it not to be sung. A change saved after an audit is
+saved, not audited, until audited again; the audit itself is kept, only a
+new audit or Revert replaces it. A save that fails keeps the draft to save
+again and leaves a copy beside the record (`lyric-edits.unsaved.<secs>.txt`,
+recovered by hand: copied over `lyric-edits.txt` with the player closed); an
+edits file the player cannot read is never written over. Leaving Edit Mode
 (`home`, `esc` or Done) with edits not saved asks: Save, Discard or Keep
 editing; left any other way (the song gone on to the next, Karaoke mode
 left round its keys) its edits are saved, and said: nothing done is lost.
 `enter` starts no song in Edit Mode, and `N` `P` wait for it to be left.
 **Revert** (asked first) forgets every edit of the song: the text as
-found, timed again. A run of the game Edit Mode was on in is not sung
+found, timed again, the record set aside (`lyric-edits.reverted.<secs>.txt`, one a
+Revert). A run of the game Edit Mode was on in is not sung
 whole (no medal, no best), however its scoring starts over; only a new
 run (another song, Next from the start) is.
 
@@ -1166,6 +1181,22 @@ too, so reopening Edit Mode and undoing brings dropped edits back as a
 draft. "Edited by hand" compares the lyrics with the text as found, which
 the worker delivers with a song's edits where it has it; where it does
 not, the lyrics count as edited and the edits are always kept.
+
+**Inspect** (its button on the band; `core::karaoke::edit::inspect`, its
+rows made from the state as they are drawn: `view::karaoke::inspect`) lays
+read-only comparison rows under the waveform: the voice's spectrogram, the
+source's times, the raw path, each aligner's take, the recogniser's
+letters and transcripts, what was saved by hand. The pill lane, the
+waveform, the rows and the label lane share one time map
+(`gui::screens::karaoke::edit::inspect::Axis`): in Edit Mode each pill
+starts at its word's sung time, the lane at one speed (zoom parts a dense
+phrase). Under the rows, the **label lane** (`core::karaoke::edit::labels`)
+marks what else is heard over a stretch (a breath, backing vocals, a shout,
+…: ten kinds, picked on its palette or with `1` … `0`), dragged across to
+place, by an edge to resize, by the body to move, `del` or a right-click to
+take out; overlapping labels stack in rows of their own. They are steps of
+the song's history as its words are, and Save and Audit write them into the
+song's record with its lyrics (its `labels`).
 
 The edits are the user's own: their text is the song's from then on. A
 word marked as not to be sung in an edits file (`not-sung`, from an older

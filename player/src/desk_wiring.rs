@@ -125,6 +125,8 @@ const LANE_RAMP: std::time::Duration = std::time::Duration::from_millis(20);
 /// players before the mixer they play on.
 pub(crate) struct Engine {
     pub(crate) previews: Option<crate::preview::Previews>,
+    desk: StemDesk,
+    word: Option<WordPreview>,
     pub(crate) player: Player,
     /// The engine's heads' faders, by head id
     /// ([`jodel_playback::TrackStart::head`]): the first is the one it
@@ -147,7 +149,114 @@ pub(crate) struct Engine {
     pub(crate) mixer: Mixer,
 }
 
+/// An independent input on the same strips as the song. Closing the
+/// input silences it immediately even if the decoder is waiting on a NAS.
+struct WordPreview {
+    path: std::path::PathBuf,
+    player: Option<Player>,
+    clip: crate::core::karaoke::edit::Audition,
+    gains: [f64; jodel_playback::stems::STEMS],
+    events: Receiver<Event>,
+    faders: HeadFaders,
+}
+fn set_lane(lane: &Fader, gain: f64) {
+    lane.set(Ramp {
+        start: Start::Now,
+        to: gain,
+        over: LANE_RAMP,
+        curve: Curve::Linear,
+    });
+}
+
+impl Drop for WordPreview {
+    fn drop(&mut self) {
+        self.faders.input.close();
+        if let Some(player) = self.player.take() {
+            let _ = player.send(jodel_playback::Command::Stop);
+            std::thread::spawn(move || drop(player));
+        }
+    }
+}
+
 impl Engine {
+    pub(crate) fn audition(
+        &mut self,
+        state: &State,
+        options: PlayerOptions,
+        path: std::path::PathBuf,
+        span: std::ops::Range<f64>,
+        at: jodel_lyrics::WordAt,
+    ) {
+        self.word = None;
+        let head = self
+            .desk
+            .head(&self.mixer, jodel_output::mixer::Role::Guest, 1.);
+        use crate::core::{karaoke, stems};
+        let Some(edit) = karaoke::edit::edit_mode(state).filter(|e| e.editor.path == path) else {
+            return;
+        };
+        let Some(clip) = edit.audition(at, span.clone()) else {
+            return;
+        };
+        let Some(word) = edit.audition_word(&clip) else {
+            return;
+        };
+        let (make, gains) = stems::excerpt(state, word);
+        for (fader, gain) in head.faders.lanes.iter().zip(gains) {
+            fader.set(Ramp::set(gain));
+        }
+        let (player, events) = Player::excerpt(head.target, options, path.clone(), span, make);
+        self.word = Some(WordPreview {
+            path,
+            player: Some(player),
+            clip,
+            gains,
+            events,
+            faders: head.faders,
+        });
+    }
+
+    pub(crate) fn stop_word(&mut self) {
+        self.word = None;
+    }
+
+    pub(crate) fn follow_word(&mut self, state: &State) -> Option<String> {
+        use jodel_playback::PlayState;
+        let word = self.word.as_mut()?;
+        let current = crate::core::karaoke::edit::edit_mode(state)
+            .filter(|e| e.editor.path == word.path)
+            .and_then(|e| e.audition_word(&word.clip));
+        let mut done = current.is_none() || state.playing.state == PlayState::Playing;
+        if let Some(w) = current {
+            let (_, gains) = crate::core::stems::excerpt(state, w);
+            for ((fader, old), new) in word.faders.lanes.iter().zip(word.gains).zip(gains) {
+                if old != new {
+                    set_lane(fader, new);
+                }
+            }
+            word.gains = gains;
+        }
+        let mut failure = None;
+        for event in word.events.try_iter() {
+            match event {
+                Event::State(PlayState::Stopped) | Event::QueueEnded => done = true,
+                Event::Error { error, .. } => {
+                    done = true;
+                    failure = Some(error.to_string());
+                }
+                Event::PartsStopped { reason, .. } => {
+                    done = true;
+                    failure = Some(reason);
+                }
+                _ => {}
+            }
+        }
+        if done {
+            self.stop_word();
+        }
+        failure
+    }
+
     /// The mixer on `target` (which takes `capabilities`), its device
     /// opened at once at the system's mix rate, its strips, and the engine
     /// on the player's two heads with `options`, routing every track to the
@@ -185,6 +294,8 @@ impl Engine {
         let (player, events) = Player::on_desk(lead, guest, options);
         let engine = Engine {
             previews: None,
+            desk,
+            word: None,
             player,
             heads,
             strips,
@@ -223,14 +334,8 @@ impl Engine {
             DeskChange::Solo(kind, on) => self.strip(kind).set_solo(on),
             DeskChange::Lane(kind, gain) => {
                 // On both heads: the voice holds through a transition.
-                let lanes = self.heads.iter().filter_map(|h| h.lanes.get(kind.lane()?));
-                for lane in lanes {
-                    lane.set(Ramp {
-                        start: Start::Now,
-                        to: gain,
-                        over: LANE_RAMP,
-                        curve: Curve::Linear,
-                    });
+                for lane in self.heads.iter().filter_map(|h| h.lanes.get(kind.lane()?)) {
+                    set_lane(lane, gain);
                 }
             }
         }

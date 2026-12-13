@@ -29,8 +29,12 @@
 //!   fit, the lines' words held near them; a line put in where a recogniser
 //!   heard it held there, and the lines beside a stretch of words missing
 //!   held off it.
-//! - [`aligner`]: it put together, on a speech model's emissions
-//!   ([`aligner::Acoustic`]): the [`aligner::CtcAligner`] the player uses.
+//! - [`aligner`]: what times a text on a recording of its voice
+//!   ([`aligner::Aligner`], on the evidence kept of it:
+//!   [`aligner::Recording`]), and the versions of it this crate has: all
+//!   put together on a speech model's emissions ([`speech::Acoustic`])
+//!   and the voice's singing ([`singing`]), each version's choices a
+//!   [`policy::Policy`].
 //! - [`prepare`]: the text to time: the one found when it fits the
 //!   recording, else another that does, with the repeats the recogniser
 //!   heard put in where it heard them, and the stretches it heard that no
@@ -73,12 +77,14 @@
 use std::ops::{Index, IndexMut};
 use std::path::PathBuf;
 
-pub use edit::WordEdit;
+pub use edit::{Confirmed, ConfirmedLine, WordEdit};
 
 pub mod aligner;
 pub mod anchors;
 pub mod asr;
+pub mod boundaries;
 pub mod ctc;
+mod decoder;
 pub mod edit;
 pub mod fit;
 pub mod glimpses;
@@ -88,9 +94,12 @@ pub mod lrc;
 pub mod lrclib;
 mod nn;
 pub mod notes;
+mod phrases;
+pub mod policy;
 pub mod prepare;
 pub mod repeats;
 pub mod scaffold;
+pub mod singing;
 pub mod sources;
 pub mod speech;
 pub mod spread;
@@ -121,8 +130,40 @@ pub mod words;
 /// [`Line::heard`]). 11: a repeat's lines misheard between two of it heard
 /// put in between those ([`repeats`]). 12: words matched by their sound
 /// too ([`words::alike`]), each pinned within the glimpse that heard it
-/// ([`anchors`]).
-pub const VERSION: u32 = 12;
+/// ([`anchors`]). 13: withdrawn ASR cost experiment.
+/// 14: recover a sung onset left behind when an unsure
+/// line ending is moved back across a pause ([`notes`]).
+/// 15: confidence from emitted letters and shared interpolation bounds.
+/// 16: allow sustained pitch to support a weak spelling.
+/// 17: source word hints, local line offsets and acoustic provenance.
+/// 18: adaptive vocal evidence and optional unsupported lead words.
+/// 19: joint syllable durations and repeated contour priors.
+/// 20: reserve space for short syllables on shared notes.
+/// 21: Marginalise local pronunciation paths and preserve skipped lead words.
+/// 22: Preserve supported attacks and localise multilingual phrases.
+/// 23: Compare fragments and transfer consistent chorus boundaries.
+/// 24: Allow a following word to reclaim an isolated shared onset.
+/// 25: Use agreeing repeated lines and the returning voice to place a break.
+/// 26: Recognise longer written variants of repeated hooks.
+/// 27: Keep adjacent recognised repeats with local acoustic support.
+/// 28: Reserve supported intervals before clipping adjacent lead words.
+/// 29: Keep ordered Enhanced LRC hints across damaged timestamps.
+/// 30: Use repeated vocable priors only for misplaced phrases.
+/// 31: Share colliding weak leads on the active singing clock.
+/// 32: Exclude backing from lead note budgets and handle sparse activity as a whole run.
+/// 33: Choose compatible lead intervals and omissions jointly across the recording.
+/// 34: Use one singing analysis for the token path, pauses, phrases and durations.
+/// 35: Allow neighbouring evidence to bound a sustain across skipped words.
+/// 36: Use ordered transcript sections as soft constraints.
+/// 37: Match adjacent words to reduce ambiguity from isolated ad libs.
+/// 38: Let neighbouring partial matches support a section.
+/// 39: Recover compressed consecutive repeats using the stronger performance.
+/// 40: Give a resolved section the usual transcript window weight.
+/// 41: Bound section matches and cadence transfer by supported edges.
+/// 42: Require a single optimal transcript path to support both edges.
+/// 43: Validate source timing independently of coarse transcript sections.
+/// 44: Preserve coherent short word runs displaced by interpolation.
+pub const VERSION: u32 = 44;
 
 /// The rate the aligners take the voice at, in Hz.
 pub const VOCALS_RATE: u32 = 16_000;
@@ -142,6 +183,17 @@ pub const PIN_STEP: f64 = 1e-6;
 /// One word of a line, as written (punctuation included).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Word {
+    /// When the source (an Enhanced LRC file) has it start, in seconds: a
+    /// hint the aligner follows where the recording agrees, never a time
+    /// of the word's own (nor a time set by hand).
+    pub source_start: Option<f64>,
+    /// Where the path put it ([`ctc`]), before it was settled on the
+    /// voice's notes and among its neighbours: its start and end; `None`
+    /// where the path did not have it.
+    pub raw: Option<(f64, f64)>,
+    /// Whether the aligner left it out: a word of the lead's it found no
+    /// singing for, which then has no times.
+    pub omitted: bool,
     /// The word as written, with its punctuation and parentheses.
     pub text: String,
     /// When it starts, in seconds from the start of the track.
@@ -149,7 +201,7 @@ pub struct Word {
     /// When it ends.
     pub end: Option<f64>,
     /// How sure its times are, 0 to 1: [`GIVEN`] for times from the
-    /// source, the mean frame posterior for aligned words, 0 for times
+    /// source, the mean peak letter posterior for aligned words, 0 for times
     /// spread or filled in between neighbours.
     pub confidence: f32,
     /// Whether it is inside parentheses: a backing part, which the voice
@@ -170,6 +222,9 @@ impl Word {
     pub fn new(text: impl Into<String>) -> Word {
         Word {
             text: text.into(),
+            source_start: None,
+            raw: None,
+            omitted: false,
             start: None,
             end: None,
             confidence: 0.0,
@@ -177,6 +232,13 @@ impl Word {
             letters: Vec::new(),
             edit: WordEdit::default(),
         }
+    }
+
+    /// Whether the lead sings it: not a backing word, not set by hand as
+    /// not sung, and not left out by the aligner (which found no singing
+    /// for it).
+    pub fn is_sung_lead(&self) -> bool {
+        !self.backing && !self.edit.not_sung && !self.omitted
     }
 
     /// Its times dropped: its start, end, confidence and letters. What was
@@ -187,6 +249,8 @@ impl Word {
         self.start = None;
         self.end = None;
         self.confidence = 0.0;
+        self.raw = None;
+        self.omitted = false;
         self.letters.clear();
     }
 
@@ -195,6 +259,9 @@ impl Word {
     pub fn retext(&mut self, text: String) {
         if self.text != text {
             self.text = text;
+            self.source_start = None;
+            self.raw = None;
+            self.omitted = false;
             self.letters.clear();
         }
     }
@@ -218,6 +285,7 @@ impl Word {
         // Divided, not multiplied by the step: the nearest float to the
         // six-decimal number, as it is read back.
         let step = |t: f64| (t * 1e6).round() / 1e6;
+        self.omitted = false;
         self.edit.pin = Some((step(a), step(b)));
         self.keep_pin();
     }
@@ -228,6 +296,7 @@ impl Word {
         let Some((a, b)) = self.edit.pin else {
             return false;
         };
+        self.omitted = false;
         (self.start, self.end, self.confidence) = (Some(a), Some(b), GIVEN);
         true
     }
@@ -477,13 +546,94 @@ pub enum Detail {
     Words,
 }
 
+/// How a timing was confirmed by hand ([`Origin::Hand`]): the user's own,
+/// which no aligner times again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hand {
+    /// Saved: the user's work, kept as it is shown, not yet audited.
+    Saved,
+    /// Audited: every word heard and confirmed correct by the user.
+    Audited,
+}
+
+/// Where a text's times come from.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Origin {
+    /// They came with the text (or it has none).
+    #[default]
+    Source,
+    /// An aligner made them.
+    Aligner(Maker),
+    /// The user confirmed them by hand, as `status` says, correcting the
+    /// timing of the aligner `corrected` where it is known.
+    Hand {
+        /// Saved or audited.
+        status: Hand,
+        /// The aligner whose timing was corrected.
+        corrected: Option<Maker>,
+        /// Whether an audit is kept with them: of these words when they are
+        /// audited, else of the words as they were before a later save.
+        audit_kept: bool,
+    },
+}
+
+impl Origin {
+    /// The aligner that made the times, where one did (never a timing
+    /// confirmed by hand).
+    pub fn aligner(&self) -> Option<&Maker> {
+        match self {
+            Origin::Aligner(m) => Some(m),
+            _ => None,
+        }
+    }
+
+    /// These times confirmed by hand as `status`: correcting the aligner
+    /// that made them (or the one they corrected), an audit kept where one
+    /// was or this is one.
+    pub fn confirmed(&self, status: Hand) -> Origin {
+        let (corrected, kept) = match self {
+            Origin::Aligner(m) => (Some(m.clone()), false),
+            Origin::Hand {
+                corrected,
+                audit_kept,
+                ..
+            } => (corrected.clone(), *audit_kept),
+            Origin::Source => (None, false),
+        };
+        Origin::Hand {
+            status,
+            corrected,
+            audit_kept: kept || status == Hand::Audited,
+        }
+    }
+
+    /// Whether an audit is kept with these times (`Origin::Hand`).
+    pub fn audit_kept(&self) -> bool {
+        matches!(
+            self,
+            Origin::Hand {
+                audit_kept: true,
+                ..
+            }
+        )
+    }
+
+    /// How the user confirmed the times by hand, where they did.
+    pub fn hand(&self) -> Option<Hand> {
+        match self {
+            Origin::Hand { status, .. } => Some(*status),
+            _ => None,
+        }
+    }
+}
+
 /// How a text is timed, and by whom.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Timing {
     /// How much of it.
     pub detail: Detail,
-    /// The aligner that made the times; `None`: they came with the text.
-    pub by: Option<Maker>,
+    /// Where its times come from.
+    pub origin: Origin,
     /// How well the text fit what the speech recogniser heard in the voice,
     /// when that was checked ([`fit`]).
     pub fit: Option<Fit>,
@@ -552,13 +702,19 @@ impl Lyrics {
 
     /// The words of `text` (plain, LRC or Enhanced LRC) from `source`, and
     /// its line times as [`Line::synced`] (each line from its time to the
-    /// next one's): every word time it came with is dropped, the lines'
+    /// next one's). Supplied word starts survive as soft hints. The lines'
     /// times are kept only as the scaffold, and the lines without words (an
     /// LRC file's pauses) go. What is found
     /// elsewhere (a tag, a file beside the track, LRCLIB) is read this way;
     /// only our own aligner times the words.
     pub fn parse_text(text: &str, source: Source) -> Lyrics {
         let mut lyrics = lrc::parse(text, source);
+        for w in lyrics.lines.iter_mut().flat_map(|l| &mut l.words) {
+            w.source_start = w
+                .start
+                .or(w.source_start)
+                .filter(|s| s.is_finite() && *s >= 0.);
+        }
         for k in 0..lyrics.lines.len() {
             let Some(start) = lyrics.lines[k].time else {
                 continue;
