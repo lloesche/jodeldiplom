@@ -1,8 +1,8 @@
 //! Edit Mode's one time map ([`Axis`]): where each moment of the song lies
 //! across the window while Edit Mode is on. The stage lays its pill lane
 //! by it ([`super::Stage::song_lane`]: the song's [`super::Song::edit_map`]),
-//! and the window lays the waveform, Inspect's rows and its label lane by
-//! it and takes their presses through it, so a word's pill, its marks in
+//! and the window lays the waveform and Inspect's rows by it and takes
+//! their presses through it, so a word's pill, its marks in
 //! the rows, the spectrogram and the waveform are where one another are.
 
 use crate::core::karaoke::edit::inspect::Inspector;

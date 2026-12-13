@@ -286,11 +286,12 @@ impl StageView {
     /// What a press of `button` (or a turn of the wheel: `wheel`) at `at`
     /// (the window's points) is on in Edit Mode, as the frame shown drew
     /// it ([`super::stage::edit::Targets::hit`]). The main button: a word's
-    /// bubble (a grab of it, dragged from there: [`Grab::KaraokeWord`]) or
-    /// a line under the lane (a press on it). The secondary, on the lane's
-    /// glass: its time map held ([`Grab::EditPan`]: a click hears the word
-    /// pressed, else seeks). The wheel on the glass: the zoom. None off
-    /// them, or out of Edit Mode.
+    /// bubble (a grab of it, dragged from there: [`Grab::KaraokeWord`]), a
+    /// label or the labels' band ([`Grab::Label`]: the label held, else one
+    /// placed), or a line under the lane (a press on it). The secondary, on
+    /// the lane's glass: its time map held ([`Grab::EditPan`]: a click hears
+    /// the word or the label pressed, else seeks). The wheel on the glass:
+    /// the zoom. None off them, or out of Edit Mode.
     pub fn edit_press(&self, at: Point, press: Press) -> Option<Message> {
         let shared = self.lock();
         if !shared.shown {
@@ -299,7 +300,7 @@ impl StageView {
         let s = shared.scale.max(0.1);
         let hit = shared.stage.edit_targets().hit((at.x * s, at.y * s))?;
         match (press, hit) {
-            (Press::Wheel(delta), Hit::Word { .. } | Hit::Lane) => {
+            (Press::Wheel(delta), Hit::Word { .. } | Hit::Label(_) | Hit::Lane) => {
                 Some(Message::Act(super::pointer::edit_zoom(delta)))
             }
             (
@@ -322,18 +323,37 @@ impl StageView {
                 };
                 Some(Message::Grab(grab, at))
             }
+            (Press::Main, Hit::Label(on)) => {
+                let axis = shared.axis?;
+                Some(Message::Grab(Grab::Label { axis, from: at, on }, at))
+            }
             (Press::Main, Hit::Line(line)) => {
                 Some(Message::Act(Action::KaraokeEdit(EditAct::PressLine(line))))
             }
-            (Press::Secondary, Hit::Word { line, word, .. }) => {
-                let grab = Grab::edit_pan(shared.axis?, at, Some((line, word)));
+            (Press::Secondary, Hit::Word { .. } | Hit::Label(_) | Hit::Lane) => {
+                let grab = Grab::edit_pan(shared.axis?, at, hit.clip());
                 Some(Message::Grab(grab, at))
-            }
-            (Press::Secondary, Hit::Lane) => {
-                Some(Message::Grab(Grab::edit_pan(shared.axis?, at, None), at))
             }
             _ => None,
         }
+    }
+
+    /// Where a kind dragged from the labels' palette is let go of to place
+    /// a label, as the frame shown drew it: the pill box's glass in the
+    /// window's points, and Edit Mode's time map (none out of Edit Mode).
+    pub fn label_drop(&self) -> Option<(Rectangle, Axis)> {
+        let shared = self.lock();
+        let targets = shared.stage.edit_targets();
+        if !shared.shown || !targets.on {
+            return None;
+        }
+        let s = shared.scale.max(0.1);
+        let [x0, y0, x1, y1] = targets.glass;
+        let glass = Rectangle::new(
+            Point::new(x0 / s, y0 / s),
+            Size::new((x1 - x0) / s, (y1 - y0) / s),
+        );
+        Some((glass, shared.axis?))
     }
 
     /// The pointer over the stage at `at` (the window's points) in Edit
@@ -476,9 +496,9 @@ impl shader::Program<Message> for Input {
     }
 
     /// The hand over a button the stage drew (Next's button); in Edit
-    /// Mode, over a bubble's end the arrows across (it is made longer or
-    /// shorter), over its middle the open hand, over a line the text
-    /// cursor.
+    /// Mode, over a bubble's end or a label's the arrows across (it is made
+    /// longer or shorter), over its middle the open hand, over the labels'
+    /// band the crosshair (a drag places one), over a line the text cursor.
     fn mouse_interaction(
         &self,
         _state: &(),
@@ -492,11 +512,11 @@ impl shader::Program<Message> for Input {
             return mouse::Interaction::Pointer;
         }
         match self.0.edit_over(at) {
-            Some(Hit::Word {
-                part: Part::Start | Part::End,
-                ..
-            }) => mouse::Interaction::ResizingHorizontally,
-            Some(Hit::Word { .. }) => mouse::Interaction::Grab,
+            Some(hit @ (Hit::Word { .. } | Hit::Label(Some(_)))) => match hit.part() {
+                Some(Part::Start | Part::End) => mouse::Interaction::ResizingHorizontally,
+                _ => mouse::Interaction::Grab,
+            },
+            Some(Hit::Label(None)) => mouse::Interaction::Crosshair,
             Some(Hit::Line(_)) => mouse::Interaction::Text,
             Some(Hit::Lane) | None => mouse::Interaction::default(),
         }

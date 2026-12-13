@@ -155,7 +155,7 @@ impl Change {
 }
 
 /// What is selected in Edit Mode: one thing at a time, a word or one of
-/// Inspect's labels (`delete` takes it out).
+/// its labels (`delete` takes it out).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Selected {
     /// A word.

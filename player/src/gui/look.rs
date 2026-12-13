@@ -294,9 +294,24 @@ pub const FOLDER: Color = rgb(palette::FOLDER);
 /// The file's rate, the spectrum's curve.
 pub const SOURCE: Color = rgb(palette::SOURCE);
 
-/// The colour of a kind of Inspect's labels.
+/// The colour of a kind of Edit Mode's labels: their pills in the pill box
+/// and their chips on the palette alike.
 pub const fn label(kind: crate::core::karaoke::edit::labels::LabelKind) -> Color {
     rgb(palette::label(kind))
+}
+
+/// The ink written on a label of `kind` ([`label`]): of the words' two
+/// inks, the one that reads better on its colour.
+pub fn label_ink(kind: crate::core::karaoke::edit::labels::LabelKind) -> Color {
+    use crate::dough::colour::{contrast, INK_DARK, INK_LIGHT};
+    let c = label(kind);
+    let on = [c.r, c.g, c.b];
+    let [r, g, b] = if contrast(INK_DARK, on) >= contrast(INK_LIGHT, on) {
+        INK_DARK
+    } else {
+        INK_LIGHT
+    };
+    Color::from_rgb(r, g, b)
 }
 
 /// `color` at opacity `alpha`.

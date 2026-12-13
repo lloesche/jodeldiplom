@@ -1,8 +1,9 @@
 //! The stage in Karaoke mode's Edit Mode ([`crate::core::karaoke::edit`]):
 //! a fog over the backdrop (under the lane, the words and the lines), the
-//! word selected ringed in the accent (held: brighter), and what the
-//! pointer can take as drawn last ([`Targets`]): each word's bubble on the
-//! lane, by its start, its middle or its end ([`Targets::hit`]), and the
+//! word selected ringed in the accent (held: brighter), the labels in their
+//! band under the words ([`labels`]), and what the pointer can take as
+//! drawn last ([`Targets`]): each word's bubble on the lane and each label,
+//! by its start, its middle or its end alike ([`Targets::hit`]), and the
 //! line sung and the next under it.
 
 use super::gpu::Instance;
@@ -10,7 +11,7 @@ use super::palette::ui_rgba;
 use super::shapes::snake::Snake;
 use super::words::Words;
 use super::{pill, Lane, LaneBox, Song, Stage};
-use crate::core::karaoke::edit::EditShown;
+use crate::core::karaoke::edit::{Clip, EditShown};
 use crate::core::lyric_edit::Part;
 
 /// How dark the fog over the backdrop is at its fullest: the theme's
@@ -61,6 +62,9 @@ pub enum Hit {
         /// Pixels from the lane's middle pitch to its top.
         high: f32,
     },
+    /// The labels' band: a label there, by its place among the song's, and
+    /// what of it; none: off every label.
+    Label(Option<(usize, Part)>),
     /// A line under the lane: its place among those with words.
     Line(usize),
     /// The lane's glass, off every word.
@@ -79,9 +83,34 @@ pub struct Targets {
     pub high: f32,
     /// The words showing.
     pub words: Vec<WordTarget>,
+    /// The labels' band under the words (left, top, right, bottom), while
+    /// it takes presses.
+    pub band: Option<[f32; 4]>,
+    /// The labels showing.
+    pub labels: Vec<labels::LabelTarget>,
     /// The lines under the lane, each its place among those with words and
     /// its box.
     pub lines: Vec<(usize, [f32; 4])>,
+}
+
+impl Hit {
+    /// What of a word's bubble or a label it is on, if either.
+    pub fn part(self) -> Option<Part> {
+        match self {
+            Hit::Word { part, .. } | Hit::Label(Some((_, part))) => Some(part),
+            Hit::Label(None) | Hit::Line(_) | Hit::Lane => None,
+        }
+    }
+
+    /// The word or the label it is on, as a right-click hears it, if
+    /// either.
+    pub fn clip(self) -> Option<Clip> {
+        match self {
+            Hit::Word { line, word, .. } => Some(Clip::Word(line, word)),
+            Hit::Label(Some((label, _))) => Some(Clip::Label(label)),
+            Hit::Label(None) | Hit::Line(_) | Hit::Lane => None,
+        }
+    }
 }
 
 impl WordTarget {
@@ -105,29 +134,41 @@ impl WordTarget {
         if (y - self.snake.y_at(x)).abs() > r {
             return None;
         }
-        let long = (self.x.1 - self.x.0).abs();
-        let end = self.radius.min(END_SHARE * long);
-        Some(if (x - self.x.0).abs() <= end {
-            Part::Start
-        } else if (x - self.x.1).abs() <= end {
-            Part::End
-        } else {
-            Part::Middle
-        })
+        Some(part_along(x, self.x, self.radius))
+    }
+}
+
+/// What of a pill from `ends.0` to `ends.1` across, `radius` thick each way,
+/// is at `x` (on it): an end within its radius of it (no more than
+/// [`END_SHARE`] of its length), else its middle. A word's bubble and a
+/// label are taken alike.
+fn part_along(x: f32, ends: (f32, f32), radius: f32) -> Part {
+    let long = (ends.1 - ends.0).abs();
+    let end = radius.min(END_SHARE * long);
+    if (x - ends.0).abs() <= end {
+        Part::Start
+    } else if (x - ends.1).abs() <= end {
+        Part::End
+    } else {
+        Part::Middle
     }
 }
 
 impl Targets {
-    /// What a press at `at` (pixels) is on: a word's bubble in the lane's
-    /// glass (the actual pill before its extended reach, then nearest
-    /// middle line where two reach it), else the glass itself; else a line
-    /// under it; none off them.
+    /// What a press at `at` (pixels) is on: in the lane's glass, a label
+    /// in the labels' band (else the band itself), or a word's bubble (the
+    /// actual pill before its extended reach, then nearest middle line where
+    /// two reach it), else the glass itself; else a line under it; none off
+    /// them.
     pub fn hit(&self, (x, y): (f32, f32)) -> Option<Hit> {
         if !self.on {
             return None;
         }
         let [gx0, gy0, gx1, gy1] = self.glass;
         if (gx0..=gx1).contains(&x) && (gy0..=gy1).contains(&y) {
+            if (self.band).is_some_and(|[_, top, _, bottom]| (top..=bottom).contains(&y)) {
+                return Some(labels::hit(&self.labels, (x, y)));
+            }
             let near = (self.words.iter())
                 .filter_map(|w| Some((w, w.part_at((x, y))?)))
                 .min_by(|a, b| {
@@ -259,6 +300,9 @@ impl Stage {
     }
 }
 
+mod labels;
+pub use labels::{keep_label_band, label_band, LabelTarget, Stacked};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,6 +326,7 @@ mod tests {
             high: 150.0,
             words: vec![word()],
             lines: vec![(4, [200.0, 500.0, 800.0, 560.0])],
+            ..Targets::default()
         }
     }
 
@@ -311,6 +356,26 @@ mod tests {
         assert_eq!(t.hit((100.0, 530.0)), None);
         let off = Targets { on: false, ..t };
         assert_eq!(off.hit((200.0, 50.0)), None);
+    }
+
+    /// In the labels' band at the glass's foot a press takes a label (by
+    /// its end, as a bubble's) or the band, never a word over it.
+    #[test]
+    fn the_label_band_takes_labels_not_words() {
+        let mut t = targets();
+        t.band = Some([0.0, 300.0, 1000.0, 400.0]);
+        t.labels = vec![labels::LabelTarget {
+            label: 5,
+            x: (150.0, 250.0),
+            y: 320.0,
+            radius: 10.0,
+        }];
+        assert_eq!(
+            t.hit((248.0, 322.0)),
+            Some(Hit::Label(Some((5, Part::End))))
+        );
+        assert_eq!(t.hit((600.0, 380.0)), Some(Hit::Label(None)));
+        assert!(matches!(t.hit((200.0, 50.0)), Some(Hit::Word { .. })));
     }
 
     #[test]

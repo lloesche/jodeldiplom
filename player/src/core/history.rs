@@ -34,8 +34,8 @@
 //!   `changed`), which notes the lyrics before and after. Its snapshots are
 //!   put back by Edit Mode on their song as a draft, not saved
 //!   ([`super::karaoke::edit::put_back`]); a song Edit Mode is not on is
-//!   gone. Discard and Revert are steps too. Its labels (Inspect's label
-//!   lane) are an item of the same scope: their steps go in among the
+//!   gone. Discard and Revert are steps too. Its labels (in the pill box)
+//!   are an item of the same scope: their steps go in among the
 //!   lyrics' ([`super::karaoke::edit::labels::put_back`]).
 //!
 //! A tab's scope is one [`Scope`], its items one [`Item`] and one
@@ -128,7 +128,7 @@ pub enum Item {
     Queue,
     /// A song's lyrics, by the song's path (what Edit Mode edits).
     Lyrics(PathBuf),
-    /// A song's labels, by the song's path (Inspect's label lane).
+    /// A song's labels, by the song's path (Edit Mode's labels).
     Labels(PathBuf),
 }
 

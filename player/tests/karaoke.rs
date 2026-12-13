@@ -1955,7 +1955,10 @@ fn editor_right_click_seeks_only_the_loaded_song() {
     );
     assert!(space_resumes_at_once(&mut state));
     engine_playing(&mut state);
-    let word = Action::KaraokeEdit(EditAct::Listen(0, 1));
+    let word = Action::KaraokeEdit(EditAct::Listen(
+        jodeldiplom::core::karaoke::edit::Clip::Word(0, 1),
+        jodeldiplom::core::karaoke::edit::Hear::Mix,
+    ));
     assert_eq!(
         engine(&update(&mut state, word.clone())),
         [&Command::Seek(5.5)]

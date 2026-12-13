@@ -1,17 +1,14 @@
 //! Inspect in the window's own widgets, under Edit Mode's waveform: its
 //! controls, the names of its rows (drawn by the window's lanes:
-//! [`crate::gui::lanes::inspect`]) with the transcripts' text over them,
-//! and the label lane with its palette.
+//! [`crate::gui::lanes::inspect`]) with the transcripts' text over them.
 //!
 //! Everything Edit Mode draws and takes presses on goes by one time map
-//! ([`Axis`]): the pill lane (the stage lays the lane by it in pixels:
-//! [`crate::gui::stage::Stage::song_lane`]), the waveform, every row and
-//! the label lane. The rows are made from the state by
+//! ([`Axis`]): the pill lane and its labels (the stage lays the lane by it
+//! in pixels: [`crate::gui::stage::Stage::song_lane`]), the waveform and
+//! every row. The rows are made from the state by
 //! [`crate::gui::stage_view::StageView::inspect_rows`] (the same rows
 //! while what they are made from is the same) and handed down.
 use super::*;
-use crate::core::karaoke::edit::labels::{stack, Label, LabelAct, LabelKind};
-use crate::core::lyric_edit::Selected;
 use crate::gui::lanes::inspect::Plot;
 use crate::gui::pointer::Grab;
 use crate::gui::stage::Axis;
@@ -23,15 +20,6 @@ use iced::widget::{mouse_area, scrollable, Column};
 const LABEL: f32 = 84.;
 /// The height of the controls' band over the rows, in points.
 const TOOLS: f32 = look::height::SMALL_CONTROL + 14.;
-/// The height of the label lane's palette, in points.
-const PALETTE: f32 = look::height::SMALL_CONTROL + 6.;
-/// The height of a row of the label lane, in points.
-const LANE_ROW: f32 = 18.;
-/// How many rows of the label lane show at their full height: more share
-/// their room. Their room is kept whatever the labels.
-const LANE_ROWS: usize = 4;
-/// How near a label's edge a press takes the edge, in points.
-const EDGE: f32 = 6.;
 
 fn open(state: &State) -> Option<&Inspector> {
     edit::edit_mode(state)
@@ -68,17 +56,6 @@ struct Layout {
     more: bool,
     /// The rows' height.
     height: f32,
-    /// A row of the label lane's height.
-    lane_row: f32,
-    /// The label lane's rows.
-    lane_rows: usize,
-}
-
-impl Layout {
-    /// The label lane's height.
-    fn lane(&self) -> f32 {
-        self.lane_row * self.lane_rows as f32
-    }
 }
 
 /// Inspect's layout in a window of `size`, its rows of `all` (every row
@@ -99,30 +76,36 @@ fn layout(state: &State, size: Size, all: &[Track]) -> Layout {
         .cloned()
         .collect();
     let step = (room / units.max(1) as f32).min(28.);
-    let lane_rows = edit::edit_mode(state)
-        .map_or(0, |e| stack(e.labels.list()).1)
-        .max(1);
-    let lane_row = LANE_ROW * (LANE_ROWS as f32 / lane_rows as f32).min(1.);
     Layout {
         top,
         step,
         height: step * units as f32,
         more: all.len() > rows.len(),
         rows,
-        lane_row,
-        lane_rows,
     }
 }
 
-/// Where, in points from the window's top, the stage's lane must start
-/// below Inspect's panel while it is open (its glass's top: the stage
-/// works out its band from it, [`crate::gui::stage::Lane::inset_for`]):
-/// the room of the rows and of the label lane's rows, whatever is in them,
-/// so the lane never moves as rows or labels come and go.
+/// Where, in points from the window's top, Edit Mode's panels over the
+/// labels' palette end (Edit Mode all the way in): Inspect's while it is
+/// open (the room of its rows, whatever is in them, so nothing under it
+/// moves as rows come and go), else the waveform's.
+pub(super) fn bottom(state: &State, size: Size) -> f32 {
+    if open(state).is_some() {
+        let (top, room) = place(size.height);
+        top + TOOLS + room
+    } else {
+        let (top, high) = strip_place(size.height);
+        top + high + AIR
+    }
+}
+
+/// Where, in points from the window's top, the stage's lane must start in
+/// Edit Mode (its glass's top: the stage works out its band from it,
+/// [`crate::gui::stage::Lane::inset_for`]): under its panels and the
+/// labels' palette ([`super::labels::PALETTE`]).
 pub(crate) fn reserved(state: &State, size: Size) -> Option<f32> {
-    open(state)?;
-    let (top, room) = place(size.height);
-    Some(top + TOOLS + room + PALETTE + LANE_ROW * LANE_ROWS as f32)
+    edit::edit_mode(state)?;
+    Some(bottom(state, size) + super::labels::PALETTE)
 }
 
 /// The seconds the waveform and the rows show in a window of `size`.
@@ -175,6 +158,7 @@ pub(crate) fn spot(
         }),
     })
 }
+
 /// A row's name, as the window says it.
 fn name(kind: TrackKind) -> String {
     use crate::core::karaoke::TakeName;
@@ -262,7 +246,8 @@ fn transcripts<'a>(layout: &Layout, span: (f64, f64), width: f32) -> Element<'a,
 
 /// Inspect over the stage in a window of `size`: the waveform's zoom
 /// readout and its gestures, and while open the panel under it (its
-/// controls, its rows' names and transcripts, the label lane).
+/// controls, its rows' names and transcripts) with, while a pill is held,
+/// the guides at its edges down both ([`guides`]).
 pub(super) fn panel<'a>(state: &State, size: Size, all: &[Track]) -> Option<Element<'a, Message>> {
     let e = edit::edit_mode(state)?;
     let i = &e.inspector;
@@ -286,10 +271,8 @@ pub(super) fn panel<'a>(state: &State, size: Size, all: &[Track]) -> Option<Elem
     let waveform = iced::widget::stack![readout, gestures().boxed()]
         .width((size.width - 2. * space::XL).max(1.))
         .height(height);
-    let waveform = pin(waveform)
-        .x(space::XL)
-        .y(top - lifted(size.height, edit::shown(state)))
-        .boxed();
+    let top = top - lifted(size.height, edit::shown(state));
+    let waveform = pin(waveform).x(space::XL).y(top).boxed();
     if !i.open {
         return Some(waveform);
     }
@@ -366,8 +349,6 @@ pub(super) fn panel<'a>(state: &State, size: Size, all: &[Track]) -> Option<Elem
             gestures().boxed()
         ]
         .height(l.height),
-        palette(e),
-        label_lane(e, &l, axis, lane_width),
     ]
     .width(width);
     let mut stack = Stack::<Element<'a, Message>>::new();
@@ -378,14 +359,88 @@ pub(super) fn panel<'a>(state: &State, size: Size, all: &[Track]) -> Option<Elem
                 .boxed(),
         );
     }
-    Some(
-        stack
-            .push(waveform)
-            .push(pin(opaque(panel)).x(space::XL).y(l.top).boxed())
-            .width(Fill)
-            .height(Fill)
-            .boxed(),
-    )
+    let stack = stack
+        .push(waveform)
+        .push(pin(opaque(panel)).x(space::XL).y(l.top).boxed());
+    let (wave, rows) = (
+        (top, top + height),
+        (l.top + TOOLS, l.top + TOOLS + l.height),
+    );
+    let stack = match guides(e, axis, (wave, rows), size.width) {
+        Some(lines) => stack.push(lines),
+        None => stack,
+    };
+    Some(stack.width(Fill).height(Fill).boxed())
+}
+
+/// The dots of a guide ([`guides`]): each this long, in points, with as
+/// much between them.
+const DOT: f32 = 3.;
+
+/// Dotted lines down a canvas, each where across and from where to where
+/// down (its own points).
+struct Guides {
+    /// Each line: across, and its top and bottom.
+    lines: Vec<(f32, f32, f32)>,
+}
+
+impl iced::widget::canvas::Program<Message> for Guides {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &iced::Renderer,
+        _theme: &iced::Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        let mut frame = iced::widget::canvas::Frame::new(renderer, bounds.size());
+        let ink = look::alpha(look::accent(), 0.9);
+        for &(x, top, bottom) in &self.lines {
+            let mut y = top;
+            while y < bottom {
+                let dot = Size::new(1.5, DOT.min(bottom - y));
+                frame.fill_rectangle(iced::Point::new(x - 0.75, y), dot, ink);
+                y += 2. * DOT;
+            }
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
+/// While a pill of `e` is held (a word's or a label's, moved, made longer
+/// or shorter, or being placed: [`edit::EditMode::held_span`]), dotted
+/// lines at its start and its end down Inspect in a window `width` wide, by
+/// the one time map `axis`, so where it lies is read against them as it
+/// goes: down the waveform (`wave`, its top and bottom), across its whole
+/// width, and down the rows (`rows`), right of their names; none while
+/// nothing is held.
+fn guides<'a>(
+    e: &edit::EditMode,
+    axis: Axis,
+    (wave, rows): ((f32, f32), (f32, f32)),
+    width: f32,
+) -> Option<Element<'a, Message>> {
+    let (start, end) = e.held_span()?;
+    let top = wave.0.min(rows.0);
+    let right = width - space::XL;
+    let mut lines = Vec::new();
+    for x in [axis.x(start), axis.x(end)] {
+        for ((from, to), left) in [(wave, space::XL), (rows, space::XL + LABEL)] {
+            if (left..=right).contains(&x) && to > from {
+                lines.push((x, from - top, to - top));
+            }
+        }
+    }
+    let bottom = wave.1.max(rows.1);
+    if lines.is_empty() || bottom <= top {
+        return None;
+    }
+    let lines = iced::widget::canvas(Guides { lines })
+        .width(width)
+        .height(bottom - top);
+    Some(pin(lines).y(top).boxed())
 }
 
 /// The Tracks menu over its button: every row of `all`, checked while it
@@ -417,188 +472,6 @@ fn tracks<'a>(i: &Inspector, all: &[Track]) -> Element<'a, Message> {
         widgets::choices::floating(scroll.boxed()).boxed()
     });
     widgets::dropdown::dropdown(anchor, menu, 200., None)
-}
-
-/// A label kind as the label lane names it, short.
-fn kind_name(kind: LabelKind) -> &'static str {
-    match kind {
-        LabelKind::Breath => "Breath",
-        LabelKind::BackingVocals => "Backing",
-        LabelKind::ExtraSinging => "Extra singing",
-        LabelKind::Vocalise => "Vocalise",
-        LabelKind::Spoken => "Spoken",
-        LabelKind::ShoutOrLaugh => "Shout, laugh",
-        LabelKind::TwoLeadVoices => "Two leads",
-        LabelKind::HeavyEffect => "Heavy effect",
-        LabelKind::Unclear => "Unclear",
-        LabelKind::VoiceLikeInstrument => "Instrument",
-    }
-}
-
-/// A label kind's colour: its own of the look's label colours, as clay.
-fn kind_color(kind: LabelKind) -> iced::Color {
-    look::tint(look::label(kind), look::clay(), 0.7)
-}
-
-/// The label lane's palette: "Labels", then each kind with its number key,
-/// the one a drag places turned over ([`chip`]).
-fn palette<'a>(e: &edit::EditMode) -> Element<'a, Message> {
-    let picked = e.labels.kind;
-    let mut chips = Row::<Element<'a, Message>>::new()
-        .spacing(space::XS)
-        .align_y(Alignment::Center);
-    for (k, kind) in LabelKind::ALL.into_iter().enumerate() {
-        let key = (k + 1) % 10;
-        let chosen = kind == picked;
-        let chip = container(
-            text(format!("{key} {}", kind_name(kind)))
-                .size(size::CAPTION)
-                .font(look::font::body())
-                .color(chip_ink(kind, chosen))
-                .wrapping(text::Wrapping::None),
-        )
-        .padding([2., space::S])
-        .style(move |_| chip(kind, chosen, look::radius::CONTROL));
-        chips = chips.push(
-            mouse_area(chip)
-                .interaction(iced::mouse::Interaction::Pointer)
-                .on_press(act(EditAct::Label(LabelAct::Kind(kind))))
-                .boxed(),
-        );
-    }
-    let caption = text("Labels")
-        .font(look::font::label())
-        .size(size::CAPTION)
-        .color(look::accent());
-    container(
-        row![container(caption).width(LABEL), chips]
-            .align_y(Alignment::Center)
-            .height(PALETTE),
-    )
-    .width(Fill)
-    .style(|_| container::Style::default().background(look::panel()))
-    .boxed()
-}
-
-/// The label lane `lane_width` wide (after its name), as `l` lays it, by
-/// `axis`: each label of `e` a piece of clay in its kind's colour in its
-/// row (the one selected turned over: [`chip`]); a press on it holds it, by
-/// an edge or its body, a press off every label places one, a right-click
-/// takes one out, the wheel zooms.
-fn label_lane<'a>(
-    e: &edit::EditMode,
-    l: &Layout,
-    axis: Axis,
-    lane_width: f32,
-) -> Element<'a, Message> {
-    let left = space::XL + LABEL;
-    let list = e.labels.list();
-    let (rows, _) = stack(list);
-    let mut chips = Stack::new().width(lane_width).height(l.lane());
-    for (k, (label, row)) in list.iter().zip(&rows).enumerate() {
-        let Some((x, w)) = span(*label, axis, left, lane_width) else {
-            continue;
-        };
-        let selected = e.editor.selected == Some(Selected::Label(k));
-        let kind = label.kind;
-        let chip = container(
-            text(kind_name(kind))
-                .size(size::CAPTION.min(l.lane_row * 0.75))
-                .font(look::font::body())
-                .color(chip_ink(kind, selected))
-                .wrapping(text::Wrapping::None)
-                .ellipsis(text::Ellipsis::End),
-        )
-        .padding([0., 3_f32.min(w / 2.)])
-        .clip(true)
-        .width(w)
-        .height((l.lane_row - 2.).max(1.))
-        .align_y(Alignment::Center)
-        .style(move |_| chip(kind, selected, 4.0));
-        chips = chips.push(pin(chip).x(x).y(*row as f32 * l.lane_row + 1.).boxed());
-    }
-    let row_height = l.lane_row;
-    let gestures = widgets::area()
-        .id("inspect-label-lane")
-        .interaction(iced::mouse::Interaction::Crosshair)
-        .on_press(move |b, at| {
-            let grab = Grab::Label {
-                axis,
-                top: b.y,
-                row: row_height,
-                edge: EDGE,
-            };
-            Message::Grab(grab, at)
-        })
-        .on_right_press(move |b, at| {
-            act(EditAct::Label(LabelAct::Remove {
-                time: axis.time(at.x),
-                row: ((at.y - b.y) / row_height).max(0.) as usize,
-            }))
-        })
-        .on_scroll(|_, _, delta| Message::Act(crate::gui::pointer::edit_zoom(delta)));
-    let name = text("Lane")
-        .font(look::font::label())
-        .size(size::CAPTION)
-        .color(look::dim_ink());
-    let lane = iced::widget::stack![chips, Element::from(gestures)];
-    container(
-        row![
-            container(name)
-                .width(LABEL)
-                .height(l.lane())
-                .align_y(Alignment::Center),
-            container(lane)
-                .width(lane_width)
-                .height(l.lane())
-                .clip(true)
-        ]
-        .height(l.lane()),
-    )
-    .width(Fill)
-    .style(|_| container::Style::default().background(look::panel()))
-    .boxed()
-}
-
-/// Where `label` is in the label lane `width` wide whose left is `left`
-/// across the window, by `axis`: its left from the lane's and its width
-/// (two points at least); none outside it.
-fn span(label: Label, axis: Axis, left: f32, width: f32) -> Option<(f32, f32)> {
-    let (a, b) = (axis.x(label.start) - left, axis.x(label.end) - left);
-    if b < 0. || a > width {
-        return None;
-    }
-    let (a, b) = (a.max(-2.), b.min(width + 2.));
-    Some((a, (b - a).max(2.)))
-}
-
-/// A chip of `kind` (a label, a kind on the palette), `radius` round: its
-/// kind's clay edged in thread; selected (the label selected, the kind a
-/// drag places), turned over: dark ink edged in its kind's colour, its
-/// words in that colour ([`chip_ink`]), to be seen on any kind's colour.
-fn chip(kind: LabelKind, selected: bool, radius: f32) -> container::Style {
-    let (fill, edge, width) = if selected {
-        (look::clay_ink(), kind_color(kind), 2.)
-    } else {
-        (kind_color(kind), look::thread(), 1.)
-    };
-    container::Style::default()
-        .background(fill)
-        .border(iced::Border {
-            color: edge,
-            width,
-            radius: radius.into(),
-        })
-}
-
-/// The words on a chip of `kind` ([`chip`]): ink, or (selected) its kind's
-/// colour.
-fn chip_ink(kind: LabelKind, selected: bool) -> iced::Color {
-    if selected {
-        kind_color(kind)
-    } else {
-        look::clay_ink()
-    }
 }
 
 #[cfg(test)]

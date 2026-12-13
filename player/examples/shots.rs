@@ -659,7 +659,7 @@ fn edit_shots(theme: &'static Theme) -> Vec<(&'static str, State)> {
                 path,
                 id,
                 takes: Ok(vec![Arc::new(original), Arc::new(late)]),
-                // Overlapping labels: the lane stacks them in three rows.
+                // Overlapping labels: the pill box stacks them in three rows.
                 labels: Some(vec![
                     label(LabelKind::BackingVocals, 61.6, 64.9),
                     label(LabelKind::Breath, 62.55, 62.8),
@@ -748,17 +748,18 @@ fn edit_shots(theme: &'static Theme) -> Vec<(&'static str, State)> {
             );
         }
     }
-    // A kind picked from the label lane's palette, and a label selected.
+    // A kind picked from the labels' palette, and a label selected.
     {
         use jodeldiplom::core::karaoke::edit::labels::{LabelAct, LabelKind};
         act(
             &mut inspector,
             EditAct::Label(LabelAct::Kind(LabelKind::Spoken)),
         );
-        let (time, row, slack) = (63.8, 1, 0.05);
+        // The Vocalise label (third by start), by its body.
+        let on = Some((2, Part::Middle));
         act(
             &mut inspector,
-            EditAct::Label(LabelAct::Press { time, row, slack }),
+            EditAct::Label(LabelAct::Press { time: 63.8, on }),
         );
         act(&mut inspector, EditAct::Drop);
     }

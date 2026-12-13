@@ -30,7 +30,7 @@ pub const FOLDER: [u8; 3] = [130, 180, 255];
 /// The unlit part of a level and a slider in cells.
 pub const TRACK: [u8; 3] = [60, 60, 70];
 
-/// The colour of a kind of Inspect's labels: the Okabe–Ito hues (told
+/// The colour of a kind of Edit Mode's labels: the Okabe–Ito hues (told
 /// apart with every common colour-vision deficiency) for the first seven,
 /// then a lavender, a grey and a light green.
 pub const fn label(kind: LabelKind) -> [u8; 3] {

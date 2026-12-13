@@ -157,7 +157,7 @@ pub fn lanes_due(state: &State) -> [f64; STEMS] {
 /// as the song's curve, with the same temporary solo override.
 pub(crate) fn lanes_for(state: &State, word: Option<&jodel_lyrics::Word>) -> [f64; STEMS] {
     if karaoke::edit::inspect::solo(state) {
-        return StripKind::PARTS.map(|k| if k == StripKind::Vocals { 1. } else { 0. });
+        return voice_alone();
     }
     let voice = if let Some(word) = word {
         let slider = super::sliders::voice_db(state.config.karaoke_voice);
@@ -172,16 +172,31 @@ pub(crate) fn lanes_for(state: &State, word: Option<&jodel_lyrics::Word>) -> [f6
     StripKind::PARTS.map(|k| if k == StripKind::Vocals { voice } else { 1.0 })
 }
 
-/// How Edit Mode's excerpt of `word` is heard: its stems as wanted, at the
-/// word's own levels ([`lanes_for`]), where the song's are kept or the GPU
-/// separates them; else the whole mix at unity (nothing to shape it with).
-pub(crate) fn excerpt(state: &State, word: &jodel_lyrics::Word) -> (MakeStems, [f64; STEMS]) {
+/// The stems' lanes' gains with the voice alone heard: Inspect's Solo
+/// vocals, and an excerpt of the voice ([`excerpt`]).
+fn voice_alone() -> [f64; STEMS] {
+    StripKind::PARTS.map(|k| if k == StripKind::Vocals { 1. } else { 0. })
+}
+
+/// How Edit Mode's excerpt `heard` is heard: its stems as wanted (the voice
+/// alone, where asked; else at a word's own levels, a label's stretch at
+/// the song's: [`lanes_for`]), where the song's are kept or the GPU
+/// separates them; else the whole mix at unity (nothing to shape it with,
+/// the voice asked for or not).
+pub(crate) fn excerpt(
+    state: &State,
+    heard: &karaoke::edit::Heard<'_>,
+) -> (MakeStems, [f64; STEMS]) {
     let make = make_wanted(state);
     let kept = karaoke::song_index(state).is_some_and(|i| kept(state, i));
     if make == MakeStems::Never || (make == MakeStems::Kept && !kept) {
         return (MakeStems::Never, [1.0; STEMS]);
     }
-    (make, lanes_for(state, Some(word)))
+    let gains = match heard.hear {
+        karaoke::edit::Hear::Voice => voice_alone(),
+        karaoke::edit::Hear::Mix => lanes_for(state, heard.word),
+    };
+    (make, gains)
 }
 
 /// Whether `stem` is off: its strip muted, or its fader all the way down.

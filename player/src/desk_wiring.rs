@@ -184,8 +184,7 @@ impl Engine {
         state: &State,
         options: PlayerOptions,
         path: std::path::PathBuf,
-        span: std::ops::Range<f64>,
-        at: jodel_lyrics::WordAt,
+        clip: crate::core::karaoke::edit::Audition,
     ) {
         self.word = None;
         let head = self
@@ -195,16 +194,14 @@ impl Engine {
         let Some(edit) = karaoke::edit::edit_mode(state).filter(|e| e.editor.path == path) else {
             return;
         };
-        let Some(clip) = edit.audition(at, span.clone()) else {
+        let Some(heard) = edit.heard(&clip) else {
             return;
         };
-        let Some(word) = edit.audition_word(&clip) else {
-            return;
-        };
-        let (make, gains) = stems::excerpt(state, word);
+        let (make, gains) = stems::excerpt(state, &heard);
         for (fader, gain) in head.faders.lanes.iter().zip(gains) {
             fader.set(Ramp::set(gain));
         }
+        let span = clip.span.clone();
         let (player, events) = Player::excerpt(head.target, options, path.clone(), span, make);
         self.word = Some(WordPreview {
             path,
@@ -225,10 +222,10 @@ impl Engine {
         let word = self.word.as_mut()?;
         let current = crate::core::karaoke::edit::edit_mode(state)
             .filter(|e| e.editor.path == word.path)
-            .and_then(|e| e.audition_word(&word.clip));
+            .and_then(|e| e.heard(&word.clip));
         let mut done = current.is_none() || state.playing.state == PlayState::Playing;
-        if let Some(w) = current {
-            let (_, gains) = crate::core::stems::excerpt(state, w);
+        if let Some(heard) = current {
+            let (_, gains) = crate::core::stems::excerpt(state, &heard);
             for ((fader, old), new) in word.faders.lanes.iter().zip(word.gains).zip(gains) {
                 if old != new {
                     set_lane(fader, new);

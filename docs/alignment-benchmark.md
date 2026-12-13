@@ -255,7 +255,9 @@ without a count-in. Edit Mode shows the current take as A.
 
 - Right-click a word pill while paused or stopped to hear its exact interval
   without moving the playhead. During playback, right-click jumps to the
-  word and keeps playing. Both use the current stem controls.
+  word and keeps playing. Both use the current stem controls. Hold `shift`
+  to hear the isolated voice instead (the mix where there is no voice
+  stem). A right-click on a label in the pill box plays its stretch alike.
 - In **Inspect**, open **Tracks** and select **Spectrogram** to see the
   isolated vocal on the waveform timeline. Higher frequencies appear
   toward the top. Look for brief bright streaks at consonant onsets.

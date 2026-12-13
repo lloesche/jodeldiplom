@@ -1,5 +1,6 @@
 //! Inspect's tests: the transcripts' boxes, the gestures over the
-//! waveform, the rows and the label lane, and the one time map.
+//! waveform and the rows, the one time map, the room kept under them and
+//! the guides at a pill held.
 
 use super::*;
 use crate::core::karaoke::SongLyrics;
@@ -35,8 +36,6 @@ fn transcript_boxes_clip_at_the_viewport_and_hover_shows_the_whole_clip() {
         rows: vec![track],
         more: false,
         height: 24.,
-        lane_row: LANE_ROW,
-        lane_rows: 1,
     };
     let mut sim = iced_test::simulator::Simulator::with_size(
         crate::gui::iced_settings(),
@@ -133,11 +132,9 @@ fn wheel_targets_only_the_waveform_and_rows() {
     let l = laid(&s, size);
     assert!(!l.rows.is_empty());
     let (top, h) = strip_place(size.height);
-    let lane = l.top + TOOLS + l.height + PALETTE + l.lane_row / 2.;
     for (y, zooms, pans) in [
         (top + h / 2., true, true),
         (l.top + TOOLS + 5., true, true),
-        (lane, true, false),
         (l.top + 5., false, false),
         (700., false, false),
     ] {
@@ -178,44 +175,18 @@ fn labelling() -> State {
     s
 }
 
-/// The label lane under Inspect's rows: a press grabs it by Edit Mode's
-/// one time map (the label there held, or one placed: the core decides),
-/// a right-click takes out the label under it, by its row. The lane under
-/// the panel stays put as rows come (the vocal tracks read while a word
-/// may be held) and as the labels' rows grow.
+/// The stage's lane starts under Edit Mode's panels and the labels'
+/// palette, whether Inspect is open or not, and stays put as rows come
+/// (the vocal tracks read while a word may be held) and as labels are
+/// placed, however many rows they take (their band is in the pill box).
 #[test]
-fn the_label_lane_takes_presses_by_the_one_time_map() {
+fn the_lane_stays_under_the_panels_as_rows_and_labels_come() {
+    use crate::core::karaoke::edit::labels::LabelAct;
     let size = Size::new(1280., 800.);
-    let lane_y = |s: &State| {
-        let l = laid(s, size);
-        l.top + TOOLS + l.height + PALETTE + l.lane_row * 0.5
-    };
-    let left = mouse::Event::ButtonPressed(mouse::Button::Left);
-    let right = mouse::Event::ButtonPressed(mouse::Button::Right);
     let mut s = labelling();
-    let y = lane_y(&s);
-    let axis = Axis::new(&edit::edit_mode(&s).unwrap().inspector, size, s.heard());
-    let grabbed = sent(&s, size, y, left);
-    let Some(Message::Grab(
-        Grab::Label {
-            axis: by, top, row, ..
-        },
-        at,
-    )) = grabbed.first()
-    else {
-        panic!("{grabbed:?}")
-    };
-    assert_eq!((*by, at.x), (axis, 500.));
-    assert_eq!(((at.y - top) / row) as usize, 0);
-    let removed = sent(&s, size, y, right);
-    let Some(Message::Act(Action::KaraokeEdit(EditAct::Label(LabelAct::Remove { time, row })))) =
-        removed.first()
-    else {
-        panic!("{removed:?}")
-    };
-    assert_eq!((*time, *row), (axis.time(500.), 0));
-    // The vocal tracks come: more rows, the lane under the panel where it was.
-    let before = (reserved(&s, size), laid(&s, size).rows.len());
+    let open = reserved(&s, size).unwrap();
+    assert_eq!(open, bottom(&s, size) + super::super::labels::PALETTE);
+    let before = laid(&s, size).rows.len();
     let id = edit::edit_mode(&s).unwrap().inspector.pending.unwrap();
     let ev = edit::inspect::Evidence::of(crate::work::lyrics::tracks::VocalTracks {
         spectrum: crate::work::lyrics::tracks::Spectrum(vec![[0; 64]; 32]),
@@ -223,20 +194,56 @@ fn the_label_lane_takes_presses_by_the_one_time_map() {
     });
     let path = s.queue.paths[0].clone();
     update(&mut s, Action::InspectRead(path, id, Ok(Arc::new(ev))));
-    assert!(laid(&s, size).rows.len() > before.1);
-    assert_eq!(reserved(&s, size), before.0);
+    assert!(laid(&s, size).rows.len() > before);
+    assert_eq!(reserved(&s, size), Some(open));
     // Overlapping labels: six rows of them, the lane where it was.
     for k in 0..6 {
-        let (time, row, slack) = (1.0 + 0.1 * f64::from(k), k as usize, 0.0);
+        let time = 1.0 + 0.1 * f64::from(k);
         let mut lane = |a| update(&mut s, Action::KaraokeEdit(EditAct::Label(a)));
-        lane(LabelAct::Press { time, row, slack });
+        lane(LabelAct::Press { time, on: None });
         lane(LabelAct::Drag(time + 2.0));
         update(&mut s, Action::KaraokeEdit(EditAct::Drop));
     }
-    assert_eq!(laid(&s, size).lane_rows, 6);
-    assert_eq!(reserved(&s, size), before.0);
+    let list = edit::edit_mode(&s).unwrap().labels.list().to_vec();
+    let base = edit::edit_mode(&s).unwrap().labels.base();
+    assert_eq!(edit::labels::stack(&list, base).count, 6);
+    assert_eq!(reserved(&s, size), Some(open));
+    // Inspect closed: under the waveform, higher up.
+    update(&mut s, Action::KaraokeEdit(EditAct::Inspect(Act::Toggle)));
+    assert!(reserved(&s, size).unwrap() < open);
 }
 
+/// While a label is held, two guides lie down Inspect at its start and its
+/// end by the one time map; none once it is let go of.
+#[test]
+fn guides_follow_the_pill_held() {
+    use crate::core::karaoke::edit::labels::LabelAct;
+    let size = Size::new(1280., 800.);
+    let mut s = labelling();
+    let drawn = |s: &State| {
+        let e = edit::edit_mode(s).unwrap();
+        let axis = Axis::new(&e.inspector, size, s.heard());
+        guides(e, axis, ((40., 100.), (140., 400.)), size.width).is_some()
+    };
+    assert!(!drawn(&s));
+    let lane = |s: &mut State, a| update(s, Action::KaraokeEdit(EditAct::Label(a)));
+    let heard = s.heard();
+    lane(
+        &mut s,
+        LabelAct::Press {
+            time: heard,
+            on: None,
+        },
+    );
+    lane(&mut s, LabelAct::Drag(heard + 0.5));
+    assert_eq!(
+        edit::edit_mode(&s).unwrap().held_span(),
+        Some((heard, heard + 0.5))
+    );
+    assert!(drawn(&s));
+    update(&mut s, Action::KaraokeEdit(EditAct::Drop));
+    assert!(!drawn(&s));
+}
 /// The first view after Inspect opens shows its rows' names: the widgets
 /// ask the stage for this frame's rows (made then), as its lanes do, never
 /// the rows of a frame before.

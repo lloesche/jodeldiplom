@@ -811,8 +811,9 @@ pub enum Effect {
     ReadTakes(PathBuf, u64),
     /// Retrieve acoustic evidence without timing or saving lyrics.
     InspectVoice(PathBuf, u64),
-    /// Play a bounded word on the desk without moving the transport.
-    AuditionWord(PathBuf, std::ops::Range<f64>, jodel_lyrics::WordAt),
+    /// Play a bounded stretch of the song (a word's, a label's) on the desk
+    /// without moving the transport, its mix or its voice alone.
+    Audition(PathBuf, crate::core::karaoke::edit::Audition),
     /// Give the mixer the voice's curve over the song's words, or end it
     /// ([`crate::core::voice_curve`]).
     VoiceCurve(crate::core::voice_curve::VoiceCurve),

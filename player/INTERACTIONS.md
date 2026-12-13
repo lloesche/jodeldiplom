@@ -1586,12 +1586,18 @@ really found, as its workers tell it: never a progress they did not tell.
   them), and the lane runs left to right whatever the song's script.
   Under a pill its text made longer than the word is sung, a thin rail
   shows the sung time (in Edit Mode only). The panel keeps room for its
-  rows and four rows of labels whatever is in them: the lane under it
-  keeps its place as rows come and go and as labels stack. On the
+  rows whatever is in them: the lane under it keeps its place as rows
+  come and go. While a pill is held (a word's or a label's, moved, made
+  longer or shorter, or being placed), two dotted guides lie at its start
+  and its end down the waveform and every row, by the one time map, until
+  it is let go of. On the
   pill lane, the waveform and the rows: the wheel zooms (one scale for
-  all, bounded); a right-click on a word listens to it while paused
-  (its excerpt, the take shown, at its levels: its stems where kept or
-  separated, else the whole mix) and seeks to it while playing; a
+  all, bounded); a right-click on a word or a label listens to it while
+  paused (its excerpt, the take shown, at its levels: its stems where kept
+  or separated, else the whole mix; `shift` held, the voice alone, as
+  Solo vocals plays it, the mix where the song has no voice stem) and
+  seeks to it while playing (`shift` or not: the voice alone is heard
+  only while paused or stopped); a
   right-click off every word jumps there (only on the song loaded,
   following again); a right-drag pans the view (the time under the
   pointer stays under it). `z` the game's zoom again, `.` the playhead
@@ -1622,7 +1628,6 @@ really found, as its workers tell it: never a progress they did not tell.
   - `an_edit_pan_follows_the_pointer_and_a_click_listens` (`gui::pointer`)
   - `wheel_targets_only_the_waveform_and_rows`,
     `transcript_boxes_clip_at_the_viewport_and_hover_shows_the_whole_clip`,
-    `the_label_lane_takes_presses_by_the_one_time_map`,
     `the_first_view_after_opening_shows_the_rows`
     (`gui::screens::karaoke::edit::inspect`)
   - `edit_and_inspect_lay_pills_on_the_one_time_map_and_restore_them`,
@@ -1632,22 +1637,42 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_press_takes_a_bubble_s_end_or_middle_or_a_line` (`gui::stage::edit`)
   - `the_tracks_keep_the_frame_clock_and_part_repeated_letters`
     (`work::lyrics::tracks`)
-- **K27d.** Inspect's label lane, under its rows: what else is heard over a
-  stretch of the song (a breath, backing vocals, extra singing, a
-  vocalise, speech, a shout or a laugh, two lead voices, a heavy effect,
-  something unclear, an instrument like a voice), for the dataset the
-  audits make. The kind a drag places is picked on the lane's palette or
-  with the number keys (`1` the first … `0` the tenth). A press on the lane
-  off every label, dragged across (either way), places one (a press with
-  no drag places none); a press on a label's edge makes it longer or
-  shorter there, on its body moves it, and selects it (shown turned over:
-  dark, in its kind's colour; one thing is
-  selected at a time, a word or a label: `delete` takes it out); a
-  right-click takes out the label under it. While a label is held, as
-  while a word is, nothing else is done (`delete` and a right-click wait
-  for it to be let go of). Labels may overlap: the lane stacks them, each
-  in the first row free over its span, as many rows as needed (more than
-  four share the room of four). Each change is a step of the song's
+- **K27d.** Labels in the pill box, in a band of rows under the words on
+  the words' own time map (so a label's edges are set against the pills'
+  by eye): what else is heard over a stretch of the song (a breath,
+  backing vocals, extra singing, a vocalise, speech, a shout or a laugh,
+  two lead voices, a heavy effect, something unclear, an instrument like
+  a voice), for the dataset the audits make. Each is a pill in its kind's
+  colour with its kind's name. The labels' palette lies just over the pill
+  box: a kind pressed there is picked (as with the number keys: `1` the
+  first … `0` the tenth); dragged from there and let go of over the pill
+  box, a label of it is placed where it is let go of, a second long (never
+  before the song's start; let go of elsewhere, none). A press on the
+  labels' band off every label, dragged across (either way), places one of
+  the kind picked over the stretch dragged (a press with no drag places
+  none). A label is taken as a word's pill is: by an edge (the arrows
+  across) it is made longer or shorter, by its body (the hand) it moves,
+  each by as far as the pointer goes from the press (never before the
+  song's start), and it is selected
+  (ringed in the accent; one thing is selected at a time, a word or a
+  label: `delete` takes it out). A right-click on a label hears its
+  stretch (`shift` held: the voice alone; while playing, a seek there), as
+  on a word. While a take is shown in the draft's place the labels show
+  but take no press. While a label is
+  held, as while a word is, nothing else is done (`delete` and a
+  right-click wait for it to be let go of). Labels may overlap, of any
+  kind. Those the song is read with (in the order they start) lie
+  wherever they fit, each in the first row where it overlaps none before
+  it, compactly. Each placed since, in the order placed, lies in the row
+  under the lowest of the older ones it overlaps (the top row where it
+  overlaps none), so it is always below every older label it overlaps (a
+  new row under the others where needed, gone again once it is moved
+  clear); moved or made longer, it never goes above an older one, and an
+  older one never moves for it. Labels are written in the order they
+  start: the order placed is the editing's alone (no edit: placed in
+  another order, the same labels are saved), and a song opened again is
+  laid out compactly; more than three rows share the room of three, kept
+  whatever the labels. Each change is a step of the song's
   history among its words' (undo and redo as for them); a drag is one
   once let go of. Nothing changes them while a take is shown in the
   draft's place (`delete` included), or while what the record holds is
@@ -1665,18 +1690,32 @@ really found, as its workers tell it: never a progress they did not tell.
   - `labels_are_placed_moved_resized_and_taken_out_a_step_each`,
     `labels_save_with_the_lyrics_and_come_back`,
     `labels_not_read_are_left_as_the_record_has_them`,
-    `delete_and_remove_wait_while_a_label_is_held`,
+    `delete_and_listen_wait_while_a_label_is_held`,
+    `the_order_placed_is_not_unsaved`,
+    `a_label_drag_goes_by_the_pointer_s_move_and_stops_at_the_start`,
     `a_failed_save_of_labels_keeps_them_to_save_again`,
     `labels_known_before_the_read_outlast_it`,
-    `an_earlier_write_s_answer_does_not_land_a_later_one`
+    `an_earlier_write_s_answer_does_not_land_a_later_one`,
+    `a_kind_dropped_from_the_palette_places_a_label_there`,
+    `the_span_held_follows_the_pill_held`
     (`core::karaoke::edit`)
   - `a_save_in_place_of_one_waiting_carries_its_labels`
     (`work::lyrics::worker`)
-  - `overlapping_labels_stack_into_the_first_free_row`,
+  - `labels_stack_by_the_order_they_were_placed`,
+    `a_label_is_below_every_older_one_it_overlaps`,
+    `labels_read_lie_wherever_they_fit_and_one_placed_since_under_them`,
+    `a_label_moved_never_goes_above_an_older_one`,
+    `labels_read_stack_by_start_and_save_in_start_order`,
     `a_read_fills_only_what_is_not_known` (`core::karaoke::edit::labels`)
   - `labels_are_kept_with_the_lyrics_and_read_back` (`work::lyrics::edits`)
-  - `the_label_lane_takes_presses_by_the_one_time_map`
-    (`gui::screens::karaoke::edit::inspect`)
+  - `the_lane_stays_under_the_panels_as_rows_and_labels_come`,
+    `guides_follow_the_pill_held` (`gui::screens::karaoke::edit::inspect`)
+  - `a_press_takes_a_label_s_end_or_middle_or_the_band`,
+    `rows_are_kept_while_the_labels_are_the_same`
+    (`gui::stage::edit::labels`), `the_label_band_takes_labels_not_words`
+    (`gui::stage::edit`)
+  - `labels_are_held_and_kinds_dropped_by_the_one_time_map`
+    (`gui::pointer`)
 - **Story Mode** in Settings → Karaoke defaults to on. Switching it off
   cancels queued story work and hides the story, picture and 3D icons.
   The game keeps its notes and scoring over the blurred cover. Switching

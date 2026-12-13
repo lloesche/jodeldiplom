@@ -224,10 +224,10 @@ pub const KEYMAP: &[Binding] = &[
     b(KaraokeMode, &[HOME], Op::KaraokeEdit, "Edit Mode: the song paused, its words to fix with the mouse (drag a word's middle: earlier or later, higher or lower; an end: shorter or longer, or a slide; double-click a word or a line: its text)"),
     // Karaoke mode's Edit Mode.
     b(KaraokeEdit, &[HOME, ESC], Op::KaraokeEdit, "leave Edit Mode (edits not saved: Save, Discard or Keep editing)"),
-    b(KaraokeEdit, &[DELETE, BACKSPACE], Op::KaraokeEditDelete, "take the word (or Inspect's label) selected out (click one to select it)"),
+    b(KaraokeEdit, &[DELETE, BACKSPACE], Op::KaraokeEditDelete, "take the word or the label selected out (click one to select it)"),
     b(KaraokeEdit, &[ch('z')], Op::KaraokeEditZoomReset, "restore the default Karaoke zoom"),
     b(KaraokeEdit, &[ch('.')], Op::KaraokeEditFollow, "follow the playhead again"),
-    b(KaraokeEdit, &[ch('1')], Op::KaraokeLabelKind(0), "Inspect's label lane: the kind a drag across it places (1 a breath … 0 an instrument like a voice)").said("1 … 0"),
+    b(KaraokeEdit, &[ch('1')], Op::KaraokeLabelKind(0), "Edit Mode's labels: the kind a drag across their band in the pill box places (1 a breath … 0 an instrument like a voice)").said("1 … 0"),
     b(KaraokeEdit, &[ch('2')], Op::KaraokeLabelKind(1), ""),
     b(KaraokeEdit, &[ch('3')], Op::KaraokeLabelKind(2), ""),
     b(KaraokeEdit, &[ch('4')], Op::KaraokeLabelKind(3), ""),

@@ -247,7 +247,7 @@ pub enum Op {
     KaraokeEditZoomReset,
     /// Resume following the playhead without changing the editor zoom.
     KaraokeEditFollow,
-    /// Inspect's label lane: the kind a drag places, by its place among
+    /// Edit Mode's labels: the kind a drag places, by its place among
     /// the kinds (0 the first).
     KaraokeLabelKind(u8),
     /// Synth: the selected instrument's layer so many on (back, when
@@ -448,10 +448,10 @@ impl Op {
             Op::KeyUp => "Key: a semitone up",
             Op::KeyReset => "Key: the song's own",
             Op::KaraokeEdit => "Karaoke: Edit Mode, to fix the lyrics",
-            Op::KaraokeEditDelete => "Karaoke: Edit Mode, take the word out",
+            Op::KaraokeEditDelete => "Karaoke: Edit Mode, take the word or the label out",
             Op::KaraokeEditZoomReset => "Karaoke: restore the default zoom",
             Op::KaraokeEditFollow => "Karaoke: follow the playhead",
-            Op::KaraokeLabelKind(_) => "Karaoke: Inspect, the kind of label to place",
+            Op::KaraokeLabelKind(_) => "Karaoke: Edit Mode, the kind of label to place",
             Op::SynthAtom(_) => "Synth: the instrument's next layer",
             Op::SynthNote(_) => "Synth: play a key",
             Op::SynthOctave(_) => "Synth: the keys an octave down or up",

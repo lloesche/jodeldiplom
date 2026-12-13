@@ -1,17 +1,29 @@
-//! Inspect's label lane: what else is heard over a stretch of the song (a
+//! Edit Mode's labels: what else is heard over a stretch of the song (a
 //! breath, backing vocals, a shout: [`LabelKind`]), marked by hand for the
-//! dataset the audits make ([`crate::work::lyrics::edits::record`]).
+//! dataset the audits make ([`crate::work::lyrics::edits::record`]). They
+//! lie in the pill box under the words, on the words' time map, so their
+//! edges are set against the words' by eye.
 //!
-//! - Labels may overlap: the lane stacks them in rows of its own, each in
-//!   the first row free over its span ([`stack`]), as many as needed.
-//! - The kind a drag places is picked from the lane's palette or with the
-//!   number keys (`1` the first, `0` the tenth: [`LabelKind::ALL`]). A
-//!   press on the lane off every label, dragged across, places one; a press
-//!   on a label's edge resizes it, on its body moves it, and selects it
-//!   (one thing selected at a time, a word or a label:
-//!   [`crate::core::lyric_edit::Selected`]). `delete` (or a right-click on
-//!   it) takes it out. A label held is Edit Mode's [`super::Doing`], as a
-//!   word held is: nothing else is done meanwhile.
+//! - **Rows** ([`stack`]): labels may overlap, of any kind. Those the song
+//!   was read with (in the order they start) lie wherever they fit, each in
+//!   the first row where it overlaps none before it, compactly. Each placed
+//!   since, in the order placed, lies in the row under the lowest of the
+//!   older ones it overlaps (the top row where it overlaps none), so it is
+//!   always below every older label it overlaps: moved across one it drops
+//!   under it, and back up once clear; an older one never moves for it.
+//! - **Placed** from the palette: its kind dragged onto the pill box and
+//!   let go of there ([`LabelAct::Place`]: [`DEFAULT`] long, from there),
+//!   or the kind picked (the palette, or the number keys:
+//!   `1` the first, `0` the tenth) placed by a press on the label band off
+//!   every label, dragged across.
+//! - **Held** as a word's pill is ([`LabelAct::Press`]): by an edge it is
+//!   made longer or shorter, by its body it moves, each by as far as the
+//!   pointer goes from the press, and it is selected (one
+//!   thing selected at a time, a word or a label:
+//!   [`crate::core::lyric_edit::Selected`]); `delete` takes the one selected
+//!   out. A label held is Edit Mode's [`super::Doing`], as a word held is:
+//!   nothing else is done meanwhile. A right-click on one hears its stretch
+//!   ([`super::EditAct::Listen`]).
 //! - Every change passes through [`changed`]: a step of the song's
 //!   history, among its words' (undo and redo put the labels back:
 //!   [`put_back`]); a drag is one step once let go of.
@@ -27,11 +39,14 @@ pub use crate::work::lyrics::edits::record::{Label, LabelKind};
 
 use super::{edit_mode, edit_mut, on_its_song, Doing, Holding, State};
 use crate::core::history::Snapshot;
-use crate::core::lyric_edit::Selected;
+use crate::core::lyric_edit::{Part, Selected};
 
-/// The shortest a label is placed, in seconds: a press let go of without a
-/// drag places none.
+/// The shortest a label is, in seconds: a press let go of without a drag
+/// places none, and an edge stops this far from the other.
 pub const SHORTEST: f64 = 0.05;
+
+/// How long a label dropped from the palette is, in seconds.
+pub const DEFAULT: f64 = 1.0;
 
 /// The labels of the song Edit Mode is on.
 #[derive(Clone, Debug, PartialEq)]
@@ -39,10 +54,13 @@ pub struct Labels {
     /// The labels as edited, in the order they were placed; none while
     /// they are not known (not read, nothing put back).
     list: Option<Vec<Label>>,
-    /// As the song's record holds them (last saved, or read); none while
-    /// that is not known.
+    /// As the song's record holds them (last saved, or read), in the order
+    /// they start; none while that is not known.
     saved: Option<Vec<Label>>,
-    /// The kind a drag across the lane places.
+    /// How many of the labels, the first of the list, the song was read
+    /// with (or known with): those [`stack`] lays out compactly.
+    base: usize,
+    /// The kind a drag across the label band places.
     pub kind: LabelKind,
     /// The labels as the history's last step left them: the next step's
     /// start shares them while they are the same.
@@ -54,21 +72,11 @@ impl Default for Labels {
         Labels {
             list: None,
             saved: None,
+            base: 0,
             kind: LabelKind::ALL[0],
             noted: None,
         }
     }
-}
-
-/// What of a label the pointer holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Grip {
-    /// Its start: it is made longer or shorter there.
-    Start,
-    /// Its end.
-    End,
-    /// Its body: it moves.
-    Body,
 }
 
 /// A label held by the pointer ([`super::Holding::Label`]).
@@ -76,8 +84,8 @@ pub enum Grip {
 pub struct Held {
     /// Its place among the labels.
     label: usize,
-    /// What of it.
-    grip: Grip,
+    /// What of it, as a word's pill is held.
+    part: Part,
     /// When the press was, seconds into the song.
     at: f64,
     /// The label as the press found it (one being placed: none long, at
@@ -87,12 +95,21 @@ pub struct Held {
     before: Vec<Label>,
 }
 
+impl Held {
+    /// Its place among the labels.
+    pub fn label(&self) -> usize {
+        self.label
+    }
+}
+
 impl Labels {
     /// Labels known to be `labels`, as the record holds them (a write of
     /// them in flight).
     pub(crate) fn known(labels: Vec<Label>) -> Labels {
+        let labels = by_start(labels);
         Labels {
             saved: Some(labels.clone()),
+            base: labels.len(),
             list: Some(labels),
             ..Labels::default()
         }
@@ -102,7 +119,8 @@ impl Labels {
     /// holds known once read).
     pub(crate) fn failed(labels: Vec<Label>) -> Labels {
         Labels {
-            list: Some(labels),
+            base: labels.len(),
+            list: Some(by_start(labels)),
             ..Labels::default()
         }
     }
@@ -111,10 +129,12 @@ impl Labels {
     /// not known yet (those in flight, failed or put back stay; so does the
     /// kind picked).
     pub(crate) fn read(&mut self, labels: Option<Vec<Label>>) {
+        let labels = labels.map(by_start);
         if self.saved.is_none() {
             self.saved.clone_from(&labels);
         }
         if self.list.is_none() {
+            self.base = labels.as_ref().map_or(0, Vec::len);
             self.list = labels;
         }
     }
@@ -124,29 +144,38 @@ impl Labels {
         self.list.as_deref().unwrap_or_default()
     }
 
+    /// How many of them, the first of the list, the song was read with:
+    /// the rest were placed since ([`stack`]).
+    pub fn base(&self) -> usize {
+        self.base
+    }
+
     /// Whether they are known (else nothing changes them).
     pub fn editable(&self) -> bool {
         self.list.is_some()
     }
 
     /// Whether they differ from the record's (known, and the record's not
-    /// known: put back, or a write of them failed).
+    /// known: put back, or a write of them failed); the order they were
+    /// placed in is no difference.
     pub fn unsaved(&self) -> bool {
         match (&self.list, &self.saved) {
-            (Some(list), Some(saved)) => list != saved,
+            (Some(list), Some(saved)) => by_start(list.clone()) != *saved,
             (Some(_), None) => true,
             (None, _) => false,
         }
     }
 
-    /// What a save writes of them: as they are, where known.
+    /// What a save writes of them: as they are, where known, in the order
+    /// they start (the order placed is the editing's alone, never the
+    /// record's).
     pub fn written(&self) -> Option<Vec<Label>> {
-        self.list.clone()
+        self.list.clone().map(by_start)
     }
 
     /// They are written now (the record's, once it answers).
     pub(crate) fn saved_now(&mut self) {
-        self.saved.clone_from(&self.list);
+        self.saved = self.written();
     }
 
     /// Their write failed: not saved, what the record holds not known.
@@ -155,75 +184,101 @@ impl Labels {
             self.saved = None;
         }
     }
+}
 
-    /// The label at `time` in the lane's row `row` ([`stack`]), `slack`
-    /// seconds round it taking it too: the one whose span is nearest.
-    fn at(&self, time: f64, row: usize, slack: f64) -> Option<usize> {
-        let list = self.list();
-        let (rows, _) = stack(list);
-        (0..list.len())
-            .filter(|&k| rows[k] == row)
-            .filter(|&k| time >= list[k].start - slack && time <= list[k].end + slack)
-            .min_by(|&a, &b| {
-                let off = |k: usize| (list[k].start - time).max(time - list[k].end).max(0.0);
-                off(a).total_cmp(&off(b))
-            })
+/// `labels` in the order they start (then end, then by kind): as a song's
+/// are read and written. Read so, they stack compactly ([`stack`]); from
+/// then on the list keeps the order they were placed in.
+fn by_start(mut labels: Vec<Label>) -> Vec<Label> {
+    let kind = |l: &Label| LabelKind::ALL.iter().position(|&k| k == l.kind);
+    labels.sort_by(|a, b| {
+        (a.start.total_cmp(&b.start))
+            .then(a.end.total_cmp(&b.end))
+            .then(kind(a).cmp(&kind(b)))
+    });
+    labels
+}
+
+/// A label kind as Edit Mode names it, short (its palette, its labels).
+pub fn kind_name(kind: LabelKind) -> &'static str {
+    match kind {
+        LabelKind::Breath => "Breath",
+        LabelKind::BackingVocals => "Backing",
+        LabelKind::ExtraSinging => "Extra singing",
+        LabelKind::Vocalise => "Vocalise",
+        LabelKind::Spoken => "Spoken",
+        LabelKind::ShoutOrLaugh => "Shout, laugh",
+        LabelKind::TwoLeadVoices => "Two leads",
+        LabelKind::HeavyEffect => "Heavy effect",
+        LabelKind::Unclear => "Unclear",
+        LabelKind::VoiceLikeInstrument => "Instrument",
     }
 }
 
-/// The lane's row of each of `labels` (in their order) and how many rows
-/// there are: each, in the order they start, in the first row free over its
-/// span (none there ending after it starts), a new row where none is.
-pub fn stack(labels: &[Label]) -> (Vec<usize>, usize) {
-    let mut order: Vec<usize> = (0..labels.len()).collect();
-    order.sort_by(|&a, &b| labels[a].start.total_cmp(&labels[b].start));
-    let mut ends: Vec<f64> = Vec::new();
-    let mut rows = vec![0; labels.len()];
-    for k in order {
-        let l = labels[k];
-        let row = match ends.iter().position(|&end| end <= l.start) {
-            Some(free) => free,
-            None => {
-                ends.push(f64::NEG_INFINITY);
-                ends.len() - 1
-            }
+/// The label band's rows ([`stack`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Rows {
+    /// The row of each label, in the labels' order (0 the top).
+    pub of: Vec<usize>,
+    /// How many rows there are.
+    pub count: usize,
+}
+
+/// The label band's rows of `labels`, the first `base` of them those the
+/// song was read with (in the order they start), the rest placed since (in
+/// the order placed): each read one in the first row where it overlaps none
+/// before it (wherever it fits); each placed since in the row under the
+/// lowest of the older ones it overlaps, the top row where it overlaps
+/// none, so it is always below every older label it overlaps and an older
+/// one never moves for it.
+pub fn stack(labels: &[Label], base: usize) -> Rows {
+    let mut rows = Rows::default();
+    for (k, l) in labels.iter().enumerate() {
+        let over = (labels[..k].iter().zip(&rows.of))
+            .filter(|(o, _)| o.start < l.end && l.start < o.end)
+            .map(|(_, &r)| r);
+        let row = if k < base {
+            let taken: Vec<usize> = over.collect();
+            (0..).find(|r| !taken.contains(r)).unwrap_or_default()
+        } else {
+            over.max().map_or(0, |r| r + 1)
         };
-        ends[row] = l.end;
-        rows[k] = row;
+        rows.count = rows.count.max(row + 1);
+        rows.of.push(row);
     }
-    (rows, ends.len())
+    rows
 }
 
-/// What is done on the label lane ([`super::EditAct::Label`]).
+/// What is done to the labels ([`super::EditAct::Label`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum LabelAct {
-    /// The kind a drag places from now on.
+    /// The kind a drag across the label band places from now on.
     Kind(LabelKind),
-    /// A press at `time` (seconds into the song) on the lane's row `row`,
-    /// `slack` seconds taking a label's edge: a label there selected and
-    /// held (by its edge or its body), else one placed there.
+    /// A press at `time` (seconds into the song) on the label band: on a
+    /// label (`on`: its place and what of it, as the stage found it under
+    /// the pointer), that label selected and held; off every label, one of
+    /// the kind picked placed from there.
     Press {
         /// When, under the pointer.
         time: f64,
-        /// The lane's row.
-        row: usize,
-        /// How near an edge takes it, seconds.
-        slack: f64,
+        /// The label pressed and what of it; none: off every label.
+        on: Option<(usize, Part)>,
     },
     /// The pointer holding a label at `time` now (let go of: Edit Mode's
     /// [`super::EditAct::Drop`]).
     Drag(f64),
-    /// A right-click at `time` on the row `row`: the label there taken out.
-    Remove {
+    /// A kind dragged from the palette and let go of on the pill box at
+    /// `time`: a label of it placed there, [`DEFAULT`] long, a change.
+    Place {
+        /// The kind.
+        kind: LabelKind,
         /// When, under the pointer.
         time: f64,
-        /// The lane's row.
-        row: usize,
     },
 }
 
-/// Carries out `what` on the label lane (Edit Mode's gates passed: no
-/// take shown in the draft's place).
+/// Carries out `what` on the labels (Edit Mode's gates passed: no take
+/// shown in the draft's place).
 pub(super) fn act(state: &mut State, what: LabelAct) {
     match what {
         LabelAct::Kind(kind) => {
@@ -231,12 +286,9 @@ pub(super) fn act(state: &mut State, what: LabelAct) {
                 e.labels.kind = kind;
             }
         }
-        LabelAct::Press { time, row, slack } => press(state, time, row, slack),
+        LabelAct::Press { time, on } => press(state, time, on),
         LabelAct::Drag(time) => drag(state, time),
-        LabelAct::Remove { time, row } => {
-            let at = idle(state).and_then(|e| e.labels.at(time, row, 0.0));
-            remove(state, at);
-        }
+        LabelAct::Place { kind, time } => place(state, kind, time),
     }
 }
 
@@ -246,35 +298,22 @@ fn idle(state: &State) -> Option<&super::EditMode> {
         .filter(|e| matches!(e.doing, Doing::Idle) && e.labels.editable() && on_its_song(state))
 }
 
-/// A press at `time` on the row `row`: the label there held by its edge
-/// within `slack` (its start, else its end) or its body, and selected;
-/// else a label of the kind picked placed from there.
-fn press(state: &mut State, time: f64, row: usize, slack: f64) {
+/// A press at `time`: the label `on` (by its edge or its body) held and
+/// selected; off every label, one of the kind picked placed from there.
+fn press(state: &mut State, time: f64, on: Option<(usize, Part)>) {
     if !time.is_finite() || idle(state).is_none() {
         return;
     }
     let Some(e) = edit_mut(state) else {
         return;
     };
-    let found = e.labels.at(time, row, slack);
     let kind = e.labels.kind;
     let Some(list) = e.labels.list.as_mut() else {
         return;
     };
     let before = list.clone();
-    let (label, grip) = match found {
-        Some(k) => {
-            let l = list[k];
-            let edge = slack.min((l.end - l.start) / 3.0);
-            let grip = if (time - l.start).abs() <= edge {
-                Grip::Start
-            } else if (time - l.end).abs() <= edge {
-                Grip::End
-            } else {
-                Grip::Body
-            };
-            (k, grip)
-        }
+    let (label, part) = match on.filter(|&(k, _)| k < list.len()) {
+        Some(on) => on,
         None => {
             let at = time.max(0.0);
             list.push(Label {
@@ -282,22 +321,23 @@ fn press(state: &mut State, time: f64, row: usize, slack: f64) {
                 start: at,
                 end: at,
             });
-            (list.len() - 1, Grip::End)
+            (list.len() - 1, Part::End)
         }
     };
     e.editor.selected = Some(Selected::Label(label));
     e.doing = Doing::Held(Holding::Label(Held {
         label,
-        grip,
+        part,
         at: time,
         from: list[label],
         before,
     }));
 }
 
-/// The label held, the pointer at `time` now: its edge there (a label
-/// being placed reaching from its press to there, either way), or its body
-/// moved by as much as the pointer moved, never before the song's start.
+/// The label held, the pointer at `time` now: its edge or its body moved by
+/// as much as the pointer moved from the press, as a word's pill is (a
+/// label being placed reaching from its press to the pointer, either way);
+/// never before the song's start, nor shorter than [`SHORTEST`].
 fn drag(state: &mut State, time: f64) {
     let Some(e) = edit_mut(state) else {
         return;
@@ -308,16 +348,18 @@ fn drag(state: &mut State, time: f64) {
     if !time.is_finite() {
         return;
     }
-    let time = time.max(0.0);
-    let from = held.from;
+    let (from, by) = (held.from, time - held.at);
     let placing = held.label == held.before.len();
     let label = &mut list[held.label];
-    match held.grip {
-        _ if placing => (label.start, label.end) = (from.start.min(time), from.start.max(time)),
-        Grip::Start => label.start = time.min(from.end - SHORTEST),
-        Grip::End => label.end = time.max(from.start + SHORTEST),
-        Grip::Body => {
-            let by = (time - held.at).max(-from.start);
+    match held.part {
+        _ if placing => {
+            let to = time.max(0.0);
+            (label.start, label.end) = (from.start.min(to), from.start.max(to));
+        }
+        Part::Start => label.start = (from.start + by).min(from.end - SHORTEST).max(0.0),
+        Part::End => label.end = (from.end + by).max(from.start + SHORTEST),
+        Part::Middle => {
+            let by = by.max(-from.start);
             (label.start, label.end) = (from.start + by, from.end + by);
         }
     }
@@ -350,6 +392,30 @@ pub(super) fn drop_held(state: &mut State) {
     }
 }
 
+/// A label of `kind` dropped at `time` from the palette: placed from there
+/// (never before the song's start) [`DEFAULT`] long, and selected, a
+/// change.
+fn place(state: &mut State, kind: LabelKind, time: f64) {
+    if !time.is_finite() || idle(state).is_none() {
+        return;
+    }
+    let Some(e) = edit_mut(state) else {
+        return;
+    };
+    let Some(list) = e.labels.list.as_mut() else {
+        return;
+    };
+    let before = list.clone();
+    let start = time.max(0.0);
+    list.push(Label {
+        kind,
+        start,
+        end: start + DEFAULT,
+    });
+    e.editor.selected = Some(Selected::Label(list.len() - 1));
+    changed(state, before);
+}
+
 /// The label at `at` taken out, a change (the selection with it, where it
 /// was a label).
 pub(super) fn remove(state: &mut State, at: Option<usize>) {
@@ -364,6 +430,9 @@ pub(super) fn remove(state: &mut State, at: Option<usize>) {
     };
     let before = list.clone();
     list.remove(k);
+    if k < e.labels.base {
+        e.labels.base -= 1;
+    }
     if matches!(e.editor.selected, Some(Selected::Label(_))) {
         e.editor.selected = None;
     }
@@ -401,6 +470,7 @@ pub(super) fn discard(state: &mut State) {
         return;
     }
     let saved = e.labels.saved.clone();
+    e.labels.base = saved.as_ref().map_or(0, Vec::len);
     let before = std::mem::replace(&mut e.labels.list, saved).unwrap_or_default();
     changed(state, before);
 }
@@ -414,6 +484,7 @@ pub(crate) fn put_back(state: &mut State, path: &Path, labels: &Arc<Vec<Label>>)
         return false;
     };
     e.labels.list = Some(Vec::clone(labels));
+    e.labels.base = e.labels.base.min(labels.len());
     e.labels.noted = Some(Arc::clone(labels));
     if matches!(e.editor.selected, Some(Selected::Label(_))) {
         e.editor.selected = None;
@@ -428,37 +499,138 @@ pub(crate) fn put_back(state: &mut State, path: &Path, labels: &Arc<Vec<Label>>)
 mod tests {
     use super::*;
 
-    fn label(start: f64, end: f64) -> Label {
-        Label {
-            kind: LabelKind::Breath,
-            start,
-            end,
+    fn label(kind: LabelKind, start: f64, end: f64) -> Label {
+        Label { kind, start, end }
+    }
+
+    /// The rows of `labels`, all placed since the song was read ([`stack`]).
+    fn rows(labels: &[Label]) -> Vec<usize> {
+        stack(labels, 0).of
+    }
+
+    /// Each label placed, in the order placed, lies under the lowest older
+    /// one it overlaps, the top row where it overlaps none: one that starts
+    /// as another ends beside it, as many rows as needed.
+    #[test]
+    fn labels_stack_by_the_order_they_were_placed() {
+        use LabelKind::*;
+        let labels = [
+            label(Breath, 3.0, 5.0),
+            label(Spoken, 1.0, 3.0),
+            label(Unclear, 2.0, 4.0),
+            label(Breath, 6.0, 7.0),
+        ];
+        assert_eq!(
+            stack(&labels, 0),
+            Rows {
+                of: vec![0, 0, 1, 0],
+                count: 2
+            }
+        );
+        assert_eq!(stack(&[], 0), Rows::default());
+    }
+
+    /// The labels a song was read with lie wherever they fit: a chain of
+    /// overlapping ones takes two rows, not a staircase; one placed since
+    /// over the chain lies below every one of them it overlaps.
+    #[test]
+    fn labels_read_lie_wherever_they_fit_and_one_placed_since_under_them() {
+        use LabelKind::*;
+        let mut labels = vec![
+            label(Breath, 1.0, 3.0),
+            label(Spoken, 2.0, 4.0),
+            label(Unclear, 3.0, 5.0),
+        ];
+        assert_eq!(stack(&labels, 3).of, [0, 1, 0]);
+        assert_eq!(stack(&labels, 0).of, [0, 1, 2], "placed so: a staircase");
+        labels.push(label(Vocalise, 2.5, 3.5));
+        assert_eq!(stack(&labels, 3).of, [0, 1, 0, 2]);
+        labels[3] = label(Vocalise, 4.5, 6.0);
+        assert_eq!(stack(&labels, 3).of, [0, 1, 0, 1], "under the last alone");
+        labels[3] = label(Vocalise, 6.0, 7.0);
+        assert_eq!(stack(&labels, 3).of, [0, 1, 0, 0], "clear of them");
+    }
+
+    /// A new label is below every older one it overlaps, even where a row
+    /// above is free over its own span: A in the top row, B under it, C
+    /// (overlapping B alone) under B, never beside A above B.
+    #[test]
+    fn a_label_is_below_every_older_one_it_overlaps() {
+        use LabelKind::*;
+        let labels = [
+            label(Breath, 0.0, 2.0),
+            label(Spoken, 1.0, 3.0),
+            label(Unclear, 2.5, 4.0),
+        ];
+        assert_eq!(rows(&labels), [0, 1, 2]);
+    }
+
+    /// The newest label dragged across older ones drops under each while
+    /// they overlap and comes back up once clear, never above one; the older
+    /// ones keep their rows throughout.
+    #[test]
+    fn a_label_moved_never_goes_above_an_older_one() {
+        use LabelKind::*;
+        let mut labels = vec![
+            label(Spoken, 4.0, 6.0),
+            label(Unclear, 5.5, 8.0),
+            label(Breath, 0.0, 1.0),
+        ];
+        let steps = [
+            (0.0, 0),
+            (3.5, 1),
+            (4.5, 1),
+            (5.2, 2),
+            (7.5, 2),
+            (8.0, 0),
+            (9.0, 0),
+        ];
+        for (at, row) in steps {
+            labels[2] = label(Breath, at, at + 1.0);
+            assert_eq!(rows(&labels), [0, 1, row], "the newest at {at}");
+        }
+        // The oldest moved over the others: it stays on top.
+        labels[2] = label(Breath, 0.0, 1.0);
+        for at in [-0.5, 0.5, 3.0] {
+            labels[0] = label(Spoken, at, at + 2.0);
+            assert_eq!(rows(&labels)[0], 0, "the oldest at {at}");
         }
     }
 
-    /// Each label goes into the first row free over its span: overlapping
-    /// ones apart, one that starts as another ends beside it, as many rows
-    /// as the most that overlap at once.
+    /// A song's labels read in any order lie as their start order stacks
+    /// them; a save writes them in that order whatever order they were
+    /// placed in since, and what was saved is no change in that order.
     #[test]
-    fn overlapping_labels_stack_into_the_first_free_row() {
-        let labels = [
-            label(1.0, 3.0),
-            label(2.0, 4.0),
-            label(3.0, 5.0),
-            label(2.5, 3.5),
-            label(6.0, 7.0),
+    fn labels_read_stack_by_start_and_save_in_start_order() {
+        use LabelKind::*;
+        let placed = [
+            label(Unclear, 2.0, 4.0),
+            label(Breath, 3.0, 5.0),
+            label(Spoken, 1.0, 3.0),
         ];
-        let (rows, count) = stack(&labels);
-        assert_eq!(rows, [0, 1, 0, 2, 0]);
-        assert_eq!(count, 3);
-        assert_eq!(stack(&[]), (vec![], 0));
+        let mut read = Labels::default();
+        read.read(Some(placed.to_vec()));
+        let list = read.list().to_vec();
+        assert_eq!(list, [placed[2], placed[0], placed[1]]);
+        assert_eq!(read.base(), 3);
+        assert_eq!(stack(&list, read.base()).of, [0, 1, 0]);
+        let mut edited = Labels::known(list.clone());
+        if let Some(l) = edited.list.as_mut() {
+            l.push(label(Breath, 0.5, 0.8));
+        }
+        let written = edited.written().unwrap();
+        assert!(written.windows(2).all(|w| w[0].start <= w[1].start));
+        assert!(edited.unsaved());
+        edited.saved_now();
+        assert!(!edited.unsaved(), "saved, in whatever order placed");
     }
 
     /// What is not known yet is taken from the record's read; what is
     /// known (in flight, failed, put back) and the kind picked stay.
     #[test]
     fn a_read_fills_only_what_is_not_known() {
-        let (a, b) = (vec![label(1.0, 2.0)], vec![label(3.0, 4.0)]);
+        let breath = |a, b| label(LabelKind::Breath, a, b);
+        let (a, b) = (vec![breath(1.0, 2.0)], vec![breath(3.0, 4.0)]);
         let mut unknown = Labels {
             kind: LabelKind::Spoken,
             ..Labels::default()

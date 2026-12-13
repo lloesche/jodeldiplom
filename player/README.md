@@ -1187,16 +1187,25 @@ rows made from the state as they are drawn: `view::karaoke::inspect`) lays
 read-only comparison rows under the waveform: the voice's spectrogram, the
 source's times, the raw path, each aligner's take, the recogniser's
 letters and transcripts, what was saved by hand. The pill lane, the
-waveform, the rows and the label lane share one time map
-(`gui::screens::karaoke::edit::inspect::Axis`): in Edit Mode each pill
-starts at its word's sung time, the lane at one speed (zoom parts a dense
-phrase). Under the rows, the **label lane** (`core::karaoke::edit::labels`)
-marks what else is heard over a stretch (a breath, backing vocals, a shout,
-…: ten kinds, picked on its palette or with `1` … `0`), dragged across to
-place, by an edge to resize, by the body to move, `del` or a right-click to
-take out; overlapping labels stack in rows of their own. They are steps of
-the song's history as its words are, and Save and Audit write them into the
-song's record with its lyrics (its `labels`).
+waveform and the rows share one time map (`gui::stage::Axis`): in Edit
+Mode each pill starts at its word's sung time, the lane at one speed (zoom
+parts a dense phrase). While a pill is held, dotted guides at its edges
+run down the waveform and the rows. In the pill box, under the words,
+**labels** (`core::karaoke::edit::labels`, drawn by `gui::stage::edit`)
+mark what else is heard over a stretch (a breath, backing vocals, a shout,
+…: ten kinds on the palette over the pill box, or `1` … `0`): a kind dragged
+from the palette onto the pill box places one there, a second long; a drag
+across the labels' band places one over the stretch dragged. A label is
+resized by an edge and moved by its body as a word's pill is (by as far as
+the pointer goes from the press), taken out with `del`, and a right-click
+hears its stretch (as on a word; `shift` held, the voice alone, while
+paused or stopped: playing, it seeks there). Overlapping labels stack: those
+the song was read with wherever they fit, compactly; each placed since in
+the row under the lowest older one it overlaps, so it is always below every
+older label it overlaps and an older one never moves for it. They
+are steps of the song's history as its words are, and Save and Audit write
+them into the song's record with its lyrics (its `labels`, by start: the
+order they were placed in is no edit).
 
 The edits are the user's own: their text is the song's from then on. A
 word marked as not to be sung in an edits file (`not-sung`, from an older
@@ -1216,7 +1225,11 @@ the text as found, which timed again would put it back.
 | drag a word's middle | across: earlier or later; up or down: its pitch |
 | drag a word's end | across: shorter or longer; up or down: that end's pitch (a slide) |
 | a click on a word | select it |
-| `del` / `backspace` | take the word selected out |
+| `del` / `backspace` | take the word or the label selected out |
+| right-click a word or a label | hear it (while playing: seek there); `shift` held, the voice alone (paused or stopped) |
+| drag a kind from the labels' palette onto the pill box | a label of it there, a second long |
+| drag a label's edge, its body | longer or shorter, earlier or later (as a word's pill, by the pointer's move) |
+| `1` … `0` | the kind of label a drag across the labels' band places |
 | a double click on a word, on a line under the lane | write the word, the line (`enter` keeps it, `esc` leaves it) |
 | `enter` | the question's first answer: Save, or Revert |
 | `ctrl+z`, `ctrl+shift+z` (`ctrl+y`) | undo the last change (the word it changed selected), redo it (`cmd` on a Mac) |

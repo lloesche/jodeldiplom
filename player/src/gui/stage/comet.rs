@@ -735,6 +735,7 @@ mod tests {
             head: 300.0,
             map: crate::gui::stage::LaneMap::steady(200.0),
             band: (0.0, 400.0),
+            foot: 0.0,
             pill: 30.0,
             now: until,
             dir: 1.0,

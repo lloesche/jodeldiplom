@@ -8,6 +8,8 @@
 //!   with the song ([`strip`]: the Karaoke tab's voice lane, drawn by the
 //!   window's lanes); both slide in from the top as it comes on and out as
 //!   it goes ([`crate::core::karaoke::edit::shown`]);
+//! - over the pill box, the labels' palette ([`labels`]); while a pill is
+//!   held, dotted guides at its edges down Inspect ([`inspect::panel`]);
 //! - a text field over the word or the line being written ([`FIELD`],
 //!   where the stage drew it);
 //! - its question on a card of felt in the middle ([`question`]): leaving
@@ -15,6 +17,7 @@
 
 use iced::mouse::Cursor;
 pub(crate) mod inspect;
+mod labels;
 use iced::widget::{column, container, opaque, pin, row, text, Row, Space, Stack};
 use iced::{Alignment, Color, Element, Fill, Padding, Rectangle, Size, Widget as _};
 
@@ -131,6 +134,7 @@ pub fn view<'a>(state: &State, stage: &StageView, size: Size) -> Element<'a, Mes
     let inspecting = edit::edit_mode(state).is_some_and(|e| e.inspector.open);
     let mut layers: Vec<Element<'a, Message>> = vec![bar(&shown, size, inspecting)];
     layers.extend(panel);
+    layers.extend(labels::palette(state, stage, size));
     if let Some(field) = field(&shown, stage, size) {
         layers.push(field);
     }

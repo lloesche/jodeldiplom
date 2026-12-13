@@ -250,20 +250,34 @@ fn audition_respects_word_voice_overrides() {
     assert_eq!(crate::core::stems::lanes_for(&s, Some(&w)), [1.; 4]);
 }
 
+/// The excerpt of the second word of the first line, `span`, as asked
+/// with `showing` shown, `hear` heard.
+fn word_clip(showing: Showing, span: std::ops::Range<f64>, hear: Hear) -> Audition {
+    Audition {
+        showing,
+        of: Excerpt::Word {
+            at: WordAt { line: 0, word: 1 },
+            text: song().lines[0].words[1].text.clone(),
+        },
+        span,
+        hear,
+    }
+}
+
 #[test]
 fn audition_stops_on_take_or_interval_change_but_follows_gain() {
     let mut s = state();
     op(&mut s, Op::KaraokeEdit);
     let e = edit_mut(&mut s).unwrap();
-    let clip = e.audition(WordAt { line: 0, word: 1 }, 11.0..11.5).unwrap();
+    let clip = word_clip(Showing::Draft, 11.0..11.5, Hear::Mix);
     e.takes = Takes::Read(vec![Arc::new(song())]);
     e.showing = Showing::Take(0);
-    assert!(e.audition_word(&clip).is_none());
+    assert!(e.heard(&clip).is_none());
     e.showing = Showing::Draft;
     e.editor.lyrics.lines[0].words[1].edit.voice_db = Some(-6.);
-    assert!(e.audition_word(&clip).is_some());
+    assert!(e.heard(&clip).is_some_and(|h| h.word.is_some()));
     e.editor.lyrics.lines[0].words[1].start = Some(11.25);
-    assert!(e.audition_word(&clip).is_none());
+    assert!(e.heard(&clip).is_none());
 }
 
 #[test]
@@ -288,12 +302,9 @@ fn right_click_follows_transport_and_the_visible_take() {
     let before = edit(&s).editor.clone();
     for mode in [PlayState::Paused, PlayState::Stopped] {
         s.playing.state = mode;
-        let fx = act(&mut s, EditAct::Listen(0, 1));
-        assert!(fx.contains(&Effect::AuditionWord(
-            path(),
-            11.0..11.5,
-            WordAt { line: 0, word: 1 }
-        )));
+        let fx = act(&mut s, EditAct::Listen(Clip::Word(0, 1), Hear::Mix));
+        let clip = word_clip(Showing::Draft, 11.0..11.5, Hear::Mix);
+        assert!(fx.contains(&Effect::Audition(path(), clip)));
         assert!(!fx
             .iter()
             .any(|e| matches!(e, Effect::Engine(Command::Seek(_)))));
@@ -305,24 +316,23 @@ fn right_click_follows_transport_and_the_visible_take() {
     e.takes = Takes::Read(vec![Arc::new(b)]);
     e.showing = Showing::Take(0);
     assert!(
-        act(&mut s, EditAct::Listen(0, 1)).contains(&Effect::AuditionWord(
+        act(&mut s, EditAct::Listen(Clip::Word(0, 1), Hear::Voice)).contains(&Effect::Audition(
             path(),
-            11.25..11.5,
-            WordAt { line: 0, word: 1 }
+            word_clip(Showing::Take(0), 11.25..11.5, Hear::Voice)
         ))
     );
     s.playing.state = PlayState::Playing;
-    assert!(!act(&mut s, EditAct::Listen(0, 1))
+    assert!(!act(&mut s, EditAct::Listen(Clip::Word(0, 1), Hear::Mix))
         .iter()
         .any(|e| matches!(e, Effect::Engine(Command::Seek(_)))));
     s.karaoke.held = None;
-    let fx = act(&mut s, EditAct::Listen(0, 1));
+    let fx = act(&mut s, EditAct::Listen(Clip::Word(0, 1), Hear::Mix));
     assert!(!fx
         .iter()
         .any(|e| matches!(e, Effect::Engine(Command::Seek(_)))));
     assert!(!fx
         .iter()
-        .any(|e| matches!(e, Effect::AuditionWord(..) | Effect::Engine(Command::Pause))));
+        .any(|e| matches!(e, Effect::Audition(..) | Effect::Engine(Command::Pause))));
     assert_eq!(edit(&s).editor, before);
 }
 
@@ -1275,19 +1285,13 @@ fn label(kind: labels::LabelKind, start: f64, end: f64) -> labels::Label {
     labels::Label { kind, start, end }
 }
 
-/// A press at `time` on the label lane's row `row` (an edge taken within
-/// a tenth of a second), dragged to each of `to`, let go of.
-fn on_lane(s: &mut State, (time, row): (f64, usize), to: &[f64]) {
+/// A press at `time` on the labels' band (on the label `on`, by what of
+/// it, as the stage finds it; none: off every label), dragged to each of
+/// `to`, let go of.
+fn on_lane(s: &mut State, (time, on): (f64, Option<(usize, Part)>), to: &[f64]) {
     let lane = |s: &mut State, a| act(s, EditAct::Label(a));
     use labels::LabelAct;
-    lane(
-        s,
-        LabelAct::Press {
-            time,
-            row,
-            slack: 0.1,
-        },
-    );
+    lane(s, LabelAct::Press { time, on });
     for &t in to {
         lane(s, LabelAct::Drag(t));
     }
@@ -1295,10 +1299,11 @@ fn on_lane(s: &mut State, (time, row): (f64, usize), to: &[f64]) {
 }
 
 /// The kind picked with its number key places labels by a drag across the
-/// lane (either way; a press with no drag places none); a press on a
+/// band (either way; a press with no drag places none); a press on a
 /// label's body moves it, on an edge makes it longer or shorter; `delete`
-/// takes the one selected out, a right-click the one under it. Each change
-/// is one step to undo and redo, nothing saved until Save.
+/// takes the one selected out; a right-click hears its stretch (shift
+/// held, the voice alone), changing nothing. Each change is one step to
+/// undo and redo, nothing saved until Save.
 #[test]
 fn labels_are_placed_moved_resized_and_taken_out_a_step_each() {
     use labels::LabelKind::*;
@@ -1312,11 +1317,11 @@ fn labels_are_placed_moved_resized_and_taken_out_a_step_each() {
     };
     press(&mut s, '3');
     assert_eq!(edit(&s).labels.kind, ExtraSinging);
-    on_lane(&mut s, (12.0, 0), &[12.5, 13.0]);
+    on_lane(&mut s, (12.0, None), &[12.5, 13.0]);
     assert_eq!(list(&s), [label(ExtraSinging, 12.0, 13.0)]);
     press(&mut s, '1');
-    on_lane(&mut s, (12.8, 1), &[12.2]);
-    on_lane(&mut s, (20.0, 0), &[]);
+    on_lane(&mut s, (12.8, None), &[12.2]);
+    on_lane(&mut s, (20.0, None), &[]);
     assert_eq!(
         list(&s),
         [label(ExtraSinging, 12.0, 13.0), label(Breath, 12.2, 12.8)]
@@ -1324,21 +1329,31 @@ fn labels_are_placed_moved_resized_and_taken_out_a_step_each() {
     assert_eq!(depth(&s), (2, 0));
     assert!(edit(&s).unsaved() && view(&s).unwrap().primary == Primary::Save);
     // The body moved, then the start and the end.
-    on_lane(&mut s, (12.5, 0), &[14.5]);
+    on_lane(&mut s, (12.5, Some((0, Part::Middle))), &[14.5]);
     assert_eq!(list(&s)[0], label(ExtraSinging, 14.0, 15.0));
-    on_lane(&mut s, (14.05, 0), &[13.5]);
-    on_lane(&mut s, (14.95, 0), &[16.0]);
+    on_lane(&mut s, (14.0, Some((0, Part::Start))), &[13.5]);
+    on_lane(&mut s, (15.0, Some((0, Part::End))), &[16.0]);
     assert_eq!(list(&s)[0], label(ExtraSinging, 13.5, 16.0));
     assert_eq!(depth(&s), (5, 0));
-    // Selected by a press, taken out by `delete`; the other by a
-    // right-click.
-    on_lane(&mut s, (12.5, 0), &[]);
+    // A right-click hears it, the mix or the voice alone, and changes
+    // nothing.
+    for hear in [Hear::Mix, Hear::Voice] {
+        let fx = act(&mut s, EditAct::Listen(Clip::Label(0), hear));
+        let clip = Audition {
+            showing: Showing::Draft,
+            of: Excerpt::Label(label(ExtraSinging, 13.5, 16.0)),
+            span: 13.5..16.0,
+            hear,
+        };
+        assert!(fx.contains(&Effect::Audition(path(), clip)), "{fx:?}");
+    }
+    assert_eq!(depth(&s), (5, 0));
+    // Selected by a press, taken out by `delete`, one and then the other.
+    on_lane(&mut s, (12.5, Some((1, Part::Middle))), &[]);
     op(&mut s, Op::KaraokeEditDelete);
     assert_eq!(list(&s), [label(ExtraSinging, 13.5, 16.0)]);
-    act(
-        &mut s,
-        EditAct::Label(labels::LabelAct::Remove { time: 15.0, row: 0 }),
-    );
+    on_lane(&mut s, (15.0, Some((0, Part::Middle))), &[]);
+    op(&mut s, Op::KaraokeEditDelete);
     assert!(list(&s).is_empty());
     assert_eq!(edit(&s).editor.lyrics, song(), "the words untouched");
     op(&mut s, Op::Undo);
@@ -1360,7 +1375,7 @@ fn labels_save_with_the_lyrics_and_come_back() {
     use labels::LabelKind::*;
     let kept = vec![label(Unclear, 1.0, 2.0)];
     let mut s = labelling(kept.clone());
-    on_lane(&mut s, (12.0, 0), &[13.0]);
+    on_lane(&mut s, (12.0, None), &[13.0]);
     let work = written(&act(&mut s, EditAct::Save)).remove(0).unwrap();
     let labels = vec![label(Unclear, 1.0, 2.0), label(Breath, 12.0, 13.0)];
     assert_eq!(work.labels.as_ref(), Some(&labels));
@@ -1375,7 +1390,7 @@ fn labels_save_with_the_lyrics_and_come_back() {
     assert_eq!(edit(&s).labels.list(), &labels[..]);
     // A label placed, then discarded on leaving: as saved again.
     act(&mut s, EditAct::Inspect(inspect::Act::Toggle));
-    on_lane(&mut s, (30.0, 0), &[31.0]);
+    on_lane(&mut s, (30.0, None), &[31.0]);
     op(&mut s, Op::KaraokeEdit);
     assert_eq!(edit(&s).asking(), Some(Ask::Leave));
     act(&mut s, EditAct::Discard);
@@ -1395,7 +1410,7 @@ fn labels_not_read_are_left_as_the_record_has_them() {
     let id = reading(&s);
     read(&mut s, id, Ok(vec![Arc::new(song())]), None);
     act(&mut s, EditAct::Inspect(inspect::Act::Toggle));
-    on_lane(&mut s, (12.0, 0), &[13.0]);
+    on_lane(&mut s, (12.0, None), &[13.0]);
     assert!(edit(&s).labels.list().is_empty() && !edit(&s).unsaved());
     drag(&mut s, (0, 1), Part::Middle, (0.2, 0.0));
     let work = written(&act(&mut s, EditAct::Save)).remove(0).unwrap();
@@ -1405,7 +1420,7 @@ fn labels_not_read_are_left_as_the_record_has_them() {
         e.takes = Takes::Read(vec![Arc::new(song())]);
     }
     act(&mut s, EditAct::Compare);
-    on_lane(&mut s, (12.0, 0), &[13.0]);
+    on_lane(&mut s, (12.0, None), &[13.0]);
     assert!(edit(&s).labels.list().is_empty());
 }
 /// Next rows pages round the rows shown on a window too short for them
@@ -1453,41 +1468,59 @@ fn audition_plays_the_whole_mix_without_stems() {
     s.config.karaoke_voice = 0;
     let w = song().lines[0].words[1].clone();
     s.gpu = crate::core::Gpu::Absent("none".into());
+    let mix = Heard {
+        word: Some(&w),
+        hear: Hear::Mix,
+    };
+    let voice = Heard {
+        word: None,
+        hear: Hear::Voice,
+    };
     assert_eq!(
-        crate::core::stems::excerpt(&s, &w),
+        crate::core::stems::excerpt(&s, &mix),
         (MakeStems::Never, [1.0; 4])
     );
+    assert_eq!(
+        crate::core::stems::excerpt(&s, &voice),
+        (MakeStems::Never, [1.0; 4]),
+        "no voice stem: the mix"
+    );
     s.gpu = crate::core::Gpu::Present("test".into());
-    let (make, gains) = crate::core::stems::excerpt(&s, &w);
+    let (make, gains) = crate::core::stems::excerpt(&s, &mix);
     assert_eq!(make, MakeStems::Separate);
     assert_eq!(gains, crate::core::stems::lanes_for(&s, Some(&w)));
     assert_ne!(gains, [1.0; 4]);
+    // The voice alone: the vocals' lane only, as Solo vocals plays it.
+    let (make, gains) = crate::core::stems::excerpt(&s, &voice);
+    assert_eq!(make, MakeStems::Separate);
+    assert_eq!(gains, [0., 0., 1., 0.]);
 }
 
-/// A label held (being placed, or moved): `delete` and a right-click on
-/// the lane do nothing until it is let go of (nothing else is done while
+/// A label held (being placed, or moved): `delete` and a right-click on a
+/// label do nothing until it is let go of (nothing else is done while
 /// something is held), the label then as dragged, one step; with a take
 /// shown in the draft's place, `delete` does nothing either.
 #[test]
-fn delete_and_remove_wait_while_a_label_is_held() {
+fn delete_and_listen_wait_while_a_label_is_held() {
     use labels::{LabelAct, LabelKind::*};
     let mut s = labelling(vec![label(Unclear, 20.0, 21.0)]);
     let list = |s: &State| edit(s).labels.list().to_vec();
     let lane = |s: &mut State, a| act(s, EditAct::Label(a));
-    let (slack, row) = (0.1, 0);
-    // Placing, from 12 s on row 0.
+    let heard = |s: &mut State| {
+        let fx = act(s, EditAct::Listen(Clip::Label(0), Hear::Mix));
+        fx.iter().any(|e| matches!(e, Effect::Audition(..)))
+    };
+    // Placing, from 12 s.
     lane(
         &mut s,
         LabelAct::Press {
             time: 12.0,
-            row,
-            slack,
+            on: None,
         },
     );
     lane(&mut s, LabelAct::Drag(13.0));
     op(&mut s, Op::KaraokeEditDelete);
-    lane(&mut s, LabelAct::Remove { time: 20.5, row });
-    lane(&mut s, LabelAct::Remove { time: 12.5, row });
+    assert!(!heard(&mut s));
     act(&mut s, EditAct::Drop);
     assert_eq!(
         list(&s),
@@ -1495,18 +1528,13 @@ fn delete_and_remove_wait_while_a_label_is_held() {
     );
     assert_eq!(depth(&s), (1, 0));
     // Moving the first, its body by a second.
-    lane(
-        &mut s,
-        LabelAct::Press {
-            time: 20.5,
-            row,
-            slack,
-        },
-    );
+    let on = Some((0, Part::Middle));
+    lane(&mut s, LabelAct::Press { time: 20.5, on });
     lane(&mut s, LabelAct::Drag(21.5));
     op(&mut s, Op::KaraokeEditDelete);
-    lane(&mut s, LabelAct::Remove { time: 12.5, row });
+    assert!(!heard(&mut s));
     act(&mut s, EditAct::Drop);
+    assert!(heard(&mut s), "let go of, it is heard");
     assert_eq!(
         list(&s),
         [label(Unclear, 21.0, 22.0), label(Breath, 12.0, 13.0)]
@@ -1532,7 +1560,7 @@ fn delete_and_remove_wait_while_a_label_is_held() {
 fn a_failed_save_of_labels_keeps_them_to_save_again() {
     use labels::LabelKind::*;
     let mut s = labelling(vec![]);
-    on_lane(&mut s, (12.0, 0), &[13.0]);
+    on_lane(&mut s, (12.0, None), &[13.0]);
     let placed = vec![label(Breath, 12.0, 13.0)];
     let first = written(&act(&mut s, EditAct::Save)).remove(0).unwrap();
     assert_eq!(first.labels.as_ref(), Some(&placed));
@@ -1574,7 +1602,7 @@ fn labels_known_before_the_read_outlast_it() {
     assert!(edit(&s).labels.list().is_empty() && !edit(&s).unsaved());
     // A Save in flight: on again, a Save before the read carries its labels.
     let mut s = labelling(vec![]);
-    on_lane(&mut s, (12.0, 0), &[13.0]);
+    on_lane(&mut s, (12.0, None), &[13.0]);
     let placed = vec![label(Breath, 12.0, 13.0)];
     act(&mut s, EditAct::Save);
     op(&mut s, Op::KaraokeEdit);
@@ -1587,7 +1615,7 @@ fn labels_known_before_the_read_outlast_it() {
     assert_eq!(edit(&s).labels.list(), &placed[..]);
     // An undo before the read: the labels it put back, not saved.
     let mut s = labelling(old.clone());
-    on_lane(&mut s, (12.0, 0), &[13.0]);
+    on_lane(&mut s, (12.0, None), &[13.0]);
     act(&mut s, EditAct::Save);
     s.karaoke.written.clear();
     op(&mut s, Op::KaraokeEdit);
@@ -1610,10 +1638,10 @@ fn labels_known_before_the_read_outlast_it() {
 fn an_earlier_write_s_answer_does_not_land_a_later_one() {
     use labels::LabelKind::*;
     let mut s = labelling(vec![]);
-    on_lane(&mut s, (12.0, 0), &[13.0]);
+    on_lane(&mut s, (12.0, None), &[13.0]);
     let a = vec![label(Breath, 12.0, 13.0)];
     let first = written(&act(&mut s, EditAct::Save)).remove(0).unwrap();
-    on_lane(&mut s, (20.0, 0), &[21.0]);
+    on_lane(&mut s, (20.0, None), &[21.0]);
     let b = vec![label(Breath, 12.0, 13.0), label(Breath, 20.0, 21.0)];
     let second = written(&act(&mut s, EditAct::Save)).remove(0).unwrap();
     assert_eq!(second.labels.as_ref(), Some(&b));
@@ -1634,4 +1662,128 @@ fn an_earlier_write_s_answer_does_not_land_a_later_one() {
     read(&mut s, id, Ok(vec![]), Some(a));
     assert_eq!(edit(&s).labels.list(), &b[..]);
     assert!(!edit(&s).unsaved());
+}
+
+/// A kind dropped from the palette places a label of it where it was let
+/// go of, [`labels::DEFAULT`] long (never before the song's start), selected,
+/// one step each; over another label, of any kind, it lies under it.
+#[test]
+fn a_kind_dropped_from_the_palette_places_a_label_there() {
+    use labels::{LabelAct, LabelKind::*};
+    let mut s = labelling(vec![label(Unclear, 4.5, 6.0)]);
+    let place = |s: &mut State, kind, time| act(s, EditAct::Label(LabelAct::Place { kind, time }));
+    place(&mut s, Spoken, 5.0);
+    place(&mut s, Breath, -1.0);
+    let list = edit(&s).labels.list().to_vec();
+    assert_eq!(
+        list,
+        [
+            label(Unclear, 4.5, 6.0),
+            label(Spoken, 5.0, 6.0),
+            label(Breath, 0.0, 1.0)
+        ]
+    );
+    assert_eq!(labels::stack(&list, edit(&s).labels.base()).of, [0, 1, 0]);
+    assert_eq!(edit(&s).editor.selected, Some(Selected::Label(2)));
+    assert_eq!(depth(&s), (2, 0));
+    op(&mut s, Op::Undo);
+    assert_eq!(edit(&s).labels.list().len(), 2);
+}
+
+/// What is held lies where Inspect's guides go ([`EditMode::held_span`]):
+/// a label as it is placed and dragged, a word as it is moved; nothing
+/// once let go of.
+#[test]
+fn the_span_held_follows_the_pill_held() {
+    use labels::LabelAct;
+    let mut s = labelling(vec![]);
+    let span = |s: &State| edit(s).held_span();
+    assert_eq!(span(&s), None);
+    act(
+        &mut s,
+        EditAct::Label(LabelAct::Press {
+            time: 2.0,
+            on: None,
+        }),
+    );
+    act(&mut s, EditAct::Label(LabelAct::Drag(3.5)));
+    assert_eq!(span(&s), Some((2.0, 3.5)));
+    act(&mut s, EditAct::Drop);
+    assert_eq!(span(&s), None);
+    let on = Some((0, Part::Middle));
+    act(&mut s, EditAct::Label(LabelAct::Press { time: 2.5, on }));
+    act(&mut s, EditAct::Label(LabelAct::Drag(3.0)));
+    assert_eq!(span(&s), Some((2.5, 4.0)));
+    act(&mut s, EditAct::Drop);
+    act(
+        &mut s,
+        EditAct::Hold {
+            line: 0,
+            word: 1,
+            part: Part::Middle,
+        },
+    );
+    let word = &edit(&s).editor.lyrics.lines[0].words[1];
+    assert_eq!(span(&s), word.start.zip(word.end));
+    assert!(span(&s).is_some());
+}
+
+/// The order labels were placed in is no edit: a label placed before an
+/// older one's start, saved (the record by start), Edit Mode left and on
+/// again (the labels known from the write), undone and redone back to the
+/// order placed: saved still, nothing to save.
+#[test]
+fn the_order_placed_is_not_unsaved() {
+    use labels::{LabelAct, LabelKind::*};
+    let mut s = labelling(vec![label(Unclear, 1.0, 2.0)]);
+    let place = LabelAct::Place {
+        kind: Spoken,
+        time: 0.5,
+    };
+    act(&mut s, EditAct::Label(place));
+    let work = written(&act(&mut s, EditAct::Save)).remove(0).unwrap();
+    let by_start = vec![label(Spoken, 0.5, 1.5), label(Unclear, 1.0, 2.0)];
+    assert_eq!(work.labels.as_ref(), Some(&by_start));
+    assert!(!edit(&s).unsaved());
+    op(&mut s, Op::KaraokeEdit);
+    op(&mut s, Op::KaraokeEdit);
+    assert_eq!(edit(&s).labels.list(), &by_start[..]);
+    op(&mut s, Op::Undo);
+    assert!(edit(&s).labels.unsaved());
+    op(&mut s, Op::Redo);
+    assert_eq!(
+        edit(&s).labels.list(),
+        [label(Unclear, 1.0, 2.0), label(Spoken, 0.5, 1.5)]
+    );
+    assert!(!edit(&s).labels.unsaved(), "the same labels, placed so");
+}
+
+/// A label's edge or body moves by as far as the pointer goes from the
+/// press (an edge grabbed a little off it does not jump there), never
+/// before the song's start.
+#[test]
+fn a_label_drag_goes_by_the_pointer_s_move_and_stops_at_the_start() {
+    use labels::{LabelAct, LabelKind::*};
+    let mut s = labelling(vec![label(Breath, 1.0, 2.0)]);
+    let list = |s: &State| edit(s).labels.list().to_vec();
+    on_lane(&mut s, (1.125, Some((0, Part::Start))), &[1.375]);
+    assert_eq!(list(&s), [label(Breath, 1.25, 2.0)]);
+    on_lane(&mut s, (1.25, Some((0, Part::Start))), &[-3.0]);
+    assert_eq!(list(&s), [label(Breath, 0.0, 2.0)]);
+    on_lane(&mut s, (1.0, Some((0, Part::Middle))), &[-5.0]);
+    assert_eq!(list(&s), [label(Breath, 0.0, 2.0)]);
+    on_lane(&mut s, (1.875, Some((0, Part::End))), &[1.0]);
+    assert_eq!(list(&s), [label(Breath, 0.0, 1.125)]);
+    // Placing from a press before the start: from the start.
+    act(
+        &mut s,
+        EditAct::Label(LabelAct::Press {
+            time: -1.0,
+            on: None,
+        }),
+    );
+    act(&mut s, EditAct::Label(LabelAct::Drag(-2.0)));
+    act(&mut s, EditAct::Label(LabelAct::Drag(0.5)));
+    act(&mut s, EditAct::Drop);
+    assert_eq!(list(&s)[1], label(Breath, 0.0, 0.5));
 }

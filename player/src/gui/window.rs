@@ -395,8 +395,14 @@ impl Gui {
                 Task::none()
             }
             Message::Grab(grab, at) => {
+                // Shift held, a click on Edit Mode's lanes hears the voice.
+                let hear = if self.modifiers.shift() {
+                    crate::core::karaoke::edit::Hear::Voice
+                } else {
+                    crate::core::karaoke::edit::Hear::Mix
+                };
                 if let Phase::Running(app) = &mut self.phase {
-                    self.paint.dirty |= self.pointer.grab(app, grab, at);
+                    self.paint.dirty |= self.pointer.grab(app, grab, at, hear);
                 }
                 Task::none()
             }

@@ -36,7 +36,11 @@
 //!   first) forgets every edit of the song: its text as found, timed again,
 //!   its record set aside; nothing else does.
 //! - **Inspect** ([`inspect`]): comparison rows under the waveform, read
-//!   only, and the label lane ([`labels`]).
+//!   only.
+//! - **Labels** ([`labels`]): what else is heard over a stretch, in rows
+//!   in the pill box under the words. A right-click on a word or a label
+//!   hears its stretch, shift held its voice alone ([`Hear`]); while the
+//!   song plays, it seeks there.
 //! - **History:** the app's one history ([`crate::core::history`]), each
 //!   song edited a scope of its own ([`crate::core::history::Scope::lyrics`]:
 //!   undo steps through the song being edited only): every change
@@ -120,7 +124,7 @@ pub struct Held {
 pub enum Holding {
     /// A word on the pill lane.
     Word(Held),
-    /// A label on Inspect's label lane ([`labels`]).
+    /// A label in the pill box ([`labels`]).
     Label(labels::Held),
 }
 
@@ -182,42 +186,7 @@ pub struct EditMode {
     clicked: DoubleClick<Target>,
 }
 
-/// A word's excerpt asked for ([`Effect::AuditionWord`]): it plays while
-/// the word is still shown so (the same take, text and times), its levels
-/// following the word's as they change.
-pub(crate) struct Audition {
-    /// The timing shown as it was asked.
-    showing: Showing,
-    /// The word.
-    at: WordAt,
-    /// Its text then.
-    text: String,
-    /// Its times then.
-    span: std::ops::Range<f64>,
-}
-
 impl EditMode {
-    /// The excerpt of the word at `at`, shown over `span`.
-    pub(crate) fn audition(&self, at: WordAt, span: std::ops::Range<f64>) -> Option<Audition> {
-        let word = self.displayed().word(at)?;
-        Some(Audition {
-            showing: self.showing,
-            at,
-            text: word.text.clone(),
-            span,
-        })
-    }
-
-    /// The word `clip` plays, while it is still shown as it was asked.
-    pub(crate) fn audition_word(&self, clip: &Audition) -> Option<&jodel_lyrics::Word> {
-        self.displayed().word(clip.at).filter(|w| {
-            self.showing == clip.showing
-                && w.text == clip.text
-                && w.start == Some(clip.span.start)
-                && w.end == Some(clip.span.end)
-        })
-    }
-
     /// The automatic takes read (none while they are being read).
     pub(crate) fn takes(&self) -> &[Arc<Lyrics>] {
         match &self.takes {
@@ -252,9 +221,35 @@ impl EditMode {
         }
     }
 
+    /// The label held, by its place among the labels, if one is.
+    pub fn label_held(&self) -> Option<usize> {
+        match &self.doing {
+            Doing::Held(Holding::Label(held)) => Some(held.label()),
+            _ => None,
+        }
+    }
+
     /// Whether the pointer holds anything (a word, a label).
     pub fn holding(&self) -> bool {
         matches!(self.doing, Doing::Held(_))
+    }
+
+    /// Where what the pointer holds lies now (a word's pill, a label, as
+    /// dragged so far), seconds into the song: its start and its end; none
+    /// while nothing is held, or the word held has no times. Inspect draws
+    /// its guides there.
+    pub fn held_span(&self) -> Option<(f64, f64)> {
+        match &self.doing {
+            Doing::Held(Holding::Word(held)) => {
+                let word = self.editor.lyrics.word(held.word)?;
+                word.start.zip(word.end)
+            }
+            Doing::Held(Holding::Label(held)) => {
+                let label = self.labels.list().get(held.label())?;
+                Some((label.start, label.end))
+            }
+            _ => None,
+        }
     }
 
     /// The text being written, if one is.
@@ -287,12 +282,12 @@ pub struct Slide {
 /// What is done in Edit Mode (the pointer, its buttons, the text field).
 #[derive(Clone, Debug, PartialEq)]
 pub enum EditAct {
-    /// A right-click on the `word`th word of the `line`th line with words
-    /// (as the stage counts them) of the timing shown: heard ([`listen`]).
-    Listen(usize, usize),
+    /// A right-click on a word of the timing shown or on a label, `hear`
+    /// heard: its stretch heard ([`listen`]).
+    Listen(Clip, Hear),
     /// Inspect's controls.
     Inspect(inspect::Act),
-    /// The label lane ([`labels`]).
+    /// The labels in the pill box ([`labels`]).
     Label(labels::LabelAct),
     /// `delete`: what is selected taken out, a word or a label.
     Delete,
@@ -485,6 +480,10 @@ fn set_shown(state: &mut State, path: &Path, lyrics: Arc<Lyrics>) {
 
 pub mod inspect;
 pub mod labels;
+mod listen;
+pub(crate) use listen::Heard;
+use listen::{active_track, listen, seekable};
+pub use listen::{Audition, Clip, Excerpt, Hear};
 pub mod takes;
 use takes::show_draft;
 mod words;
@@ -511,7 +510,7 @@ fn show(state: &mut State) {
 /// asked, `enter` answers it (Save, Revert) and `home`, `esc`, undo and
 /// redo call it off; else `home` and `esc` leave it (what is held let go
 /// of first), `del` takes out what is selected ([`EditAct::Delete`]), the
-/// number keys pick the label lane's kind ([`labels::LabelAct::Kind`]),
+/// number keys pick the kind of label to place ([`labels::LabelAct::Kind`]),
 /// `enter` starts no song (none under the fog), undo and redo are the
 /// app's (none while a take is shown in the draft's place).
 pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> Routed {
@@ -565,59 +564,6 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> Routed {
     Routed::Taken
 }
 
-/// A transport event can arrive before TrackStarted or while the next
-/// song is held in the editor. Only the matching loaded song can seek.
-fn active_track(state: &State) -> bool {
-    state.playing.track.as_ref().is_some_and(|track| {
-        Some(track.index) == super::song_index(state)
-            && edit_mode(state).is_some_and(|e| track.info.path == e.editor.path)
-    })
-}
-
-/// Whether a click may seek the song: it is loaded, Edit Mode's, and the
-/// engine takes a seek now.
-fn seekable(state: &State) -> bool {
-    state.playing.state != PlayState::Stopped && !super::seek_refused(state) && active_track(state)
-}
-
-/// A playing song seeks and carries on. Otherwise audition the shown
-/// take on its own input, leaving the transport and the draft untouched.
-fn listen(state: &mut State, line: usize, word: usize, fx: &mut Vec<Effect>) {
-    let Some(e) = edit_mode(state).filter(|e| matches!(e.doing, Doing::Idle) && on_its_song(state))
-    else {
-        return;
-    };
-    let lyrics = e.displayed();
-    let Some(line) = sung_line(lyrics, line) else {
-        return;
-    };
-    let Some(w) = lyrics.lines[line].words.get(word) else {
-        return;
-    };
-    let Some((a, b)) = w
-        .start
-        .zip(w.end)
-        .filter(|(a, b)| a.is_finite() && b.is_finite() && *a >= 0. && a < b)
-    else {
-        return state.info("This word has no timed interval");
-    };
-    if state.playing.state == PlayState::Playing {
-        if !seekable(state) {
-            return;
-        }
-        if let Some(e) = edit_mut(state) {
-            e.inspector.view.follow();
-        }
-        fx.push(Effect::Engine(Command::Seek(a)));
-    } else {
-        fx.push(Effect::AuditionWord(
-            e.editor.path.clone(),
-            a..b,
-            WordAt { line, word },
-        ));
-    }
-}
-
 /// Carries out `what` in Edit Mode: off, only Toggle (turning it on); what
 /// changes the draft not while a take is shown in its place; a press on
 /// the words, Save and Audit not before the words are timed.
@@ -647,7 +593,7 @@ pub(crate) fn act(state: &mut State, what: EditAct, fx: &mut Vec<Effect>) {
         }
         EditAct::Compare => takes::compare(state, false),
         EditAct::NextTake => takes::compare(state, true),
-        EditAct::Listen(line, word) => listen(state, line, word, fx),
+        EditAct::Listen(clip, hear) => listen(state, clip, hear, fx),
         EditAct::Inspect(a) => inspect::handle(state, a, fx),
         EditAct::Label(a) => labels::act(state, a),
         EditAct::Delete => delete(state),

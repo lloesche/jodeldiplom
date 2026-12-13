@@ -454,6 +454,8 @@ impl Stage {
             // Inspect's panels take room above, never a share of the pills.
             usual.pill = Lane::new((0., 0., area.2, area.1 + area.3), now).pill;
             usual.map = LaneMap::steady(axis.speed());
+            // The labels' band under the words, whatever labels there are.
+            super::edit::keep_label_band(&mut usual);
         }
         let of = fingerprint(song, &usual);
         if self.layout.of != Some(of) {
@@ -707,13 +709,7 @@ impl Stage {
         let mut frame = StageFrame::default();
         self.dough_words(&mut frame, &makes);
         if song.edit_map.is_some() {
-            self.timing_rail(
-                song,
-                (lane, glass, window),
-                words,
-                (clock, &pair),
-                &mut frame,
-            );
+            self.timing_rail(song, (lane, window), words, (clock, &pair), &mut frame);
         }
         let (left, right) = Stage::lane_inside(lane, glass);
         clip(
@@ -740,7 +736,8 @@ impl Stage {
         }
     }
 
-    /// Edit Mode's timing rail along the foot of the lane's `glass`: under
+    /// Edit Mode's timing rail along the foot of the words' band, over its
+    /// labels' ([`super::edit::label_band`]): under
     /// each word of `words` whose pill does not show its sung time (a guide
     /// for a word left out, or a pill its text made longer than it is
     /// sung), that time, on the lane's map (the word sung at `clock` in the
@@ -749,12 +746,12 @@ impl Stage {
     fn timing_rail(
         &self,
         song: &Song,
-        (lane, glass, window): (&Lane, &LaneBox, (f32, f32)),
+        (lane, window): (&Lane, (f32, f32)),
         words: &Words,
         (clock, pair): (f64, &Pair),
         frame: &mut StageFrame,
     ) {
-        let y = glass.rect()[3] - lane.pill * 0.16;
+        let y = super::edit::label_band(lane).0 - lane.pill * 0.16;
         let r = (lane.pill * 0.027).max(0.75);
         for word in &words.laid {
             let (a, b) = word.time;
@@ -1496,6 +1493,12 @@ mod tests {
             song.edit_map = Some(axis);
             let area = (AREA.0, AREA.1 + inset, AREA.2, AREA.3 - inset);
             let lane = stage.song_lane(&song, area, 29.6);
+            // The labels' band at the glass's foot, under the words' band,
+            // which keeps at least a pill's height.
+            let (top, bottom) = super::super::edit::label_band(&lane);
+            assert!(lane.foot > 0. && top > lane.band.1, "{inset}");
+            assert!((bottom - lane.glass(area).rect()[3]).abs() < 0.01);
+            assert!(lane.band.1 - lane.band.0 >= lane.pill, "{inset}");
             let words = stage.lay_words(&lane);
             assert_eq!(words.laid.len(), 3);
             for (w, original) in words.laid.iter().zip(&reference.laid) {
@@ -1561,7 +1564,7 @@ mod tests {
             let lane = stage.song_lane(song, AREA, 28.5);
             let glass = lane.glass(AREA);
             let words = stage.lay_words(&lane);
-            let y = glass.rect()[3] - lane.pill * 0.16;
+            let y = super::super::edit::label_band(&lane).0 - lane.pill * 0.16;
             let window = (AREA.0, AREA.2);
             let drawn = stage.lane_words(song, (&lane, &glass, window), &words, (28.5, None, 1.0));
             stage.keep_words(words);

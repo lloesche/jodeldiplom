@@ -49,7 +49,7 @@ impl App {
                     )
                 })
             }
-            Effect::AuditionWord(path, span, at) => {
+            Effect::Audition(path, clip) => {
                 if let Some(engine) = &mut self.engine {
                     let options = jodel_playback::PlayerOptions {
                         settings: self.state.config.settings(),
@@ -57,7 +57,7 @@ impl App {
                         stem_store: self.stem_store.clone(),
                         ..Default::default()
                     };
-                    engine.audition(&self.state, options, path, span, at);
+                    engine.audition(&self.state, options, path, clip);
                 } else {
                     self.state.info("No audio output for word preview");
                 }

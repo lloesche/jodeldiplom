@@ -182,6 +182,8 @@ pub struct Stage {
     targets: Vec<([f32; 4], crate::core::keymap::Op)>,
     /// What the pointer can take in Edit Mode as drawn last ([`edit`]).
     edit: edit::Targets,
+    /// Edit Mode's labels' rows, kept while the labels stay the same.
+    stacked: edit::Stacked,
 }
 
 /// What the stage keeps of a run of the game between frames: nothing of it
@@ -446,6 +448,9 @@ pub struct Lane {
     pub dir: f32,
     /// The pixels of the lane that show behind the playhead.
     pub back: f32,
+    /// The room kept under the band inside the glass, for Edit Mode's
+    /// labels ([`edit::label_band`]); none outside Edit Mode.
+    pub foot: f32,
 }
 
 impl Lane {
@@ -462,6 +467,7 @@ impl Lane {
             now,
             dir: 1.0,
             back: head,
+            foot: 0.0,
         }
     }
 
@@ -568,10 +574,11 @@ impl Lane {
     }
 
     /// The lane's glass in the window's `area` (round the band, a little
-    /// more than a pill over).
+    /// more than a pill over; in Edit Mode, its labels' band too).
     pub fn glass(&self, (x, _, w, _): (f32, f32, f32, f32)) -> LaneBox {
-        let middle = (x + w * 0.5, (self.band.0 + self.band.1) / 2.0);
-        let half_high = (self.band.1 - self.band.0) / 2.0 + self.pill * GLASS_OVER;
+        let bottom = self.band.1 + self.foot;
+        let middle = (x + w * 0.5, (self.band.0 + bottom) / 2.0);
+        let half_high = (bottom - self.band.0) / 2.0 + self.pill * GLASS_OVER;
         LaneBox {
             middle,
             half: (w * 0.4875, half_high),
@@ -826,6 +833,8 @@ impl Stage {
         // In Edit Mode, the words kept for the pointer, the one selected
         // ringed.
         self.edit_words(song, (&lane, &lane_box), &words, &mut out);
+        // In Edit Mode, the labels in their band under the words.
+        self.edit_labels(song, (&lane, &lane_box), &mut out);
         let mut shots = shots::shots(song, &lane, &words, (clock, unit));
         out.append(&mut shots.out);
         sprays.append(&mut shots.sprays);

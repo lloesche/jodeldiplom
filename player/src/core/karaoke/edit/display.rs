@@ -32,6 +32,19 @@ pub struct WritingShown {
     pub text: String,
 }
 
+/// The labels as the pill box shows them under the words ([`labels`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LabelsShown {
+    /// The labels: those the song was read with, then those placed since.
+    pub list: Vec<labels::Label>,
+    /// How many of them the song was read with ([`labels::stack`]).
+    pub base: usize,
+    /// The one selected, by its place.
+    pub selected: Option<usize>,
+    /// The one held, by its place.
+    pub held: Option<usize>,
+}
+
 /// Which lyrics the band says A is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Current {
@@ -107,6 +120,8 @@ pub struct EditShown {
 
     /// Undo and redo there is to do on its song.
     pub steps: Steps,
+    /// Its labels.
+    pub labels: LabelsShown,
 }
 
 /// The place among the lines with words of `lyrics`'s line `line`.
@@ -145,8 +160,8 @@ pub fn view(state: &State) -> Option<EditShown> {
         record_kept: false,
         pending: false,
         primary: Primary::Audit,
-
         steps: Steps::default(),
+        labels: LabelsShown::default(),
     };
     let Some(edit) = edit else {
         return Some(out);
@@ -182,6 +197,16 @@ pub fn view(state: &State) -> Option<EditShown> {
     out.loading = matches!(edit.takes, Takes::Reading(_));
     out.cycle = edit.takes().len() > 1;
     out.preview = edit.showing() != Showing::Draft;
+    let list = edit.labels.list().to_vec();
+    out.labels = LabelsShown {
+        list,
+        base: edit.labels.base(),
+        selected: match edit.editor.selected {
+            Some(Selected::Label(k)) => Some(k),
+            _ => None,
+        },
+        held: edit.label_held(),
+    };
     if out.preview {
         return Some(out);
     }
