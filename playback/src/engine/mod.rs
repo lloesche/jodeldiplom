@@ -100,7 +100,7 @@ pub use lanes::MakeStems;
 use cues::{CueEvent, CueQueue};
 use drop::drop_later;
 use moving::Move;
-use track::{frames_of, preroll, Heard, Progress, StartAt, Track};
+use track::{frames_of, preroll, Heard, Progress, Report, StartAt, Track};
 
 /// How long one output write may block, so commands stay responsive.
 const WRITE_WAIT: Duration = Duration::from_millis(10);
@@ -564,6 +564,12 @@ impl Engine {
     }
 
     fn report_at(&mut self, output_frame: u64) {
+        self.report(Report::At(output_frame));
+    }
+
+    /// The position at `report`'s frame told.
+    fn report(&mut self, report: Report) {
+        let (Report::At(output_frame) | Report::Stood(output_frame)) = report;
         let Some(heard) = &self.heard else {
             return;
         };
@@ -578,7 +584,7 @@ impl Engine {
             pace,
         };
         if let Some(out) = self.head.out.as_mut() {
-            out.last_report = Some(output_frame);
+            out.last_report = Some(report);
         }
         self.emit(Event::Position(event));
     }
@@ -593,20 +599,40 @@ impl Engine {
     /// The position reported where the output has played
     /// [`PlayerOptions::position_interval`] since the last report (or
     /// `force`d): paced by what is played, not by the wall clock, so a
-    /// paused or stalled output says nothing more and an output on a test's
-    /// clock reports at the same frames every run.
+    /// stalled output says nothing more and an output on a test's clock
+    /// reports at the same frames every run.
+    ///
+    /// - Paused, the output's frame it goes on from is reported
+    ///   ([`jodel_output::Clock::resumes_at`]), and nothing more while it
+    ///   stays there: what was on its way to the device as it paused plays
+    ///   out up to that frame, and the frames of the way are not told (a
+    ///   paused song stands where it will go on).
+    ///   That frame is held to the end of the track heard (a next track
+    ///   starting in what plays out is told as its start cue is played,
+    ///   [`Engine::reported_anew`]).
+    /// - Playing on from there (a resume, a scrub, a new route: however the
+    ///   output went on), the first frame played past it is reported at
+    ///   once ([`Report::Stood`]): the song is heard going on from there.
     fn report_position(&mut self, force: bool) {
-        let (Some(_), Some(out)) = (&self.heard, &self.head.out) else {
+        let (Some(heard), Some(out)) = (&self.heard, &self.head.out) else {
             return;
         };
+        if out.output.is_paused() {
+            let at = out.clock.resumes_at();
+            let at = heard.end_out().map_or(at, |end| at.min(end));
+            if force || out.last_report != Some(Report::Stood(at)) {
+                self.report(Report::Stood(at));
+            }
+            return;
+        }
         let position = out.clock.position();
         let every = frames_of(self.position_interval, out.clock.format().rate).max(1);
-        // The last report is a frame of this output's clock, never past it.
-        if force
-            || out
-                .last_report
-                .is_none_or(|last| position.saturating_sub(last) >= every)
-        {
+        let due = match out.last_report {
+            None => true,
+            Some(Report::At(last)) => position.saturating_sub(last) >= every,
+            Some(Report::Stood(at)) => position > at,
+        };
+        if force || due {
             self.report_at(position);
         }
     }

@@ -40,8 +40,10 @@ is the system's.
   `retract` (takes back frames written but not yet taken by the device,
   keeping three device buffers queued, without stopping it: a jump heard at
   once with no gap; `written` goes back by as much), `stats` (underruns,
-  clipped samples), `clock()` (a `Send + Sync` view for other threads),
-  `close`.
+  clipped samples), `clock()` (a `Send + Sync` view for other threads:
+  `position`, `written`, and for a paused output `resumes_at`, the frame it
+  goes on from: a device's position, but on a mixer's input the frame the
+  mixer takes next, since what it took plays out while paused), `close`.
 - `FileOutput` (the exact device bytes to a file, memory or any writer, or
   to `std::io::sink` for none), with a simulated clock (`SimClock::Instant`, `Manual`,
   `Realtime`, `Paced`), for tests. A `Manual` device's time passes only as

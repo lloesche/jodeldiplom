@@ -221,6 +221,16 @@ impl Heard {
         self.info.frames.map_or(frame, |total| frame.min(total))
     }
 
+    /// The output frame past the track's last one, where its length is
+    /// known: nothing of it is heard from there.
+    pub(super) fn end_out(&self) -> Option<u64> {
+        let frames = self.info.frames?;
+        Some(match &self.warp {
+            Some(w) => w.output_frame_at(frames as f64 / f64::from(self.info.rate.max(1))),
+            None => self.line.out_at(frames),
+        })
+    }
+
     pub(super) fn seconds_at(&self, output_frame: u64) -> f64 {
         if let Some(w) = &self.warp {
             let seconds = w.seconds_at(output_frame);
@@ -530,7 +540,21 @@ pub(super) struct OpenOutput {
     pub(super) output: Box<dyn Output>,
     pub(super) info: StreamInfo,
     pub(super) clock: Clock,
-    pub(super) last_report: Option<u64>,
+    pub(super) last_report: Option<Report>,
+}
+
+/// The frame of an output's clock a position was last reported at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Report {
+    /// A frame played: the next report comes a
+    /// [`crate::PlayerOptions::position_interval`] of play later.
+    At(u64),
+    /// Paused, the frame the output goes on from (maybe not played yet:
+    /// what was on its way to the device plays out up to it). The next
+    /// report comes with the first frame played past it, however the
+    /// output plays on (a resume, a scrub, a new route), so the song's
+    /// time runs on with the sound and not before.
+    Stood(u64),
 }
 
 /// What one unit of work on the current track did.

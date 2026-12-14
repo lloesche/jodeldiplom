@@ -613,6 +613,17 @@ impl Shared {
         }
     }
 
+    /// The stream frame a paused stream goes on from: a device keeps what
+    /// it holds, so its position; a mixer's input has every frame the
+    /// mixer took of it play out on the device meanwhile, so the frame the
+    /// mixer takes next (its position comes up to it).
+    pub(crate) fn resumes_at(&self) -> u64 {
+        match &self.played {
+            Played::Device(_) => self.position(),
+            Played::Mixed { .. } => self.head().max(self.position()),
+        }
+    }
+
     pub(crate) fn stats(&self) -> Stats {
         Stats {
             underruns: self.underruns.load(Ordering::Relaxed),

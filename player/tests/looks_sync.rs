@@ -165,10 +165,12 @@ fn the_song_s_time_as_drawn_moves_by_the_frame_with_the_device() {
     }
 }
 
-/// The last frame can already have drawn past the pause position while
-/// the engine's reply is on its way. A deliberate short seek still lands.
+/// The last frame can already have drawn a little past where the pause
+/// stands (the engine's word on its way): within a frame it stays there,
+/// through the pause and a resume not yet heard going on (the pace the
+/// pause told). A deliberate short seek still lands.
 #[test]
-fn karaoke_pause_does_not_step_back_to_a_late_report() {
+fn a_pause_standing_within_a_frame_behind_the_drawn_time_keeps_it() {
     use jodel_playback::{Event, Position};
     let _one = one_at_a_time();
     let (mut app, window, _) = playing("pause-clock", 800);
@@ -215,14 +217,15 @@ fn karaoke_pause_does_not_step_back_to_a_late_report() {
     app.shutdown();
 }
 
-/// The pause's frame is held only while the report it was held at is the
-/// one the engine last made (by when it came, never by the position it
-/// gave): a seek that lands on the very position reported ends the hold.
+/// The drawn time well ahead of where a pause stands (the song stalled
+/// before it, say) goes back to the stand while paused, at rest, so the
+/// resume does not stall on it: told the first frame heard past the stand,
+/// it runs on from there at once.
 #[test]
-fn a_new_report_at_the_same_position_ends_the_pause_hold() {
+fn a_pause_standing_behind_the_drawn_time_takes_it_back_before_the_resume() {
     use jodel_playback::{Event, Position};
     let _one = one_at_a_time();
-    let (mut app, window, _) = playing("pause-report", 800);
+    let (mut app, window, _) = playing("pause-behind", 800);
     app.state.screen = jodeldiplom::core::Screen::Karaoke;
     let index = app.state.playing.track.as_ref().unwrap().index;
     let report = |frame: u64, pace| {
@@ -237,19 +240,128 @@ fn a_new_report_at_the_same_position_ends_the_pause_hold() {
         }))
     };
     app.dispatch(report(480_000, 1.));
-    app.heard_for_frame();
-    window.clock.step(Duration::from_millis(16));
-    let before = app.heard_for_frame();
+    assert_eq!(app.heard_for_frame(), 10.);
+    window.clock.step(Duration::from_millis(100));
+    assert!(app.heard_for_frame() > 10.09);
+    // It stands at 10.015 s: further back than a frame.
     app.dispatch(report(480_720, 0.));
     app.dispatch(Action::Engine(Event::State(PlayState::Paused)));
-    assert_eq!(app.heard_for_frame(), before, "held");
+    assert_eq!(app.heard_for_frame(), 10.015);
     window.clock.step(Duration::from_millis(16));
-    let reported = app.state.playing.position;
-    app.dispatch(Action::Engine(Event::Seeked {
-        index,
-        seconds: reported,
-    }));
-    assert_eq!(app.heard_for_frame(), reported, "a new report: not held");
+    assert_eq!(app.heard_for_frame(), 10.015);
+    // Resumed, not yet heard going on: it stands.
+    app.dispatch(Action::Engine(Event::State(PlayState::Playing)));
+    window.clock.step(Duration::from_millis(50));
+    assert_eq!(app.heard_for_frame(), 10.015);
+    // Heard going on: it runs from there, every frame.
+    app.dispatch(report(480_960, 1.));
+    let mut was = app.heard_for_frame();
+    assert!(was > 10.015, "{was}");
+    for _ in 0..5 {
+        window.clock.step(Duration::from_millis(16));
+        let now = app.heard_for_frame();
+        assert!(now - was > 0.01 && now - was < 0.03, "{was} then {now}");
+        was = now;
+    }
+    app.shutdown();
+}
+
+/// The song's time as the device has played it: its frames played (the
+/// chord's, not the silence of a pause, a run of 32 zero frames or more)
+/// since its first, in seconds.
+fn song_played(bytes: &[u8], played: u64) -> f64 {
+    let frame_bytes = StreamFormat::new(RATE, 2, SampleFormat::S24In32Low).frame_bytes();
+    let frames: Vec<bool> = (bytes.chunks_exact(frame_bytes))
+        .take(played as usize)
+        .map(|f| f.iter().any(|&b| b != 0))
+        .collect();
+    let Some(first) = frames.iter().position(|&sound| sound) else {
+        return 0.0;
+    };
+    let (mut song, mut zeros) = (0, 0);
+    for &sound in &frames[first..] {
+        if sound {
+            song += if zeros < 32 { zeros + 1 } else { 1 };
+            zeros = 0;
+        } else {
+            zeros += 1;
+        }
+    }
+    // Zeros still running: the chord's own unless they go on.
+    if zeros < 32 {
+        song += zeros;
+    }
+    song as f64 / f64::from(RATE)
+}
+
+/// A pause and its resume move the song's time as drawn by nothing: paused,
+/// it goes on with what the device still plays of the song and stands
+/// where the song goes on from (the engine's word, and the device's), never
+/// back, never a jump; resumed, it stands until the song is heard again and
+/// then runs on with it at once, never ahead of it, with no stall or snap.
+#[test]
+fn a_pause_and_a_resume_move_the_drawn_time_by_nothing() {
+    let _one = one_at_a_time();
+    let (mut app, mut window, engine) = playing("pause-resume", RATE as u64 / 60);
+    let dt = 1.0 / 60.0;
+    let frame = |app: &mut App, window: &mut Window| {
+        let heard = window.frame(app);
+        let played = app.desk().unwrap().master.timebase.heard;
+        (heard, song_played(&engine.list()[0].sink.bytes(), played))
+    };
+    for _ in 0..120 {
+        frame(&mut app, &mut window);
+    }
+    // Paused: on with the song still heard, then still, where it stands.
+    app.dispatch(Action::Op(Op::PlayPause));
+    let paused: Vec<(f64, f64)> = (0..40).map(|_| frame(&mut app, &mut window)).collect();
+    assert_eq!(app.state.playing.state, PlayState::Paused);
+    for (k, w) in paused.windows(2).enumerate() {
+        let step = w[1].0 - w[0].0;
+        assert!(
+            (0.0..=dt + 1e-9).contains(&step),
+            "paused, frame {k}: a step of {step:+.4} s"
+        );
+    }
+    let (stand, heard) = *paused.last().unwrap();
+    assert!(
+        paused[20..].iter().all(|&(h, _)| h == stand),
+        "paused: still once the song is: {paused:?}"
+    );
+    assert_eq!(stand, app.state.playing.position, "where the engine says");
+    assert!(
+        (stand - heard).abs() < 1e-3,
+        "stands at {stand:.4} s, the song heard to {heard:.4} s"
+    );
+    // Resumed: on with the song as soon as it is heard, never ahead of it.
+    app.dispatch(Action::Op(Op::PlayPause));
+    let resumed: Vec<(f64, f64)> = (0..90).map(|_| frame(&mut app, &mut window)).collect();
+    let mut prev = (stand, heard);
+    let mut lagging = 0;
+    for (k, &(drawn, song)) in resumed.iter().enumerate() {
+        let step = drawn - prev.0;
+        assert!(
+            (0.0..=1.5 * dt).contains(&step),
+            "resumed, frame {k}: a step of {step:+.4} s"
+        );
+        assert!(
+            drawn - song < dt,
+            "resumed, frame {k}: drawn at {drawn:.4} s, the song heard to {song:.4} s"
+        );
+        // A frame standing while the song moved: the stand's last frame,
+        // or one before the position told after the resume came.
+        if step == 0.0 && song > prev.1 {
+            lagging += 1;
+        }
+        if k >= 10 {
+            assert!(
+                (drawn - song).abs() < 2.0 * dt,
+                "resumed, frame {k}: drawn at {drawn:.4} s, the song at {song:.4} s"
+            );
+        }
+        prev = (drawn, song);
+    }
+    assert!(lagging <= 2, "stood {lagging} frames as the song went on");
     app.shutdown();
 }
 
@@ -366,12 +478,18 @@ fn the_looks_land_on_the_heard_beats_across_a_seek_and_a_pause() {
         let heard = window.frame(&mut app);
         look_at(&app, heard, &mut paused);
     }
-    let held = paused[from];
+    // (What the device still plays of the song as it pauses goes by first:
+    // a few frames at most.)
+    let held = paused[from + 10];
     assert!(
-        paused[from..]
+        paused[from + 10..]
             .iter()
             .all(|s| s.heard == held.heard && s.downbeat == held.downbeat),
         "still while paused"
+    );
+    assert!(
+        paused[from..].windows(2).all(|w| w[1].heard >= w[0].heard),
+        "never back while paused"
     );
     app.dispatch(Action::Op(Op::PlayPause));
     for _ in 0..240 {

@@ -334,6 +334,16 @@ impl Clock {
         self.shared.written()
     }
 
+    /// The stream frame a paused output goes on from once resumed. Only
+    /// for a paused output: on one that plays, it is no frame of anything
+    /// (it may be ahead of what is played by everything queued). A device
+    /// keeps what it holds ([`Output::pause`]): its position. On a mixer's
+    /// input, what the mixer had already taken plays out on the device
+    /// while paused: the position comes up to this frame and stops.
+    pub fn resumes_at(&self) -> u64 {
+        self.shared.resumes_at()
+    }
+
     /// The stream format (as [`Output::format`]).
     pub fn format(&self) -> StreamFormat {
         self.format

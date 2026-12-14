@@ -639,9 +639,11 @@ fn engine_event(state: &mut State, event: Event) {
         Event::QueueChanged { queue, current } => queue::engine_changed(state, queue, current),
         Event::State(new) => {
             let was = std::mem::replace(&mut playing.state, new);
-            // Played on, at its own speed (positions say more; a scrub's
-            // speed is its own).
-            if new == PlayState::Playing && !playing.scrubbing {
+            // Played, at its own speed (positions say more; a scrub's speed
+            // is its own). Resumed, it stands at the pace the pause told (0)
+            // until the engine tells the first frame heard past where it
+            // stood: nothing runs the song's time on before the sound does.
+            if new == PlayState::Playing && was != PlayState::Paused && !playing.scrubbing {
                 playing.pace = 1.0;
             }
             if new == PlayState::Stopped {

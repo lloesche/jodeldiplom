@@ -593,11 +593,16 @@ really found, as its workers tell it: never a progress they did not tell.
   - `no_scrub_without_the_stems_kept` (engine)
   - `short_of_tape_it_eases_to_a_stand_and_goes_on_when_there_is_more` (unit)
   - `the_drawn_clock_goes_the_way_the_track_does` (unit)
-  - `karaoke_pause_does_not_step_back_to_a_late_report`,
-    `a_new_report_at_the_same_position_ends_the_pause_hold` (in Karaoke
-    mode a pause keeps the frame drawn while the report it came with is
-    the engine's last; a new report, a seek to the same place too, ends
-    it)
+  - `a_pause_standing_within_a_frame_behind_the_drawn_time_keeps_it`,
+    `a_pause_standing_behind_the_drawn_time_takes_it_back_before_the_resume`,
+    `a_pause_and_a_resume_move_the_drawn_time_by_nothing`,
+    `the_drawn_clock_goes_on_to_a_stand_and_stays` (unit),
+    `a_pause_tells_where_the_track_goes_on_and_a_resume_when_it_does`
+    (engine) (paused, the playhead goes on with what the device still
+    plays up to where the song goes on from, as the engine tells it, and
+    stands there, never back by a frame or less; resumed, it stands until
+    the engine tells the first frame heard past there, then runs on with
+    the song at once)
   - `the_rules_between_moves` (unit)
   - `a_grab_and_a_let_go_move_on_smoothly` (unit)
   - `a_long_hold_backwards_reads_the_stems_backwards` (unit)
