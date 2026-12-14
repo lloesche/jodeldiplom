@@ -158,7 +158,7 @@ fn editing(inspect: bool) -> crate::core::State {
 /// stitching, and the rest scroll.
 #[test]
 fn no_label_crosses_onto_the_felt_under_the_glass() {
-    use crate::gui::screens::karaoke::edit::inspect::reserved;
+    use crate::gui::screens::karaoke::edit::inspect::reserved_usual as reserved;
     let sizes = [
         (1280.0, 720.0),
         (1280.0, 800.0),

@@ -167,7 +167,10 @@ fn sung_notes(state: &mut State) {
 }
 
 /// Edit Mode's shots: "home" moved a little later and "roll," sliding up a
-/// fourth, "roll," selected (`karaoke-edit`); "tonight" being written
+/// fourth, "roll," selected (`karaoke-edit`); Inspect open on its rows
+/// (`karaoke-edit-inspector`), its Tracks list open (`-tracks`), a row
+/// hidden (`-hidden`), paged on (`-paged`), a label's end held (`-held`:
+/// the guides down its panels), Edit Mode left (`-left`); "tonight" being written
 /// (`karaoke-edit-word`); the second line being written
 /// (`karaoke-edit-line`); leaving with the edits not saved
 /// (`karaoke-edit-ask`).
@@ -319,6 +322,32 @@ pub fn edit_shots(theme: &'static Theme) -> Vec<(&'static str, State)> {
         &mut tracks,
         EditAct::Inspect(jodeldiplom::core::karaoke::edit::inspect::Act::Tracks),
     );
+    // Inspect's rows with the raw CTC's hidden; paged on to the rows that
+    // did not fit; a label's end held and dragged later (the guides down
+    // the panels); Edit Mode left (Karaoke mode as it is).
+    let mut hidden = inspector.clone();
+    act(
+        &mut hidden,
+        EditAct::Inspect(Act::Row(
+            jodeldiplom::core::karaoke::edit::inspect::TrackKind::RawCtc,
+        )),
+    );
+    let mut paged = inspector.clone();
+    act(&mut paged, EditAct::Inspect(Act::Page(2)));
+    let mut held = inspector.clone();
+    {
+        use jodeldiplom::core::karaoke::edit::labels::LabelAct;
+        let press = LabelAct::Press {
+            time: 64.3,
+            label: 2,
+            part: Part::End,
+        };
+        act(&mut held, EditAct::Label(press));
+        act(&mut held, EditAct::Label(LabelAct::Drag(64.7)));
+    }
+    let mut left = inspector.clone();
+    left.karaoke.edit = None;
+    left.karaoke.edit_slide = None;
     drag(&mut base, (0, 6), Part::Middle, (0.08, 0.0));
     drag(&mut base, (0, 3), Part::End, (0.0, 0.6));
     let double = |s: &mut State, what: &dyn Fn(&mut State)| {
@@ -351,6 +380,10 @@ pub fn edit_shots(theme: &'static Theme) -> Vec<(&'static str, State)> {
         ("karaoke-edit", base),
         ("karaoke-edit-inspector", inspector),
         ("karaoke-edit-inspector-tracks", tracks),
+        ("karaoke-edit-inspector-hidden", hidden),
+        ("karaoke-edit-inspector-paged", paged),
+        ("karaoke-edit-inspector-held", held),
+        ("karaoke-edit-inspector-left", left),
         ("karaoke-edit-word", word),
         ("karaoke-edit-line", line),
         ("karaoke-edit-ask", ask),

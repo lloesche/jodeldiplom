@@ -40,8 +40,7 @@ fn transcript_boxes_clip_at_the_viewport_and_hover_shows_the_whole_clip() {
     let boxes: Vec<_> = clip_boxes(&track, &axis, (0., 300.)).collect();
     assert_eq!((boxes[0].0, boxes[0].1), (0., 100.));
     assert_eq!((boxes[1].0, boxes[1].1), (100., 200.));
-    let layout = Layout {
-        top: 0.,
+    let layout = RowsShown {
         step: 24.,
         rows: vec![track],
         more: false,
@@ -59,7 +58,7 @@ fn transcript_boxes_clip_at_the_viewport_and_hover_shows_the_whole_clip() {
             "1.50–4.50 s\nsecond observation continuing off screen",
         ),
     ] {
-        let position = Point::new(LABEL + x, 12.);
+        let position = Point::new(x, 12.);
         sim.point_at(position);
         sim.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position })]);
         sim.draw(&iced::Theme::Dark);
@@ -92,12 +91,16 @@ fn editing() -> State {
 /// Edit Mode's time map in a window of `size` for `s`, `heard` seconds in:
 /// a song with nothing dense.
 fn axis(s: &State, size: Size, heard: f64) -> Axis {
-    let lane = crate::gui::stage::SongMap::usual((size.width, size.height));
-    Axis::of(
-        &lane,
-        edit::edit_mode(s).unwrap().inspector.lane_zoom(),
-        heard,
-    )
+    axis_at(s, (size, 1.), heard)
+}
+
+/// Edit Mode's time map in a window of `size` points at `scale` pixels a
+/// point for `s`, `heard` seconds in, in its points: a song with nothing
+/// dense, its lane as the stage lays it in the window's pixels.
+fn axis_at(s: &State, (size, scale): (Size, f32), heard: f64) -> Axis {
+    let lane = crate::gui::stage::SongMap::usual((size.width * scale, size.height * scale));
+    let zoom = edit::edit_mode(s).unwrap().inspector.lane_zoom();
+    Axis::of(&lane, zoom, heard).in_units(scale)
 }
 
 /// Every Inspect row of `s`.
@@ -105,18 +108,21 @@ fn rows(s: &State) -> Vec<Track> {
     crate::view::karaoke::inspect::rows(s)
 }
 
-/// Inspect's layout in a window of `size`.
-fn laid(s: &State, size: Size) -> Layout {
-    layout(s, size, &rows(s))
+/// Where everything of `s` lies in a window of `size` at `scale`, by the
+/// stage's lane laid there.
+fn laid(s: &State, (size, scale): (Size, f32)) -> Panels {
+    Panels::of(s, (size, scale), &rows(s))
 }
 
 /// The messages a press of `button` (or a turn of the wheel) at `(500, y)`
-/// on Inspect's panel sends.
-fn sent(s: &State, size: Size, y: f32, event: mouse::Event) -> Vec<Message> {
+/// on Inspect's panel sends, in a window of `size` at `scale`.
+fn sent(s: &State, (size, scale): (Size, f32), y: f32, event: mouse::Event) -> Vec<Message> {
+    let panels = laid(s, (size, scale));
+    let axis = axis_at(s, (size, scale), s.heard());
     let mut sim = iced_test::simulator::Simulator::with_size(
         crate::gui::iced_settings(),
         size,
-        panel(s, size, &rows(s), axis(s, size, s.heard())).unwrap(),
+        panel(s, (&panels, size.width), &rows(s), axis).unwrap(),
     );
     sim.point_at(Point::new(500., y));
     sim.simulate([iced::Event::Mouse(event)]);
@@ -127,7 +133,7 @@ fn sent(s: &State, size: Size, y: f32, event: mouse::Event) -> Vec<Message> {
 fn wheel_targets_only_the_waveform_and_rows() {
     let mut s = editing();
     let size = Size::new(1280., 800.);
-    let view = |s: &State| window(&axis(s, size, 29.6), size);
+    let view = |s: &State| axis(s, size, 29.6).grid((100., 1000.));
     let initial = view(&s);
     let send = |s: &mut State, a| update(s, Action::KaraokeEdit(EditAct::Inspect(a)));
     send(&mut s, Act::Zoom(8.));
@@ -145,29 +151,33 @@ fn wheel_targets_only_the_waveform_and_rows() {
     assert!(to > focus);
     send(&mut s, Act::Toggle);
     assert_eq!(held, view(&s));
-    let l = laid(&s, size);
-    assert!(!l.rows.is_empty());
-    let (top, h) = strip_place(size.height);
-    for (y, zooms, pans) in [
-        (top + h / 2., true, true),
-        (l.top + TOOLS + 5., true, true),
-        (l.top + 5., false, false),
-        (700., false, false),
-    ] {
-        let wheel = mouse::Event::WheelScrolled {
-            delta: ScrollDelta::Pixels { x: 0., y: 10. },
-        };
-        let zoomed = sent(&s, size, y, wheel).into_iter().any(|m| {
-            matches!(
-                m,
-                Message::Act(Action::KaraokeEdit(EditAct::Inspect(Act::Zoom(0.5))))
-            )
-        });
-        assert_eq!(zoomed, zooms, "y={y}");
-        let right = mouse::Event::ButtonPressed(mouse::Button::Right);
-        let panned = (sent(&s, size, y, right).into_iter())
-            .any(|m| matches!(m, Message::Grab(Grab::EditPan { .. }, _)));
-        assert_eq!(panned, pans, "pan at y={y}");
+    for scale in [1., 1.5] {
+        let at = (size, scale);
+        let p = laid(&s, at);
+        let o = p.open.as_ref().expect("Inspect open");
+        assert!(!o.shown.rows.is_empty());
+        let (top, h) = p.wave;
+        for (y, zooms, pans) in [
+            (top + h / 2., true, true),
+            (o.rows_y + 5., true, true),
+            (o.tools_y + 5., false, false),
+            (700., false, false),
+        ] {
+            let wheel = mouse::Event::WheelScrolled {
+                delta: ScrollDelta::Pixels { x: 0., y: 10. },
+            };
+            let zoomed = sent(&s, at, y, wheel).into_iter().any(|m| {
+                matches!(
+                    m,
+                    Message::Act(Action::KaraokeEdit(EditAct::Inspect(Act::Zoom(0.5))))
+                )
+            });
+            assert_eq!(zoomed, zooms, "{scale}: y={y}");
+            let right = mouse::Event::ButtonPressed(mouse::Button::Right);
+            let panned = (sent(&s, at, y, right).into_iter())
+                .any(|m| matches!(m, Message::Grab(Grab::EditPan { .. }, _)));
+            assert_eq!(panned, pans, "{scale}: pan at y={y}");
+        }
     }
     send(&mut s, Act::Toggle);
     assert_eq!(held, view(&s));
@@ -201,11 +211,16 @@ fn labelling() -> State {
 #[test]
 fn the_lane_stays_under_the_panels_as_rows_and_labels_come() {
     use crate::core::karaoke::edit::labels::{LabelAct, Seen};
-    let size = Size::new(1280., 800.);
+    // Tall enough for the spectrogram and a row more than were there.
+    let size = Size::new(1280., 900.);
     let mut s = labelling();
-    let open = reserved(&s, size).unwrap();
-    assert_eq!(open, bottom(&s, size) + super::super::labels::PALETTE);
-    let before = laid(&s, size).rows.len();
+    let open = reserved_usual(&s, size).unwrap();
+    assert_eq!(
+        open,
+        laid(&s, (size, 1.)).bottom() + super::super::labels::PALETTE
+    );
+    let shown = |s: &State| laid(s, (size, 1.)).open.unwrap().shown.rows.len();
+    let before = shown(&s);
     let id = edit::edit_mode(&s).unwrap().inspector.pending.unwrap();
     let ev = edit::inspect::Evidence::of(crate::work::lyrics::tracks::VocalTracks {
         spectrum: crate::work::lyrics::tracks::Spectrum(vec![[0; 64]; 32]),
@@ -213,8 +228,8 @@ fn the_lane_stays_under_the_panels_as_rows_and_labels_come() {
     });
     let path = s.queue.paths[0].clone();
     update(&mut s, Action::InspectRead(path, id, Ok(Arc::new(ev))));
-    assert!(laid(&s, size).rows.len() > before);
-    assert_eq!(reserved(&s, size), Some(open));
+    assert!(shown(&s) > before);
+    assert_eq!(reserved_usual(&s, size), Some(open));
     // Overlapping labels: six rows of them, the lane where it was.
     for k in 0..6 {
         let time = 1.0 + 0.1 * f64::from(k);
@@ -225,20 +240,20 @@ fn the_lane_stays_under_the_panels_as_rows_and_labels_come() {
     let laid = edit::edit_mode(&s).unwrap().labels.laid().cloned();
     let rows = laid.map_or(0, |l| edit::labels::row_count(l.rows()));
     assert_eq!(rows, 6);
-    assert_eq!(reserved(&s, size), Some(open));
+    assert_eq!(reserved_usual(&s, size), Some(open));
     // Inspect closed: the stage as Karaoke mode has it, the palette's
     // foot at the glass's top or over it (in a window tall enough for the
     // band, the waveform and the palette over the glass at all).
     update(&mut s, Action::KaraokeEdit(EditAct::Inspect(Act::Toggle)));
-    assert_eq!(reserved(&s, size), None);
+    assert_eq!(reserved_usual(&s, size), None);
     for height in [1000., 1125., 1440., 2160.] {
         let area = (0., 0., 1280., height);
-        let foot = bottom(&s, Size::new(1280., height)) + super::super::labels::PALETTE;
+        let at = (Size::new(1280., height), 1.);
+        let foot = Panels::of(&s, at, &[]).bottom() + super::super::labels::PALETTE;
         let glass = crate::gui::stage::Lane::new(area, 0.).glass(area).rect()[1];
         assert!(foot <= glass + 1e-3, "{height}: {foot} under {glass}");
     }
 }
-
 /// While a label is held, two guides lie down Inspect at its start and its
 /// end by the one time map; none once it is let go of.
 #[test]
@@ -252,7 +267,7 @@ fn guides_follow_the_pill_held() {
             e,
             &axis(s, size, s.heard()),
             ((40., 100.), (140., 400.)),
-            size.width,
+            ((0., size.width), size.width),
         )
         .is_some()
     };
@@ -300,4 +315,119 @@ fn the_first_view_after_opening_shows_the_rows() {
     );
     sim.draw(&iced::Theme::Dark);
     assert!(sim.find(first.as_str()).is_ok(), "{first}");
+}
+
+/// Inspect's panels are pieces of the pill box's felt exactly as wide as
+/// it as the stage laid it: their left and right its glass's, at every
+/// size and scale, the stage laying the felt where they are and nowhere
+/// while Inspect is closed. The waveform and the rows lie on them clear of
+/// their stitches, the rows' felt under the waveform's and over the
+/// labels' palette, ending where the controls and the rows ended before
+/// they lay on felt; and each lane's grid puts every moment where the one
+/// time map (the pill box's: the stage lays its pills by it) has it,
+/// whatever its gutter.
+#[test]
+fn the_panels_share_the_pill_box_s_sides_and_its_time() {
+    let mut s = labelling();
+    let id = edit::edit_mode(&s).unwrap().inspector.pending.unwrap();
+    let ev = edit::inspect::Evidence::of(crate::work::lyrics::tracks::VocalTracks {
+        spectrum: crate::work::lyrics::tracks::Spectrum(vec![[0; 64]; 32]),
+        ..Default::default()
+    });
+    let path = s.queue.paths[0].clone();
+    update(&mut s, Action::InspectRead(path, id, Ok(Arc::new(ev))));
+    let all = rows(&s);
+    assert!(!all.is_empty());
+    for (w, h, scale) in [
+        (1280., 800., 1.),
+        (1280., 800., 1.25),
+        (1280., 800., 1.5),
+        (2000., 1125., 1.),
+        (1920., 1080., 1.),
+        (2560., 1440., 1.),
+        (1512., 982., 2.),
+        (1280., 720., 1.),
+        (3024., 1964., 1.),
+        (800., 500., 1.),
+        (480., 300., 1.),
+    ] {
+        let size = Size::new(w, h);
+        let at = (size, scale);
+        let area = (0., 0., w * scale, h * scale);
+        // The glass's sides as the stage lays it here: moving the lane down
+        // under Inspect (Lane::lowered) moves none of it across.
+        let glass = crate::gui::stage::Lane::new(area, 0.).glass(area).rect();
+        let axis = axis_at(&s, at, 63.);
+        let p = Panels::of(&s, at, &all);
+        let o = p.open.as_ref().expect("Inspect open");
+        let [wave, felt] = o.felt;
+        assert_eq!(p.felt().map(|f| f.1), Some([wave, felt]));
+        for piece in [wave, felt] {
+            assert!(
+                (piece.x * scale - glass[0]).abs() < 1e-2,
+                "{w}×{h}: {piece:?}"
+            );
+            let right = (piece.x + piece.width) * scale;
+            assert!((right - glass[2]).abs() < 1e-2, "{w}×{h}: {piece:?}");
+        }
+        // One after the other, none over the palette or the pill box, and
+        // the lane no deeper than before the felt.
+        assert!(wave.y + wave.height + GAP <= felt.y + 1e-3, "{w}×{h}");
+        assert!(felt.y + felt.height <= p.bottom() + 1e-3, "{w}×{h}");
+        let (top, high) = strip_place(h);
+        let before = top + high + AIR;
+        let lowest = h * crate::gui::stage::LOWEST_GLASS - super::super::labels::PALETTE;
+        let room = (h * ROWS).min(lowest - before - TOOLS).max(LEAST_ROWS);
+        assert!(p.bottom() <= before + TOOLS + room + 1e-3, "{w}×{h}");
+        // What is on the felt clear of its stitches.
+        let clear = o.pad;
+        let (left, right) = (felt.x, felt.x + felt.width);
+        assert!(p.names >= left + clear, "{w}×{h}");
+        assert!(p.lanes.1 <= right - clear, "{w}×{h}");
+        // The controls on the rows' felt, clear of its stitches, however
+        // short the window; Next rows only while rows show and more follow.
+        let buttons = o.tools_y + TOOLS_AIR + look::height::SMALL_CONTROL;
+        assert!(buttons <= felt.y + felt.height - clear + 1e-3, "{w}×{h}");
+        assert!(!o.shown.more || !o.shown.rows.is_empty(), "{w}×{h}");
+        if h <= 500. {
+            assert!(o.shown.rows.is_empty() && !o.shown.more, "{w}×{h}");
+        }
+        let rows_end = o.rows_y + o.shown.height;
+        assert!(rows_end <= felt.y + felt.height - clear + 1e-3, "{w}×{h}");
+        assert!(o.tools_y + TOOLS_AIR >= felt.y + clear - 1e-3, "{w}×{h}");
+        assert!(p.wave.0 >= wave.y + clear - 1e-3, "{w}×{h}");
+        assert!(
+            p.wave.0 + p.wave.1 <= wave.y + wave.height - clear + 1e-3,
+            "{w}×{h}"
+        );
+        // Every moment where the time map has it, in the rows and in the
+        // waveform alike.
+        let Some(spot) = spot(&s, (&p, scale), (63., Some(&axis)), None) else {
+            assert!(o.shown.rows.is_empty(), "{w}×{h}");
+            continue;
+        };
+        let Part::Inspect(plot) = &spot.part else {
+            panic!("the rows' lane")
+        };
+        let (x, _, width, _) = spot.rect;
+        let at = |(a, b): (f64, f64), (x, width): (f32, f32), t: f64| {
+            x + ((t - a) / (b - a)) as f32 * width
+        };
+        let rows_lane = (x as f32 / scale, width as f32 / scale);
+        let lanes = p.lanes;
+        let wave_lane = (lanes.0, lanes.1 - lanes.0);
+        assert!((rows_lane.0 - wave_lane.0).abs() < 1e-3, "{w}×{h}");
+        assert!((rows_lane.1 - wave_lane.1).abs() < 1e-3, "{w}×{h}");
+        for t in [61.5, 62.0, 63.0, 64.25, 66.0] {
+            let x = axis.x(t);
+            let rows_x = at((plot.span.0, plot.span.1), rows_lane, t);
+            let wave_x = at(axis.grid(lanes), wave_lane, t);
+            assert!((rows_x - x).abs() < 1e-2, "{w}×{h} {t}: {rows_x} {x}");
+            assert!((wave_x - x).abs() < 1e-2, "{w}×{h} {t}: {wave_x} {x}");
+        }
+    }
+    // Closed: no felt.
+    update(&mut s, Action::KaraokeEdit(EditAct::Inspect(Act::Toggle)));
+    let size = Size::new(1280., 800.);
+    assert!(Panels::of(&s, (size, 1.), &all).felt().is_none());
 }

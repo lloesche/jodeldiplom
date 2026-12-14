@@ -112,7 +112,10 @@ fn main() {
                 (size, scale),
                 lane_metrics,
                 state.heard(),
-                (None, &[]),
+                (
+                    None,
+                    &jodeldiplom::gui::Panels::of(&state, (size, scale), &[]),
+                ),
             );
             lanes.show(spots, scale, false, &state.theme().ui);
             lanes.frame(state.heard());

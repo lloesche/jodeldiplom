@@ -1799,7 +1799,7 @@ mod tests {
     fn inspect_s_lane_fits_over_the_progress_bar() {
         use crate::core::karaoke::edit::{inspect::Act, EditAct};
         use crate::core::{update, Action};
-        use crate::gui::screens::karaoke::edit::inspect::reserved;
+        use crate::gui::screens::karaoke::edit::inspect::reserved_usual as reserved;
         let (_, lyrics) = dense();
         let mut state = editing(&lyrics);
         update(

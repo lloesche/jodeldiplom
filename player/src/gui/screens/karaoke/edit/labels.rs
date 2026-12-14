@@ -29,12 +29,13 @@ const FADED: f32 = 0.5;
 
 /// The palette in a window of `size` over the stage (`stage`: where its
 /// pill box was drawn last, what a kind is dropped on), as far in as Edit
-/// Mode is, under its panels ([`inspect::bottom`]). Its chips are picked up
+/// Mode is, under its panels and from their names as `panels` lays them
+/// ([`inspect::Panels`]). Its chips are picked up
 /// only while a label can be placed: the labels known, the draft shown
 /// (not a take in its place), the pill box drawn; else they show faded.
 pub(super) fn palette<'a>(
     state: &State,
-    stage: &StageView,
+    (stage, panels): (&StageView, &inspect::Panels),
     size: Size,
 ) -> Option<Element<'a, Message>> {
     let e = edit::edit_mode(state)?;
@@ -62,8 +63,8 @@ pub(super) fn palette<'a>(
     let strip = row![container(caption).width(inspect::gutter(state)), chips]
         .align_y(Alignment::Center)
         .height(PALETTE);
-    let y = inspect::bottom(state, size) - lifted(size.height, edit::shown(state));
-    Some(pin(strip).x(space::XL).y(y).boxed())
+    let y = panels.bottom() - lifted(size.height, edit::shown(state));
+    Some(pin(strip).x(panels.names()).y(y).boxed())
 }
 
 /// While a chip is carried from the palette (`chip`, as the pointer has

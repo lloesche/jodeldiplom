@@ -68,6 +68,7 @@ use self::shade::Shade;
 use self::shapes::made::{self, role};
 pub use crate::core::karaoke::edit::inspect::Zoom;
 pub use axis::{Axis, SongMap};
+pub use band::{Cloth, PillBox};
 pub use lane_map::LaneMap;
 pub use lines::dress_line_sung;
 pub use result::Tint;
@@ -293,11 +294,15 @@ pub struct Song<'a> {
     /// word selected, what the pointer can take.
     pub edit: Option<crate::core::karaoke::edit::EditShown>,
     /// While Inspect is open, where its panels end over the stage (pixels
-    /// down; [`crate::gui::screens::karaoke::edit::inspect::reserved`]): the
+    /// down; [`crate::gui::screens::karaoke::edit::inspect::Panels::reserved`]): the
     /// lane moved down to start under them ([`Lane::lowered`]), and the
     /// lyric lines not drawn; none while it is closed. The stage's one sign
     /// that Inspect is open.
     pub under: Option<f32>,
+    /// While Inspect is open, the pill box's felt and its panels (pixels):
+    /// each a piece of that felt the stage lays under the window's lanes
+    /// ([`Stage::panels_felt`]); none while it is closed.
+    pub felt: Option<(Cloth, [iced::Rectangle; 2])>,
 }
 
 impl<'a> Song<'a> {
@@ -348,6 +353,7 @@ impl<'a> Song<'a> {
             depths: None,
             edit: crate::core::karaoke::edit::view(state),
             under: None,
+            felt: None,
         }
     }
 
@@ -379,6 +385,7 @@ impl<'a> Song<'a> {
             depths: None,
             edit: None,
             under: None,
+            felt: None,
         }
     }
 
@@ -828,6 +835,8 @@ impl Stage {
         let lane_box = lane.glass(area);
         let unit = made::unit(area.3);
         Stage::lane_felt(&mut out, (&lane, &lane_box), &song.theme.ui, unit);
+        // Inspect's panels, in the pill box's felt.
+        Stage::panels_felt(&mut out, song.felt.as_ref(), &song.theme.ui);
         // The effects as strong as the singing and the music hold them;
         // those behind the words (the streak's rainbow bands).
         let since = singing.happenings_since(&mut self.run.cursor);

@@ -44,6 +44,7 @@ use crate::cli::Args;
 
 pub use keys::key;
 pub use screens::karaoke::edit as karaoke_edit;
+pub use screens::karaoke::edit::inspect::Panels;
 pub use screens::{lane_spots, sequencer, shader, story, synth, themes, transition};
 
 /// The Dock icon: macOS has no window icons, and a bare executable (not

@@ -233,7 +233,16 @@ fn frame_lanes(
     let size = Size::new(width as f32 / scale, height as f32 / scale);
     let heard = state.heard();
     lanes.show(
-        lane_spots(state, (size, scale), Metrics::at(scale), heard, (None, &[])),
+        lane_spots(
+            state,
+            (size, scale),
+            Metrics::at(scale),
+            heard,
+            (
+                None,
+                &jodeldiplom::gui::Panels::of(state, (size, scale), &[]),
+            ),
+        ),
         scale,
         keep,
         &state.theme().ui,

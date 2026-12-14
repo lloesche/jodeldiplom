@@ -91,6 +91,9 @@ struct Shared {
     /// stage's lane (none: nothing over it): the stage's area starts below
     /// ([`StageView::reserve`]).
     reserved: Option<f32>,
+    /// Inspect's panels while it is open, in the window's points, and the
+    /// pill box's felt the stage lays under them ([`StageView::felt`]).
+    felt: Option<(super::stage::Cloth, [iced::Rectangle; 2])>,
     /// Inspect's rows as made for the last frame
     /// ([`StageView::inspect_rows`]).
     inspect: crate::view::karaoke::inspect::Rows,
@@ -107,8 +110,22 @@ impl Shared {
         scale: f32,
     ) -> (super::stage::Song<'s>, (f32, f32, f32, f32)) {
         let under = self.reserved.map(|top| top * scale);
+        let px = |r: iced::Rectangle| iced::Rectangle {
+            x: r.x * scale,
+            y: r.y * scale,
+            width: r.width * scale,
+            height: r.height * scale,
+        };
+        let felt = (self.felt).map(|(cloth, [a, b])| (cloth, [px(a), px(b)]));
         let area = (0.0, 0.0, size.0 as f32, size.1 as f32);
-        (super::stage::Song { under, ..song }, area)
+        (
+            super::stage::Song {
+                under,
+                felt,
+                ..song
+            },
+            area,
+        )
     }
 
     /// The song's lane the stage just laid kept, at Inspect's zoom
@@ -171,6 +188,7 @@ impl Default for StageView {
             answer: None,
             laid: None,
             reserved: None,
+            felt: None,
             inspect: Default::default(),
         })))
     }
@@ -305,6 +323,18 @@ impl StageView {
     /// stage's lane from the next frame on (none: nothing over it).
     pub fn reserve(&self, top: Option<f32>) {
         self.lock().reserved = top;
+    }
+
+    /// Inspect's panels lie where `felt` says (the window's points) in the
+    /// frame under way, the pill box's felt (its own) under each; none:
+    /// Inspect is closed.
+    pub fn felt(&self, felt: Option<(super::stage::Cloth, [iced::Rectangle; 2])>) {
+        self.lock().felt = felt;
+    }
+
+    /// The window's pixels a point, as the frame under way has it.
+    pub fn scale(&self) -> f32 {
+        self.lock().scale
     }
 
     /// The window's size in points, as the last frame of the mode had it.

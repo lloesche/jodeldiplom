@@ -2,11 +2,22 @@
 //! controls, the names of its rows (drawn by the window's lanes:
 //! [`crate::gui::lanes::inspect`]) with the transcripts' text over them.
 //!
+//! While it is open its parts lie on pieces of the pill box's felt, which
+//! the stage lays under the window's lanes beside the pill box's own
+//! ([`crate::gui::stage::Song::felt`]): one under the waveform, one under
+//! the controls and the rows. Each is exactly as wide as the pill box as
+//! the stage laid it ([`crate::gui::stage::PillBox`]), the names in a
+//! gutter as wide in each, from where the pill box's words start, and the
+//! lanes from right of the names to where its words end; what is on a
+//! piece keeps clear of its stitches. Where everything lies is worked out
+//! once ([`Panels::of`]) and read by all that lays it.
+//!
 //! Everything Edit Mode draws and takes presses on goes by one time map
 //! ([`Axis`]: the song's own lane as Karaoke mode lays it, zoomed): the
 //! pill lane and its labels (the stage lays the lane: [`crate::gui::stage::Stage::song_lane`]),
 //! the waveform and every row (their grids stretched where the lane runs
-//! faster: [`Axis::warp`]), the transcripts' text and the guides. The rows are made from the state by
+//! faster: [`Axis::warp`], each lane's grid the span its own pixels show:
+//! [`Panels::lanes`]), the transcripts' text and the guides. The rows are made from the state by
 //! [`crate::gui::stage_view::StageView::inspect_rows`] (the same rows
 //! while what they are made from is the same) and handed down.
 use super::*;
@@ -19,17 +30,271 @@ use iced::widget::{mouse_area, scrollable, Column};
 
 /// The width of the rows' names at their left, in points.
 const LABEL: f32 = 84.;
-/// The most of the window's height Inspect's rows take.
+/// The most of the window's height Inspect's controls and rows take
+/// (with the felt under them and the waveform's, the rows have that much
+/// less).
 const ROWS: f32 = 0.24;
-/// The least room Inspect's rows take, in points.
+/// The least room Inspect's controls and rows take, in points (with the
+/// felt, the rows may have none).
 const LEAST_ROWS: f32 = 24.;
+/// The least height of a row, in points.
+const LEAST_ROW: f32 = 21.;
+/// The most height of a row, in points.
+const MOST_ROW: f32 = 28.;
 /// The height of the controls' band over the rows, in points.
 const TOOLS: f32 = look::height::SMALL_CONTROL + 14.;
+/// The air the controls' band keeps over and under its buttons, in points.
+const TOOLS_AIR: f32 = (TOOLS - look::height::SMALL_CONTROL) / 2.;
+/// The air between the waveform's felt and the rows', in points.
+const GAP: f32 = space::XS;
+/// The air between the controls' buttons and the rows, in points.
+const TOOLS_UNDER: f32 = 2.;
 
-fn open(state: &State) -> Option<&Inspector> {
-    edit::edit_mode(state)
-        .map(|e| &e.inspector)
-        .filter(|i| i.open)
+/// Where Edit Mode's waveform and Inspect's parts lie in a window, in
+/// points: worked out once ([`Panels::of`]) and read by all that lays them
+/// (the waveform's lane, the rows' lane, the widgets over them, the labels'
+/// palette, the felt the stage lays, the room kept over the stage's lane).
+#[derive(Clone, Debug)]
+pub struct Panels {
+    /// The waveform's lane: its top (as far in as Edit Mode is) and its
+    /// height.
+    wave: (f32, f32),
+    /// Where the waveform's and the rows' lanes run across, on whole
+    /// pixels: each shows its grid's span over them ([`Axis::grid`]), so
+    /// each moment is where the time map has it.
+    lanes: (f32, f32),
+    /// Where the names start across: the zoom readout's, the rows', the
+    /// labels' palette's.
+    names: f32,
+    /// Where the panels over the labels' palette end (Edit Mode all the
+    /// way in).
+    bottom: f32,
+    /// Inspect's parts, while it is open.
+    open: Option<Open>,
+}
+
+/// Where Inspect's parts lie while it is open, in points.
+#[derive(Clone, Debug)]
+struct Open {
+    /// Its felt: the waveform's piece (as far in as Edit Mode is) and the
+    /// controls' and the rows' piece, each from the pill box's left to its
+    /// right.
+    felt: [Rectangle; 2],
+    /// The pill box's felt they are made of.
+    cloth: crate::gui::stage::Cloth,
+    /// How far in from a piece's edges what it holds keeps: past its
+    /// stitches' thread.
+    pad: f32,
+    /// The controls' band's top.
+    tools_y: f32,
+    /// The rows' top.
+    rows_y: f32,
+    /// The rows shown.
+    shown: RowsShown,
+}
+
+/// The rows Inspect shows.
+#[derive(Clone, Debug)]
+struct RowsShown {
+    /// A row's height.
+    step: f32,
+    /// The rows.
+    rows: Vec<Track>,
+    /// Whether some do not fit (Next rows pages on).
+    more: bool,
+    /// Their height.
+    height: f32,
+}
+
+impl RowsShown {
+    /// The rows of `all` (every row there is:
+    /// [`crate::view::karaoke::inspect::rows`]) `state` shows, paged on,
+    /// that fit in `room` points: none where not one does (and then none
+    /// to page on to).
+    fn of(state: &State, all: &[Track], room: f32) -> RowsShown {
+        let cap = (room.max(0.) / LEAST_ROW).floor() as usize;
+        let all = shown(state, all);
+        let mut units = 0;
+        let rows: Vec<Track> = (all.iter())
+            .take_while(|r| {
+                if units + r.units() > cap && (units != 0 || cap == 0) {
+                    return false;
+                }
+                units += r.units();
+                true
+            })
+            .cloned()
+            .collect();
+        let step = (room / units.max(1) as f32).min(MOST_ROW);
+        RowsShown {
+            step,
+            height: step * units as f32,
+            more: !rows.is_empty() && all.len() > rows.len(),
+            rows,
+        }
+    }
+}
+
+/// `x` points on the nearest whole pixel at `scale` pixels a point.
+fn whole(x: f32, scale: f32) -> f32 {
+    (x * scale).round() / scale
+}
+
+impl Panels {
+    /// Where everything lies for `state` in a window of `size` points at
+    /// `scale` pixels a point, the rows of `all`: Inspect's parts while it
+    /// is open ([`Open::of`]), else the waveform alone ([`Panels::closed`]).
+    pub fn of(state: &State, (size, scale): (Size, f32), all: &[Track]) -> Panels {
+        let scale = scale.max(0.1);
+        let (top, high) = strip_place(size.height);
+        let lift = lifted(size.height, edit::shown(state));
+        let open = edit::edit_mode(state).is_some_and(|e| e.inspector.open);
+        match open {
+            true => Open::of(state, (size, scale), (top, high, lift), all),
+            false => Panels::closed(state, (size, scale), (top, high, lift)),
+        }
+    }
+
+    /// The waveform alone in a window of `size` at `scale`, all of Edit
+    /// Mode in from `top`, `high` high, lifted by `lift`: right of the
+    /// names' gutter to the window's air, the labels' palette under it.
+    fn closed(state: &State, (size, scale): (Size, f32), (top, high, lift): Band) -> Panels {
+        let x0 = whole(space::XL + gutter(state), scale);
+        let x1 = whole(size.width - space::XL, scale).max(x0 + 1. / scale);
+        Panels {
+            wave: (top - lift, high),
+            lanes: (x0, x1),
+            names: space::XL,
+            bottom: top + high + AIR,
+            open: None,
+        }
+    }
+
+    /// Whether Inspect's parts are laid.
+    pub(super) fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    /// The waveform's lane: its top and its height.
+    pub(super) fn wave(&self) -> (f32, f32) {
+        self.wave
+    }
+
+    /// Where the waveform's and the rows' lanes run across.
+    pub(super) fn lanes(&self) -> (f32, f32) {
+        self.lanes
+    }
+
+    /// Where the labels' palette starts across.
+    pub(super) fn names(&self) -> f32 {
+        self.names
+    }
+
+    /// Where, in points from the window's top, Edit Mode's panels over the
+    /// labels' palette end (Edit Mode all the way in): Inspect's while it
+    /// is open (the room of its rows, whatever is in them, so nothing under
+    /// it moves as rows come and go), else the waveform's.
+    pub(super) fn bottom(&self) -> f32 {
+        self.bottom
+    }
+
+    /// Where, in points from the window's top, the stage's lane's glass
+    /// must start while Inspect is open (the whole lane moved down so, laid
+    /// as it is: [`crate::gui::stage::Lane::lowered`]): under its panels and
+    /// the labels' palette ([`super::labels::PALETTE`]). None while it is
+    /// closed: the waveform and the palette fit over the lane where Karaoke
+    /// mode lays it ([`super::strip_place`]).
+    pub(crate) fn reserved(&self) -> Option<f32> {
+        self.open
+            .as_ref()
+            .map(|_| self.bottom + super::labels::PALETTE)
+    }
+
+    /// The pill box's felt and where the stage lays it under Inspect's
+    /// parts while it is open; nowhere else.
+    pub(crate) fn felt(&self) -> Option<(crate::gui::stage::Cloth, [Rectangle; 2])> {
+        self.open.as_ref().map(|o| (o.cloth, o.felt))
+    }
+}
+/// The waveform's band: its top (Edit Mode all the way in), its height,
+/// and how far up Edit Mode is lifted.
+type Band = (f32, f32, f32);
+
+impl Open {
+    /// Inspect's parts in a window of `size` at `scale`, the waveform's
+    /// band from `top`, `high` high, lifted by `lift`, its rows of `all`:
+    /// on the pill box's felt, exactly as wide as the stage lays it in this
+    /// window ([`crate::gui::stage::PillBox::in_area`]).
+    ///
+    /// Its controls and rows end where they did before they lay on felt
+    /// (so the stage's lane goes no deeper): [`ROWS`] of the height at
+    /// most, no more than leaves the stage's lane, moved down under them
+    /// and the labels' palette, its whole height over the progress bar
+    /// ([`crate::gui::stage::LOWEST_GLASS`]), [`LEAST_ROWS`] at least; the
+    /// felt under the waveform and under them taken from the rows' room.
+    fn of(
+        state: &State,
+        (size, scale): (Size, f32),
+        (top, high, lift): Band,
+        all: &[Track],
+    ) -> Panels {
+        let height = size.height;
+        let area = (0., 0., size.width * scale, height * scale);
+        let pill_box = crate::gui::stage::PillBox::in_area(area).in_units(scale);
+        let pad = pill_box.cloth.stitched() / scale;
+        let (left, right) = pill_box.sides;
+        let names = pill_box.inside.0;
+        let x0 = whole(names + LABEL, scale);
+        let x1 = whole(pill_box.inside.1, scale).max(x0 + 1. / scale);
+        // Where the controls and the rows started and ended before the felt.
+        let before = top + high + AIR;
+        let lowest = height * crate::gui::stage::LOWEST_GLASS - super::labels::PALETTE;
+        let room = (height * ROWS).min(lowest - before - TOOLS).max(LEAST_ROWS);
+        let bottom = before + TOOLS + room;
+        // On the felt: the waveform's piece, then the controls' and the
+        // rows' under it, the band's own air over its buttons part of its
+        // pad and the rows close under them; the lanes inside their pads on
+        // whole pixels (rounded in).
+        let up = |y: f32| (y * scale).ceil() / scale;
+        let down = |y: f32| (y * scale).floor() / scale;
+        let panel = top + high + 2. * pad + GAP;
+        let tools_y = panel + (pad - TOOLS_AIR).max(0.);
+        let rows_y = up(tools_y + TOOLS_AIR + look::height::SMALL_CONTROL + TOOLS_UNDER);
+        let rows = RowsShown::of(state, all, down(bottom - pad) - rows_y);
+        let piece = |y: f32, h: f32| {
+            Rectangle::new(
+                iced::Point::new(left, y),
+                Size::new(right - left, h.max(0.)),
+            )
+        };
+        let lifted = top - lift;
+        let felt = [
+            piece(lifted, high + 2. * pad),
+            piece(panel, (rows_y + rows.height + pad).min(bottom) - panel),
+        ];
+        let wave_y = up(lifted + pad);
+        Panels {
+            wave: (wave_y, down(lifted + pad + high) - wave_y),
+            lanes: (x0, x1),
+            names,
+            bottom,
+            open: Some(Open {
+                felt,
+                cloth: pill_box.cloth,
+                pad,
+                tools_y,
+                rows_y,
+                shown: rows,
+            }),
+        }
+    }
+}
+
+/// Where the stage's lane's glass starts in a window of `size` at one pixel
+/// a point: for the tests of what lies under Inspect.
+#[cfg(test)]
+pub(crate) fn reserved_usual(state: &State, size: Size) -> Option<f32> {
+    Panels::of(state, (size, 1.), &[]).reserved()
 }
 
 /// The width of the names left of the waveform and the rows while Edit
@@ -42,109 +307,23 @@ pub(super) fn gutter(state: &State) -> f32 {
     }
 }
 
-/// The panel's top in a window `height` points high, and the room its
-/// rows have (whatever their number): [`ROWS`] of the height at most, and
-/// no more than leaves the stage's lane, moved down under the panels and
-/// the labels' palette, its whole height over the progress bar
-/// ([`crate::gui::stage::LOWEST_GLASS`]); [`LEAST_ROWS`] at least.
-fn place(height: f32) -> (f32, f32) {
-    let (top, h) = strip_place(height);
-    let panel = top + h + AIR;
-    let lowest = height * crate::gui::stage::LOWEST_GLASS - super::labels::PALETTE;
-    let room = (height * ROWS).min(lowest - panel - TOOLS).max(LEAST_ROWS);
-    (panel, room)
-}
-
-/// Where Inspect's parts are in a window, in points.
-struct Layout {
-    /// The panel's top.
-    top: f32,
-    /// A row's height.
-    step: f32,
-    /// The rows shown.
-    rows: Vec<Track>,
-    /// Whether some do not fit (Next rows pages on).
-    more: bool,
-    /// The rows' height.
-    height: f32,
-}
-
-/// Inspect's layout in a window of `size`, its rows of `all` (every row
-/// there is: [`crate::view::karaoke::inspect::rows`]).
-fn layout(state: &State, size: Size, all: &[Track]) -> Layout {
-    let (top, room) = place(size.height);
-    let cap = (room / 21.).floor() as usize;
-    let all = shown(state, all);
-    let mut units = 0;
-    let rows: Vec<Track> = (all.iter())
-        .take_while(|r| {
-            if units != 0 && units + r.units() > cap {
-                return false;
-            }
-            units += r.units();
-            true
-        })
-        .cloned()
-        .collect();
-    let step = (room / units.max(1) as f32).min(28.);
-    Layout {
-        top,
-        step,
-        height: step * units as f32,
-        more: all.len() > rows.len(),
-        rows,
-    }
-}
-
-/// Where, in points from the window's top, Edit Mode's panels over the
-/// labels' palette end (Edit Mode all the way in): Inspect's while it is
-/// open (the room of its rows, whatever is in them, so nothing under it
-/// moves as rows come and go), else the waveform's.
-pub(super) fn bottom(state: &State, size: Size) -> f32 {
-    if open(state).is_some() {
-        let (top, room) = place(size.height);
-        top + TOOLS + room
-    } else {
-        let (top, high) = strip_place(size.height);
-        top + high + AIR
-    }
-}
-
-/// Where, in points from the window's top, the stage's lane's glass must
-/// start while Inspect is open (the whole lane moved down so, laid as it
-/// is: [`crate::gui::stage::Lane::lowered`]): under its panels and the
-/// labels' palette ([`super::labels::PALETTE`]). None while it is closed:
-/// the waveform and the palette fit over the lane where Karaoke mode lays
-/// it ([`super::strip_place`]).
-pub(crate) fn reserved(state: &State, size: Size) -> Option<f32> {
-    open(state)?;
-    Some(bottom(state, size) + super::labels::PALETTE)
-}
-
-/// What the waveform and the rows show in a window of `size` by `axis`:
-/// their grid's span ([`Axis::grid`]).
-pub(super) fn window(axis: &Axis, size: Size) -> (f64, f64) {
-    let right = (size.width - space::XL).max(space::XL + LABEL + 1.);
-    axis.grid((space::XL + LABEL, right))
-}
-
-/// The rows of `all` for the window's lanes to draw in a window of `size`
-/// at `scale` pixels a point, the waveform's spot `voice` the time they go
-/// by (else Edit Mode's time map `axis`).
+/// Inspect's rows for the window's lanes to draw in a window at `scale`
+/// pixels a point, as `panels` lays them, the waveform's spot `voice` the
+/// time they go by (else Edit Mode's time map `axis`).
 pub(crate) fn spot(
     state: &State,
-    (size, scale): (Size, f32),
+    (panels, scale): (&Panels, f32),
     (heard, axis): (f64, Option<&Axis>),
-    (voice, all): (Option<&LaneSpot>, &[Track]),
+    voice: Option<&LaneSpot>,
 ) -> Option<LaneSpot> {
-    open(state)?;
-    let l = layout(state, size, all);
-    if l.rows.is_empty() {
+    let o = panels.open.as_ref()?;
+    if o.shown.rows.is_empty() {
         return None;
     }
     let px = |v: f32| (v * scale).round().max(0.) as usize;
-    let x = px(space::XL + LABEL);
-    let w = px(size.width - space::XL).checked_sub(x)?;
+    let lanes = panels.lanes;
+    let x = px(lanes.0);
+    let w = px(lanes.1).checked_sub(x)?;
     if w == 0 {
         return None;
     }
@@ -157,16 +336,22 @@ pub(crate) fn spot(
     } else {
         crate::core::karaoke::song_index(state)?;
         let axis = axis?;
-        let (a, b) = window(axis, size);
+        let (a, b) = axis.grid(lanes);
         ((a, b, None), Some(heard), axis.warp())
     };
     Some(LaneSpot {
-        rect: (x, px(l.top + TOOLS), w, px(l.height)),
+        // Its height on whole pixels within the room it has.
+        rect: (
+            x,
+            px(o.rows_y),
+            w,
+            (o.shown.height * scale).floor().max(0.) as usize,
+        ),
         part: Part::Inspect(Plot {
             span,
             head,
             warp,
-            rows: l.rows,
+            rows: o.shown.rows.clone(),
         }),
     })
 }
@@ -213,9 +398,10 @@ fn clip_boxes<'t>(
         })
 }
 /// The transcripts' text over their rows (`width` across from `left`,
-/// laid by `axis`), each clip's whole text in its tip.
+/// laid by `axis`; the layer's own left at `left`), each clip's whole text
+/// in its tip.
 fn transcripts<'a>(
-    layout: &Layout,
+    layout: &RowsShown,
     axis: &Axis,
     (left, width): (f32, f32),
 ) -> Element<'a, Message> {
@@ -248,12 +434,7 @@ fn transcripts<'a>(
                     .width(w)
                     .height(height)
                     .align_y(Alignment::Center);
-                layer = layer.push(
-                    pin(widgets::tip(cell.boxed(), tip))
-                        .x(LABEL + at)
-                        .y(top)
-                        .boxed(),
-                );
+                layer = layer.push(pin(widgets::tip(cell.boxed(), tip)).x(at).y(top).boxed());
             }
         }
         top += height;
@@ -261,13 +442,14 @@ fn transcripts<'a>(
     layer.boxed()
 }
 
-/// Inspect over the stage in a window of `size`: the waveform's zoom
-/// readout and its gestures, and while open the panel under it (its
-/// controls, its rows' names and transcripts) with, while a pill is held,
-/// the guides at its edges down both ([`guides`]).
+/// Inspect over the stage as `panels` lays it (in a window `width` points
+/// wide), its rows of `all`: the waveform's zoom readout and its gestures,
+/// and while open the panel under it (its controls, its rows' names and
+/// transcripts, on the felt the stage lays: [`Panels::felt`]) with, while a
+/// pill is held, the guides at its edges down both ([`guides`]).
 pub(super) fn panel<'a>(
     state: &State,
-    size: Size,
+    (panels, width): (&Panels, f32),
     all: &[Track],
     axis: Axis,
 ) -> Option<Element<'a, Message>> {
@@ -281,7 +463,7 @@ pub(super) fn panel<'a>(
             .on_scroll(|_, _, delta| Message::Act(crate::gui::pointer::edit_zoom(delta)))
     };
     let msg = |a| act(EditAct::Inspect(a));
-    let (top, height) = strip_place(size.height);
+    let (top, height) = panels.wave;
     let readout = container(
         text(format!("{:.2}×", i.magnification()))
             .size(size::CAPTION)
@@ -291,15 +473,26 @@ pub(super) fn panel<'a>(
     .width(LABEL)
     .height(height)
     .align_y(Alignment::Center);
+    let Some(o) = &panels.open else {
+        let waveform = iced::widget::stack![readout, gestures().boxed()]
+            .width((width - 2. * space::XL).max(1.))
+            .height(height);
+        return Some(pin(waveform).x(panels.names).y(top).boxed());
+    };
+    let [wave_felt, felt] = o.felt;
+    let left = felt.x;
+    // The waveform's felt: its readout in the names' gutter, its gestures
+    // all over it.
+    let readout = container(readout).padding(Padding {
+        top: o.pad,
+        left: panels.names - left,
+        ..Padding::ZERO
+    });
     let waveform = iced::widget::stack![readout, gestures().boxed()]
-        .width((size.width - 2. * space::XL).max(1.))
-        .height(height);
-    let top = top - lifted(size.height, edit::shown(state));
-    let waveform = pin(waveform).x(space::XL).y(top).boxed();
-    if !i.open {
-        return Some(waveform);
-    }
-    let l = layout(state, size, all);
+        .width(wave_felt.width)
+        .height(wave_felt.height);
+    let waveform = pin(waveform).x(left).y(wave_felt.y).boxed();
+    let l = &o.shown;
     let mut keys = Row::<Element<'a, Message>>::new()
         .spacing(space::XS)
         .align_y(Alignment::Center);
@@ -331,11 +524,12 @@ pub(super) fn panel<'a>(
     if all.is_empty() && i.pending.is_none() && !i.failed {
         keys = keys.push(note("No timed comparison tracks available"));
     }
+    let (x0, x1) = panels.lanes;
     let controls = container(keys)
-        .width(Fill)
+        .width(x1 - panels.names)
         .height(TOOLS)
         .align_y(Alignment::Center);
-    let names = container(l.rows.iter().fold(Column::new(), |names, r| {
+    let names = l.rows.iter().fold(Column::new(), |names, r| {
         let caption = |s: String| {
             text(s)
                 .font(look::font::label())
@@ -360,20 +554,22 @@ pub(super) fn panel<'a>(
                 .height(l.step * r.units() as f32)
                 .align_y(Alignment::Center),
         )
-    }))
-    .style(|_| container::Style::default().background(look::panel()));
-    let width = (size.width - 2. * space::XL).max(1.);
-    let lane_width = (width - LABEL).max(0.);
-    let panel = iced::widget::column![
-        container(controls).style(|_| container::Style::default().background(look::panel())),
-        iced::widget::stack![
-            container(names).width(Fill).height(l.height),
-            transcripts(&l, &axis, (space::XL + LABEL, lane_width)),
-            gestures().boxed()
-        ]
-        .height(l.height),
+    });
+    // The panel's felt (nothing under it takes a press): its controls, the
+    // rows' names in the gutter, the transcripts over the rows and the
+    // gestures all along them.
+    let rows_at = o.rows_y - felt.y;
+    let panel = iced::widget::stack![
+        opaque(Space::new().width(Fill).height(Fill)),
+        pin(controls).x(panels.names - left).y(o.tools_y - felt.y),
+        pin(names).x(panels.names - left).y(rows_at),
+        pin(transcripts(l, &axis, (x0, x1 - x0)))
+            .x(x0 - left)
+            .y(rows_at),
+        pin(container(gestures()).width(felt.width).height(l.height)).y(rows_at),
     ]
-    .width(width);
+    .width(felt.width)
+    .height(felt.height);
     let mut stack = Stack::<Element<'a, Message>>::new();
     if i.tracks {
         stack = stack.push(
@@ -384,12 +580,9 @@ pub(super) fn panel<'a>(
     }
     let stack = stack
         .push(waveform)
-        .push(pin(opaque(panel)).x(space::XL).y(l.top).boxed());
-    let (wave, rows) = (
-        (top, top + height),
-        (l.top + TOOLS, l.top + TOOLS + l.height),
-    );
-    let stack = match guides(e, &axis, (wave, rows), size.width) {
+        .push(pin(panel).x(left).y(felt.y).boxed());
+    let (wave, rows) = ((top, top + height), (o.rows_y, o.rows_y + l.height));
+    let stack = match guides(e, &axis, (wave, rows), (panels.lanes, width)) {
         Some(lines) => stack.push(lines),
         None => stack,
     };
@@ -436,21 +629,20 @@ impl iced::widget::canvas::Program<Message> for Guides {
 /// or shorter, or being placed: [`edit::EditMode::held_span`]), dotted
 /// lines at its start and its end down Inspect in a window `width` wide, by
 /// the one time map `axis`, so where it lies is read against them as it
-/// goes: down the waveform (`wave`, its top and bottom), across its whole
-/// width, and down the rows (`rows`), right of their names; none while
-/// nothing is held.
+/// goes: down the waveform (`wave`, its top and bottom) and down the rows
+/// (`rows`), where their lanes run across (`lanes`: right of the names);
+/// none while nothing is held.
 fn guides<'a>(
     e: &edit::EditMode,
     axis: &Axis,
     (wave, rows): ((f32, f32), (f32, f32)),
-    width: f32,
+    ((left, right), width): ((f32, f32), f32),
 ) -> Option<Element<'a, Message>> {
     let (start, end) = e.held_span()?;
     let top = wave.0.min(rows.0);
-    let right = width - space::XL;
     let mut lines = Vec::new();
     for x in [axis.x(start), axis.x(end)] {
-        for ((from, to), left) in [(wave, space::XL), (rows, space::XL + LABEL)] {
+        for (from, to) in [wave, rows] {
             if (left..=right).contains(&x) && to > from {
                 lines.push((x, from - top, to - top));
             }

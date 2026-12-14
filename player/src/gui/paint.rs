@@ -539,21 +539,17 @@ impl Paint {
         self.last_backdrop = backdrop.is_some().then_some(drawing);
         // Inspect's rows, made once this frame for its lanes and its
         // widgets; the room its panels take over the stage's lane.
+        // Where they lie, and the pill box's felt the stage lays under them.
         let rows = stage.inspect_rows(&app.state);
-        stage.reserve(super::screens::karaoke::edit::inspect::reserved(
-            &app.state,
-            place.points,
-        ));
+        let at = (place.points, place.scale);
+        let panels = super::Panels::of(&app.state, at, &rows);
+        stage.reserve(panels.reserved());
+        stage.felt(panels.felt());
         // The song's lane laid for this frame first: the waveform and the
         // rows go by the one the pills are drawn on.
         let axis = stage.lay(&app.state, (size, place.scale), heard);
-        let spots = super::screens::lane_spots(
-            &app.state,
-            (place.points, place.scale),
-            metrics,
-            heard,
-            (axis.as_ref(), &rows),
-        );
+        let spots =
+            super::screens::lane_spots(&app.state, at, metrics, heard, (axis.as_ref(), &panels));
         lanes.show(spots, place.scale, false, &app.state.theme().ui);
         lanes.frame(heard);
         if crate::core::karaoke::stage_shown(&app.state) {

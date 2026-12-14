@@ -7,7 +7,9 @@
 //! song whose voice is made from its words (`gui-karaoke-edit*`): its
 //! labels in 1, 3, 5 and 8 rows, Inspect open and closed
 //! (`gui-karaoke-edit-labels-*`, at 2000 × 1125, 800 × 500 and 480 × 300
-//! too: `*-2000`, `*-800`, `*-480`), a kind's
+//! too: `*-2000`, `*-800`, `*-480`), Inspect's own shots in more windows
+//! too (`gui-karaoke-edit-inspector*-2000`, `-1080p`, `-1440p`, at scales
+//! 1.25 and 1.5 `-1.25`, `-1.5`, and `-800`, `-480`), a kind's
 //! chip carried over the pill box and off it (`gui-karaoke-edit-carry-*`);
 //! the Karaoke tab with Enter Karaoke Mode hovered
 //! (`gui-karaoke-tab-hover`). Each screen at 1280 × 800 at scale
@@ -1231,6 +1233,25 @@ fn main() {
         if wanted("karaoke-narrow") {
             shots.shot("karaoke-narrow", lane, Size::new(640.0, 800.0), 1.0);
             shots.shot("karaoke-narrow-hidpi", lane, Size::new(756.0, 982.0), 2.0);
+        }
+    }
+    // Inspect's shots in more windows too: 2000 × 1125, 1080p and 1440p,
+    // at scales 1.25 and 1.5, and short ones.
+    let inspect_sizes = [
+        ("-2000", Size::new(2000.0, 1125.0), 1.0),
+        ("-1080p", Size::new(1920.0, 1080.0), 1.0),
+        ("-1440p", Size::new(2560.0, 1440.0), 1.0),
+        ("-1.25", Size::new(1536.0, 864.0), 1.25),
+        ("-1.5", Size::new(1280.0, 720.0), 1.5),
+        ("-800", Size::new(800.0, 500.0), 1.0),
+        ("-480", Size::new(480.0, 300.0), 1.0),
+    ];
+    for (name, s) in screens
+        .iter()
+        .filter(|(name, _)| name.starts_with("karaoke-edit-inspector") && wanted(name))
+    {
+        for (suffix, size, scale) in inspect_sizes {
+            shots.shot(&format!("{name}{suffix}"), s, size, scale);
         }
     }
     // Edit Mode's labels in rows, at the usual sizes and in a window of

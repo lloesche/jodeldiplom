@@ -66,16 +66,16 @@ fn lifted(height: f32, shown: f32) -> f32 {
     (1.0 - shown.clamp(0.0, 1.0)) * (top + high + AIR)
 }
 
-/// Edit Mode's waveform in a window of `size` (points) at `scale` pixels a
-/// point, painted at `metrics`, `heard` seconds into the song: the voice's
-/// lane of the song Karaoke mode is about, its melody and its words, as
-/// far in as Edit Mode is (its top cut off by the window's while it slides
-/// in or out), laid by Edit Mode's time map `axis` (stretching where the
-/// pill lane does). None while Edit Mode neither shows nor goes, before the
-/// stage laid its lane, or the song has no stems to show.
+/// Edit Mode's waveform where `panels` lays it in a window at `scale`
+/// pixels a point, painted at `metrics`, `heard` seconds into the song: the
+/// voice's lane of the song Karaoke mode is about, its melody and its
+/// words, as far in as Edit Mode is (its top cut off by the window's while
+/// it slides in or out), laid by Edit Mode's time map `axis` (stretching
+/// where the pill lane does). None while Edit Mode neither shows nor goes,
+/// before the stage laid its lane, or the song has no stems to show.
 pub fn strip(
     state: &State,
-    (size, scale): (Size, f32),
+    (panels, scale): (&inspect::Panels, f32),
     metrics: Metrics,
     (heard, axis): (f64, Option<&Axis>),
 ) -> Option<LaneSpot> {
@@ -84,13 +84,10 @@ pub fn strip(
         return None;
     }
     let index = crate::core::karaoke::song_index(state)?;
-    let (top, high) = strip_place(size.height);
-    let top = top - lifted(size.height, shown);
+    let (top, high) = panels.wave();
     let px = |points: f32| (points * scale).round().max(0.0) as usize;
-    let (x0, x1) = (
-        px(space::XL + inspect::gutter(state)),
-        px(size.width - space::XL),
-    );
+    let lanes = panels.lanes();
+    let (x0, x1) = (px(lanes.0), px(lanes.1));
     let full = px(high);
     let above = px((-top).max(0.0)).min(full);
     let y = px(top.max(0.0));
@@ -104,11 +101,11 @@ pub fn strip(
     let mut plot = crate::view::karaoke::voice_plot_of(state, index, (letters, rows), heard)?;
     if let Some(e) = edit::edit_mode(state) {
         plot.lyrics = Some(e.waveform.clone());
-        if e.inspector.open {
+        if panels.is_open() {
             plot.lines = crate::core::lanes::WordLines::INSPECT;
         }
         let axis = axis?;
-        (plot.start, plot.end) = inspect::window(axis, size);
+        (plot.start, plot.end) = axis.grid(lanes);
         plot.warp = axis.warp();
         plot.follow = None;
     }
@@ -140,11 +137,12 @@ pub fn view<'a>(
         return Space::new().boxed();
     };
     let axis = stage.axis();
-    let panel = axis.and_then(|axis| inspect::panel(state, size, &stage.inspect_rows(state), axis));
-    let inspecting = edit::edit_mode(state).is_some_and(|e| e.inspector.open);
-    let mut layers: Vec<Element<'a, Message>> = vec![bar(&shown, size, inspecting)];
+    let rows = stage.inspect_rows(state);
+    let panels = inspect::Panels::of(state, (size, stage.scale()), &rows);
+    let panel = axis.and_then(|axis| inspect::panel(state, (&panels, size.width), &rows, axis));
+    let mut layers: Vec<Element<'a, Message>> = vec![bar(&shown, size, panels.is_open())];
     layers.extend(panel);
-    layers.extend(labels::palette(state, stage, size));
+    layers.extend(labels::palette(state, (stage, &panels), size));
     if let Some(field) = field(&shown, stage, size) {
         layers.push(field);
     }
