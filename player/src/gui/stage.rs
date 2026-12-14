@@ -129,9 +129,15 @@ const GLASS_OVER: f32 = 0.55;
 /// pill no taller than its share of the height, [`PILL`]: one held to
 /// its most is lower): what Edit Mode keeps its panels over.
 pub const GLASS_TOP: f32 = BAND.0 - PILL * GLASS_OVER;
-/// The most of a window's height Inspect's panels push the stage down
-/// ([`Lane::inset_for`]).
-const INSET_MOST: f32 = 0.65;
+/// The lowest the lane's glass starts where Inspect moves it down, a share
+/// of the height: its glass and its labels' band under it ([`edit::label_foot`]:
+/// a pill no taller than its share of the height) end over the progress
+/// bar's ring ([`meter::RING`]), and a little air: what Inspect's panels
+/// keep their rows over.
+pub const LOWEST_GLASS: f32 = PROGRESS
+    - meter::RING
+    - (BAND.1 - BAND.0)
+    - PILL * (2.0 * GLASS_OVER + edit::LABEL_ROOM + edit::LABEL_AIR);
 /// The air round the HUD's band ([`Lane::hud`]), a share of the height.
 const AIR: f32 = 0.008;
 /// The HUD's band at its tallest ([`Lane::hud`]), a share of the height.
@@ -228,6 +234,9 @@ struct RunLooks {
     ups: Vec<super::particles::Spray>,
     /// What each word was sung at, by its line and word ([`words::Mix`]).
     mixes: HashMap<(usize, usize), words::Mix>,
+    /// How far down the lane was moved when the arrow, its tail and its
+    /// sparks were last placed ([`Lane::down`]).
+    down: f32,
 }
 
 /// What a song's pair of doughs is chosen by: its theme, the catalog its
@@ -285,6 +294,12 @@ pub struct Song<'a> {
     /// Karaoke mode's Edit Mode, while it shows ([`edit`]): its fog, the
     /// word selected, what the pointer can take.
     pub edit: Option<crate::core::karaoke::edit::EditShown>,
+    /// While Inspect is open, where its panels end over the stage (pixels
+    /// down; [`crate::gui::screens::karaoke::edit::inspect::reserved`]): the
+    /// lane moved down to start under them ([`Lane::lowered`]), and the
+    /// lyric lines not drawn; none while it is closed. The stage's one sign
+    /// that Inspect is open.
+    pub under: Option<f32>,
 }
 
 impl<'a> Song<'a> {
@@ -334,6 +349,7 @@ impl<'a> Song<'a> {
             scene: None,
             depths: None,
             edit: crate::core::karaoke::edit::view(state),
+            under: None,
         }
     }
 
@@ -364,6 +380,7 @@ impl<'a> Song<'a> {
             scene: None,
             depths: None,
             edit: None,
+            under: None,
         }
     }
 
@@ -463,6 +480,10 @@ pub struct Lane {
     /// Mode's labels ([`edit::label_band`]): the words' band as it is;
     /// none outside Edit Mode.
     pub foot: f32,
+    /// How far it is moved down from where Karaoke mode lays it (while
+    /// Inspect is open, under its panels: [`Lane::lowered`]); the words'
+    /// pills laid where it is not, moved with it.
+    pub down: f32,
 }
 
 impl Lane {
@@ -480,16 +501,25 @@ impl Lane {
             dir: 1.0,
             back: head,
             foot: 0.0,
+            down: 0.0,
         }
     }
 
-    /// How far down a window `height` high the stage's area starts (the
-    /// rest of the window its area) for its lane's glass's top to be at
-    /// `top` or below: what Inspect's panels over it reserve while open;
-    /// none where it is already, no more than [`INSET_MOST`] of the height.
-    pub fn inset_for(height: f32, top: f32) -> f32 {
-        let inset = (top - height * GLASS_TOP) / (1.0 - GLASS_TOP);
-        inset.clamp(0.0, height * INSET_MOST)
+    /// It moved down far enough for its glass's top to be at `top` or
+    /// under it (whole pixels; none where it is already): its size, its
+    /// band's height, its pills and its map as they are.
+    pub fn lowered(self, top: f32) -> Lane {
+        let by = (top - self.glass_top()).max(0.0).ceil();
+        Lane {
+            band: (self.band.0 + by, self.band.1 + by),
+            down: self.down + by,
+            ..self
+        }
+    }
+
+    /// Its glass's top.
+    pub fn glass_top(&self) -> f32 {
+        self.band.0 - self.pill * GLASS_OVER
     }
 
     /// It running right to left if `rtl` in the window `(x, _, w, _)`:
@@ -780,6 +810,15 @@ impl Stage {
         let mut out: Vec<Instance> = Vec::new();
         // At the song's own speed, everything on it going by at that.
         let lane = self.song_lane(song, area, now);
+        // Moved with the lane (Inspect opening or closing): the arrow, its
+        // tail and its sparks as far, so none streaks across.
+        let by = lane.down - self.run.down;
+        if by != 0.0 {
+            self.run.arrow.lower(by);
+            self.run.comet.lower(by);
+            self.run.sparks.lower(by);
+            self.run.down = lane.down;
+        }
         let (x, _, w, _) = area;
         let singing = song.singing;
         let game = song.game;
@@ -948,8 +987,10 @@ impl Stage {
             &effects,
         );
 
-        // The line sung and the next ([`lines`]).
-        self.lines(&mut out, picture, area, &effects);
+        // The line sung and the next ([`lines`]), but while Inspect is open.
+        if song.under.is_none() {
+            self.lines(&mut out, picture, area, &effects);
+        }
 
         // The shine: the meter, the tiers' looks, the song's progress.
         let mut frame = StageFrame {

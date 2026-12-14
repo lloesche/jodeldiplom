@@ -24,6 +24,13 @@ pub(super) struct Arrow {
 }
 
 impl Arrow {
+    /// It moved `by` pixels down with the lane (Inspect opening or closing):
+    /// where it is and the pitches it was given lately as far.
+    pub(super) fn lower(&mut self, by: f32) {
+        self.y += by;
+        self.lately.iter_mut().for_each(|p| p.1 += by);
+    }
+
     /// `dt` seconds on, gliding to `to` (none: fading).
     pub(super) fn step(&mut self, to: Option<f32>, dt: f32) {
         for heard in &mut self.lately {

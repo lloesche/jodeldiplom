@@ -389,6 +389,13 @@ pub(super) struct Look {
 }
 
 impl Comet {
+    /// It moved `by` pixels down with the lane (Inspect opening or closing):
+    /// every place it keeps of the arrow as far.
+    pub(super) fn lower(&mut self, by: f32) {
+        self.path.iter_mut().for_each(|p| p.1 += by);
+        self.heavy.iter_mut().for_each(|h| h.y += by);
+    }
+
     /// The arrow at `at` (when, how far down; none: not shown, the tail
     /// gone), the multiplier at `rung`: the tail's size and twist eased
     /// toward the rung's over the song's time since its last place.
@@ -736,6 +743,7 @@ mod tests {
             map: crate::gui::stage::LaneMap::steady(200.0),
             band: (0.0, 400.0),
             foot: 0.0,
+            down: 0.0,
             pill: 30.0,
             now: until,
             dir: 1.0,

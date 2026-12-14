@@ -195,7 +195,13 @@ impl Layout {
                 (pill.line, pill.word, pill.time, pill.left);
             word.x = (x0, lane.on(x0, pill.long));
             word.snake.points.clear();
-            (word.snake.points).extend(pill.shape.points.iter().map(|&(x, y)| (lane.on(x0, x), y)));
+            let down = lane.down;
+            (word.snake.points).extend(
+                pill.shape
+                    .points
+                    .iter()
+                    .map(|&(x, y)| (lane.on(x0, x), y + down)),
+            );
             word.snake.radius = pill.shape.radius;
             (word.px, word.text_at, word.text_wide) = (pill.px, pill.text_at, pill.text_wide);
         }
@@ -436,7 +442,9 @@ impl Stage {
     /// time it holds at the playhead ([`Song::editing`], [`super::Axis`]): at
     /// 1×, following the playhead, Karaoke mode's exactly. In Edit Mode
     /// its glass reaches further down for the labels' band
-    /// ([`super::edit::label_foot`]), the words' band as it is.
+    /// ([`super::edit::label_foot`]), the words' band as it is; while
+    /// Inspect is open the whole lane is moved down under its panels
+    /// ([`Song::under`], [`Lane::lowered`]), laid and sized as it is.
     pub(super) fn song_lane(&mut self, song: &Song, area: (f32, f32, f32, f32), now: f64) -> Lane {
         let usual = Lane::new(area, now);
         let zoom = song.editing().unwrap_or(super::Zoom {
@@ -460,8 +468,13 @@ impl Stage {
         };
         let head = super::Axis::of(&song_map, zoom, now).x(now);
         self.song_map = Some(song_map);
+        let lane = Lane { head, ..lane };
+        // While Inspect is open, moved down under its panels: the same lane.
+        let lane = match song.under {
+            Some(top) => lane.lowered(top),
+            None => lane,
+        };
         Lane {
-            head,
             foot: super::edit::label_foot(song, &lane, area),
             ..lane
         }
@@ -1700,6 +1713,121 @@ mod tests {
             stage.keep_words(words);
         }
     }
+    /// While Inspect is open the lane is Karaoke mode's moved down under
+    /// its panels: the same layout (no relayout: the same song map), each
+    /// pill across where it was and lower by the one distance (its placed
+    /// shape exactly; what is drawn of it as near as the drawing's own
+    /// rounding), the one time map still on the pills, its glass and labels'
+    /// band over the progress bar; the lyric lines not drawn, back once it
+    /// closes.
+    #[test]
+    fn inspect_moves_the_lane_down_and_hides_the_lines() {
+        use crate::core::karaoke::edit;
+        let (singing, lyrics) = dense();
+        let state = editing(&lyrics);
+        let lines: Vec<_> = lyrics.lines.iter().collect();
+        let now = 3.0;
+        let shown = crate::view::karaoke::timed_lines(&lines, now).unwrap_or_default();
+        let picture = crate::gui::stage::picture(shown, Vec::new(), 1.0);
+        let mut song = Song::new(&singing, lines.clone(), Some(60.0));
+        song.edit = edit::view(&state);
+        let mut stage = Stage::default();
+        let mut draw = |under: Option<f32>| {
+            song.under = under;
+            stage.edit = Default::default();
+            let frame = stage.frame(&song, &picture, AREA, now, 1.0 / 30.0);
+            let lane = stage.song_lane(&song, AREA, now);
+            let words = stage.lay_words(&lane);
+            let laid: Vec<_> = (words.laid.iter())
+                .map(|w| (w.x, w.left, w.snake.points.clone()))
+                .collect();
+            stage.keep_words(words);
+            let quads: Vec<[f32; 4]> = (frame.instances.iter())
+                .filter(|i| i.is(Shape::Dough) || i.is(Shape::DoughInk))
+                .map(|i| i.quad)
+                .collect();
+            let kept = (stage.layout.of(), stage.song_map().cloned());
+            let lines = stage.edit.lines.len();
+            (lane, laid, quads, kept, lines)
+        };
+        let closed = draw(None);
+        let top = closed.0.glass_top() + 199.5;
+        let open = draw(Some(top));
+        let again = draw(None);
+        let dy = open.0.down;
+        assert_eq!(dy, 200.0);
+        assert_eq!(open.0.glass_top(), closed.0.glass_top() + dy);
+        assert!(open.0.glass_top() >= top);
+        assert_eq!(open.3, closed.3, "no relayout on opening");
+        assert_eq!(again.3, closed.3, "nor on closing");
+        assert_eq!(
+            Lane {
+                band: (closed.0.band.0 + dy, closed.0.band.1 + dy),
+                down: dy,
+                foot: open.0.foot,
+                ..closed.0.clone()
+            },
+            open.0
+        );
+        assert_eq!(again.0, closed.0);
+        assert!(!closed.1.is_empty());
+        for (c, o) in closed.1.iter().zip(&open.1) {
+            let lowered: Vec<(f32, f32)> = c.2.iter().map(|&(x, y)| (x, y + dy)).collect();
+            assert_eq!((c.0, c.1, lowered), (o.0, o.1, o.2.clone()));
+        }
+        assert!(!closed.2.is_empty() && closed.2.len() == open.2.len());
+        for (c, o) in closed.2.iter().zip(&open.2) {
+            assert_eq!((c[0], c[2]), (o[0], o[2]), "across where it was");
+            let lower = ((o[1] - c[1] - dy).abs()).max((o[3] - c[3] - dy).abs());
+            assert!(lower < 1e-3, "{c:?} {o:?}");
+        }
+        assert!(closed.4 > 0 && open.4 == 0 && again.4 > 0, "the lines");
+        assert!(open.0.glass(AREA).rect()[3] <= super::super::meter::ring_top(AREA));
+        let zoom = song.editing().unwrap();
+        let lane_map = closed.3 .1.clone().unwrap();
+        let axis = super::super::Axis::of(&lane_map, zoom, now);
+        for (x, left, _) in &open.1 {
+            assert!((axis.x(*left) - x.0).abs() < 0.01, "{left}");
+        }
+    }
+
+    /// With Inspect open in a window of each of [`super::super::SIZES`], the
+    /// lane moved down under its panels keeps its size and its glass and
+    /// labels' band end over the progress bar, but in the shortest (it keeps
+    /// its size there, and reaches onto the bar).
+    #[test]
+    fn inspect_s_lane_fits_over_the_progress_bar() {
+        use crate::core::karaoke::edit::{inspect::Act, EditAct};
+        use crate::core::{update, Action};
+        use crate::gui::screens::karaoke::edit::inspect::reserved;
+        let (_, lyrics) = dense();
+        let mut state = editing(&lyrics);
+        update(
+            &mut state,
+            Action::KaraokeEdit(EditAct::Inspect(Act::Toggle)),
+        );
+        let mut misfits = Vec::new();
+        for (w, h) in super::super::SIZES {
+            let area = (0.0, 0.0, w, h);
+            let top = reserved(&state, iced::Size::new(w, h)).expect("Inspect open");
+            let song = Song {
+                under: Some(top),
+                ..Song::of(&state, None, jodel_looks::Signals::QUIET, None)
+            };
+            let lane = Stage::default().song_lane(&song, area, 0.0);
+            assert_eq!(lane.pill, Lane::new(area, 0.0).pill, "{w}x{h}");
+            assert!(lane.glass_top() >= top, "{w}x{h}");
+            let bottom = lane.glass(area).rect()[3];
+            if lane.foot <= 0.0 || bottom > super::super::meter::ring_top(area) {
+                misfits.push((w, h));
+            }
+        }
+        // 500 high is too short for the band, the waveform, Inspect's least
+        // rows, the palette and the lane over the progress bar: the lane
+        // stays its size and reaches onto the bar there.
+        assert_eq!(misfits, [(800.0, 500.0)]);
+    }
+
     /// Edit Mode's timing rail (a word's sung time under a pill its text
     /// made longer) is drawn in Edit Mode only, never on the game's lane;
     /// what is drawn is the same whether the player traces or not.

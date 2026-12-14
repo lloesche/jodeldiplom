@@ -301,7 +301,7 @@ impl Stage {
 }
 
 mod labels;
-pub use labels::{label_band, label_foot, LabelTarget, Stacked};
+pub use labels::{label_band, label_foot, LabelTarget, Stacked, LABEL_AIR, LABEL_ROOM};
 
 #[cfg(test)]
 mod tests {

@@ -657,12 +657,15 @@ really found, as its workers tell it: never a progress they did not tell.
   the game, then a seek or a scrub, goes on at once from there. The
   scoring is as for any pause (nothing is heard meanwhile; a seek or a
   scrub as K4b), and a run Edit Mode was on in is not sung whole anyway.
+  Edit Mode never counts in: no count before the first line and no cue
+  before the singing comes back after a break while it is on.
   - `a_game_pause_counts_in_on_resume`
   - `a_seek_or_scrub_after_a_game_pause_resumes_at_once`
   - `edit_mode_pauses_and_resumes_without_a_count_in`
   - `edit_mode_after_a_game_pause_drops_its_count_in`
   - `a_game_pause_still_counts_in_after_leaving_the_mode_and_coming_back`
   - `edit_mode_leaves_no_count_in_on_resume` (unit)
+  - `edit_mode_shows_no_cue_before_a_break_ends`
   - `a_count_in_on_resume_comes_from_a_pause_of_a_song_playing_only` (unit)
   - `a_device_change_keeps_the_count_in_on_resume_as_it_was` (unit)
 - **K6.** The microphone is open while the Karaoke tab or the mode shows,
@@ -1593,7 +1596,12 @@ really found, as its workers tell it: never a progress they did not tell.
   moves none of them. With Inspect closed the waveform and the labels'
   palette fit over the lane's glass (in a window tall enough) and the
   lane does not move, the labels' band under the words stopping over
-  the lines' felt; open, the stage starts under Inspect's panels.
+  the lines' felt. Open, the whole lane moves down under Inspect's
+  panels, the same lane (no pill resized, nothing laid again, the time
+  map as it was), its labels' band stopping over the progress bar; the
+  line sung and the next are not shown until it closes; Inspect's rows
+  take no more room than leaves the lane over the progress bar (at 500
+  points high the lane reaches onto the bar).
   Under a pill its text made longer than the word is sung, a thin rail
   shows the sung time (in Edit Mode only). The panel keeps room for its
   rows whatever is in them: the lane under it keeps its place as rows
@@ -1644,6 +1652,8 @@ really found, as its workers tell it: never a progress they did not tell.
     `a_guide_for_a_word_left_out_moves_no_pill`,
     `zoomed_the_pills_waveform_and_rows_share_the_one_time_map`,
     `a_right_to_left_song_s_waveform_and_rows_run_as_its_pills`,
+    `inspect_moves_the_lane_down_and_hides_the_lines`,
+    `inspect_s_lane_fits_over_the_progress_bar`,
     `the_timing_rail_shows_only_in_edit_mode` (`gui::stage::words`)
   - `an_axis_zooms_the_song_s_lane_about_the_time_held` (`gui::stage::axis`)
   - `a_warped_grid_stretches_where_the_lane_runs_faster` (`gui::lanes::paint`)

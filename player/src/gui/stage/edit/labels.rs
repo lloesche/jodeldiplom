@@ -19,9 +19,10 @@ use crate::gui::big_text::{Face, COVER_PAD};
 /// room, which is kept whatever the labels ([`label_foot`]).
 const ROWS: usize = 3;
 /// The labels' band's height at most, a share of a pill's.
-const ROOM: f32 = 1.2;
-/// The air kept between the glass and the lines' felt, a share of a pill.
-const AIR: f32 = 0.05;
+pub const LABEL_ROOM: f32 = 1.2;
+/// The air kept between the glass and what is under it (the lines' felt,
+/// the progress bar), a share of a pill.
+pub const LABEL_AIR: f32 = 0.05;
 /// A label's half height, a share of its row's.
 const HALF: f32 = 0.42;
 
@@ -63,27 +64,30 @@ impl Stacked {
 }
 
 /// How much further down `song`'s `lane` reaches its glass for the labels'
-/// band under the words' ([`Lane::foot`]): in Edit Mode, the room Karaoke
-/// mode leaves between the glass and the felt the lines lie on in the
-/// window's `area` (a little air kept), [`ROOM`] of a pill at most,
+/// band under the words' ([`Lane::foot`]): in Edit Mode, the room left
+/// under the glass in the window's `area` (a little air kept) down to the
+/// felt the lyric lines lie on, or while Inspect is open (the lines not
+/// drawn) to the progress bar's ring; [`LABEL_ROOM`] of a pill at most,
 /// whatever labels there are (the words' band, and every pill on it, as
 /// they are); else none.
 pub fn label_foot(song: &Song, lane: &Lane, area: (f32, f32, f32, f32)) -> f32 {
-    match song.editing() {
-        Some(_) => label_room(lane, area),
-        None => 0.0,
+    if song.editing().is_none() {
+        return 0.0;
     }
+    let floor = match song.under {
+        Some(_) => crate::gui::stage::meter::ring_top(area),
+        None => crate::gui::stage::lines::felt_top(area),
+    };
+    label_room(lane, floor)
 }
 
-/// The labels' band's room under `lane`'s glass in the window's `area`:
-/// down to [`AIR`] of a pill over the lines' felt, [`ROOM`] of a pill at
-/// most.
-fn label_room(lane: &Lane, area: (f32, f32, f32, f32)) -> f32 {
+/// The labels' band's room under `lane`'s glass down to `floor` (pixels
+/// down), [`LABEL_AIR`] of a pill over it, [`LABEL_ROOM`] of a pill at most.
+fn label_room(lane: &Lane, floor: f32) -> f32 {
     let glass = lane.band.1 + lane.pill * GLASS_OVER;
-    let felt = crate::gui::stage::lines::felt_top(area) - lane.pill * AIR;
-    (felt - glass).clamp(0.0, lane.pill * ROOM)
+    let floor = floor - lane.pill * LABEL_AIR;
+    (floor - glass).clamp(0.0, lane.pill * LABEL_ROOM)
 }
-
 /// The labels' band's top and bottom on `lane`: under the words' band and
 /// the glass's air under it, [`Lane::foot`] high, at the glass's foot.
 pub fn label_band(lane: &Lane) -> (f32, f32) {
@@ -253,7 +257,7 @@ mod tests {
         {
             let area = (0.0, 0.0, w, h);
             let mut lane = Lane::new(area, 0.0);
-            lane.foot = label_room(&lane, area);
+            lane.foot = label_room(&lane, lines::felt_top(area));
             let bottom = lane.glass(area).rect()[3];
             assert!(bottom < lines::felt_top(area), "{w}x{h}: {bottom}");
             assert!(lane.foot >= lane.pill * 0.8, "{w}x{h}: {}", lane.foot);

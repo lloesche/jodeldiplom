@@ -19,6 +19,10 @@ use iced::widget::{mouse_area, scrollable, Column};
 
 /// The width of the rows' names at their left, in points.
 const LABEL: f32 = 84.;
+/// The most of the window's height Inspect's rows take.
+const ROWS: f32 = 0.24;
+/// The least room Inspect's rows take, in points.
+const LEAST_ROWS: f32 = 24.;
 /// The height of the controls' band over the rows, in points.
 const TOOLS: f32 = look::height::SMALL_CONTROL + 14.;
 
@@ -39,10 +43,16 @@ pub(super) fn gutter(state: &State) -> f32 {
 }
 
 /// The panel's top in a window `height` points high, and the room its
-/// rows have (whatever their number).
+/// rows have (whatever their number): [`ROWS`] of the height at most, and
+/// no more than leaves the stage's lane, moved down under the panels and
+/// the labels' palette, its whole height over the progress bar
+/// ([`crate::gui::stage::LOWEST_GLASS`]); [`LEAST_ROWS`] at least.
 fn place(height: f32) -> (f32, f32) {
     let (top, h) = strip_place(height);
-    (top + h + AIR, (height * 0.24).max(24.))
+    let panel = top + h + AIR;
+    let lowest = height * crate::gui::stage::LOWEST_GLASS - super::labels::PALETTE;
+    let room = (height * ROWS).min(lowest - panel - TOOLS).max(LEAST_ROWS);
+    (panel, room)
 }
 
 /// Where Inspect's parts are in a window, in points.
@@ -100,12 +110,12 @@ pub(super) fn bottom(state: &State, size: Size) -> f32 {
     }
 }
 
-/// Where, in points from the window's top, the stage must start while
-/// Inspect is open (its lane's glass's top: the stage works out its area
-/// from it, [`crate::gui::stage::Lane::inset_for`]): under its panels and
-/// the labels' palette ([`super::labels::PALETTE`]). None while it is
-/// closed: the waveform and the palette fit over the lane where Karaoke
-/// mode lays it ([`super::strip_place`]).
+/// Where, in points from the window's top, the stage's lane's glass must
+/// start while Inspect is open (the whole lane moved down so, laid as it
+/// is: [`crate::gui::stage::Lane::lowered`]): under its panels and the
+/// labels' palette ([`super::labels::PALETTE`]). None while it is closed:
+/// the waveform and the palette fit over the lane where Karaoke mode lays
+/// it ([`super::strip_place`]).
 pub(crate) fn reserved(state: &State, size: Size) -> Option<f32> {
     open(state)?;
     Some(bottom(state, size) + super::labels::PALETTE)

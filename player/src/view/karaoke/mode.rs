@@ -690,8 +690,13 @@ fn score_now(state: &State) -> Option<Score> {
     })
 }
 
-/// [`break_cue`] for the song playing, its words timed, at `heard`.
+/// [`break_cue`] for the song playing, its words timed, at `heard`; none in
+/// Edit Mode, which never counts in (as it sets no count-in on resuming:
+/// [`karaoke::KaraokeState::count_in_on_resume`]).
 fn song_cue(state: &State, heard: f64) -> Option<Cue> {
+    if karaoke::edit::on(state) {
+        return None;
+    }
     let track = state.playing.track.as_ref()?;
     if state.playing.state != jodel_playback::PlayState::Playing {
         return None;

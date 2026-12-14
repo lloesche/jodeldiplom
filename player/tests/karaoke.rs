@@ -2118,3 +2118,38 @@ fn a_game_pause_still_counts_in_after_leaving_the_mode_and_coming_back() {
     op(&mut state, Op::KaraokeEnterHere);
     assert!(!space_resumes_at_once(&mut state), "its count-in");
 }
+
+/// The cue before the singing comes back after a long break shows in
+/// Karaoke mode, never in Edit Mode, which never counts in.
+#[test]
+fn edit_mode_shows_no_cue_before_a_break_ends() {
+    use jodel_lyrics::{Lyrics, Source};
+    use jodeldiplom::work::lyrics::Answer;
+    let mut state = common::transition_state(120, 40);
+    update(&mut state, Action::ShowSide(Side::Karaoke));
+    let playing = state.playing.track.as_ref().unwrap().index;
+    // Sung from 10 s to 12 s, then not again until 30 s.
+    let lrc = "[00:10.00]<00:10.00>one <00:11.00>two<00:12.00>\n\
+               [00:30.00]<00:30.00>six <00:30.50>seven<00:31.00>\n";
+    let timed = Lyrics::parse(lrc, Source::Lrclib);
+    let path = state.queue.paths[playing].clone();
+    let answer = Answer::Found {
+        lyrics: Lyrics::parse_text(lrc, Source::Lrclib),
+        timed: Some(timed),
+        found: None,
+    };
+    update(&mut state, Action::Lyrics(path, answer));
+    state.screen = Screen::Karaoke;
+    state.playing.state = PlayState::Playing;
+    // Heard from the song's start, the last tick just now at 27.5 s.
+    state.drawn_ms = None;
+    let heard = 27.5;
+    state.karaoke.last_heard = Some((playing, heard, state.now_ms));
+    let cue = |s: &State| jodeldiplom::view::karaoke::picture(s, 0.1, heard).cue;
+    assert!(cue(&state).is_some(), "Karaoke mode's cue");
+    op(&mut state, Op::KaraokeEdit);
+    assert!(karaoke::edit::on(&state), "Edit Mode on");
+    assert_eq!(cue(&state), None, "none in Edit Mode");
+    op(&mut state, Op::KaraokeEdit);
+    assert!(cue(&state).is_some(), "back once it is off");
+}

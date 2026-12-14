@@ -29,7 +29,7 @@ use super::backdrop::BackdropFrame;
 use super::pointer::Grab;
 use super::present::Painter;
 use super::stage::edit::Hit;
-use super::stage::{Axis, Lane, SongMap, Stage, Tint, Zoom};
+use super::stage::{Axis, SongMap, Stage, Tint, Zoom};
 use super::window::Message;
 use crate::core::karaoke::edit::inspect::Track;
 use crate::core::karaoke::edit::EditAct;
@@ -96,12 +96,18 @@ struct Shared {
 }
 
 impl Shared {
-    /// The stage's area in a window of `size` pixels at `scale`: the whole
-    /// window, as in Karaoke mode; while Inspect is open, from under its
-    /// panels down.
-    fn area(&self, size: (u32, u32), scale: f32) -> (f32, f32, f32, f32) {
-        let inset = (self.reserved).map_or(0.0, |top| Lane::inset_for(size.1 as f32, top * scale));
-        (0.0, inset, size.0 as f32, (size.1 as f32 - inset).max(1.))
+    /// `song` of the stage in a window of `size` pixels at `scale`: its
+    /// area the whole window, as in Karaoke mode; while Inspect is open, its
+    /// lane under Inspect's panels ([`super::stage::Song::under`]).
+    fn placed<'s>(
+        &self,
+        song: super::stage::Song<'s>,
+        size: (u32, u32),
+        scale: f32,
+    ) -> (super::stage::Song<'s>, (f32, f32, f32, f32)) {
+        let under = self.reserved.map(|top| top * scale);
+        let area = (0.0, 0.0, size.0 as f32, size.1 as f32);
+        (super::stage::Song { under, ..song }, area)
     }
 
     /// The song's lane the stage just laid kept, at Inspect's zoom
@@ -201,13 +207,13 @@ impl StageView {
         let signals = (backdrop.as_ref()).map_or(jodel_looks::Signals::QUIET, |b| b.signals);
         shared.scene = backdrop.as_ref().and_then(|b| b.scene_camera(size));
         shared.backdrop = backdrop;
-        let area = shared.area(size, scale);
         // What is placed in the scene goes by its camera and its depth.
         let song = super::stage::Song {
             scene: shared.scene,
             depths: shared.depths.as_ref(),
             ..super::stage::Song::of(state, song, signals, art)
         };
+        let (song, area) = shared.placed(song, size, scale);
         let editing = song.editing();
         let song = (&song, super::stage::wanted(state));
         let frame = shared.stage.scene(song, picture, area, (heard, dt), tint);
@@ -226,9 +232,9 @@ impl StageView {
         let shared = &mut *shared;
         shared.scale = scale;
         let song = super::stage::Song::of(state, None, jodel_looks::Signals::QUIET, None);
+        let (song, area) = shared.placed(song, size, scale);
         let editing = song.editing();
         if editing.is_some() {
-            let area = shared.area(size, scale);
             shared.stage.lay_lane(&song, area, heard);
         }
         shared.keep_lane(editing, heard);

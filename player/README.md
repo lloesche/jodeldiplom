@@ -1196,8 +1196,13 @@ so a pill and its marks stay one over the other (running right to left
 for a right-to-left song, as its pills do; a guide for a word the aligner
 left out is laid after the song's words and moves none of them).
 Closed, the waveform and the palette fit over the lane's glass and
-nothing of the lane moves; open, Inspect's panels push the stage down
-under them. While a pill is held, dotted guides at its edges run down
+nothing of the lane moves; open, the whole lane (its glass, pills,
+labels, rails and playhead) moves down under Inspect's panels, laid and
+sized exactly as it was (no pill grows or shrinks, nothing is laid
+again), the line sung and the next are not shown, and Inspect's rows take
+no more room than leaves the lane over the progress bar (a window 500
+points high is too short for that: the lane, its size kept, reaches onto
+the bar there). While a pill is held, dotted guides at its edges run down
 the waveform and the rows. In the pill box, under the words,
 **labels** (`core::karaoke::edit::labels`, drawn by `gui::stage::edit`)
 mark what else is heard over a stretch (a breath, backing vocals, a shout,

@@ -46,6 +46,29 @@ const SINK: f32 = 0.03;
 const NONE: [f32; 3] = [0.55, 0.6, 0.7];
 /// How many clay LEDs ring the time left.
 const CLOCK_LEDS: usize = 24;
+/// The progress ring's size, a share of the height (in pixels, no less
+/// than 10 and no more than 44).
+const RING_SIZE: f32 = 0.024;
+/// The progress ring's radius and its line's thickness, shares of its size.
+const RING_SHAPE: (f32, f32) = (1.75, 0.22);
+/// How far the progress bar's ring reaches over the bar's middle, a share
+/// of the height, at its size's share (held to its most in pixels, less).
+pub const RING: f32 = RING_SIZE * (RING_SHAPE.0 + RING_SHAPE.1);
+
+/// The progress ring's size, its radius and its line's thickness in a
+/// stage h pixels high.
+fn ring(h: f32) -> (f32, f32, f32) {
+    let px = (h * RING_SIZE).round().clamp(10.0, 44.0);
+    (px, px * RING_SHAPE.0, (px * RING_SHAPE.1).max(2.5))
+}
+
+/// The top of the progress bar's ring in the window's `area` (the controls
+/// down): what the lane's labels' band ends over while the lyric lines are
+/// not drawn ([`super::edit::label_foot`]).
+pub(super) fn ring_top((_, y, _, h): (f32, f32, f32, f32)) -> f32 {
+    let (_, radius, thick) = ring(h);
+    y + h * PROGRESS - radius - thick
+}
 
 /// `c` (sRGB) as a colour `a` opaque.
 fn colour(c: [f32; 3], a: f32) -> Color {
@@ -432,8 +455,7 @@ impl Stage {
         let shows = 1.0 - at.gone;
         // The ring at the right, inside the window however narrow (the bar
         // ends short of it).
-        let px = (h * 0.024).round().clamp(10.0, 44.0);
-        let (radius, thick) = (px * 1.75, (px * 0.22).max(2.5));
+        let (px, radius, thick) = ring(h);
         let ring_x = (x + w * 0.905 + radius).min(x + w - radius - thick * 3.0);
         let bh = (h * 0.0045).max(2.5);
         // The ribbon, its felt round the groove, ends short of the time

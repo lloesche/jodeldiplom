@@ -51,6 +51,12 @@ pub(super) struct Sparks {
 }
 
 impl Sparks {
+    /// They moved `by` pixels down with the lane (Inspect opening or
+    /// closing): every spark flying as far.
+    pub(super) fn lower(&mut self, by: f32) {
+        self.list.iter_mut().for_each(|s| s.y += by);
+    }
+
     fn rand(&mut self) -> f32 {
         self.seed = self.seed.wrapping_add(1);
         noise(self.seed)

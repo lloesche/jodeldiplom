@@ -191,11 +191,12 @@ fn labelling() -> State {
     s
 }
 
-/// While Inspect is open the stage starts under its panels and the labels'
-/// palette, and stays put as rows come (the vocal tracks read while a word
-/// may be held) and as labels are placed, however many rows they take
-/// (their band is in the pill box); closed, it keeps the whole window, as
-/// in Karaoke mode, the waveform and the palette over its glass.
+/// While Inspect is open the stage's lane starts under its panels and the
+/// labels' palette, and stays put as rows come (the vocal tracks read
+/// while a word may be held) and as labels are placed, however many rows
+/// they take (their band is in the pill box); closed, it keeps the whole
+/// window, as in Karaoke mode, the waveform and the palette over its
+/// glass.
 #[test]
 fn the_lane_stays_under_the_panels_as_rows_and_labels_come() {
     use crate::core::karaoke::edit::labels::LabelAct;
