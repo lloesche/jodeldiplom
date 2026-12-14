@@ -250,6 +250,34 @@ pub fn timed(song: &Path) -> Option<Lyrics> {
     timed_in(&read_text(&kept.bytes))
 }
 
+/// The song's timing as the player detected it, kept in the song's folder
+/// `song` ([`timing`]: our word times of its text found; edits by hand are
+/// kept apart and never touch it): what Revert shows in place of the
+/// edits. Only of its text as found now, `text` (the file's own, beside it
+/// or in its tags, else as kept: [`super::finder::detected`]; its source
+/// theirs), by whatever aligner, as kept, in a version this player reads
+/// ([`cache::LYRICS_TIMED`]'s [`cache::Schema::body`]); nothing is timed
+/// here. Why not where none of that text is kept (another text's timing
+/// is none: the song is timed again), or it cannot be read.
+pub fn detected(song: &Path, text: Kept) -> Result<Lyrics, String> {
+    let none = "no detected timing of its text as found is kept";
+    match text {
+        Kept::Current(text) => {
+            let (timed, _) = timing(song, &text, false, None)
+                .map_err(|e| format!("its detected timing could not be read: {e}"))?
+                .ok_or(none)?;
+            // Of this very text: its source is the text's.
+            let source = text.source.clone();
+            let mut timed = super::as_shown(text, timed).1;
+            timed.source = source;
+            Ok(timed)
+        }
+        Kept::Missing => Err("no text of it is found here".into()),
+        Kept::Outdated => Err("its text as found is to be fetched again".into()),
+        Kept::NotNow(why) => Err(why),
+    }
+}
+
 /// Our word times of the song edited as `edits` kept of the song's folder
 /// `song`, when kept in this player's version and made with these edits
 /// (read only).

@@ -33,12 +33,15 @@
 //!   shows an automatic take in the draft's place ([`Showing::Take`]), read
 //!   only: nothing changes the draft or its history until A shows it again.
 //!   Discard puts the lyrics as saved back. Revert ([`Ask::Revert`], asked
-//!   first) forgets every edit of the song: its text as found, timed again,
-//!   its record set aside; nothing else does.
+//!   first) forgets every edit of the song: at once the song as the player
+//!   detected it (its timing kept apart from the edits, never timed for
+//!   it), its record set aside, Edit Mode and Inspect left as they are;
+//!   nothing else does.
 //! - **Inspect** ([`inspect`]): comparison rows under the waveform, read
 //!   only.
 //! - **Labels** ([`labels`]): what else is heard over a stretch, in rows
-//!   in the pill box under the words. A right-click on a word or a label
+//!   in the pill box under the words, each new one dragged there from the
+//!   palette over it. A right-click on a word or a label
 //!   hears its stretch, shift held its voice alone ([`Hear`]); while the
 //!   song plays, it seeks there.
 //! - **History:** the app's one history ([`crate::core::history`]), each
@@ -54,8 +57,8 @@ use std::sync::Arc;
 use jodel_lyrics::{Hand, Lyrics, WordAt};
 use jodel_playback::{Command, PlayState};
 
-use super::{in_mode, result::clock_ms, song_index, SongLyrics, Written};
-use crate::core::history::{Item, Snapshot};
+use super::{in_mode, result::clock_ms, song_index, BeforeRevert, Lands, SongLyrics, Written};
+use crate::core::history::Snapshot;
 use crate::core::keymap::{self, Context, Op};
 use crate::core::lyric_edit::{same_words, sung_line, Change, LyricEditor, Part, Selected};
 use crate::core::{DoubleClick, Effect, State};
@@ -179,6 +182,12 @@ pub struct EditMode {
     pub(crate) inspector: inspect::Inspector,
     /// The labels of what else is heard ([`labels`]).
     pub(crate) labels: labels::Labels,
+    /// The song's timing as the player detected it, read in the background
+    /// with the takes ([`takes::Read::detected`]) and again as Revert is
+    /// asked: what Revert shows; none while it is being read.
+    detected: Option<Result<Arc<Lyrics>, String>>,
+    /// The number of the read of it last asked: only its answer is kept.
+    detected_read: u64,
     /// What it is doing.
     pub doing: Doing,
     /// The last press on a word or a line: a second one soon after writes
@@ -235,9 +244,10 @@ impl EditMode {
     }
 
     /// Where what the pointer holds lies now (a word's pill, a label, as
-    /// dragged so far), seconds into the song: its start and its end; none
-    /// while nothing is held, or the word held has no times. Inspect draws
-    /// its guides there.
+    /// dragged so far; a label carried from the palette, where it would
+    /// land), seconds into the song: its start and its end; none while
+    /// nothing is held nor carried over the pill box, or the word held has
+    /// no times. Inspect draws its guides there.
     pub fn held_span(&self) -> Option<(f64, f64)> {
         match &self.doing {
             Doing::Held(Holding::Word(held)) => {
@@ -245,10 +255,10 @@ impl EditMode {
                 word.start.zip(word.end)
             }
             Doing::Held(Holding::Label(held)) => {
-                let label = self.labels.list().get(held.label())?;
+                let label = self.labels.get(held.label())?;
                 Some((label.start, label.end))
             }
-            _ => None,
+            _ => self.carried().map(|(label, _)| (label.start, label.end)),
         }
     }
 
@@ -308,7 +318,8 @@ pub enum EditAct {
     Stay,
     /// Revert pressed: asks whether every edit is to be forgotten.
     AskRevert,
-    /// Every edit of the song forgotten (Edit Mode off).
+    /// Every edit of the song forgotten: the song as detected, in Edit Mode
+    /// as it is.
     Revert,
     /// A press on the `word`th word's `part` of the `line`th line with
     /// words (as the stage counts them): it is selected and held.
@@ -354,7 +365,7 @@ impl EditAct {
             | EditAct::Compare
             | EditAct::NextTake
             | EditAct::Toggle => false,
-            EditAct::Label(a) => !matches!(a, labels::LabelAct::Kind(_)),
+            EditAct::Label(a) => a.drafts(),
             EditAct::Delete
             | EditAct::Audit
             | EditAct::Save
@@ -489,7 +500,8 @@ use takes::show_draft;
 mod words;
 use words::{drag, hold, keep, press_line};
 mod writes;
-use writes::{audit, discard, revert, save, write};
+use writes::{ask_revert, audit, discard, revert, save, write};
+pub(crate) use writes::{detected_read, revert_failed, reverted_again};
 
 /// The draft as the song shows it.
 fn show(state: &mut State) {
@@ -509,8 +521,7 @@ fn show(state: &mut State) {
 /// is written, `enter` keeps it and `esc` leaves it; while a question is
 /// asked, `enter` answers it (Save, Revert) and `home`, `esc`, undo and
 /// redo call it off; else `home` and `esc` leave it (what is held let go
-/// of first), `del` takes out what is selected ([`EditAct::Delete`]), the
-/// number keys pick the kind of label to place ([`labels::LabelAct::Kind`]),
+/// of first), `del` takes out what is selected ([`EditAct::Delete`]),
 /// `enter` starts no song (none under the fog), undo and redo are the
 /// app's (none while a take is shown in the draft's place).
 pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> Routed {
@@ -550,11 +561,6 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> Routed {
                 act(state, EditAct::Toggle, fx);
             }
             Op::KaraokeEditDelete => act(state, EditAct::Delete, fx),
-            Op::KaraokeLabelKind(k) => {
-                if let Some(&kind) = labels::LabelKind::ALL.get(usize::from(k)) {
-                    act(state, EditAct::Label(labels::LabelAct::Kind(kind)), fx);
-                }
-            }
             Op::Undo | Op::Redo if previewing(state) => {}
             Op::Undo | Op::Redo => return Routed::Global,
             _ if next => {}
@@ -601,7 +607,7 @@ pub(crate) fn act(state: &mut State, what: EditAct, fx: &mut Vec<Effect>) {
         EditAct::Save => save(state, fx),
         EditAct::Discard => discard(state),
         EditAct::Stay => idle_from(state, |d| matches!(d, Doing::Asking(_))),
-        EditAct::AskRevert => set_doing(state, Doing::Asking(Ask::Revert)),
+        EditAct::AskRevert => ask_revert(state, fx),
         EditAct::Revert => revert(state, fx),
         EditAct::Hold { line, word, part } => hold(state, (line, word), part),
         EditAct::Drag { secs, up, across } => drag(state, (secs, up), across),
@@ -672,7 +678,7 @@ fn enter(state: &mut State, fx: &mut Vec<Effect>) {
     let labels = match written {
         Some(Written::Edits { work, .. }) => work.labels.clone().map(labels::Labels::known),
         Some(Written::Failed(work)) => work.labels.clone().map(labels::Labels::failed),
-        Some(Written::AsFound) => Some(labels::Labels::known(Vec::new())),
+        Some(Written::Reverted { .. }) => Some(labels::Labels::known(Vec::new())),
         None => None,
     };
     let (shown, saved) = match state.karaoke.lyrics.get(&path) {
@@ -718,6 +724,8 @@ fn enter(state: &mut State, fx: &mut Vec<Effect>) {
             ..Default::default()
         },
         labels: labels.unwrap_or_default(),
+        detected: None,
+        detected_read: id,
         doing: Doing::Idle,
         clicked: DoubleClick::default(),
     }));

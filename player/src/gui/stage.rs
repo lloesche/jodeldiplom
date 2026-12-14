@@ -193,8 +193,6 @@ pub struct Stage {
     targets: Vec<([f32; 4], crate::core::keymap::Op)>,
     /// What the pointer can take in Edit Mode as drawn last ([`edit`]).
     edit: edit::Targets,
-    /// Edit Mode's labels' rows, kept while the labels stay the same.
-    stacked: edit::Stacked,
     /// The song's lane as the last frame laid it ([`Stage::song_map`]).
     song_map: Option<SongMap>,
 }
@@ -883,7 +881,7 @@ impl Stage {
         // ringed.
         self.edit_words(song, (&lane, &lane_box), &words, &mut out);
         // In Edit Mode, the labels in their band under the words.
-        self.edit_labels(song, (&lane, &lane_box), &mut out);
+        self.edit_labels(song, (&lane, &lane_box), unit, &mut out);
         let mut shots = shots::shots(song, &lane, &words, (clock, unit));
         out.append(&mut shots.out);
         sprays.append(&mut shots.sprays);

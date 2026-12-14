@@ -985,14 +985,6 @@ fn help_and_palette_come_from_the_keymap() {
             assert!(section.lines.iter().any(|(keys, _)| keys == line), "{line}");
             continue;
         }
-        if let Op::KaraokeLabelKind(_) = binding.op {
-            // Ten keys in one line.
-            let section = (help.iter())
-                .find(|s| s.title == binding.context.title())
-                .unwrap();
-            assert!(section.lines.iter().any(|(keys, _)| keys == "1 … 0"));
-            continue;
-        }
         if let Op::SynthNote(_) = binding.op {
             // Eighteen keys in one line.
             let section = help.iter().find(|s| s.title == "Synth tab").unwrap();

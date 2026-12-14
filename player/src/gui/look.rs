@@ -398,6 +398,9 @@ pub mod height {
     pub const CHIP: f32 = 40.0;
     /// A small button, in a dense panel (a mixer strip's).
     pub const SMALL_CONTROL: f32 = 40.0;
+    /// A label's chip on Edit Mode's labels' palette, a caption on it, and
+    /// each label in the pill box as high.
+    pub const LABEL_CHIP: f32 = 20.0;
     /// The tabs' track.
     pub const TABS: f32 = 56.0;
     /// A progress bar.

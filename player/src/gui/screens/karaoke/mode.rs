@@ -78,15 +78,16 @@ pub fn reach(height: f32) -> f32 {
 /// Karaoke mode for `state`: the stage, Edit Mode's waveform (one of the
 /// window's `lanes`) and the rest of it over it while it shows
 /// ([`super::edit`]), the controls' bar over its bottom while they show,
-/// the pointer heard everywhere over it.
+/// the pointer heard everywhere over it (a chip carried from Edit Mode's
+/// palette following it).
 pub fn view<'a>(
     state: &'a State,
-    stage: &StageView,
+    (stage, carried): (&StageView, Option<crate::gui::pointer::Carried>),
     lanes: &'a crate::gui::lanes::Lanes,
 ) -> Element<'a, Message> {
     let size = stage.size();
     let picture = stage.view();
-    let edit = super::edit::view(state, stage, size);
+    let edit = super::edit::view(state, (stage, carried), size);
     let bar: Element<'a, Message> = if controls::shown(state) {
         let shown = controls::handover(controls::fade(state)).1 as f32;
         column![Space::new().height(Fill), self::bar(state, shown)].boxed()

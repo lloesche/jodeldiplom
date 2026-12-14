@@ -199,8 +199,8 @@ pub enum Snapshot {
     Labels {
         /// The song.
         path: PathBuf,
-        /// Its labels.
-        labels: Arc<Vec<karaoke::edit::labels::Label>>,
+        /// Its labels, each in its row.
+        labels: Arc<karaoke::edit::labels::Laid>,
     },
 }
 

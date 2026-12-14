@@ -8,12 +8,12 @@ use std::time::Duration;
 
 use jodel_lyrics::lrclib::{self, Record};
 use jodel_lyrics::sources::{SidecarSource, TagSource};
-use jodel_lyrics::{Found, Lyrics, LyricsSource, Source, Track};
+use jodel_lyrics::{Found, Lyrics, LyricsSource, Track};
 
 use super::edits;
 use super::store::{self, Kept};
 use super::web::Lrclib;
-use super::{relined, Answer, Options, WordTimer, OUTDATED};
+use super::{Answer, Options, WordTimer, OUTDATED};
 use crate::store::song::Songs;
 
 /// What a look-up uses.
@@ -41,9 +41,16 @@ pub(super) fn still_current(timed: &Lyrics, timer: Option<&dyn WordTimer>) -> bo
     }
 }
 
+/// The song's timing as detected ([`store::detected`]) of `track`, kept in
+/// its folder `song`: of its text found here as the look-up finds it
+/// ([`local_text`]), never fetched.
+pub fn detected(track: &Track, song: &Path) -> Result<Lyrics, String> {
+    store::detected(song, local_text(track, Some(song)))
+}
+
 /// The text of `track` found here, never fetched: in its tags, in a file
 /// beside it, else as kept in its folder `song`.
-fn local_text(track: &Track, song: Option<&Path>) -> Kept {
+pub(super) fn local_text(track: &Track, song: Option<&Path>) -> Kept {
     let local: [&dyn LyricsSource; 2] = [&TagSource, &SidecarSource];
     for source in local {
         if let Ok(Found::Lyrics(lyrics)) = source.find(track) {
@@ -168,14 +175,13 @@ impl Finder {
             };
             // Heard lyrics: lines from their words' timing (also those kept
             // before lines were made so).
-            if let (Source::Transcribed(_), Some(t)) = (&lyrics.source, &timed) {
-                let (lyrics, timed) = relined(t);
-                return Answer::Found {
-                    found: Some(Box::new(lyrics.clone())),
-                    lyrics,
-                    timed: Some(timed),
-                };
-            }
+            let (lyrics, timed) = match timed {
+                Some(t) => {
+                    let (lyrics, t) = super::as_shown(lyrics, t);
+                    (lyrics, Some(t))
+                }
+                None => (lyrics, None),
+            };
             Answer::Found {
                 found: Some(Box::new(lyrics.clone())),
                 lyrics,

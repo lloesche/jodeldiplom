@@ -37,12 +37,28 @@ pub struct WritingShown {
 pub struct LabelsShown {
     /// The labels: those the song was read with, then those placed since.
     pub list: Vec<labels::Label>,
-    /// How many of them the song was read with ([`labels::stack`]).
-    pub base: usize,
+    /// The row of each, in the list's order ([`labels::Labels::rows`]).
+    pub rows: Vec<usize>,
     /// The one selected, by its place.
     pub selected: Option<usize>,
     /// The one held, by its place.
     pub held: Option<usize>,
+    /// The label carried from the palette over the pill box, where it
+    /// would land and the row it would take ([`labels::Labels::carried`]).
+    pub carried: Option<(labels::Label, usize)>,
+    /// The kind carried from the palette, wherever it is: the pill box
+    /// takes it.
+    pub carrying: Option<labels::LabelKind>,
+    /// The first row shown ([`labels::first_shown`]).
+    pub first: usize,
+}
+
+impl LabelsShown {
+    /// How many rows they take, the one carried among them.
+    pub fn row_count(&self) -> usize {
+        let carried = self.carried.map(|(_, r)| r);
+        labels::row_count(self.rows.iter().copied().chain(carried))
+    }
 }
 
 /// Which lyrics the band says A is.
@@ -118,6 +134,7 @@ pub struct EditShown {
     pub record_kept: bool,
     /// Waiting for the worker to confirm the durable snapshot.
     pub pending: bool,
+
     /// What its main button does.
     pub primary: Primary,
 
@@ -179,6 +196,7 @@ pub fn view(state: &State) -> Option<EditShown> {
         Some(Written::Edits { .. })
     );
     out.unsaved = edit.unsaved();
+
     out.current = if out.unsaved {
         Current::Draft
     } else if out.pending {
@@ -201,15 +219,21 @@ pub fn view(state: &State) -> Option<EditShown> {
     out.loading = matches!(edit.takes, Takes::Reading(_));
     out.cycle = edit.takes().len() > 1;
     out.preview = edit.showing() != Showing::Draft;
-    let list = edit.labels.list().to_vec();
     out.labels = LabelsShown {
-        list,
-        base: edit.labels.base(),
+        list: edit.labels.list(),
+        rows: edit
+            .labels
+            .laid()
+            .map(|l| l.rows().collect())
+            .unwrap_or_default(),
         selected: match edit.editor.selected {
             Some(Selected::Label(k)) => Some(k),
             _ => None,
         },
         held: edit.label_held(),
+        carried: edit.carried(),
+        carrying: edit.carrying(),
+        first: labels::first_shown(edit),
     };
     if out.preview {
         return Some(out);

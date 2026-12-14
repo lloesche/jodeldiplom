@@ -54,7 +54,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jodel_lyrics::prepare::Text;
-use jodel_lyrics::{lrclib, Lyrics, Maker, Track};
+use jodel_lyrics::{lrclib, Lyrics, Maker, Source, Track};
 
 pub mod aligners;
 pub mod edits;
@@ -69,7 +69,7 @@ pub mod versions;
 pub mod web;
 mod worker;
 
-pub use finder::{track_of, Finder};
+pub use finder::{detected, track_of, Finder};
 pub use worker::LyricsWorker;
 
 use web::{Http, Web};
@@ -108,25 +108,42 @@ pub enum Answer {
     NotFound,
     /// It could not be looked up (it may be on another try).
     Failed(String),
-    /// The edits by hand asked to be kept (or forgotten) could not be
-    /// written: the song's file is as it was.
+}
+
+/// What came of Edit Mode's write of a song's edits by hand
+/// ([`LyricsWorker::edited`]), by the write's number
+/// ([`edits::EditsWrite::serial`]), told apart from the look-ups' answers
+/// ([`Options::written`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum WriteAck {
+    /// The edits asked to be kept were written, whole. The song is looked
+    /// up with them next, as ever.
+    Kept(u64),
+    /// The edits asked to be forgotten (Revert) were set aside: nothing is
+    /// looked up for it (the song shows its timing as detected, never timed
+    /// again for it).
+    Reverted(u64),
+    /// The edits asked to be kept (or forgotten) could not be written: the
+    /// song's file is as it was.
     NotSaved {
+        /// The write's number.
+        serial: u64,
         /// Why.
         why: String,
         /// Where what would have been written was left instead, where it
         /// could be ([`edits::UNSAVED`]).
         rescued: Option<std::path::PathBuf>,
     },
-    /// The edits by hand asked to be kept were written, whole: the write's
-    /// number ([`edits::HandWork::serial`]). The song is looked up with
-    /// them next, as ever.
-    Kept(u64),
 }
 
 /// Reads a track's details from its path.
 pub type Probe = dyn Fn(&Path) -> Option<Track> + Send + Sync;
 
-/// How a [`LyricsWorker`] works.
+/// How a [`LyricsWorker`] works. Its callbacks (`working`, `done`, `told`,
+/// `audited`, `written`, and the answers delivered) may run under the
+/// worker's queue lock, so what is told in one step stays in order with the
+/// writes asked meanwhile: they must hand what they are told on (as the
+/// player's outbox does) and never call into the [`LyricsWorker`].
 #[derive(Clone)]
 pub struct Options {
     /// The songs' folders the cache and the lyrics edited by hand are kept
@@ -158,7 +175,13 @@ pub struct Options {
     /// Told whether a song's lyrics are audited by hand, each time its
     /// record is read or written (never where it cannot be read now).
     pub audited: Option<Arc<Audited>>,
+    /// Told what came of each write of a song's edits by hand, in order
+    /// with the answers (before the look-up a kept write brings).
+    pub written: Option<Arc<Written>>,
 }
+
+/// Told what came of a write of a song's edits by hand.
+pub type Written = dyn Fn(std::path::PathBuf, WriteAck) + Send + Sync;
 
 /// Told when a file's lyrics are settled: how (for the queue's icons), and
 /// which they are (what its story is made from).
@@ -188,6 +211,7 @@ impl Options {
             done: None,
             told: None,
             audited: None,
+            written: None,
         }
     }
 }
@@ -222,8 +246,8 @@ pub fn settled(options: &Options, path: &Path) -> Result<Option<Lyrics>, String>
             };
             Ok(Some(kept.map_or(lyrics, |(timed, _)| timed)))
         }
-        Answer::Instrumental | Answer::NotFound | Answer::Kept(_) => Ok(None),
-        Answer::Failed(why) | Answer::NotSaved { why, .. } => Err(why),
+        Answer::Instrumental | Answer::NotFound => Ok(None),
+        Answer::Failed(why) => Err(why),
     }
 }
 
@@ -277,6 +301,17 @@ pub fn relined(timed: &Lyrics) -> (Lyrics, Lyrics) {
     let mut text = timed.clone();
     text.drop_times();
     (text, timed)
+}
+
+/// The text found `text` and our timing `timed` of it as the song shows
+/// them: heard lyrics with their lines made again where the timing breaks
+/// them ([`relined`]), any other as they are. A look-up's answer and
+/// Revert's song as detected ([`store::detected`]) alike.
+pub(crate) fn as_shown(text: Lyrics, timed: Lyrics) -> (Lyrics, Lyrics) {
+    match text.source {
+        Source::Transcribed(_) => relined(&timed),
+        _ => (text, timed),
+    }
 }
 
 /// Why a transcription gave nothing: the voice sings too few words.

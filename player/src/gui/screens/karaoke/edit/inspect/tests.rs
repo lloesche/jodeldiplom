@@ -185,6 +185,7 @@ fn labelling() -> State {
         id: s.karaoke.take_serial,
         takes: Ok(vec![]),
         labels: Some(vec![]),
+        detected: Err("none in a test".into()),
     };
     update(&mut s, Action::EditRead(Box::new(read)));
     update(&mut s, Action::KaraokeEdit(EditAct::Inspect(Act::Toggle)));
@@ -199,7 +200,7 @@ fn labelling() -> State {
 /// glass.
 #[test]
 fn the_lane_stays_under_the_panels_as_rows_and_labels_come() {
-    use crate::core::karaoke::edit::labels::LabelAct;
+    use crate::core::karaoke::edit::labels::{LabelAct, Seen};
     let size = Size::new(1280., 800.);
     let mut s = labelling();
     let open = reserved(&s, size).unwrap();
@@ -217,14 +218,13 @@ fn the_lane_stays_under_the_panels_as_rows_and_labels_come() {
     // Overlapping labels: six rows of them, the lane where it was.
     for k in 0..6 {
         let time = 1.0 + 0.1 * f64::from(k);
-        let mut lane = |a| update(&mut s, Action::KaraokeEdit(EditAct::Label(a)));
-        lane(LabelAct::Press { time, on: None });
-        lane(LabelAct::Drag(time + 2.0));
-        update(&mut s, Action::KaraokeEdit(EditAct::Drop));
+        let (kind, over) = (edit::labels::LabelKind::Breath, Some((time, time + 2.0)));
+        update(&mut s, Action::LabelsSeen(Seen::Carry { kind, over }));
+        update(&mut s, Action::KaraokeEdit(EditAct::Label(LabelAct::Place)));
     }
-    let list = edit::edit_mode(&s).unwrap().labels.list().to_vec();
-    let base = edit::edit_mode(&s).unwrap().labels.base();
-    assert_eq!(edit::labels::stack(&list, base).count, 6);
+    let laid = edit::edit_mode(&s).unwrap().labels.laid().cloned();
+    let rows = laid.map_or(0, |l| edit::labels::row_count(l.rows()));
+    assert_eq!(rows, 6);
     assert_eq!(reserved(&s, size), Some(open));
     // Inspect closed: the stage as Karaoke mode has it, the palette's
     // foot at the glass's top or over it (in a window tall enough for the
@@ -259,13 +259,17 @@ fn guides_follow_the_pill_held() {
     assert!(!drawn(&s));
     let lane = |s: &mut State, a| update(s, Action::KaraokeEdit(EditAct::Label(a)));
     let heard = s.heard();
-    lane(
-        &mut s,
-        LabelAct::Press {
-            time: heard,
-            on: None,
-        },
-    );
+    let kind = edit::labels::LabelKind::Breath;
+    let over = Some((heard, heard + 0.2));
+    let carry = edit::labels::Seen::Carry { kind, over };
+    update(&mut s, Action::LabelsSeen(carry));
+    lane(&mut s, LabelAct::Place);
+    let press = LabelAct::Press {
+        time: heard + 0.2,
+        label: 0,
+        part: crate::core::lyric_edit::Part::End,
+    };
+    lane(&mut s, press);
     lane(&mut s, LabelAct::Drag(heard + 0.5));
     assert_eq!(
         edit::edit_mode(&s).unwrap().held_span(),
@@ -286,13 +290,13 @@ fn the_first_view_after_opening_shows_the_rows() {
     let lane = crate::gui::stage::SongMap::usual((size.width, size.height));
     let zoom = edit::edit_mode(&s).unwrap().inspector.lane_zoom();
     stage.laid(lane, zoom, s.heard());
-    drop(super::super::view(&s, &stage, size));
+    drop(super::super::view(&s, (&stage, None), size));
     update(&mut s, Action::KaraokeEdit(EditAct::Inspect(Act::Toggle)));
     let first = rows(&s).first().map(|r| name(r.kind)).expect("a row");
     let mut sim = iced_test::simulator::Simulator::with_size(
         crate::gui::iced_settings(),
         size,
-        super::super::view(&s, &stage, size),
+        super::super::view(&s, (&stage, None), size),
     );
     sim.draw(&iced::Theme::Dark);
     assert!(sim.find(first.as_str()).is_ok(), "{first}");

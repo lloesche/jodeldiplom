@@ -70,18 +70,28 @@ impl App {
                     outbox.send(Action::InspectRead(asked, id, result));
                 });
             }
+            Effect::ReadDetected(path, id) => {
+                let songs = self.songs.clone();
+                self.outbox.spawn(move || {
+                    let song = songs.as_ref().and_then(|s| s.folder(&path));
+                    let detected = detected(&path, song.as_deref());
+                    Action::DetectedRead(path, id, detected)
+                })
+            }
             Effect::LyricVersions(path, id) => {
                 let songs = self.songs.clone();
                 self.outbox.spawn(move || {
                     use crate::work::lyrics::{edits, versions};
                     let takes = versions::load(songs.as_ref(), &path);
                     let song = songs.as_ref().and_then(|s| s.folder(&path));
-                    let labels = song.and_then(|song| edits::labels(&song));
+                    let labels = song.as_ref().and_then(|song| edits::labels(song));
+                    let detected = detected(&path, song.as_deref());
                     let read = core::karaoke::edit::takes::Read {
                         path,
                         id,
                         takes,
                         labels,
+                        detected,
                     };
                     Action::EditRead(Box::new(read))
                 })
@@ -405,4 +415,12 @@ fn sections_kept(folder: &Path, recipe: &core::RhythmRecipe) -> Vec<f64> {
         .filter_map(|&i| analysis.beats.get(i).copied())
         .collect();
     crate::gui::backdrop::music::sections(&waveform.mix, &bars)
+}
+
+/// The timing as detected of the song at `path`, kept in its folder `song`
+/// ([`crate::work::lyrics::detected`]), or why it cannot be read.
+fn detected(path: &Path, song: Option<&Path>) -> Result<Arc<jodel_lyrics::Lyrics>, String> {
+    let song = song.ok_or("no song folder for it")?;
+    let track = crate::work::lyrics::track_of(path).ok_or("the file cannot be read")?;
+    crate::work::lyrics::detected(&track, song).map(Arc::new)
 }

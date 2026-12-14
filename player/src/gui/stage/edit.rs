@@ -88,6 +88,8 @@ pub struct Targets {
     pub band: Option<[f32; 4]>,
     /// The labels showing.
     pub labels: Vec<labels::LabelTarget>,
+    /// How the labels' rows scroll.
+    pub scroll: labels::Scroll,
     /// The lines under the lane, each its place among those with words and
     /// its box.
     pub lines: Vec<(usize, [f32; 4])>,
@@ -301,7 +303,7 @@ impl Stage {
 }
 
 mod labels;
-pub use labels::{label_band, label_foot, LabelTarget, Stacked, LABEL_AIR, LABEL_ROOM};
+pub use labels::{label_band, label_foot, rail_y, LabelTarget, Scroll, LABEL_AIR, LABEL_ROOM};
 
 #[cfg(test)]
 mod tests {

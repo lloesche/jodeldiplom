@@ -109,6 +109,7 @@ fn a_track_with_no_lyrics_found_is_heard_instead() {
         done: Some(Arc::new(move |_: &Path, facts| {
             told.lock().unwrap().push(facts.how)
         })),
+        written: None,
         audited: None,
         told: None,
     };
@@ -196,6 +197,7 @@ fn a_track_with_no_lyrics_found_is_heard_once_a_run() {
         done: Some(Arc::new(move |_: &Path, facts| {
             let _ = done_tx.lock().unwrap().send(facts.how);
         })),
+        written: None,
         audited: None,
         told: None,
     };
@@ -279,6 +281,7 @@ fn a_track_heard_and_kept_is_not_heard_again_after_a_restart() {
             done: Some(Arc::new(move |_: &Path, facts| {
                 let _ = done_tx.lock().unwrap().send(facts.how);
             })),
+            written: None,
             audited: None,
             told: None,
         };
@@ -330,6 +333,7 @@ fn lyrics_found_come_again_with_their_words_timed_and_kept() {
         timer: Some(Arc::new(Marker)),
         working: None,
         done: None,
+        written: None,
         audited: None,
         told: None,
     };
@@ -421,10 +425,16 @@ fn an_older_players_edits_are_timed_then_taken_over_as_a_saved_record() {
         })
     };
     let asked = Arc::new(Mutex::new(Vec::new()));
+    // What came of the writes of the edits, apart from the answers.
+    let (acks_to, acks) = mpsc::channel();
+    let acks_to = Mutex::new(acks_to);
     let options = Options {
         songs: Some(Songs::open(dir.join("cache"))),
         timer: Some(Arc::new(Keeper(Arc::clone(&asked)))),
         probe: Arc::new(probe),
+        written: Some(Arc::new(move |_, ack| {
+            let _ = acks_to.lock().unwrap().send(ack);
+        })),
         ..Options::new(false)
     };
     let start = || {
@@ -507,9 +517,9 @@ fn an_older_players_edits_are_timed_then_taken_over_as_a_saved_record() {
     // Saved again with a word marked: kept as it is, not timed.
     let mut more = saved.clone();
     more.lines[0].words[0].edit.not_sung = true;
-    worker.edited(song.clone(), Some(more.clone().into()));
-    let told = rx.recv_timeout(wait).unwrap().1;
-    assert!(matches!(told, Answer::Kept(0)), "kept first: {told:?}");
+    worker.edited(song.clone(), edits::EditsWrite::Keep(more.clone().into()));
+    let told = acks.recv_timeout(wait).unwrap();
+    assert!(matches!(told, WriteAck::Kept(0)), "kept: {told:?}");
     let Answer::Found {
         timed: Some(kept), ..
     } = rx.recv_timeout(wait).unwrap().1
@@ -518,26 +528,288 @@ fn an_older_players_edits_are_timed_then_taken_over_as_a_saved_record() {
     };
     assert_eq!(kept, more);
     assert_eq!(asked.lock().unwrap().len(), 2);
-    // Forgotten: the text as found, with its timing as kept.
-    worker.edited(song.clone(), None);
-    let Answer::Found {
-        lyrics,
-        timed: Some(plain),
-        ..
-    } = rx.recv_timeout(wait).unwrap().1
-    else {
-        panic!("not timed");
+    // Forgotten (Revert): the record set aside, nothing looked up nor
+    // timed for it; its timing as detected still kept.
+    let track = Track {
+        path: song.clone(),
+        ..Track::default()
     };
-    let texts: Vec<String> = lyrics.lines.iter().map(|l| l.text()).collect();
+    let detected =
+        std::sync::Arc::new(super::detected(&track, &folder).expect("the timing detected"));
+    let forget = edits::EditsWrite::Forget {
+        serial: 2,
+        detected: Some(detected),
+    };
+    worker.edited(song.clone(), forget);
+    assert_eq!(acks.recv_timeout(wait).unwrap(), WriteAck::Reverted(2));
+    assert!(
+        rx.recv_timeout(Duration::from_millis(300)).is_err(),
+        "no look-up"
+    );
+    assert_eq!(asked.lock().unwrap().len(), 2);
+    assert!(edits::load(&folder).is_none());
+    let plain = super::detected(&track, &folder).expect("the timing detected");
+    let texts: Vec<String> = plain.lines.iter().map(|l| l.text()).collect();
     assert_eq!(texts, ["One line", "Two here"]);
     assert!(plain
         .lines
         .iter()
         .flat_map(|l| &l.words)
         .all(|w| !w.edit.is_set()));
-    assert!(edits::load(&folder).is_none());
     drop(worker);
 }
+
+/// A Revert asked while a look-up of the same song runs: what that look-up
+/// found (the edits it forgot) is neither timed, settled nor delivered,
+/// before the Revert's answer or after it.
+#[test]
+fn a_revert_while_its_song_is_looked_up_drops_what_the_look_up_found() {
+    let dir = jodel_testkit::TempDir::new("lyrics-revert-race");
+    let song = dir.join("song.flac");
+    fs::write(&song, b"not audio").unwrap();
+    fs::write(dir.join("song.lrc"), "[00:01.00]One line\n").unwrap();
+    // The look-up held as it begins, until the Revert is asked.
+    let (began_to, began) = mpsc::channel();
+    let (go_to, go) = mpsc::channel::<()>();
+    let gate = Mutex::new(Some((began_to, go)));
+    let probe = move |path: &Path| {
+        if let Some((began_to, go)) = gate.lock().unwrap().take() {
+            began_to.send(()).unwrap();
+            go.recv().unwrap();
+        }
+        Some(Track {
+            path: path.to_owned(),
+            ..Track::default()
+        })
+    };
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let (acks_to, acks) = mpsc::channel();
+    let acks_to = Mutex::new(acks_to);
+    let (done_to, done) = mpsc::channel();
+    let done_to = Mutex::new(done_to);
+    let options = Options {
+        songs: Some(Songs::open(dir.join("cache"))),
+        timer: Some(Arc::new(Keeper(Arc::clone(&asked)))),
+        probe: Arc::new(probe),
+        written: Some(Arc::new(move |_, ack| {
+            let _ = acks_to.lock().unwrap().send(ack);
+        })),
+        done: Some(Arc::new(move |_, settled| {
+            let _ = done_to.lock().unwrap().send(settled);
+        })),
+        ..Options::new(false)
+    };
+    let (tx, rx) = mpsc::channel();
+    let worker = LyricsWorker::new(options, move |path, answer| {
+        let _ = tx.send((path, answer));
+    });
+    worker.want(vec![song.clone()]);
+    let wait = Duration::from_secs(10);
+    began.recv_timeout(wait).unwrap();
+    let detected = timed_by(&Lyrics::parse_text("One line", Source::Lrclib), "detected");
+    let forget = edits::EditsWrite::Forget {
+        serial: 7,
+        detected: Some(Arc::new(detected.clone())),
+    };
+    worker.edited(song.clone(), forget);
+    go_to.send(()).unwrap();
+    assert_eq!(acks.recv_timeout(wait).unwrap(), WriteAck::Reverted(7));
+    let settled = done.recv_timeout(wait).unwrap();
+    assert_eq!(settled.how, crate::core::LyricsFacts::Timed);
+    let quiet = Duration::from_millis(500);
+    assert!(rx.recv_timeout(quiet).is_err(), "nothing delivered");
+    assert!(
+        done.recv_timeout(quiet).is_err(),
+        "settled once, as detected"
+    );
+    assert!(asked.lock().unwrap().is_empty(), "nothing timed");
+    drop(worker);
+}
+
+/// A Revert without the song's timing as detected has the song looked up
+/// after it, and is always answered: at once where nothing times its words
+/// (the timer not ready), none found said so, and the words timed for a
+/// song no longer wanted delivered all the same (owed to the write).
+#[test]
+fn a_revert_without_the_timing_detected_is_always_answered() {
+    let dir = jodel_testkit::TempDir::new("lyrics-revert-answered");
+    let song = dir.join("song.flac");
+    let bare = dir.join("bare.flac");
+    fs::write(&song, b"not audio").unwrap();
+    fs::write(&bare, b"not audio").unwrap();
+    fs::write(dir.join("song.lrc"), "[00:01.00]One line\n").unwrap();
+    let probe = |path: &Path| {
+        Some(Track {
+            path: path.to_owned(),
+            ..Track::default()
+        })
+    };
+    let start = |timer: Option<Arc<dyn WordTimer>>| {
+        let (tx, rx) = mpsc::channel();
+        let options = Options {
+            songs: Some(Songs::open(dir.join("cache"))),
+            timer,
+            probe: Arc::new(probe),
+            ..Options::new(false)
+        };
+        let worker = LyricsWorker::new(options, move |path, answer| {
+            let _ = tx.send((path, answer));
+        });
+        (worker, rx)
+    };
+    let forget = |serial| edits::EditsWrite::Forget {
+        serial,
+        detected: None,
+    };
+    let wait = Duration::from_secs(10);
+    // Nothing times its words: the words as found, at once.
+    let (worker, rx) = start(None);
+    worker.edited(song.clone(), forget(1));
+    let (path, answer) = rx.recv_timeout(wait).unwrap();
+    assert_eq!(path, song);
+    assert!(matches!(answer, Answer::Found { .. }), "{answer:?}");
+    // None found: said so.
+    worker.edited(bare.clone(), forget(2));
+    let (path, answer) = rx.recv_timeout(wait).unwrap();
+    assert_eq!(path, bare);
+    assert!(matches!(answer, Answer::NotFound), "{answer:?}");
+    drop(worker);
+    // Timed, no song wanted: as found at once, then timed.
+    let (worker, rx) = start(Some(Arc::new(Marker)));
+    worker.edited(song.clone(), forget(3));
+    let (_, first) = rx.recv_timeout(wait).unwrap();
+    assert!(
+        matches!(first, Answer::Found { timed: None, .. }),
+        "{first:?}"
+    );
+    let (path, then) = rx.recv_timeout(wait).unwrap();
+    assert_eq!(path, song);
+    assert!(
+        matches!(then, Answer::Found { timed: Some(_), .. }),
+        "{then:?}"
+    );
+    drop(worker);
+}
+
+/// The song as detected is the timing kept of its text as found now, kept
+/// or the file's own (beside it) alike: a timing of another text (the text
+/// found again since, the file beside it changed, not timed yet) is none;
+/// its source the text's.
+#[test]
+fn the_song_as_detected_is_of_its_text_as_found_now() {
+    let dir = jodel_testkit::TempDir::new("lyrics-detected-text");
+    let song = dir.join("song.flac");
+    fs::write(&song, b"not audio").unwrap();
+    let folder = Songs::open(dir.join("cache")).folder(&song).unwrap();
+    let track = Track {
+        path: song.clone(),
+        ..Track::default()
+    };
+    let first = Lyrics::parse_text("One line", Source::Lrclib);
+    store::store_text(&folder, &first).unwrap();
+    store::store_timed(&folder, &first, &timed_by(&first, "marker")).unwrap();
+    let detected = super::detected(&track, &folder).expect("of its text");
+    assert_eq!(detected.source, Source::Lrclib);
+    assert_eq!(detected.lines[0].text(), "One line");
+    let again = Lyrics::parse_text("Another line altogether", Source::Lrclib);
+    store::store_text(&folder, &again).unwrap();
+    assert!(
+        super::detected(&track, &folder).is_err(),
+        "another text's timing"
+    );
+    // The file's own text, beside it: its timing stands while it does.
+    fs::write(dir.join("song.lrc"), "[00:01.00]Beside it\n").unwrap();
+    let Kept::Current(own) = super::finder::local_text(&track, Some(&folder)) else {
+        panic!("the file beside it read");
+    };
+    store::store_timed(&folder, &own, &timed_by(&own, "marker")).unwrap();
+    let detected = super::detected(&track, &folder).expect("of the file's own text");
+    assert_eq!(detected.lines[0].text(), "Beside it");
+    fs::write(dir.join("song.lrc"), "[00:01.00]Changed since\n").unwrap();
+    assert!(
+        super::detected(&track, &folder).is_err(),
+        "the file changed"
+    );
+}
+
+/// A hearer held until let go, saying when it begins.
+struct HeldHearer(Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>);
+
+impl WordTimer for HeldHearer {
+    fn ready(&self) -> bool {
+        true
+    }
+
+    fn maker(&self) -> Maker {
+        Maker::new("marker", 1)
+    }
+
+    fn time(&self, _: &Path, lyrics: &Lyrics, _: &Text) -> Result<Lyrics, String> {
+        Ok(timed_by(lyrics, "marker"))
+    }
+
+    fn transcribe(&self, path: &Path) -> Result<(Lyrics, Lyrics), String> {
+        if let Some((began, go)) = self.0.lock().unwrap().take() {
+            began.send(()).unwrap();
+            go.recv().unwrap();
+        }
+        Transcriber.transcribe(path)
+    }
+}
+
+/// A Revert (without the timing detected) asked while its song is heard:
+/// the look-up after it asks the same hearing, and what it hears answers
+/// the Revert (the hearing is taken by the last look-up that asked it, as
+/// it ends).
+#[test]
+fn a_revert_while_its_song_is_heard_takes_the_hearing() {
+    let dir = jodel_testkit::TempDir::new("lyrics-revert-heard");
+    let song = dir.join("song.flac");
+    fs::write(&song, b"not audio").unwrap();
+    let (looked_to, looked) = mpsc::channel();
+    let looked_to = Mutex::new(looked_to);
+    let probe = move |path: &Path| {
+        let _ = looked_to.lock().unwrap().send(());
+        Some(Track {
+            path: path.to_owned(),
+            ..Track::default()
+        })
+    };
+    let (began_to, began) = mpsc::channel();
+    let (go_to, go) = mpsc::channel();
+    let hearer = HeldHearer(Mutex::new(Some((began_to, go))));
+    let (tx, rx) = mpsc::channel();
+    let options = Options {
+        songs: Some(Songs::open(dir.join("cache"))),
+        timer: Some(Arc::new(hearer)),
+        probe: Arc::new(probe),
+        ..Options::new(false)
+    };
+    let worker = LyricsWorker::new(options, move |path, answer| {
+        let _ = tx.send((path, answer));
+    });
+    let wait = Duration::from_secs(10);
+    worker.want(vec![song.clone()]);
+    began.recv_timeout(wait).unwrap();
+    while looked.try_recv().is_ok() {}
+    let forget = edits::EditsWrite::Forget {
+        serial: 1,
+        detected: None,
+    };
+    worker.edited(song.clone(), forget);
+    // The look-up after the Revert, routed to the hearing under way.
+    looked.recv_timeout(wait).unwrap();
+    thread::sleep(Duration::from_millis(300));
+    go_to.send(()).unwrap();
+    let (path, answer) = rx.recv_timeout(wait).unwrap();
+    assert_eq!(path, song);
+    assert!(
+        matches!(answer, Answer::Found { timed: Some(_), .. }),
+        "{answer:?}"
+    );
+    drop(worker);
+}
+
 /// What the voice of the songs in these tests is heard to sing.
 const HEARD: &str = "You search through the years and you wipe away the tears. You find \
     a woman, not a girl, but a feeling like the beginning of the world.";
@@ -610,6 +882,7 @@ fn a_fetched_text_that_does_not_fit_is_swapped_for_one_that_does() {
         timer: Some(Arc::new(Hearer)),
         working: None,
         done: None,
+        written: None,
         audited: None,
         told: None,
     };
@@ -693,6 +966,7 @@ fn a_fitting_text_timed_with_repeats_put_in_is_kept_as_found() {
         timer: Some(Arc::new(Repeater)),
         working: None,
         done: None,
+        written: None,
         audited: None,
         told: None,
     };
@@ -758,6 +1032,7 @@ fn songs_got_ready_ahead_are_timed_into_the_cache_quietly() {
         done: Some(Arc::new(move |path: &Path, facts| {
             let _ = done_tx.lock().unwrap().send((path.to_owned(), facts.how));
         })),
+        written: None,
         audited: None,
         told: None,
     };
@@ -840,6 +1115,7 @@ fn songs_waiting_to_be_timed_are_not_found_again_when_the_queue_asks_anew() {
         done: Some(Arc::new(move |path: &Path, _| {
             let _ = done_tx.lock().unwrap().send(path.to_owned());
         })),
+        written: None,
         audited: None,
         told: Some(Arc::new({
             let found = Arc::clone(&found);

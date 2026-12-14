@@ -133,7 +133,7 @@ pub(super) fn listen(state: &mut State, clip: Clip, hear: Hear, fx: &mut Vec<Eff
             )
         }
         Clip::Label(k) => {
-            let Some(&l) = e.labels.list().get(k) else {
+            let Some(l) = e.labels.get(k) else {
                 return;
             };
             let times = Some((l.start, l.end));

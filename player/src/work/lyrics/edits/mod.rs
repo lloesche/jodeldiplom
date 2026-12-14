@@ -65,6 +65,35 @@ impl From<Lyrics> for HandWork {
     }
 }
 
+/// What Edit Mode asks to be written of a song's edits by hand, each a
+/// write of its own number (told back with what came of it:
+/// [`super::WriteAck`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum EditsWrite {
+    /// This hand work kept as the song's record.
+    Keep(HandWork),
+    /// The song's record set aside (Revert): the write's number, and the
+    /// song's timing as detected, where one is kept (what the song is
+    /// settled as after it, nothing looked up nor timed for it; none: the
+    /// song looked up after it, its words found timed again).
+    Forget {
+        /// The write's number.
+        serial: u64,
+        /// The song as detected.
+        detected: Option<std::sync::Arc<Lyrics>>,
+    },
+}
+
+impl EditsWrite {
+    /// The write's number.
+    pub fn serial(&self) -> u64 {
+        match self {
+            EditsWrite::Keep(work) => work.serial,
+            EditsWrite::Forget { serial, .. } => *serial,
+        }
+    }
+}
+
 /// Where a save that failed leaves what it would have written, in the
 /// song's folder, named by when (one a failure: none written over): the
 /// user's work, kept.

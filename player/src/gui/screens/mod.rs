@@ -70,6 +70,9 @@ pub(super) enum Shown<'a> {
 pub(super) struct Parts<'a> {
     /// Karaoke mode's stage.
     pub stage: &'a StageView,
+    /// A chip carried from Edit Mode's labels' palette, as the pointer has
+    /// it.
+    pub carried: Option<super::pointer::Carried>,
     /// The Mixer tab's faders' caps.
     pub caps: &'a mixer::Caps,
     /// The covers, fitted to their places ([`covers`]).
@@ -101,7 +104,7 @@ pub(super) fn view<'a>(shown: Shown<'a>, parts: &Parts<'a>) -> Element<'a, Messa
         Screen::Settings => page(state, settings::view(state), parts),
         Screen::Help => page(state, help::view(state), parts),
         Screen::Main => main(state, parts),
-        Screen::Karaoke => karaoke::mode::view(state, parts.stage, parts.lanes),
+        Screen::Karaoke => karaoke::mode::view(state, (parts.stage, parts.carried), parts.lanes),
     };
     let palette = palette::view(state).unwrap_or_else(|| space().boxed());
     stack![screen, palette].boxed()

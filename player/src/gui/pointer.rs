@@ -13,7 +13,7 @@ use iced::{Point, Rectangle};
 use crate::app::App;
 use crate::core::desk::Channel;
 use crate::core::history::Gesture;
-use crate::core::karaoke::edit::labels::{LabelAct, LabelKind};
+use crate::core::karaoke::edit::labels::{LabelAct, LabelKind, Seen};
 use crate::core::karaoke::edit::{inspect::Act as Inspect, Clip, EditAct, Hear};
 use crate::core::lanes::{self, Block};
 use crate::core::lyric_edit::Part;
@@ -38,7 +38,13 @@ pub enum MouseButton {
     Middle,
 }
 use crate::gui::stage::Axis;
+use crate::gui::stage_view::StageView;
 use crate::gui::widgets::piano;
+
+/// Where a chip carried from the labels' palette is let go of to place a
+/// label: the pill box's glass in the window's points, and Edit Mode's time
+/// map, as the stage drew them last ([`crate::gui::stage_view::StageView::label_drop`]).
+pub type Drop = (Rectangle, Axis);
 
 /// What a widget's press holds until its button is let go of: the
 /// pointer's moves anywhere in the window go to it, and its release lands
@@ -80,28 +86,32 @@ pub enum Grab {
         /// A click here hears this word or label instead.
         clip: Option<Clip>,
     },
-    /// The labels' band in the pill box pressed at `from` (laid by `axis`):
-    /// the label `on` held by what of it the stage found there (as a word's
-    /// bubble is), else one placed from there; dragged across (past
-    /// [`SLOP`]), it follows the pointer.
+    /// A label in the pill box pressed at `from` (laid by `axis`): held by
+    /// what of it the stage found there (as a word's bubble is); dragged
+    /// across (past [`SLOP`]), it follows the pointer.
     Label {
         /// Edit Mode's time map.
         axis: Axis,
         /// Where it was pressed.
         from: Point,
-        /// The label pressed and what of it; none: off every label.
-        on: Option<(usize, Part)>,
+        /// The label pressed.
+        label: usize,
+        /// What of it.
+        part: Part,
     },
-    /// A kind on the labels' palette pressed: it is the kind picked; dragged
-    /// and let go of over the pill box's glass (`glass`, laid by `axis`), a
-    /// label of it placed there.
+    /// A kind's chip on the labels' palette (`chip`, in the window's
+    /// points) picked up at `from`: carried as the chip lies under the
+    /// pointer; over the pill box's glass as the label it would place
+    /// there, as long as the chip is wide at the zoom there, by the glass
+    /// and the time map as drawn now ([`carried`]); let go of there, that
+    /// label placed.
     LabelKind {
         /// The kind.
         kind: LabelKind,
-        /// Edit Mode's time map.
-        axis: Axis,
-        /// The pill box's glass, in the window's points.
-        glass: Rectangle,
+        /// The chip as it lay on the palette.
+        chip: Rectangle,
+        /// Where it was picked up.
+        from: Point,
     },
     /// A Transition view held with the secondary button. A release
     /// within the click tolerance seeks to the initial press.
@@ -226,14 +236,18 @@ impl Grab {
             Grab::KaraokeWord {
                 line, word, part, ..
             } => Some(Action::KaraokeEdit(EditAct::Hold { line, word, part })),
-            Grab::Label { ref axis, on, .. } => {
-                Some(Action::KaraokeEdit(EditAct::Label(LabelAct::Press {
-                    time: axis.time(at.x),
-                    on,
-                })))
-            }
+            Grab::Label {
+                ref axis,
+                label,
+                part,
+                ..
+            } => Some(Action::KaraokeEdit(EditAct::Label(LabelAct::Press {
+                time: axis.time(at.x),
+                label,
+                part,
+            }))),
             Grab::LabelKind { kind, .. } => {
-                Some(Action::KaraokeEdit(EditAct::Label(LabelAct::Kind(kind))))
+                Some(Action::LabelsSeen(Seen::Carry { kind, over: None }))
             }
         }
     }
@@ -312,6 +326,7 @@ impl Grab {
             // A tremble of a few points is no drag, as on a word.
             Grab::Label { ref axis, from, .. } => left(from, at)
                 .then(|| Action::KaraokeEdit(EditAct::Label(LabelAct::Drag(axis.time(at.x))))),
+            // Carried by the pointer's own ([`PointerState::moved`]).
             Grab::LabelKind { .. } => None,
             Grab::Pan { of, .. } => Some(Action::Pan {
                 of,
@@ -372,16 +387,8 @@ impl Grab {
             Grab::Slider(..) => Some(Action::KaraokeSlideEnd),
             Grab::KaraokeWord { .. } => Some(Action::KaraokeEdit(EditAct::Drop)),
             Grab::Label { .. } => Some(Action::KaraokeEdit(EditAct::Drop)),
-            Grab::LabelKind {
-                kind,
-                ref axis,
-                glass,
-            } => glass.contains(at).then(|| {
-                Action::KaraokeEdit(EditAct::Label(LabelAct::Place {
-                    kind,
-                    time: axis.time(at.x),
-                }))
-            }),
+            // Let go of by the pointer's own ([`PointerState::up`]).
+            Grab::LabelKind { .. } => None,
             Grab::SynthKnob(..) => Some(Action::Synth(SynthAction::SlideEnd)),
             Grab::SeqKnob(..) => Some(Action::Sequencer(SeqAction::Grid(GridAction::KnobEnd))),
             Grab::ShaderKnob(..) => Some(Action::Shader(ShaderAction::SlideEnd)),
@@ -415,6 +422,30 @@ impl Grab {
             Grab::Scene { .. } => state.story_tab.held.is_some(),
         }
     }
+}
+
+/// A chip of `kind` picked up at `from` where it lay at `chip`, the pointer
+/// at `at` now: where the chip lies (the window's points, as it was picked
+/// up under the pointer), and, over the pill box's glass of `drop`, the
+/// stretch it would place there (seconds into the song: where its left and
+/// its right edges are on the time map).
+pub fn carried(
+    (chip, from): (Rectangle, Point),
+    at: Point,
+    drop: Option<&Drop>,
+) -> (Rectangle, Option<(f64, f64)>) {
+    let lies = Rectangle {
+        x: chip.x + at.x - from.x,
+        y: chip.y + at.y - from.y,
+        ..chip
+    };
+    let over = drop
+        .filter(|(glass, _)| glass.contains(at))
+        .map(|(_, axis)| {
+            let (a, b) = (axis.time(lies.x), axis.time(lies.x + lies.width));
+            (a.min(b), a.max(b))
+        });
+    (lies, over)
 }
 
 /// How far, in points, the pointer may tremble on a word it presses and
@@ -455,12 +486,74 @@ pub struct PointerState {
     /// was pressed, and what the click does. Gone once the pointer leaves
     /// the press by more than [`SLOP`]: a drag.
     click: Option<(Point, Action)>,
+    /// What the core was last told of the chip carried ([`Seen::Carry`]):
+    /// its kind and where it would land over the pill box.
+    told: Option<(LabelKind, Option<(f64, f64)>)>,
+}
+
+/// A chip carried from the labels' palette, as the pointer has it
+/// ([`carried`]): its kind and where it lies (the window's points). Whether
+/// it would land is the core's to say.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Carried {
+    /// The kind.
+    pub kind: LabelKind,
+    /// Where the chip lies.
+    pub chip: Rectangle,
 }
 
 impl PointerState {
     /// Whether a widget's press holds the pointer.
     pub fn grabbed(&self) -> bool {
         self.grab.is_some()
+    }
+
+    /// The chip carried from the labels' palette where the pointer was
+    /// last seen ([`carried`]), if one is: its kind and where it lies.
+    pub fn carried(&self) -> Option<Carried> {
+        let (Grab::LabelKind { kind, chip, from }, at) = self.grab.as_ref()? else {
+            return None;
+        };
+        let (chip, _) = carried((*chip, *from), *at, None);
+        Some(Carried { kind: *kind, chip })
+    }
+
+    /// Carrying a chip: where it is let go of now (`drop`, asked only then:
+    /// as the stage drew it last, the lane moving as the song plays, zooms,
+    /// Inspect opens), the core told wherever that changed from what it was
+    /// last told (whether it takes it is the core's to say). Whether it did
+    /// anything.
+    pub fn aim(&mut self, app: &mut App, drop: impl FnOnce() -> Option<Drop>) -> bool {
+        let Some((Grab::LabelKind { kind, chip, from }, at)) = &self.grab else {
+            return false;
+        };
+        let (kind, chip, from, at) = (*kind, *chip, *from, *at);
+        let (_, over) = carried((chip, from), at, drop().as_ref());
+        if self.told == Some((kind, over)) {
+            return false;
+        }
+        self.told = Some((kind, over));
+        dispatch(app, Action::LabelsSeen(Seen::Carry { kind, over }));
+        true
+    }
+
+    /// Edit Mode's labels as the frame shown draws them, the core told
+    /// where it has them otherwise: where a chip carried lands
+    /// ([`PointerState::aim`]: the lane moves as the song plays, zooms,
+    /// Inspect opens) and how many rows the pill box shows at once
+    /// ([`Seen::Rows`], what the core keeps its first row shown by).
+    /// Whether anything was told.
+    pub fn sync_edit_labels(&mut self, app: &mut App, stage: &StageView) -> bool {
+        let mut told = self.aim(app, || stage.label_drop());
+        let rows = stage.label_rows_showing();
+        let has = crate::core::karaoke::edit::edit_mode(&app.state).map(|e| e.labels.showing());
+        if let (Some(rows), Some(has)) = (rows, has) {
+            if has != Some(rows) {
+                dispatch(app, Action::LabelsSeen(Seen::Rows(rows)));
+                told = true;
+            }
+        }
+        told
     }
 
     /// A widget's press at `at` holds `grab` (unless another holds the
@@ -475,6 +568,11 @@ impl PointerState {
             return false;
         }
         self.click = grab.clicked(at, &app.state, hear).map(|click| (at, click));
+        // A chip picked up is told carried off the pill box by its press.
+        self.told = match grab {
+            Grab::LabelKind { kind, .. } => Some((kind, None)),
+            _ => None,
+        };
         dispatch(app, Action::Gesture(Gesture::Hold));
         if let Some(action) = grab.pressed(at, &app.state) {
             dispatch(app, action);
@@ -515,8 +613,14 @@ impl PointerState {
         match self.grab.as_ref() {
             Some((grab, _)) if grab.button() == button => {
                 let (grab, at) = self.grab.take().unwrap();
+                self.told = None;
                 if let Some(action) = grab.released(at) {
                     dispatch(app, action);
+                }
+                // The core places what it was told it carries ([`aim`],
+                // just before), or nothing.
+                if let Grab::LabelKind { .. } = grab {
+                    dispatch(app, Action::KaraokeEdit(EditAct::Label(LabelAct::Place)));
                 }
                 if let Some((_, click)) = self.click.take() {
                     dispatch(app, click);
@@ -560,6 +664,8 @@ pub enum WheelOn {
     Slider(Slider),
     /// The Story tab's viewer: the camera in or out, a step a line.
     Scene,
+    /// Edit Mode's label rows, where they do not all show: a row a line.
+    LabelRows,
 }
 
 /// The wheel's turn not yet a whole step, for what it turns (a touchpad's
@@ -648,26 +754,28 @@ mod tests {
     }
 
     /// A label pressed in the pill box is held by what of it the stage
-    /// found, a tremble no drag, then dragged by the one time map; a kind
-    /// pressed on the palette is picked, and let go of over the pill box's
-    /// glass places a label of it at the time there (elsewhere, none).
+    /// found, a tremble no drag, then dragged by the one time map; a kind's
+    /// chip picked up on the palette is carried: off the pill box's glass
+    /// as nothing that lands, over it as the stretch its chip covers there
+    /// on the time map (held where it was picked up), and let go of there
+    /// places just that (elsewhere, none).
     #[test]
-    fn labels_are_held_and_kinds_dropped_by_the_one_time_map() {
+    fn labels_are_held_and_kinds_carried_by_the_one_time_map() {
         let state = State::new("/m".into(), Default::default());
         let i = crate::core::karaoke::edit::inspect::Inspector::default();
         let lane = crate::gui::stage::SongMap::usual((1280., 800.));
         let axis = Axis::of(&lane, i.lane_zoom(), 10.);
         let from = Point::new(400., 500.);
-        let on = Some((3, Part::End));
         let held = Grab::Label {
             axis: axis.clone(),
             from,
-            on,
+            label: 3,
+            part: Part::End,
         };
         assert!(matches!(
             held.pressed(from, &state),
-            Some(Action::KaraokeEdit(EditAct::Label(LabelAct::Press { time, on: o })))
-                if time == axis.time(400.) && o == on
+            Some(Action::KaraokeEdit(EditAct::Label(LabelAct::Press { time, label: 3, part: Part::End })))
+                if time == axis.time(400.)
         ));
         assert!(held.moved(Point::new(402., 501.), &state).is_none());
         assert!(matches!(
@@ -676,27 +784,46 @@ mod tests {
         ));
         let glass = Rectangle::new(Point::new(40., 300.), iced::Size::new(1200., 300.));
         let kind = LabelKind::Spoken;
+        // A chip 80 points wide, picked up 20 points in from its left.
+        let lies = Rectangle::new(Point::new(90., 110.), iced::Size::new(80., 20.));
+        let picked = (lies, Point::new(110., 120.));
         let chip = Grab::LabelKind {
             kind,
-            axis: axis.clone(),
-            glass,
+            chip: lies,
+            from: picked.1,
         };
         assert!(matches!(
-            chip.pressed(Point::new(100., 120.), &state),
-            Some(Action::KaraokeEdit(EditAct::Label(LabelAct::Kind(k)))) if k == kind
+            chip.pressed(picked.1, &state),
+            Some(Action::LabelsSeen(Seen::Carry { kind: k, over: None })) if k == kind
         ));
         assert!(chip.taken(&state));
-        assert!(
-            chip.released(Point::new(100., 120.)).is_none(),
+        let drop = (glass, axis.clone());
+        let (at, over) = carried(picked, Point::new(620., 450.), Some(&drop));
+        let (a, b) = (axis.time(600.), axis.time(680.));
+        assert_eq!(over, Some((a.min(b), a.max(b))), "the chip's width there");
+        assert_eq!(
+            (at.x, at.y, at.width),
+            (600., 440., 80.),
+            "under the pointer"
+        );
+        assert_eq!(
+            carried(picked, picked.1, Some(&drop)).1,
+            None,
             "on the palette"
         );
-        assert!(matches!(
-            chip.released(Point::new(600., 450.)),
-            Some(Action::KaraokeEdit(EditAct::Label(LabelAct::Place { kind: k, time })))
-                if k == kind && time == axis.time(600.)
-        ));
+        assert_eq!(
+            carried(picked, Point::new(620., 450.), None).1,
+            None,
+            "no pill box"
+        );
+        // The lane moved meanwhile (a later time map): the same place on the
+        // glass is where that map has it.
+        let later = Axis::of(&lane, i.lane_zoom(), 14.);
+        let moved = (glass, later.clone());
+        let (_, over) = carried(picked, Point::new(620., 450.), Some(&moved));
+        let (a, b) = (later.time(600.), later.time(680.));
+        assert_eq!(over, Some((a.min(b), a.max(b))), "by the lane as drawn now");
     }
-
     /// A seek grab reads the share across its track wherever the pointer
     /// is: before the track 0, past it 1; the drag as it moves, the seek
     /// as it is let go of.

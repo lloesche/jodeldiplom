@@ -131,7 +131,11 @@ fn op(op: Op) -> Message {
 /// Edit Mode over the stage (`stage`, a window of `size` points), while it
 /// shows: its band and the room for its waveform, the field over what is
 /// written, its question.
-pub fn view<'a>(state: &State, stage: &StageView, size: Size) -> Element<'a, Message> {
+pub fn view<'a>(
+    state: &State,
+    (stage, carried): (&StageView, Option<crate::gui::pointer::Carried>),
+    size: Size,
+) -> Element<'a, Message> {
     let Some(shown) = edit::view(state) else {
         return Space::new().boxed();
     };
@@ -147,6 +151,7 @@ pub fn view<'a>(state: &State, stage: &StageView, size: Size) -> Element<'a, Mes
     if let Some(ask) = shown.asking {
         layers.push(question(ask, &shown, size));
     }
+    layers.extend(carried.and_then(|c| labels::carried(state, c)));
     Stack::with_children(layers)
         .width(Fill)
         .height(Fill)
@@ -337,7 +342,7 @@ fn revert_question(audit: bool, record: bool) -> String {
         (false, true) => " and set any labels aside",
         (false, false) => "",
     };
-    format!("Forget every edit of this song{aside}: the words as the player found and timed them?")
+    format!("Forget every edit of this song{aside}: the song as the player detected it?")
 }
 
 /// Edit Mode's question on a card of felt in the middle of a window of

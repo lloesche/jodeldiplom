@@ -12,12 +12,13 @@ use jodel_lyrics::aligner::Aligner;
 use jodel_lyrics::Lyrics;
 
 use super::aligners;
+use super::edits::EditsWrite;
 use super::finder::{takes_over, Finder};
 use super::store::now;
 use super::timing::{queue_comparing, time_words, Job, Sinks};
 use super::tracks::VocalTracks;
 use super::web::Lrclib;
-use super::{Answer, Options, WordTimer, FAILED_PAUSE};
+use super::{Answer, Options, WordTimer, WriteAck, FAILED_PAUSE};
 use crate::core::prep::{Origin, Words};
 use crate::core::SettledLyrics;
 use crate::store::song::Songs;
@@ -27,8 +28,10 @@ use crate::work::{Lane as Ask, Lanes, Queue};
 /// Where a track no source has lyrics for stands in this run's hearing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Hearing {
-    /// To be heard, or being heard.
-    Coming,
+    /// To be heard, or being heard: for the look-up that found none, its
+    /// song's edits asked to be written so many times as it began
+    /// ([`Wanted::generation`]).
+    Coming(u64),
     /// Heard (a hearing that failed kept nothing, and the track stays
     /// without lyrics until the next run).
     Heard,
@@ -43,12 +46,21 @@ pub(super) struct Wanted {
     pub(super) wanted: Vec<PathBuf>,
     /// Lyrics found, to be timed, in order: for the tracks wanted, and for
     /// those ahead.
-    pub(super) timing: Lanes<(PathBuf, Job)>,
+    pub(super) timing: Lanes<ToTime>,
     /// The track being timed now, taken from [`Wanted::timing`].
     pub(super) timing_now: Option<PathBuf>,
-    /// Songs edited by hand, their new edits to keep (`None`: forgotten),
-    /// then the song timed with them ([`LyricsWorker::edited`]).
-    edited: VecDeque<(PathBuf, Option<super::edits::HandWork>)>,
+    /// The track being looked up now (or its edits written).
+    looking_now: Option<PathBuf>,
+    /// Songs edited by hand, their new edits to keep (or forget), then the
+    /// song timed with them ([`LyricsWorker::edited`]).
+    edited: VecDeque<(PathBuf, EditsWrite)>,
+    /// How many times each song's edits were asked to be written, of the
+    /// songs something in flight was begun for ([`Wanted::generation`]).
+    generations: HashMap<PathBuf, u64>,
+    /// Songs whose look-up after a write of their edits is being timed or
+    /// heard: what that answers is delivered, wanted or not (the write
+    /// waits for it).
+    pub(super) owed: HashSet<PathBuf>,
     /// Tracks no source has lyrics for, to be heard by the speech
     /// recogniser ([`WordTimer::transcribe`]), in order: wanted, and ahead.
     pub(super) hearing: Lanes<PathBuf>,
@@ -66,34 +78,112 @@ pub(super) struct Wanted {
     pub(super) online: bool,
 }
 
+/// A song's words to be timed ([`Wanted::timing`]): its song, the job, and
+/// its edits asked to be written so many times as the look-up that found
+/// them began ([`Wanted::generation`]).
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct ToTime {
+    /// The song.
+    pub(super) path: PathBuf,
+    /// Its words to time.
+    pub(super) job: Job,
+    /// Its generation as its look-up began.
+    pub(super) generation: u64,
+}
+
 impl Wanted {
+    /// Nothing asked for yet; LRCLIB asked where `online`.
+    fn new(online: bool) -> Wanted {
+        Wanted {
+            looking: Lanes::default(),
+            wanted: Vec::new(),
+            timing: Lanes::default(),
+            timing_now: None,
+            looking_now: None,
+            edited: VecDeque::new(),
+            generations: HashMap::new(),
+            owed: HashSet::new(),
+            hearing: Lanes::default(),
+            heard: HashMap::new(),
+            compare: Vec::new(),
+            comparing: VecDeque::new(),
+            compared: HashSet::new(),
+            online,
+        }
+    }
+
+    /// Exactly `paths` wanted now ([`LyricsWorker::want`]): words waiting to
+    /// be timed now for others dropped, but those owed to a write of their
+    /// edits ([`Wanted::owed`]: a Revert's words timed again).
+    fn want(&mut self, paths: Vec<PathBuf>) {
+        let owed = &self.owed;
+        (self.timing.lane(Ask::Now)).retain(|t| paths.contains(&t.path) || owed.contains(&t.path));
+        self.wanted = paths.clone();
+        self.looking.want(paths);
+    }
+
+    /// `paths` got ready ahead ([`LyricsWorker::prepare`]): words waiting to
+    /// be timed ahead for others dropped, but those owed to a write.
+    fn prepare(&mut self, paths: Vec<PathBuf>) {
+        let keep: HashSet<_> = paths.iter().cloned().collect();
+        let owed = &self.owed;
+        (self.timing.lane(Ask::Ahead)).retain(|t| keep.contains(&t.path) || owed.contains(&t.path));
+        self.comparing.retain(|(p, _)| keep.contains(p));
+        self.compared.retain(|p| keep.contains(p));
+        self.looking.prepare(paths);
+    }
+
     /// Whether the words found for `path` are being timed, or wait to be
     /// in either lane.
-    fn timing_has(&mut self, path: &Path) -> bool {
-        self.timing_now.as_deref() == Some(path)
-            || [Ask::Now, Ask::Ahead]
-                .into_iter()
-                .any(|lane| self.timing.lane(lane).iter().any(|(p, _)| p == path))
+    fn timing_has(&self, path: &Path) -> bool {
+        self.timing_now.as_deref() == Some(path) || self.timing.waiting().any(|t| t.path == path)
+    }
+
+    /// How many times the edits of the song at `path` were asked to be
+    /// written ([`LyricsWorker::edited`]): read as work for it begins, kept
+    /// with that work, and what comes of the work is taken only while it is
+    /// still so, under the same lock it is taken under
+    /// ([`super::timing::fenced`]). A look-up, a timing or a hearing begun
+    /// before a Revert never settles the song, nor answers for it.
+    pub(super) fn generation(&self, path: &Path) -> u64 {
+        self.generations.get(path).copied().unwrap_or_default()
+    }
+
+    /// Each song's count let go of ([`Wanted::generations`]) where nothing
+    /// in flight was begun for it: its writes waiting, its look-up, its
+    /// words to be timed or being timed, its hearing. Counted from naught
+    /// again, the song has no work an older count could stand for.
+    fn let_go(&mut self) {
+        let in_flight: HashSet<PathBuf> = (self.generations.keys())
+            .filter(|p| {
+                self.looking_now.as_ref() == Some(*p)
+                    || self.edited.iter().any(|(e, _)| e == *p)
+                    || self.timing_has(p)
+                    || matches!(self.heard.get(*p), Some(Hearing::Coming(_)))
+            })
+            .cloned()
+            .collect();
+        self.generations.retain(|p, _| in_flight.contains(p));
     }
 }
 
 /// What comes of a track's answer once it is looked up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Route {
-    /// Its words to be timed: first when it was edited by hand just now
-    /// (and held until then), else last (delivered as found meanwhile).
+    /// Its words to be timed: first after a write of the song's edits, else
+    /// last; delivered as found meanwhile but where `hold`.
     Time {
-        /// Edited just now.
-        edited: bool,
+        /// After a write: timed before all else.
+        first: bool,
+        /// Held until timed.
+        hold: bool,
     },
     /// None found anywhere: heard from the voice instead (the answer comes
     /// from there), once a run.
     Hear,
-    /// Settled (told so): delivered, but for edits made just now that
-    /// nothing times, held (the song keeps the edits as applied to its
-    /// times until then).
+    /// Settled (told so): delivered, but where `hold`.
     Settle {
-        /// Held.
+        /// Held (the song keeps the edits as applied to its times).
         hold: bool,
     },
 }
@@ -101,16 +191,27 @@ pub(super) enum Route {
 /// Where `answer` goes: timed when it was found without our times and the
 /// timer can run (`ready`); heard when nothing was found, the timer can run
 /// and the track was not heard this run (its [`Hearing`]); else settled.
-/// `edited`: the song was edited by hand just now.
-pub(super) fn route(answer: &Answer, ready: bool, edited: bool, heard: Option<Hearing>) -> Route {
+/// `write`: the song's edits written just now, each kind by its own rule:
+/// edits kept are held until timed (the song keeps them as applied to its
+/// times until then; nothing timing them, held still); edits forgotten
+/// (Revert without the timing as detected) hold nothing, their look-up's
+/// answer delivered at once, whatever it is. Either is timed first.
+pub(super) fn route(
+    answer: &Answer,
+    ready: bool,
+    write: Option<&EditsWrite>,
+    heard: Option<Hearing>,
+) -> Route {
+    let first = write.is_some();
+    let hold = matches!(write, Some(EditsWrite::Keep(_)));
     match answer {
         Answer::Found {
             lyrics,
             timed: None,
             ..
-        } if ready && !lyrics.is_empty() => Route::Time { edited },
-        Answer::NotFound if ready && heard != Some(Hearing::Heard) => Route::Hear,
-        Answer::Found { timed: None, .. } => Route::Settle { hold: edited },
+        } if ready && !lyrics.is_empty() => Route::Time { first, hold },
+        Answer::NotFound if ready && heard.is_none_or(|h| h != Hearing::Heard) => Route::Hear,
+        Answer::Found { timed: None, .. } => Route::Settle { hold },
         _ => Route::Settle { hold: false },
     }
 }
@@ -120,8 +221,13 @@ impl Route {
     fn delivers(self) -> bool {
         matches!(
             self,
-            Route::Time { edited: false } | Route::Settle { hold: false }
+            Route::Time { hold: false, .. } | Route::Settle { hold: false }
         )
+    }
+
+    /// Whether an answer comes later, from its timing or its hearing.
+    fn answers_later(self) -> bool {
+        matches!(self, Route::Time { .. } | Route::Hear)
     }
 }
 
@@ -166,24 +272,13 @@ impl LyricsWorker {
         options: Options,
         deliver: impl FnMut(PathBuf, Answer) + Send + 'static,
     ) -> LyricsWorker {
-        let queue = Arc::new(Queue::new(Wanted {
-            looking: Lanes::default(),
-            wanted: Vec::new(),
-            timing: Lanes::default(),
-            timing_now: None,
-            edited: VecDeque::new(),
-            hearing: Lanes::default(),
-            heard: HashMap::new(),
-            compare: Vec::new(),
-            comparing: VecDeque::new(),
-            compared: HashSet::new(),
-            online: options.online,
-        }));
+        let queue = Arc::new(Queue::new(Wanted::new(options.online)));
         let sinks = Arc::new(Sinks {
             deliver: Mutex::new(Box::new(deliver)),
             working: (options.working.clone()).unwrap_or_else(|| Arc::new(|_, _| {})),
             told: (options.told.clone()).unwrap_or_else(|| Arc::new(|_, _| {})),
             done: (options.done.clone()).unwrap_or_else(|| Arc::new(|_, _| {})),
+            written: (options.written.clone()).unwrap_or_else(|| Arc::new(|_, _| {})),
         });
         let audited = (options.audited.clone()).unwrap_or_else(|| Arc::new(|_, _| {}));
         // One LRCLIB for both threads, so they keep to its spacing together.
@@ -218,73 +313,58 @@ impl LyricsWorker {
             let mut lengths: HashMap<PathBuf, Option<f64>> = HashMap::new();
             loop {
                 // A song edited (kept first), else a track wanted, else one
-                // to get ready ahead.
+                // to get ready ahead; its generation read as it is taken.
                 let next = queue.next(|wanted| {
-                    if let Some((path, edits)) = wanted.edited.pop_front() {
-                        return Some((path, Ask::Now, Some(edits)));
-                    }
-                    if let Some(path) = wanted.looking.lane(Ask::Now).pop_front() {
-                        finder.online = wanted.online;
-                        return Some((path, Ask::Now, None));
-                    }
-                    // A song whose words, found, already wait to be timed
-                    // has nothing new to look up (the queue asked anew when
-                    // it or the track playing changed).
-                    while let Some(path) = wanted.looking.lane(Ask::Ahead).pop_front() {
-                        if !wanted.wanted.contains(&path) && !wanted.timing_has(&path) {
-                            finder.online = wanted.online;
-                            return Some((path, Ask::Ahead, None));
+                    wanted.looking_now = None;
+                    wanted.let_go();
+                    let (path, lane, edits) = if let Some((path, edits)) = wanted.edited.pop_front()
+                    {
+                        (path, Ask::Now, Some(edits))
+                    } else if let Some(path) = wanted.looking.lane(Ask::Now).pop_front() {
+                        (path, Ask::Now, None)
+                    } else {
+                        // A song whose words, found, already wait to be timed
+                        // has nothing new to look up (the queue asked anew
+                        // when it or the track playing changed).
+                        let mut taken = None;
+                        while let Some(path) = wanted.looking.lane(Ask::Ahead).pop_front() {
+                            if !wanted.wanted.contains(&path) && !wanted.timing_has(&path) {
+                                taken = Some(path);
+                                break;
+                            }
                         }
-                    }
-                    None
+                        (taken?, Ask::Ahead, None)
+                    };
+                    finder.online = wanted.online;
+                    wanted.looking_now = Some(path.clone());
+                    let generation = wanted.generation(&path);
+                    Some((path, lane, edits, generation))
                 });
-                let Some((path, lane, edited)) = next else {
+                let Some((path, lane, edited, generation)) = next else {
                     return;
                 };
                 let ahead = lane == Ask::Ahead;
-                // New edits kept, whole or not at all, before the song is
-                // looked up with them (its length as its header said when
-                // it was last read: the write waits on no reading).
-                if let Some(confirmed) = &edited {
+                // New edits written before the song is looked up with them
+                // (its length as its header said when it was last read: the
+                // write waits on no reading).
+                if let Some(edits) = &edited {
                     let duration = *lengths
                         .entry(path.clone())
                         .or_insert_with(|| (options.probe)(&path).and_then(|t| t.duration));
                     let song = finder.songs.as_ref().and_then(|s| s.folder(&path));
-                    let result = match (song, confirmed) {
-                        (None, _) => Err(super::edits::NotKept {
-                            why: "no song folder available".into(),
-                            rescued: None,
-                        }),
-                        (Some(song), Some(work)) => {
-                            super::edits::keep_work(&song, work, duration, now())
-                                .map(|r| Some(r.status()))
-                        }
-                        (Some(song), None) => super::edits::forget(&song, now())
-                            .map(|()| None)
-                            .map_err(|e| super::edits::NotKept {
-                                why: e.to_string(),
-                                rescued: None,
-                            }),
-                    };
-                    let status = match result {
-                        Ok(status) => status,
-                        Err(e) => {
-                            let (why, rescued) = (e.why, e.rescued);
-                            sinks.deliver(path, Answer::NotSaved { why, rescued });
-                            continue;
-                        }
-                    };
-                    // The edit committed (as the record has it: saved back as
-                    // they were audited, audited), told even if the audio
-                    // probe fails next.
-                    audited(&path, status == Some(jodel_lyrics::Hand::Audited));
-                    if let Some(work) = confirmed {
-                        sinks.deliver(path.clone(), Answer::Kept(work.serial));
+                    let told = (&*sinks, &*audited);
+                    if write(&path, edits, (song.as_deref(), duration), told) == Flow::Done {
+                        continue;
                     }
                 }
                 let Some(track) = (options.probe)(&path) else {
                     if !ahead {
-                        sinks.deliver(path, Answer::Failed("the file cannot be read".into()));
+                        let failed = Answer::Failed("the file cannot be read".into());
+                        queue.change(|w| {
+                            if w.generation(&path) == generation {
+                                sinks.deliver(path, failed);
+                            }
+                        });
                     }
                     continue;
                 };
@@ -349,15 +429,31 @@ impl LyricsWorker {
                 if queue.stopped() {
                     return;
                 }
-                let route = queue.change(|wanted| {
+                // Taken only while the song's edits were not asked to be
+                // written since the look-up began, under the lock that is
+                // read under, told and delivered with it: a look-up of
+                // edits a Revert forgot never comes after it.
+                queue.change(|wanted| {
+                    if wanted.generation(&path) != generation {
+                        return;
+                    }
                     let heard = wanted.heard.get(&path).copied();
-                    let route = route(&answer, ready(), edited.is_some(), heard);
+                    let route = route(&answer, ready(), edited.as_ref(), heard);
+                    // What its timing or hearing answers is owed to the
+                    // write: delivered, wanted or not.
+                    if edited.is_some() && route.answers_later() {
+                        wanted.owed.insert(path.clone());
+                    }
                     match route {
-                        Route::Time { edited } => {
+                        Route::Time { first, .. } => {
                             if let Some(job) = Job::of(edits, &answer) {
                                 let timing = wanted.timing.lane(lane);
-                                let to_time = (path.clone(), job);
-                                if edited {
+                                let to_time = ToTime {
+                                    path: path.clone(),
+                                    job,
+                                    generation,
+                                };
+                                if first {
                                     timing.push_front(to_time);
                                 } else {
                                     timing.push_back(to_time);
@@ -365,8 +461,9 @@ impl LyricsWorker {
                             }
                         }
                         Route::Hear => {
-                            let coming = wanted.heard.insert(path.clone(), Hearing::Coming);
-                            if coming.is_none() {
+                            let coming = Hearing::Coming(generation);
+                            let was = wanted.heard.insert(path.clone(), coming);
+                            if was.is_none() {
                                 wanted.hearing.lane(lane).push_back(path.clone());
                             } else if !ahead {
                                 // Wanted now: heard before the songs ahead.
@@ -389,22 +486,21 @@ impl LyricsWorker {
                             (sinks.done)(&path, SettledLyrics::of(&answer));
                         }
                     }
-                    route
-                });
-                // Found by work now (fetched, or to be timed): told where;
-                // found to be timed from what was kept, once a run (but for
-                // new edits).
-                if let Answer::Found { lyrics, .. } = &answer {
-                    let news = fetched.get()
-                        || (matches!(route, Route::Time { .. })
-                            && (edited.is_some() || told_kept.insert(path.clone())));
-                    if news {
-                        (sinks.told)(&path, Words::Found(Origin::of(&lyrics.source)));
+                    // Found by work now (fetched, or to be timed): told
+                    // where; found to be timed from what was kept, once a
+                    // run (but for new edits).
+                    if let Answer::Found { lyrics, .. } = &answer {
+                        let news = fetched.get()
+                            || (matches!(route, Route::Time { .. })
+                                && (edited.is_some() || told_kept.insert(path.clone())));
+                        if news {
+                            (sinks.told)(&path, Words::Found(Origin::of(&lyrics.source)));
+                        }
                     }
-                }
-                if route.delivers() && !ahead {
-                    sinks.deliver(path, answer);
-                }
+                    if route.delivers() && !ahead {
+                        sinks.deliver(path, answer);
+                    }
+                });
             }
         });
         LyricsWorker {
@@ -418,43 +514,39 @@ impl LyricsWorker {
     /// and not started yet is dropped): the playing track, then the next
     /// ones in the queue.
     pub fn want(&self, paths: Vec<PathBuf>) {
-        self.queue.change(|wanted| {
-            (wanted.timing.lane(Ask::Now)).retain(|(p, _)| paths.contains(p));
-            wanted.wanted = paths.clone();
-            wanted.looking.want(paths);
-        });
+        self.queue.change(|wanted| wanted.want(paths));
     }
 
     /// Looks up `paths` ahead, in this order, after what is wanted, and
     /// times the words of what is found, into the cache only (nothing is
     /// delivered; what was asked for before and not started is dropped).
     pub fn prepare(&self, paths: Vec<PathBuf>) {
-        let keep: HashSet<_> = paths.iter().cloned().collect();
-        self.queue.change(|wanted| {
-            wanted
-                .timing
-                .lane(Ask::Ahead)
-                .retain(|(p, _)| keep.contains(p));
-            wanted.comparing.retain(|(p, _)| keep.contains(p));
-            wanted.compared.retain(|p| keep.contains(p));
-            wanted.looking.prepare(paths);
-        });
+        self.queue.change(|wanted| wanted.prepare(paths));
     }
 
-    /// Keeps `edits`, lyrics confirmed by hand (saved or audited:
-    /// [`jodel_lyrics::Timing::hand`]) and their labels, as the song at
-    /// `path`'s record (`None`: forgets its edits, its text as found again,
-    /// timed again), then looks the song up with them, before anything
-    /// else; delivered as they are (the text as found once timed), or why
-    /// they could not be kept ([`Answer::NotSaved`]; kept: [`Answer::Kept`]).
-    /// Edits that take the place of others still waiting ([`carried`]).
-    pub fn edited(&self, path: PathBuf, edits: Option<super::edits::HandWork>) {
+    /// Writes `write` of the song at `path`, before anything else: keeps
+    /// its edits, lyrics confirmed by hand (saved or audited:
+    /// [`jodel_lyrics::Timing::hand`]) and their labels, as its record,
+    /// then looks the song up with them (delivered as they are); or forgets
+    /// them (Revert: the record set aside, the song settled as detected,
+    /// nothing looked up nor timed). What came of the write is told first
+    /// ([`WriteAck`], by the write's number); a Revert without the song's
+    /// timing as detected at hand looks it up after, its words timed again.
+    /// Edits that take the place of others still waiting ([`carried`]); the
+    /// song's words waiting to be timed, now or ahead, dropped, and nothing
+    /// begun for it before (a look-up, a timing, a hearing) settles it nor
+    /// answers for it ([`Wanted::generation`]).
+    pub fn edited(&self, path: PathBuf, write: EditsWrite) {
         self.queue.change(|wanted| {
             let waiting = (wanted.edited.iter()).find(|(p, _)| *p == path);
-            let edits = carried(waiting.map(|(_, e)| e.as_ref()), edits);
+            let write = carried(waiting.map(|(_, w)| w), write);
             wanted.edited.retain(|(p, _)| *p != path);
-            (wanted.timing.lane(Ask::Now)).retain(|(p, _)| *p != path);
-            wanted.edited.push_back((path, edits));
+            for lane in [Ask::Now, Ask::Ahead] {
+                (wanted.timing.lane(lane)).retain(|t| t.path != path);
+            }
+            wanted.owed.remove(&path);
+            *wanted.generations.entry(path.clone()).or_default() += 1;
+            wanted.edited.push_back((path, write));
         });
     }
 
@@ -544,18 +636,103 @@ impl Drop for LyricsWorker {
     }
 }
 
-/// `edits` taking the place of the song's edits still `waiting` to be kept
-/// (none waiting; or a forget, `None`): with the labels those carried where
-/// they carry none (never a save without labels over one with them).
-fn carried(
-    waiting: Option<Option<&super::edits::HandWork>>,
-    mut edits: Option<super::edits::HandWork>,
-) -> Option<super::edits::HandWork> {
-    let labels = waiting.flatten().and_then(|w| w.labels.clone());
-    if let Some(e) = edits.as_mut().filter(|e| e.labels.is_none()) {
-        e.labels = labels;
+/// What follows a write of a song's edits ([`write`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Flow {
+    /// Nothing more for the song.
+    Done,
+    /// The song looked up with what was written.
+    LookUp,
+}
+
+/// Writes `edits` of the song at `path` (its folder `song`, its length
+/// `duration` as last read), whole or not at all, and tells what came of it
+/// first ([`WriteAck`], by the write's number; `told`'s `audited` whether
+/// the record is audited now). Kept, the song is looked up with them; a
+/// Revert with the song's timing as detected settles it so (the queue's
+/// facts, the story's, as Edit Mode shows it) and nothing is looked up (a
+/// look-up would time the words again where the timing kept is an older
+/// aligner's); one without it has the song looked up, its words timed
+/// again. Not written: nothing more.
+fn write(
+    path: &Path,
+    edits: &EditsWrite,
+    (song, duration): (Option<&Path>, Option<f64>),
+    (sinks, audited): (&Sinks, &super::Audited),
+) -> Flow {
+    let result = match (song, edits) {
+        (None, _) => Err(super::edits::NotKept {
+            why: "no song folder available".into(),
+            rescued: None,
+        }),
+        (Some(song), EditsWrite::Keep(work)) => {
+            super::edits::keep_work(song, work, duration, now()).map(|r| Some(r.status()))
+        }
+        (Some(song), EditsWrite::Forget { .. }) => super::edits::forget(song, now())
+            .map(|()| None)
+            .map_err(|e| super::edits::NotKept {
+                why: e.to_string(),
+                rescued: None,
+            }),
+    };
+    let status = match result {
+        Ok(status) => status,
+        Err(e) => {
+            let ack = WriteAck::NotSaved {
+                serial: edits.serial(),
+                why: e.why,
+                rescued: e.rescued,
+            };
+            (sinks.written)(path.to_owned(), ack);
+            return Flow::Done;
+        }
+    };
+    // The edit committed (as the record has it: saved back as they were
+    // audited, audited), told even if the audio probe fails next.
+    audited(path, status == Some(jodel_lyrics::Hand::Audited));
+    match edits {
+        EditsWrite::Keep(work) => {
+            (sinks.written)(path.to_owned(), WriteAck::Kept(work.serial));
+            Flow::LookUp
+        }
+        EditsWrite::Forget {
+            serial,
+            detected: Some(detected),
+        } => {
+            let timed = Lyrics::clone(detected);
+            let answer = Answer::Found {
+                lyrics: timed.clone(),
+                timed: Some(timed),
+                found: None,
+            };
+            (sinks.done)(path, SettledLyrics::of(&answer));
+            (sinks.written)(path.to_owned(), WriteAck::Reverted(*serial));
+            Flow::Done
+        }
+        EditsWrite::Forget {
+            serial,
+            detected: None,
+        } => {
+            (sinks.written)(path.to_owned(), WriteAck::Reverted(*serial));
+            Flow::LookUp
+        }
     }
-    edits
+}
+
+/// `write` taking the place of the song's write still `waiting` (none
+/// waiting; or a forget): a keep with the labels a keep waiting carried
+/// where it carries none (never a save without labels over one with them).
+fn carried(waiting: Option<&EditsWrite>, mut write: EditsWrite) -> EditsWrite {
+    let labels = match waiting {
+        Some(EditsWrite::Keep(w)) => w.labels.clone(),
+        _ => None,
+    };
+    if let EditsWrite::Keep(e) = &mut write {
+        if e.labels.is_none() {
+            e.labels = labels;
+        }
+    }
+    write
 }
 
 #[cfg(test)]
@@ -580,17 +757,91 @@ mod tests {
             labels,
             serial: 1,
         };
-        let waiting = work(Some(vec![label(1.0)]));
-        let new = carried(Some(Some(&waiting)), Some(work(None))).unwrap();
-        assert_eq!(new.labels, Some(vec![label(1.0)]));
-        let own = carried(Some(Some(&waiting)), Some(work(Some(vec![])))).unwrap();
-        assert_eq!(own.labels, Some(vec![]));
-        let after_forget = carried(Some(None), Some(work(None))).unwrap();
-        assert_eq!(after_forget.labels, None);
-        assert_eq!(carried(None, Some(work(None))).unwrap().labels, None);
-        assert_eq!(carried(Some(Some(&waiting)), None), None);
+        let keep = |labels| EditsWrite::Keep(work(labels));
+        let labels = |w: EditsWrite| match w {
+            EditsWrite::Keep(w) => w.labels,
+            EditsWrite::Forget { .. } => panic!("a forget"),
+        };
+        let forget = EditsWrite::Forget {
+            serial: 2,
+            detected: Some(std::sync::Arc::new(lyrics.clone())),
+        };
+        let waiting = keep(Some(vec![label(1.0)]));
+        assert_eq!(
+            labels(carried(Some(&waiting), keep(None))),
+            Some(vec![label(1.0)])
+        );
+        assert_eq!(
+            labels(carried(Some(&waiting), keep(Some(vec![])))),
+            Some(vec![])
+        );
+        assert_eq!(
+            labels(carried(Some(&forget), keep(None))),
+            None,
+            "after a forget"
+        );
+        assert_eq!(labels(carried(None, keep(None))), None);
+        assert_eq!(carried(Some(&waiting), forget.clone()), forget);
     }
 
+    /// A song's count of writes is let go of once nothing in flight was
+    /// begun for it (its look-up, a write waiting, its words to be timed or
+    /// being timed, its hearing); kept while something is.
+    #[test]
+    fn a_songs_writes_are_counted_only_while_work_for_it_is_in_flight() {
+        let mut w = Wanted::new(false);
+        let song = |name: &str| PathBuf::from(name);
+        let job = Job::Found(Lyrics::parse_text("Some words", Source::Lrclib));
+        for name in ["looked", "written", "timed", "heard", "done"] {
+            w.generations.insert(song(name), 2);
+        }
+        w.looking_now = Some(song("looked"));
+        let forget = EditsWrite::Forget {
+            serial: 1,
+            detected: None,
+        };
+        w.edited.push_back((song("written"), forget));
+        w.timing.lane(Ask::Ahead).push_back(ToTime {
+            path: song("timed"),
+            job,
+            generation: 2,
+        });
+        w.heard.insert(song("heard"), Hearing::Coming(2));
+        w.let_go();
+        for name in ["looked", "written", "timed", "heard"] {
+            assert_eq!(w.generation(&song(name)), 2, "{name}");
+        }
+        assert!(!w.generations.contains_key(&song("done")));
+        assert_eq!(w.generation(&song("done")), 0, "counted from naught");
+    }
+
+    /// Words to be timed owed to a write of their edits stay when another
+    /// song is wanted or got ready instead; any other's are dropped.
+    #[test]
+    fn words_owed_to_a_write_are_timed_whatever_is_wanted() {
+        let mut w = Wanted::new(false);
+        let job = || Job::Found(Lyrics::parse_text("Some words", Source::Lrclib));
+        let to_time = |name: &str| ToTime {
+            path: PathBuf::from(name),
+            job: job(),
+            generation: 0,
+        };
+        for lane in [Ask::Now, Ask::Ahead] {
+            w.timing.lane(lane).push_back(to_time("reverted"));
+            w.timing.lane(lane).push_back(to_time("other"));
+        }
+        w.owed.insert(PathBuf::from("reverted"));
+        w.want(vec![PathBuf::from("next")]);
+        w.prepare(vec![PathBuf::from("after")]);
+        for lane in [Ask::Now, Ask::Ahead] {
+            let left: Vec<_> = w.timing.lane(lane).iter().map(|t| t.path.clone()).collect();
+            assert_eq!(left, [PathBuf::from("reverted")], "{lane:?}");
+        }
+    }
+
+    /// Each write of a song's edits routes its look-up's answer by its own
+    /// rule: edits kept are timed first and held until then (nothing timing
+    /// them: held still); edits forgotten are timed first, nothing held.
     #[test]
     fn an_answer_is_timed_heard_or_settled() {
         let text = Lyrics::parse_text("Some words", Source::Lrclib);
@@ -599,60 +850,54 @@ mod tests {
             timed,
             found: None,
         };
+        let keep = EditsWrite::Keep(super::super::edits::HandWork {
+            lyrics: text.clone(),
+            labels: None,
+            serial: 1,
+        });
+        let forget = EditsWrite::Forget {
+            serial: 2,
+            detected: None,
+        };
+        let (keep, forget) = (Some(&keep), Some(&forget));
         let untimed = found(None);
-        // Found without our times: timed when the timer can, first when
-        // edited just now (and held), else delivered meanwhile.
-        assert_eq!(
-            route(&untimed, true, false, None),
-            Route::Time { edited: false }
-        );
-        assert_eq!(
-            route(&untimed, true, true, None),
-            Route::Time { edited: true }
-        );
-        assert!(Route::Time { edited: false }.delivers());
-        assert!(!Route::Time { edited: true }.delivers());
-        // Nothing times them: settled, edits just made held.
-        assert_eq!(
-            route(&untimed, false, false, None),
-            Route::Settle { hold: false }
-        );
-        assert_eq!(
-            route(&untimed, false, true, None),
-            Route::Settle { hold: true }
-        );
-        assert!(!Route::Settle { hold: true }.delivers());
+        // Found without our times: timed when the timer can, first after a
+        // write; held after edits kept, else delivered meanwhile.
+        let time = |first, hold| Route::Time { first, hold };
+        assert_eq!(route(&untimed, true, None, None), time(false, false));
+        assert_eq!(route(&untimed, true, keep, None), time(true, true));
+        assert_eq!(route(&untimed, true, forget, None), time(true, false));
+        assert!(time(false, false).delivers() && time(true, false).delivers());
+        assert!(!time(true, true).delivers());
+        // Nothing times them: settled, edits just kept held; forgotten,
+        // delivered.
+        let settle = |hold| Route::Settle { hold };
+        assert_eq!(route(&untimed, false, None, None), settle(false));
+        assert_eq!(route(&untimed, false, keep, None), settle(true));
+        assert_eq!(route(&untimed, false, forget, None), settle(false));
+        assert!(!settle(true).delivers());
         // Nothing to time: settled.
         let empty = Answer::Found {
             lyrics: Lyrics::parse_text("", Source::Lrclib),
             timed: None,
             found: None,
         };
-        assert_eq!(
-            route(&empty, true, false, None),
-            Route::Settle { hold: false }
-        );
+        assert_eq!(route(&empty, true, None, None), settle(false));
         let timed = found(Some(text.clone()));
+        assert_eq!(route(&timed, true, keep, None), settle(false));
+        // None found: heard, once a run; nothing to time it, delivered.
+        assert_eq!(route(&Answer::NotFound, true, None, None), Route::Hear);
+        let coming = Some(Hearing::Coming(0));
+        assert_eq!(route(&Answer::NotFound, true, forget, coming), Route::Hear);
+        let heard = Some(Hearing::Heard);
+        assert_eq!(route(&Answer::NotFound, true, None, heard), settle(false));
+        assert_eq!(route(&Answer::NotFound, false, forget, None), settle(false));
+        assert!(!Route::Hear.delivers() && Route::Hear.answers_later());
+        let failed = Answer::Failed("no".into());
+        assert_eq!(route(&failed, true, forget, None), settle(false));
         assert_eq!(
-            route(&timed, true, true, None),
-            Route::Settle { hold: false }
-        );
-        // None found: heard, once a run.
-        assert_eq!(route(&Answer::NotFound, true, false, None), Route::Hear);
-        let coming = Some(Hearing::Coming);
-        assert_eq!(route(&Answer::NotFound, true, false, coming), Route::Hear);
-        assert_eq!(
-            route(&Answer::NotFound, true, false, Some(Hearing::Heard)),
-            Route::Settle { hold: false }
-        );
-        assert_eq!(
-            route(&Answer::NotFound, false, false, None),
-            Route::Settle { hold: false }
-        );
-        assert!(!Route::Hear.delivers());
-        assert_eq!(
-            route(&Answer::Instrumental, true, false, None),
-            Route::Settle { hold: false }
+            route(&Answer::Instrumental, true, None, None),
+            settle(false)
         );
     }
 }

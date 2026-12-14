@@ -62,9 +62,9 @@ pub use countdown::{
 use countdown::{in_lead, note_heard};
 pub use lyrics::{
     describe_answer, describe_found, lyrics_answered, lyrics_of, lyrics_settled, lyrics_wanted,
-    ModelState, SongLyrics, TakeName, HEARD_WARNING,
+    BeforeRevert, Lands, ModelState, SongLyrics, TakeName, Written, HEARD_WARNING,
 };
-pub(crate) use lyrics::{lyrics_arrived, want_lyrics};
+pub(crate) use lyrics::{lyrics_arrived, lyrics_written, want_lyrics};
 pub use show::Show;
 
 /// The songs after the one sung that Karaoke gets ready ahead: their
@@ -137,29 +137,6 @@ pub struct MicShown {
 /// while the Mixer tab has its strip selected.
 pub fn mic_wanted(state: &State) -> bool {
     state.showing(Side::Karaoke) || in_mode(state) || super::desk::listens(state)
-}
-
-/// A write of Edit Mode's in flight, or one that failed
-/// ([`KaraokeState::written`]).
-#[derive(Clone, Debug, PartialEq)]
-pub enum Written {
-    /// This hand work: the edits written, confirmed by hand, with their
-    /// labels; whether this very write was kept ([`crate::work::lyrics::Answer::Kept`] of its
-    /// number): only then does the record's answer land it (an answer to
-    /// an earlier write of the same words does not).
-    Edits {
-        /// What was written.
-        work: crate::work::lyrics::edits::HandWork,
-        /// Whether it was kept.
-        kept: bool,
-    },
-    /// No edits: the lyrics as found (any answer of a text found lands
-    /// it), no labels.
-    AsFound,
-    /// This hand work could not be written: kept as the song's draft and
-    /// labels, to be saved again from Edit Mode, never let go of (a copy of
-    /// what would have been written is beside the song's record too).
-    Failed(crate::work::lyrics::edits::HandWork),
 }
 
 /// Whose Gaussians the mode's backdrop draws its story scenes from: the

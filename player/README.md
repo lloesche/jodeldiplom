@@ -1166,9 +1166,13 @@ edits file the player cannot read is never written over. Leaving Edit Mode
 editing; left any other way (the song gone on to the next, Karaoke mode
 left round its keys) its edits are saved, and said: nothing done is lost.
 `enter` starts no song in Edit Mode, and `N` `P` wait for it to be left.
-**Revert** (asked first) forgets every edit of the song: the text as
-found, timed again, the record set aside (`lyric-edits.reverted.<secs>.txt`, one a
-Revert). A run of the game Edit Mode was on in is not sung
+**Revert** (asked first) forgets every edit of the song, the record set
+aside (`lyric-edits.reverted.<secs>.txt`, one a Revert): at once the song
+as the player detected it (its word timing as kept in the song's folder,
+which edits never touch; nothing is looked up nor timed for it) is the draft, an undo
+away from the edits, Edit Mode and Inspect left as they are; where that
+timing cannot be read, the words as found take the draft's place and are
+timed again, and the status line says so. A run of the game Edit Mode was on in is not sung
 whole (no medal, no best), however its scoring starts over; only a new
 run (another song, Next from the start) is.
 
@@ -1206,19 +1210,27 @@ the bar there). While a pill is held, dotted guides at its edges run down
 the waveform and the rows. In the pill box, under the words,
 **labels** (`core::karaoke::edit::labels`, drawn by `gui::stage::edit`)
 mark what else is heard over a stretch (a breath, backing vocals, a shout,
-…: ten kinds on the palette over the pill box, or `1` … `0`): a kind dragged
-from the palette onto the pill box places one there, a second long; a drag
-across the labels' band places one over the stretch dragged. A label is
-resized by an edge and moved by its body as a word's pill is (by as far as
-the pointer goes from the press), taken out with `del`, and a right-click
-hears its stretch (as on a word; `shift` held, the voice alone, while
-paused or stopped: playing, it seeks there). Overlapping labels stack: those
-the song was read with wherever they fit, compactly; each placed since in
-the row under the lowest older one it overlaps, so it is always below every
-older label it overlaps and an older one never moves for it. They
-are steps of the song's history as its words are, and Save and Audit write
-them into the song's record with its lyrics (its `labels`, by start: the
-order they were placed in is no edit).
+…: ten kinds on the palette over the pill box). A label comes to be only by
+a kind's chip dragged from the palette onto the pill box: carried there, it
+lies where it would land (its row, as long as the chip is wide at the zoom
+there, its guides down Inspect), the glass stitched in the accent; off the
+pill box a faded chip follows the pointer, and let go of there nothing is
+placed. A label is taken anywhere on it as drawn (the nearest where two are
+near), resized by an edge and moved by its body as a word's pill is (by as
+far as the pointer goes from the press), taken out with `del`, and a
+right-click hears its stretch (as on a word; `shift` held, the voice alone,
+while paused or stopped: playing, it seeks there). Overlapping labels lie in
+rows: each gets its row as the song opens (the first where it fits, in the
+order they start) and keeps it; only one moved or newly dropped looks for a
+row (the lowest free under every label it overlaps), one made longer or
+shorter keeps its own while it fits, and no other ever moves for them. The
+rows lie under the words, set apart by a groove, the glass reaching down
+into the room under it in Edit Mode (as far with Inspect open as closed;
+the words' lanes as Karaoke mode's); each row a palette chip high, two
+show, more scroll (the wheel over them, a slim bar at their right). They are steps of the song's history as its
+words are, and Save and Audit write them into the song's record with its
+lyrics (its `labels`, by start: neither rows nor the order they were placed
+in are kept).
 
 The edits are the user's own: their text is the song's from then on. A
 word marked as not to be sung in an edits file (`not-sung`, from an older
@@ -1240,9 +1252,9 @@ the text as found, which timed again would put it back.
 | a click on a word | select it |
 | `del` / `backspace` | take the word or the label selected out |
 | right-click a word or a label | hear it (while playing: seek there); `shift` held, the voice alone (paused or stopped) |
-| drag a kind from the labels' palette onto the pill box | a label of it there, a second long |
+| drag a kind's chip from the labels' palette onto the pill box | a label of it there, as long as the chip is wide |
 | drag a label's edge, its body | longer or shorter, earlier or later (as a word's pill, by the pointer's move) |
-| `1` … `0` | the kind of label a drag across the labels' band places |
+| wheel over the labels' band (more rows than show) | scroll its rows |
 | a double click on a word, on a line under the lane | write the word, the line (`enter` keeps it, `esc` leaves it) |
 | `enter` | the question's first answer: Save, or Revert |
 | `ctrl+z`, `ctrl+shift+z` (`ctrl+y`) | undo the last change (the word it changed selected), redo it (`cmd` on a Mac) |

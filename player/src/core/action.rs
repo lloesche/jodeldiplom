@@ -101,11 +101,7 @@ impl SettledLyrics {
             Answer::Found { lyrics, timed, .. } => {
                 SettledLyrics::print(timed.as_ref().unwrap_or(lyrics))
             }
-            Answer::Instrumental
-            | Answer::NotFound
-            | Answer::Failed(_)
-            | Answer::NotSaved { .. }
-            | Answer::Kept(_) => 0,
+            Answer::Instrumental | Answer::NotFound | Answer::Failed(_) => 0,
         };
         SettledLyrics {
             how: LyricsFacts::of(answer),
@@ -147,11 +143,10 @@ impl LyricsFacts {
                 LyricsFacts::Heard
             }
             Answer::Found { timed: Some(_), .. } => LyricsFacts::Timed,
-            // Edits kept: the song is looked up and timed with them next.
-            Answer::Found { .. } | Answer::Kept(_) => LyricsFacts::Untimed,
+            Answer::Found { .. } => LyricsFacts::Untimed,
             Answer::Instrumental => LyricsFacts::Instrumental,
             Answer::NotFound => LyricsFacts::NotFound,
-            Answer::Failed(_) | Answer::NotSaved { .. } => LyricsFacts::Failed,
+            Answer::Failed(_) => LyricsFacts::Failed,
         }
     }
 }
@@ -649,13 +644,23 @@ pub enum Action {
     Gpu(Result<String, String>),
     /// What was found of a file's lyrics.
     Lyrics(PathBuf, crate::work::lyrics::Answer),
+    /// What came of Edit Mode's write of a file's edits by hand.
+    LyricsWritten(PathBuf, crate::work::lyrics::WriteAck),
     /// Karaoke mode's Edit Mode: on or off, a word held, dragged or let go
     /// of, a text written, the edits saved, dropped or forgotten
     /// ([`crate::core::karaoke::edit`]).
     KaraokeEdit(crate::core::karaoke::edit::EditAct),
+    /// What the frame shows of Edit Mode's labels, told as it changes (the
+    /// window's, no input of the user's:
+    /// [`crate::core::karaoke::edit::labels::Seen`]).
+    LabelsSeen(crate::core::karaoke::edit::labels::Seen),
     /// What Edit Mode read of its song in the background as it came on:
     /// its takes and its labels ([`crate::core::karaoke::edit::takes::Read`]).
     EditRead(Box<crate::core::karaoke::edit::takes::Read>),
+    /// The song's timing as detected read again as Revert was asked
+    /// ([`Effect::ReadDetected`], by the read's number), or why it cannot
+    /// be.
+    DetectedRead(PathBuf, u64, Result<Arc<jodel_lyrics::Lyrics>, String>),
     /// The vocal tracks Inspect asked for (by the song and the read's
     /// number), or why there are none.
     InspectRead(
@@ -803,10 +808,13 @@ pub enum Effect {
     /// up.
     WantStories(Vec<crate::core::StorySong>),
     /// Keep a song's hand work (its lyrics confirmed by hand, its labels)
-    /// as its record; none: forget its edits, the text as found again.
-    SaveLyricEdits(PathBuf, Option<crate::work::lyrics::edits::HandWork>),
+    /// as its record, or forget its edits (Revert: the song as detected).
+    SaveLyricEdits(PathBuf, crate::work::lyrics::edits::EditsWrite),
     /// Read saved comparison takes and the record's labels for the editor.
     LyricVersions(PathBuf, u64),
+    /// Read a song's timing as detected again, for Revert
+    /// ([`crate::work::lyrics::detected`]), by the read's number.
+    ReadDetected(PathBuf, u64),
     /// Read saved takes without running an engine.
     ReadTakes(PathBuf, u64),
     /// Retrieve acoustic evidence without timing or saving lyrics.

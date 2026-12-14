@@ -16,7 +16,7 @@ use super::evidence;
 use super::store::{self, now};
 use super::versions;
 use super::web::Lrclib;
-use super::worker::{Hearing, Wanted};
+use super::worker::{Hearing, ToTime, Wanted};
 use super::{Answer, Done, Probe, Told, WordTimer, Working, TOO_LITTLE_HEARD};
 use crate::core::prep::{Origin, Preview, Words};
 use crate::core::{LyricsFacts, SettledLyrics};
@@ -142,6 +142,8 @@ pub(super) struct Sinks {
     pub(super) told: Arc<Told>,
     /// Told when a file's lyrics are settled.
     pub(super) done: Arc<Done>,
+    /// Told what came of a write of a song's edits.
+    pub(super) written: Arc<super::Written>,
 }
 
 /// Takes each answer, with its track's path.
@@ -154,17 +156,38 @@ impl Sinks {
     }
 
     /// `path` settled as `facts` (told so), and `answer` delivered when the
-    /// track is still wanted.
-    fn settle(&self, queue: &Queue<Wanted>, path: PathBuf, answer: Answer, how: LyricsFacts) {
-        let settled = SettledLyrics {
-            how,
-            ..SettledLyrics::of(&answer)
-        };
-        (self.done)(&path, settled);
-        let still = !queue.stopped() && queue.lock().wanted.contains(&path);
-        if still {
-            self.deliver(path, answer);
-        }
+    /// track is still wanted or the answer is owed to a write of its edits
+    /// ([`Wanted::owed`]), in `w` (the work, locked); neither where its
+    /// edits were asked to be written since its work began (`generation`:
+    /// [`fenced`]).
+    fn settle(
+        &self,
+        w: &mut Wanted,
+        (path, generation): (PathBuf, u64),
+        answer: Answer,
+        how: LyricsFacts,
+    ) {
+        fenced(w, &path, generation, |w| {
+            let settled = SettledLyrics {
+                how,
+                ..SettledLyrics::of(&answer)
+            };
+            (self.done)(&path, settled);
+            let owed = w.owed.remove(&path);
+            if owed || w.wanted.contains(&path) {
+                self.deliver(path.clone(), answer);
+            }
+        });
+    }
+}
+
+/// `then` done where the edits of the song at `path` were not asked to be
+/// written since its work began (`generation`, [`Wanted::generation`]
+/// then): what came of the work still stands. Under the lock `w` is held
+/// by, so a write asked meanwhile comes after all `then` tells.
+pub(super) fn fenced(w: &mut Wanted, path: &Path, generation: u64, then: impl FnOnce(&mut Wanted)) {
+    if w.generation(path) == generation {
+        then(w);
     }
 }
 
@@ -181,7 +204,7 @@ pub(super) fn queue_comparing(w: &mut Wanted, path: &Path, text: &Lyrics) {
 /// What the timing thread does next.
 enum Task {
     /// A song's words timed.
-    Time(PathBuf, Box<Job>),
+    Time(Box<ToTime>),
     /// A song heard.
     Hear(PathBuf),
     /// A song's text timed by the aligners compared.
@@ -205,9 +228,9 @@ pub(super) fn time_words(
             w.timing_now = None;
 
             for lane in [Lane::Now, Lane::Ahead] {
-                if let Some((path, job)) = w.timing.lane(lane).pop_front() {
-                    w.timing_now = Some(path.clone());
-                    return Some(Task::Time(path, Box::new(job)));
+                if let Some(to_time) = w.timing.lane(lane).pop_front() {
+                    w.timing_now = Some(to_time.path.clone());
+                    return Some(Task::Time(Box::new(to_time)));
                 }
                 if let Some(path) = w.hearing.lane(lane).pop_front() {
                     return Some(Task::Hear(path));
@@ -216,8 +239,12 @@ pub(super) fn time_words(
             let (path, text) = w.comparing.pop_front()?;
             Some(Task::Compare(path, Box::new(text)))
         });
-        let (path, job) = match next {
-            Some(Task::Time(path, job)) => (path, *job),
+        let ToTime {
+            path,
+            job,
+            generation,
+        } = match next {
+            Some(Task::Time(to_time)) => *to_time,
             Some(Task::Hear(path)) => {
                 hear(queue, timer, songs, sinks, path);
                 continue;
@@ -253,7 +280,7 @@ pub(super) fn time_words(
                 timed: Some(timed),
                 found: job.found(job.text()),
             };
-            sinks.settle(queue, path, answer, LyricsFacts::Timed);
+            queue.change(|w| sinks.settle(w, (path, generation), answer, LyricsFacts::Timed));
             continue;
         }
         working(&path, true);
@@ -282,7 +309,7 @@ pub(super) fn time_words(
                     print: SettledLyrics::print(job.text()),
                     said: crate::core::karaoke::describe_found(&job.text().source, job.text()),
                 };
-                (sinks.done)(&path, settled);
+                queue.change(|w| fenced(w, &path, generation, |_| (sinks.done)(&path, settled)));
                 continue;
             }
         };
@@ -299,7 +326,7 @@ pub(super) fn time_words(
             timed: Some(timed),
             found,
         };
-        sinks.settle(queue, path, answer, LyricsFacts::Timed);
+        queue.change(|w| sinks.settle(w, (path, generation), answer, LyricsFacts::Timed));
     }
 }
 
@@ -309,6 +336,10 @@ pub(super) fn time_words(
 /// track is still wanted. Too little heard: kept as having no words. Else
 /// (no recogniser here, or it failed): none found. Either way the track
 /// is heard once a run ([`Hearing::Heard`]), however often it is asked for.
+/// Settled only where the song's edits were not asked to be written since
+/// the last look-up that found none and asked for it began (its
+/// [`Hearing::Coming`] as the hearing ends: [`fenced`]): one after a
+/// Revert asks the same hearing, and takes it.
 fn hear(
     queue: &Queue<Wanted>,
     timer: &dyn WordTimer,
@@ -346,9 +377,12 @@ fn hear(
         }
         Err(_) => Answer::NotFound,
     };
-    queue.lock().heard.insert(path.clone(), Hearing::Heard);
     let facts = LyricsFacts::of(&answer);
-    sinks.settle(queue, path, answer, facts);
+    queue.change(|w| {
+        if let Some(Hearing::Coming(generation)) = w.heard.insert(path.clone(), Hearing::Heard) {
+            sinks.settle(w, (path, generation), answer, facts);
+        }
+    });
 }
 
 /// Times the text `text` of `path` by each aligner compared

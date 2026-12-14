@@ -317,6 +317,12 @@ impl Gui {
         self.app().map(|app| &app.state)
     }
 
+    /// Karaoke mode's stage as the window shares it with its widgets (for
+    /// the shots: where a label's chip is carried to).
+    pub fn stage(&self) -> &StageView {
+        &self.stage
+    }
+
     /// What keeps the row or the entry the keys are on in view, on a
     /// screen that scrolls them (the settings, the Synth tab's sounds, the
     /// Sequencer tab's jingles and tracks, the Themes tab's roles, the
@@ -553,6 +559,10 @@ impl Gui {
             iced::Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 if let Phase::Running(app) = &mut self.phase {
                     self.paint.dirty |= self.pointer.moved(app, position);
+                    // Where a chip carried lands by the lane as drawn now.
+                    self.paint.dirty |= self.pointer.aim(app, || self.stage.label_drop());
+                    // The chip carried follows the pointer.
+                    self.paint.dirty |= self.pointer.carried().is_some();
                 }
             }
             iced::Event::Mouse(mouse::Event::ButtonReleased(button)) => {
@@ -573,6 +583,7 @@ impl Gui {
                     self.act(Action::Desk(action));
                 }
                 if let Phase::Running(app) = &mut self.phase {
+                    self.pointer.aim(app, || self.stage.label_drop());
                     self.paint.dirty |= self.pointer.up(app, button);
                 }
                 // What the press edited, and its drag, was one step.
@@ -736,6 +747,8 @@ impl Gui {
                 if app.state.quit {
                     return self.leave();
                 }
+                // Edit Mode's labels as the frame shown draws them.
+                self.paint.dirty |= self.pointer.sync_edit_labels(app, &self.stage);
                 let heard = app.heard_for_frame();
                 self.caps.step(&app.state);
                 let mut plan = self.paint.plan(app, seen, at);
@@ -909,6 +922,7 @@ impl Gui {
         };
         let parts = super::screens::Parts {
             stage: &self.stage,
+            carried: self.pointer.carried(),
             caps: &self.caps,
             covers: &self.covers,
             lanes: &self.lanes,

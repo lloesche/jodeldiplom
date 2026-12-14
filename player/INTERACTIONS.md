@@ -1528,7 +1528,37 @@ really found, as its workers tell it: never a progress they did not tell.
   tracks independently. Inspect only reads saved tracks. Outside Edit Mode,
   the bottom bar switches between available timings. Revert asks first (of
   a song with a record, saying its audit, where it holds one, and any labels are set aside too), then forgets every
-  edit of the song, its record set aside. `enter` (and Next's other keys) starts no song in
+  edit of the song, its record set aside: at once the song as the player
+  detected it (its timing as kept in its folder, apart from the edits,
+  which never touch it; nothing is timed for it) takes the draft's place,
+  a step undo takes back, Edit Mode and Inspect (its zoom and its view)
+  staying as they were. Nothing is looked up nor timed for it (the record
+  set aside is all that is written; the queue's facts take the song as
+  detected), and an answer of a look-up from before it is dropped. Where
+  that write fails, the song is as it was before (its edits as answered),
+  Edit Mode told so (what it had saved, the lyrics and the labels; its
+  draft the song as detected, to save or undo), and a save that had failed
+  or was not yet kept before Revert is the song's draft to save again
+  (what the record holds then is what was answered last; one kept while
+  Revert waited is what the record holds), and a Revert over another still
+  waiting puts back what was before the first (or, where that one landed
+  meanwhile, what it left). Every write has its
+  number, Revert's too: an answer lands only its own write (a save's
+  failure after a Revert took its place is no failed Revert, and so on).
+  The timing detected is read again as Revert is asked (one kept since
+  Edit Mode came on is used; an older read answering late is dropped, and
+  what was read before is not used meanwhile), in a version this player
+  reads, and only of the song's text as found now (kept, or the file's
+  own beside it or in its tags).
+  Where none can be read, Revert falls back: the words as found take the
+  draft's place, the record is set aside and the song looked up again,
+  its words timed again, said; the look-up's answer comes at once and the
+  timing's or hearing's after it, wanted or not, and the first answer not
+  confirmed by hand lands it (none found or a failure too). Nothing begun for
+  the song before its edits are written or forgotten (a look-up, a timing,
+  a hearing) settles it or answers for it afterwards: the worker reads the
+  song's count of writes as the work is taken and fences what comes of it
+  under the same lock. `enter` (and Next's other keys) starts no song in
   Edit Mode, asked or not; `N` and `P` wait for it to be left, a question
   open or not; undo and redo with a question open only call it off. Left
   any other way (the song gone on to another, Karaoke mode left round its
@@ -1550,7 +1580,15 @@ really found, as its workers tell it: never a progress they did not tell.
     `a_drag_moves_the_notes_without_starting_the_scoring_over`,
     `a_word_without_a_pitch_scale_still_moves_in_time`,
     `undo_and_redo_put_the_draft_back_a_gesture_at_a_time`,
-    `revert_asks_then_forgets_every_edit`,
+    `revert_asks_then_shows_the_song_as_detected_in_edit_mode`,
+    `revert_without_the_song_as_detected_times_the_words_as_found_again`,
+    `a_failed_revert_tells_edit_mode_nothing_was_written`,
+    `revert_reads_the_song_as_detected_again_as_it_is_asked`,
+    `a_revert_by_answer_lands_on_none_found_and_on_a_failure`,
+    `a_revert_over_a_save_not_yet_kept_puts_it_back_where_it_fails`,
+    `a_second_revert_failing_puts_back_what_was_before_it`,
+    `a_save_kept_while_a_revert_waits_is_what_a_failed_revert_puts_back`,
+    `write_answers_land_only_their_own_write`,
     `edit_mode_left_another_way_saves_its_edits`,
     `the_view_counts_words_as_the_stage_does` (`core::karaoke::edit`)
   - `an_audit_needs_every_sung_word_timed`,
@@ -1611,7 +1649,8 @@ really found, as its workers tell it: never a progress they did not tell.
   shows the sung time (in Edit Mode only). The panel keeps room for its
   rows whatever is in them: the lane under it keeps its place as rows
   come and go. While a pill is held (a word's or a label's, moved, made
-  longer or shorter, or being placed), two dotted guides lie at its start
+  longer or shorter, or a label carried from the palette over the pill
+  box), two dotted guides lie at its start
   and its end down the waveform and every row, by the one time map, until
   it is let go of. On the
   pill lane, the waveform and the rows: the wheel zooms (one scale for
@@ -1664,7 +1703,8 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_warped_grid_stretches_where_the_lane_runs_faster` (`gui::lanes::paint`)
   - `a_mark_runs_the_way_its_lane_does` (`gui::lanes::inspect`)
   - `a_word_on_a_mapped_lane_is_as_wide_as_the_lane_goes` (`view::lanes`)
-  - `the_label_band_stops_over_the_lines_felt` (`gui::stage::edit::labels`)
+  - `no_label_crosses_onto_the_felt_under_the_glass`
+    (`gui::stage::edit::labels`)
   - `a_press_takes_a_bubble_s_end_or_middle_or_a_line` (`gui::stage::edit`)
   - `the_tracks_keep_the_frame_clock_and_part_repeated_letters`
     (`work::lyrics::tracks`)
@@ -1675,37 +1715,58 @@ really found, as its workers tell it: never a progress they did not tell.
   two lead voices, a heavy effect, something unclear, an instrument like
   a voice), for the dataset the audits make. Each is a pill in its kind's
   colour with its kind's name. The labels' palette lies just over the pill
-  box: a kind pressed there is picked (as with the number keys: `1` the
-  first … `0` the tenth); dragged from there and let go of over the pill
-  box, a label of it is placed where it is let go of, a second long (never
-  before the song's start; let go of elsewhere, none). A press on the
-  labels' band off every label, dragged across (either way), places one of
-  the kind picked over the stretch dragged (a press with no drag places
-  none). A label is taken as a word's pill is: by an edge (the arrows
-  across) it is made longer or shorter, by its body (the hand) it moves,
-  each by as far as the pointer goes from the press (never before the
-  song's start), and it is selected
+  box, a chip of each kind; a label comes to be only by a chip picked up
+  there and dragged onto the pill box. Picked up, the pill box's glass is
+  stitched in the accent (it takes the drop); over it the label lies
+  where it would land, in the row it would take, laid as the others are,
+  as long as the chip is wide at the zoom there and held where it was
+  picked up, its dotted guides down Inspect as for a label held; off it a
+  faded chip of its kind follows the pointer, which shows nothing takes
+  it there. Let go of over the pill box, that label is placed (never
+  before the song's start: moved later whole); anywhere else, none. A
+  press on the labels' band off every label does what a press on the
+  glass off every word does: nothing. A label is taken as a word's pill
+  is, anywhere on it as drawn and a little round it (the nearest where
+  two are near): by an edge (the arrows across) it is made longer or
+  shorter, by its body (the hand) it moves, each by as far as the pointer
+  goes from the press (never before the song's start), and it is selected
   (ringed in the accent; one thing is selected at a time, a word or a
   label: `delete` takes it out). A right-click on a label hears its
   stretch (`shift` held: the voice alone; while playing, a seek there), as
   on a word. While a take is shown in the draft's place the labels show
-  but take no press. While a label is
-  held, as while a word is, nothing else is done (`delete` and a
-  right-click wait for it to be let go of). Labels may overlap, of any
-  kind. Those the song is read with (in the order they start) lie
-  wherever they fit, each in the first row where it overlaps none before
-  it, compactly. Each placed since, in the order placed, lies in the row
-  under the lowest of the older ones it overlaps (the top row where it
-  overlaps none), so it is always below every older label it overlaps (a
-  new row under the others where needed, gone again once it is moved
-  clear); moved or made longer, it never goes above an older one, and an
-  older one never moves for it. Labels are written in the order they
+  but take no press. While a label is held, as while a word is, nothing
+  else is done (`delete` and a right-click wait for it to be let go of).
+  Labels may overlap, of any kind. As the song is opened each label gets
+  its row once (in the order they start, the first row where it overlaps
+  none before it) and keeps it for the session, in memory only (nothing of
+  rows is written). Only a label moved by its body, or one newly dropped,
+  looks for a row: the lowest free for it under every other label it
+  overlaps, never above one (the top row once clear); one made longer or
+  shorter keeps its row while it fits there; moving or stretching a label
+  never moves another. Undo and redo put the rows back as they were. The
+  words' lanes and every pill on them are Karaoke mode's; in Edit Mode the
+  glass reaches down into the room under it (as far with Inspect open as
+  closed: opening it only moves the box), never onto the felt there (the
+  lyric lines', with Inspect open the progress bar's ring) nor the air
+  over it, and the label rows lie there under the words, set apart by a
+  groove. Every row is a palette chip high, its name at the chip's size,
+  however many there are; two show (one in a window under about 720
+  points high; in the smallest windows, with room for no whole row, none
+  shows and no chip lands), and past them the rows scroll (the wheel over them, a row
+  a step; a slim bar at their right says where), cut clean over the
+  glass's stitching, the label held or carried, or the row of the one last
+  let go of, kept in view until scrolled (the scroll starting where they
+  show then). A chip is picked up only while a label can be placed (the
+  labels known, the draft shown); it lands by the lane as it is drawn at
+  the moment (moving as the song plays, zooms, Inspect opens; what the
+  frame shows is told the core as it changes, never as the user's input:
+  no preview ended, no gesture joined), let go of the core places what it
+  was last told it carries, or nothing, a chip too
+  short at the zoom there as long as a label may be at least. Labels are written in the order they
   start: the order placed is the editing's alone (no edit: placed in
-  another order, the same labels are saved), and a song opened again is
-  laid out compactly; more than three rows share the room of three, kept
-  whatever the labels. Each change is a step of the song's
-  history among its words' (undo and redo as for them); a drag is one
-  once let go of. Nothing changes them while a take is shown in the
+  another order, the same labels are saved). Each change is a step of the
+  song's history among its words' (undo and redo as for them); a drag is
+  one once let go of. Nothing changes them while a take is shown in the
   draft's place (`delete` included), or while what the record holds is
   not known (not read yet, or it cannot be read: a save then keeps the
   record's). Save and Audit write them with the lyrics (labels only
@@ -1714,10 +1775,10 @@ really found, as its workers tell it: never a progress they did not tell.
   one in flight), and one that fails leaves them not saved, kept with the
   failed write (Save writes them again, leaving asks). A save that takes
   the place of one still waiting to be written carries its labels.
-  Discard puts them back as saved. Edit Mode on again takes them from a
-  write still in flight or failed (none after Revert), never from a read
-  of the record that write overtook; an undo before the read puts its
-  labels in place, kept over what the read brings.
+  Discard puts them back as saved; Revert leaves none. Edit Mode on again
+  takes them from a write still in flight or failed (none after Revert),
+  never from a read of the record that write overtook; an undo before the
+  read puts its labels in place, kept over what the read brings.
   - `labels_are_placed_moved_resized_and_taken_out_a_step_each`,
     `labels_save_with_the_lyrics_and_come_back`,
     `labels_not_read_are_left_as_the_record_has_them`,
@@ -1728,24 +1789,37 @@ really found, as its workers tell it: never a progress they did not tell.
     `labels_known_before_the_read_outlast_it`,
     `an_earlier_write_s_answer_does_not_land_a_later_one`,
     `a_kind_dropped_from_the_palette_places_a_label_there`,
+    `rows_are_given_once_and_only_the_label_moved_looks_for_another`,
+    `the_rows_scroll_and_keep_the_label_let_go_of`,
+    `carrying_is_let_go_of_whatever_the_gates`,
     `the_span_held_follows_the_pill_held`
     (`core::karaoke::edit`)
-  - `a_save_in_place_of_one_waiting_carries_its_labels`
-    (`work::lyrics::worker`)
-  - `labels_stack_by_the_order_they_were_placed`,
-    `a_label_is_below_every_older_one_it_overlaps`,
-    `labels_read_lie_wherever_they_fit_and_one_placed_since_under_them`,
-    `a_label_moved_never_goes_above_an_older_one`,
-    `labels_read_stack_by_start_and_save_in_start_order`,
-    `a_read_fills_only_what_is_not_known` (`core::karaoke::edit::labels`)
+  - `a_save_in_place_of_one_waiting_carries_its_labels`,
+    `a_songs_writes_are_counted_only_while_work_for_it_is_in_flight`,
+    `words_owed_to_a_write_are_timed_whatever_is_wanted`
+    (`work::lyrics::worker`),
+    `a_revert_while_its_song_is_looked_up_drops_what_the_look_up_found`,
+    `a_revert_without_the_timing_detected_is_always_answered`,
+    `a_revert_while_its_song_is_heard_takes_the_hearing`,
+    `the_song_as_detected_is_of_its_text_as_found_now`
+    (`work::lyrics`)
+  - `the_song_s_labels_lie_wherever_they_fit`,
+    `a_label_looking_for_a_row_lies_under_every_one_it_overlaps`,
+    `labels_relaid_keep_their_rows`,
+    `labels_read_lie_by_start_and_save_in_start_order`,
+    `a_read_fills_only_what_is_not_known`,
+    `a_stretch_lands_in_order_after_the_start` (`core::karaoke::edit::labels`)
   - `labels_are_kept_with_the_lyrics_and_read_back` (`work::lyrics::edits`)
   - `the_lane_stays_under_the_panels_as_rows_and_labels_come`,
     `guides_follow_the_pill_held` (`gui::screens::karaoke::edit::inspect`)
-  - `a_press_takes_a_label_s_end_or_middle_or_the_band`,
-    `rows_are_kept_while_the_labels_are_the_same`
+  - `a_press_anywhere_on_a_label_takes_it_in_crowded_rows`,
+    `between_two_rows_the_nearer_label_is_taken`,
+    `no_label_crosses_onto_the_felt_under_the_glass`,
+    `a_short_window_shows_one_row`,
+    `with_room_for_no_row_none_shows`
     (`gui::stage::edit::labels`), `the_label_band_takes_labels_not_words`
     (`gui::stage::edit`)
-  - `labels_are_held_and_kinds_dropped_by_the_one_time_map`
+  - `labels_are_held_and_kinds_carried_by_the_one_time_map`
     (`gui::pointer`)
 - **Story Mode** in Settings → Karaoke defaults to on. Switching it off
   cancels queued story work and hides the story, picture and 3D icons.
@@ -2831,9 +2905,9 @@ really found, as its workers tell it: never a progress they did not tell.
   the entire draft as it is, saved (never audited; the last audit kept).
   A late timing result leaves the saved or audited record and unsaved
   changes intact. Previewing a take leaves undo history alone.
-  Revert without the text as found at hand writes no edits,
-  noting nothing and forgetting the song's steps (no undo puts the edits
-  back over the lyrics found). Out of Edit Mode its history is not undone.
+  Revert without the song's timing as detected at hand puts the words as
+  found in place, a step as with it. Out of Edit Mode its history is not
+  undone.
   - `undo_and_redo_put_the_draft_back_a_gesture_at_a_time`,
     `leaving_with_edits_not_saved_asks_save_discard_or_keep_editing`,
     `edit_mode_keeps_the_keys_that_would_start_or_change_the_song`,
@@ -2841,7 +2915,9 @@ really found, as its workers tell it: never a progress they did not tell.
     `a_drag_moves_the_notes_without_starting_the_scoring_over`,
     `a_word_without_a_pitch_scale_still_moves_in_time`,
     `save_keeps_the_whole_draft_even_if_a_stale_timing_arrives`,
-    `revert_asks_then_forgets_every_edit` (`core::karaoke::edit`)
+    `revert_asks_then_shows_the_song_as_detected_in_edit_mode`,
+    `revert_without_the_song_as_detected_times_the_words_as_found_again`
+    (`core::karaoke::edit`)
   - `lyrics_put_back_select_the_word_they_change`,
     `what_is_unsaved_is_what_differs_from_what_was_saved`,
     `as_found_is_the_text_found_with_nothing_set` (`core::lyric_edit`)

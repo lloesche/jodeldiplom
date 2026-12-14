@@ -7,8 +7,8 @@ use super::*;
 use labels::Label;
 
 /// What Edit Mode reads of its song in the background as it comes on
-/// ([`Effect::LyricVersions`]): the automatic takes kept, and the labels
-/// its record holds.
+/// ([`Effect::LyricVersions`]): the automatic takes kept, the labels its
+/// record holds, and its timing as detected (what Revert shows).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Read {
     /// The song.
@@ -19,6 +19,10 @@ pub struct Read {
     pub takes: Result<Vec<Arc<Lyrics>>, String>,
     /// The labels of its record (`None`: it cannot be read now).
     pub labels: Option<Vec<Label>>,
+    /// Its timing as the player detected it, kept apart from the edits
+    /// ([`crate::work::lyrics::detected`]), or why it could not be
+    /// read.
+    pub detected: Result<Arc<Lyrics>, String>,
 }
 
 pub(crate) fn takes(state: &mut State, path: PathBuf, mut items: Vec<Arc<Lyrics>>) {
@@ -59,7 +63,7 @@ pub(crate) fn take(state: &mut State, path: PathBuf, choice: Arc<Lyrics>) {
 /// one Edit Mode on the song waits for (another dropped). The takes, the
 /// one the draft is first among them put last; the labels, where they are
 /// not known yet ([`labels::Labels::read`]: a write in flight or failed, or an
-/// undo, has them).
+/// undo, has them); the timing detected, kept for Revert.
 pub(crate) fn read(state: &mut State, r: Read) {
     let Some(e) =
         edit_mut(state).filter(|e| e.editor.path == r.path && e.takes == Takes::Reading(r.id))
@@ -67,6 +71,10 @@ pub(crate) fn read(state: &mut State, r: Read) {
         return;
     };
     e.labels.read(r.labels);
+    // Unless read again since (as Revert was asked).
+    if e.detected_read == r.id {
+        e.detected = Some(r.detected);
+    }
     let items = match r.takes {
         Ok(items) => items,
         Err(why) => {

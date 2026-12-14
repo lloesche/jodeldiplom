@@ -756,7 +756,7 @@ impl Stage {
     }
 
     /// Edit Mode's timing rail along the foot of the words' band, over its
-    /// labels' ([`super::edit::label_band`]): under
+    /// labels' ([`super::edit::rail_y`]): under
     /// each word of `words` whose pill does not show its sung time (a guide
     /// for a word left out, or a pill its text made longer than it is
     /// sung), that time, on the lane's map (the word sung at `clock` in the
@@ -770,7 +770,7 @@ impl Stage {
         (clock, pair): (f64, &Pair),
         frame: &mut StageFrame,
     ) {
-        let y = super::edit::label_band(lane).0 - lane.pill * 0.16;
+        let y = super::edit::rail_y(lane);
         let r = (lane.pill * 0.027).max(0.75);
         for word in &words.laid {
             let (a, b) = word.time;
@@ -1858,7 +1858,7 @@ mod tests {
             let lane = stage.song_lane(song, AREA, 28.5);
             let glass = lane.glass(AREA);
             let words = stage.lay_words(&lane);
-            let y = super::super::edit::label_band(&lane).0 - lane.pill * 0.16;
+            let y = super::super::edit::rail_y(&lane);
             let window = (AREA.0, AREA.2);
             let drawn = stage.lane_words(song, (&lane, &glass, window), &words, (28.5, None, 1.0));
             stage.keep_words(words);

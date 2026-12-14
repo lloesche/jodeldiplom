@@ -125,21 +125,29 @@ pub fn view<'a>(
         ]
         .boxed()
     };
-    // Cut at the pane's foot: a short pane shows what fits.
-    let content = container(
-        container(column![head, body].spacing(space::L))
-            .width(Fill)
-            .height(Fill)
-            .clip(true),
-    )
-    .padding(Padding {
-        top,
-        right: pad,
-        bottom: PAD,
-        left,
-    })
-    .width(Fill)
-    .height(Fill);
+    // The body cut at the pane's foot (a short pane shows what fits), the
+    // head over it never: its buttons lift and glow past their bounds. The
+    // cut reaches the pane's sides and its foot, and the air over the body,
+    // so nothing of the body is cut short of them either.
+    let head = container(head)
+        .padding(Padding {
+            top,
+            right: pad,
+            bottom: 0.0,
+            left,
+        })
+        .width(Fill);
+    let body = container(body)
+        .padding(Padding {
+            top: space::L,
+            right: pad,
+            bottom: PAD,
+            left,
+        })
+        .width(Fill)
+        .height(Fill)
+        .clip(true);
+    let content = column![head, body].width(Fill).height(Fill);
     let mut layers = vec![ground];
     if cover.width > 0.0 {
         let shown = art.unwrap_or_else(|| placeholder(cover.width, cover.height));

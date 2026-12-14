@@ -269,6 +269,11 @@ impl<T> Lanes<T> {
         }
     }
 
+    /// Every thing waiting, in either lane.
+    pub fn waiting(&self) -> impl Iterator<Item = &T> {
+        self.now.iter().chain(&self.ahead)
+    }
+
     /// `item`, waiting ahead, wanted now: moved to the end of what is
     /// wanted, before what waits ahead. Nothing where it does not wait
     /// ahead.

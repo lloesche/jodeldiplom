@@ -116,6 +116,7 @@ fn a_text_kept_by_an_older_player_waits_for_the_web() {
         timer: Some(Arc::new(Counting(Arc::clone(&heard)))),
         working: None,
         done: None,
+        written: None,
         audited: None,
         told: None,
     };
@@ -395,6 +396,7 @@ fn queue_rescans_tell_the_audit_as_read_and_nothing_where_it_cannot_be() {
             done: Some(Arc::new(move |_, _| {
                 let _ = done.send(None);
             })),
+            written: None,
             audited: Some(Arc::new(move |_, saved| {
                 let _ = tx.send(Some(saved));
             })),
@@ -430,6 +432,7 @@ fn audit_badge_follows_successful_writes_even_when_the_audio_probe_fails() {
             timer: None,
             working: None,
             done: None,
+            written: None,
             audited: Some(Arc::new(move |_, saved| {
                 let _ = tx.send(saved);
             })),
@@ -442,10 +445,15 @@ fn audit_badge_follows_successful_writes_even_when_the_audio_probe_fails() {
         "automatic",
     );
     lyrics.timing.origin = lyrics.timing.origin.confirmed(jodel_lyrics::Hand::Audited);
-    worker.edited(path.clone(), Some(lyrics.into()));
+    let detected = std::sync::Arc::new(lyrics.clone());
+    worker.edited(path.clone(), edits::EditsWrite::Keep(lyrics.into()));
     assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap());
     assert!(edits::checked(&folder).unwrap().unwrap().is_audited());
-    worker.edited(path, None);
+    let forget = edits::EditsWrite::Forget {
+        serial: 1,
+        detected: Some(detected),
+    };
+    worker.edited(path, forget);
     assert!(!rx.recv_timeout(Duration::from_secs(5)).unwrap());
     assert!(edits::checked(&folder).unwrap().is_none());
 }
@@ -607,6 +615,7 @@ fn the_worker_answers_in_the_order_asked() {
         timer: None,
         working: None,
         done: None,
+        written: None,
         audited: None,
         told: None,
     };

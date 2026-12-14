@@ -192,6 +192,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
             };
         }
         Action::Lyrics(path, answer) => karaoke::lyrics_arrived(state, path, answer, &mut fx),
+        Action::LyricsWritten(path, ack) => karaoke::lyrics_written(state, &path, ack),
         Action::Takes(path, id, result) => {
             if state.karaoke.take_reads.get(&path) == Some(&id) {
                 state.karaoke.take_reads.remove(&path);
@@ -205,6 +206,10 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         Action::TakeMenu(open) => state.karaoke.take_menu = open,
         Action::KaraokeEdit(what) => karaoke::edit::act(state, what, &mut fx),
         Action::EditRead(read) => karaoke::edit::takes::read(state, *read),
+        Action::LabelsSeen(seen) => karaoke::edit::labels::seen(state, seen),
+        Action::DetectedRead(path, id, detected) => {
+            karaoke::edit::detected_read(state, (&path, id), detected)
+        }
         Action::InspectRead(path, id, result) => {
             karaoke::edit::inspect::read(state, (path, id), result)
         }
@@ -334,8 +339,11 @@ fn is_input(action: &Action) -> bool {
         | Action::Gpu(_)
         | Action::Takes(..)
         | Action::EditRead(_)
+        | Action::LabelsSeen(_)
+        | Action::DetectedRead(..)
         | Action::InspectRead(..)
         | Action::Lyrics(..)
+        | Action::LyricsWritten(..)
         | Action::Working { .. }
         | Action::Ready { .. }
         | Action::Heard { .. }

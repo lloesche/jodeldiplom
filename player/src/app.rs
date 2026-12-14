@@ -335,6 +335,10 @@ impl App {
                     audited: on,
                 });
             }));
+            let written = outbox.clone();
+            lyrics_options.written = Some(Arc::new(move |path, ack| {
+                written.send(Action::LyricsWritten(path, ack));
+            }));
             let answers = outbox.clone();
             let worker =
                 crate::work::lyrics::LyricsWorker::new(lyrics_options, move |path, answer| {

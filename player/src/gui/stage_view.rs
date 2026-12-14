@@ -32,6 +32,7 @@ use super::stage::edit::Hit;
 use super::stage::{Axis, SongMap, Stage, Tint, Zoom};
 use super::window::Message;
 use crate::core::karaoke::edit::inspect::Track;
+use crate::core::karaoke::edit::labels::LabelAct;
 use crate::core::karaoke::edit::EditAct;
 use crate::core::keymap::Op;
 use crate::core::lyric_edit::Part;
@@ -351,19 +352,30 @@ impl StageView {
     /// (the window's points) is on in Edit Mode, as the frame shown drew
     /// it ([`super::stage::edit::Targets::hit`]). The main button: a word's
     /// bubble (a grab of it, dragged from there: [`Grab::KaraokeWord`]), a
-    /// label or the labels' band ([`Grab::Label`]: the label held, else one
-    /// placed), or a line under the lane (a press on it). The secondary, on
-    /// the lane's glass: its time map held ([`Grab::EditPan`]: a click hears
-    /// the word or the label pressed, else seeks). The wheel on the glass:
-    /// the zoom. None off them, or out of Edit Mode.
+    /// label ([`Grab::Label`]: held), or a line under the lane (a press on
+    /// it); the labels' band off every label, as the glass off every word,
+    /// takes none. The secondary, on the lane's glass: its time map held
+    /// ([`Grab::EditPan`]: a click hears the word or the label pressed, else
+    /// seeks). The wheel on the glass: the zoom; over the labels' band where
+    /// its rows do not all show, they scroll. None off them, or out of Edit
+    /// Mode.
     pub fn edit_press(&self, at: Point, press: Press) -> Option<Message> {
         let shared = self.lock();
         if !shared.shown {
             return None;
         }
         let s = shared.scale.max(0.1);
-        let hit = shared.stage.edit_targets().hit((at.x * s, at.y * s))?;
+        let targets = shared.stage.edit_targets();
+        let hit = targets.hit((at.x * s, at.y * s))?;
         match (press, hit) {
+            // Over the labels' band, where its rows do not all show: they
+            // scroll, a row a whole step of the wheel (a touchpad's pixels
+            // adding up: [`super::pointer::Wheel`]).
+            (Press::Wheel(delta), Hit::Label(_)) if targets.scroll.most > 0 => {
+                let by = |by| Action::KaraokeEdit(EditAct::Label(LabelAct::Scroll(by)));
+                let on = super::pointer::WheelOn::LabelRows;
+                Some(Message::Steps(on, delta, Box::new((by(-1), by(1)))))
+            }
             (Press::Wheel(delta), Hit::Word { .. } | Hit::Label(_) | Hit::Lane) => {
                 Some(Message::Act(super::pointer::edit_zoom(delta)))
             }
@@ -387,9 +399,15 @@ impl StageView {
                 };
                 Some(Message::Grab(grab, at))
             }
-            (Press::Main, Hit::Label(on)) => {
+            (Press::Main, Hit::Label(Some((label, part)))) => {
                 let axis = shared.axis()?;
-                Some(Message::Grab(Grab::Label { axis, from: at, on }, at))
+                let grab = Grab::Label {
+                    axis,
+                    from: at,
+                    label,
+                    part,
+                };
+                Some(Message::Grab(grab, at))
             }
             (Press::Main, Hit::Line(line)) => {
                 Some(Message::Act(Action::KaraokeEdit(EditAct::PressLine(line))))
@@ -402,13 +420,26 @@ impl StageView {
         }
     }
 
+    /// How many of Edit Mode's label rows the frame shown has room for at
+    /// once (none out of Edit Mode): what the core keeps its first row
+    /// shown by.
+    pub fn label_rows_showing(&self) -> Option<usize> {
+        let shared = self.lock();
+        let targets = shared.stage.edit_targets();
+        (shared.shown && targets.on)
+            .then_some(targets.scroll.showing)
+            .flatten()
+    }
+
     /// Where a kind dragged from the labels' palette is let go of to place
     /// a label, as the frame shown drew it: the pill box's glass in the
-    /// window's points, and Edit Mode's time map (none out of Edit Mode).
+    /// window's points, and Edit Mode's time map (none out of Edit Mode,
+    /// or with room for no row of labels).
     pub fn label_drop(&self) -> Option<(Rectangle, Axis)> {
         let shared = self.lock();
         let targets = shared.stage.edit_targets();
-        if !shared.shown || !targets.on {
+        // With room for no row, nothing is placed (it would not show).
+        if !shared.shown || !targets.on || targets.scroll.showing == Some(0) {
             return None;
         }
         let s = shared.scale.max(0.1);
@@ -561,8 +592,8 @@ impl shader::Program<Message> for Input {
 
     /// The hand over a button the stage drew (Next's button); in Edit
     /// Mode, over a bubble's end or a label's the arrows across (it is made
-    /// longer or shorter), over its middle the open hand, over the labels'
-    /// band the crosshair (a drag places one), over a line the text cursor.
+    /// longer or shorter), over its middle the open hand, over a line the
+    /// text cursor.
     fn mouse_interaction(
         &self,
         _state: &(),
@@ -580,9 +611,8 @@ impl shader::Program<Message> for Input {
                 Some(Part::Start | Part::End) => mouse::Interaction::ResizingHorizontally,
                 _ => mouse::Interaction::Grab,
             },
-            Some(Hit::Label(None)) => mouse::Interaction::Crosshair,
             Some(Hit::Line(_)) => mouse::Interaction::Text,
-            Some(Hit::Lane) | None => mouse::Interaction::default(),
+            Some(Hit::Label(None) | Hit::Lane) | None => mouse::Interaction::default(),
         }
     }
 }

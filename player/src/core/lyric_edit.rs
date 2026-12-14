@@ -379,14 +379,14 @@ impl LyricEditor {
             && put_in(&self.lyrics) == self.put_in
     }
 
-    /// Every edit forgotten: `found` (the song's text as found) in place of
-    /// the lyrics, saved, its lines put in the timing's from now on (it is
-    /// timed again). What the lyrics were.
-    pub fn revert(&mut self, found: Lyrics) -> Lyrics {
-        self.put_in.clear();
+    /// Every edit forgotten: `detected` (the song as the player detected
+    /// it, its timing) in place of the lyrics, saved, the lines it put in
+    /// where a recogniser heard them as found. What the lyrics were.
+    pub fn revert(&mut self, detected: Lyrics) -> Lyrics {
+        self.put_in = put_in(&detected);
         self.selected = None;
-        self.saved = found.clone();
-        std::mem::replace(&mut self.lyrics, found)
+        self.saved = detected.clone();
+        std::mem::replace(&mut self.lyrics, detected)
     }
 
     /// A change to the lyrics (not a step of the history): whether it could

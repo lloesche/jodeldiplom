@@ -9,9 +9,77 @@ use jodel_lyrics::{Detail, Hand, Lyrics, Origin, Source};
 
 use crate::core::lyric_edit::same_record;
 
-use super::{in_mode, song_index, Written, SONGS_AHEAD};
+use super::{in_mode, song_index, SONGS_AHEAD};
 use crate::core::{Effect, Side, State};
-use crate::work::lyrics::Answer;
+use crate::work::lyrics::{Answer, WriteAck};
+
+/// A write of Edit Mode's in flight, or one that failed
+/// ([`super::KaraokeState::written`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Written {
+    /// This hand work: the edits written, confirmed by hand, with their
+    /// labels; whether this very write was kept
+    /// ([`crate::work::lyrics::WriteAck::Kept`] of its number): only then
+    /// does the record's answer land it (an answer to an earlier write of
+    /// the same words does not).
+    Edits {
+        /// What was written.
+        work: crate::work::lyrics::edits::HandWork,
+        /// Whether it was kept.
+        kept: bool,
+    },
+    /// Revert's: no edits, no labels; how the song was before it, put back
+    /// where the write fails; and what lands it.
+    Reverted {
+        /// The song before it.
+        before: Box<BeforeRevert>,
+        /// What lands it.
+        lands: Lands,
+    },
+    /// This hand work could not be written: kept as the song's draft and
+    /// labels, to be saved again from Edit Mode, never let go of (a copy of
+    /// what would have been written is beside the song's record too).
+    Failed(crate::work::lyrics::edits::HandWork),
+}
+
+/// What lands a Revert's write ([`Written::Reverted`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lands {
+    /// Its own answer ([`crate::work::lyrics::WriteAck::Reverted`]): the
+    /// song shows its timing as detected and nothing is looked up for it;
+    /// a look-up's answer meanwhile is from before it, dropped.
+    ByAck,
+    /// The first answer of the song looked up after it not confirmed by
+    /// hand, whatever it is (found, none found, failed): without its timing
+    /// as detected, the words as found are timed again.
+    ByAnswer,
+}
+
+/// The song before a Revert ([`Written::Reverted`]): put back where its
+/// write fails.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BeforeRevert {
+    /// The write's number ([`crate::work::lyrics::WriteAck::Reverted`]).
+    pub serial: u64,
+    /// Its lyrics as answered (its edits by hand), where known.
+    pub answered: Option<Arc<jodel_lyrics::Lyrics>>,
+    /// What its record held as last answered (an edit's save not yet
+    /// kept is not that).
+    pub saved: jodel_lyrics::Lyrics,
+    /// What its record held of its labels (none: not known).
+    pub labels: Option<Vec<crate::work::lyrics::edits::record::Label>>,
+    /// A write that had failed before Revert, or not been kept yet, kept as
+    /// the song's draft ([`Written::Failed`]): the song's again where
+    /// Revert's fails too.
+    pub failed: Option<crate::work::lyrics::edits::HandWork>,
+    /// Whether that save was kept meanwhile ([`crate::work::lyrics::WriteAck::Kept`]
+    /// of its number): then the record holds it.
+    pub kept: bool,
+    /// The Revert still waiting that this one carried forward from, by its
+    /// number, and how the song is should that one land after all (its
+    /// record set aside before this one is written).
+    pub prior: Option<(u64, Box<BeforeRevert>)>,
+}
 
 /// The warning shown with lyrics a speech recogniser heard ([`SongLyrics::heard`]).
 pub const HEARD_WARNING: &str =
@@ -66,9 +134,7 @@ impl SongLyrics {
             }
             Answer::Instrumental => SongLyrics::Instrumental,
             Answer::NotFound => SongLyrics::NotFound,
-            Answer::Failed(why) | Answer::NotSaved { why, .. } => SongLyrics::Failed(why),
-            // Edits kept: the song is looked up with them next.
-            Answer::Kept(_) => SongLyrics::Pending,
+            Answer::Failed(why) => SongLyrics::Failed(why),
         }
     }
 
@@ -100,8 +166,6 @@ pub fn describe_answer(answer: &Answer) -> String {
         Answer::Instrumental => "instrumental".into(),
         Answer::NotFound => "none found".into(),
         Answer::Failed(why) => format!("not looked up: {why}"),
-        Answer::NotSaved { why, .. } => format!("edits not saved: {why}"),
-        Answer::Kept(_) => "edits kept".into(),
     }
 }
 
@@ -234,17 +298,11 @@ pub(crate) fn lyrics_arrived(
     answer: Answer,
     fx: &mut Vec<Effect>,
 ) {
-    match answer {
-        Answer::NotSaved { why, rescued } => {
-            return not_saved(state, &path, &why, rescued.as_deref())
-        }
-        Answer::Kept(serial) => return kept(state, &path, serial),
-        _ => {}
-    }
     // Lyrics confirmed by hand are never replaced by a timing a worker
     // already had in flight, even of the same words at other times.
     let by_hand = |l: &Lyrics| l.timing.origin.hand().is_some();
     let pending = state.karaoke.written.get(&path);
+    let mut revert_landed = false;
     let incoming = match &answer {
         Answer::Found { timed: Some(l), .. } => Some(l),
         _ => None,
@@ -261,10 +319,23 @@ pub(crate) fn lyrics_arrived(
                 _ => "Edits saved",
             });
         }
-        Some(Written::AsFound) => {
+        // A look-up's answer from before Revert (the edits it forgot): the
+        // song shows its timing as detected, Revert's; nothing of it is
+        // taken.
+        Some(Written::Reverted {
+            lands: Lands::ByAck,
+            ..
+        }) => return,
+        // The song looked up after Revert: its first answer not confirmed
+        // by hand lands it, whatever it is (none found, failed too).
+        Some(Written::Reverted {
+            lands: Lands::ByAnswer,
+            ..
+        }) => {
             if incoming.is_some_and(by_hand) {
                 return;
             }
+            revert_landed = true;
         }
         None => {
             if let Some(SongLyrics::Found { lyrics, .. }) = state.karaoke.lyrics.get(&path) {
@@ -290,11 +361,14 @@ pub(crate) fn lyrics_arrived(
         // stays, Edit Mode on or not. The answer for them lands the write:
         // later answers are taken as they come.
         let k = &mut state.karaoke;
+        if revert_landed {
+            k.written.remove(&path);
+        }
         if let (
             SongLyrics::Found {
                 lyrics: words,
                 shown,
-                found,
+                ..
             },
             Some(written),
         ) = (&mut lyrics, k.written.get(&path))
@@ -307,8 +381,8 @@ pub(crate) fn lyrics_arrived(
                     *kept && crate::core::lyric_edit::same_words(words, &work.lyrics)
                 }
                 Written::Failed(edits) => crate::core::lyric_edit::same_words(words, &edits.lyrics),
-                // A text found (not the user's edits): its own text as found.
-                Written::AsFound => found.as_ref().is_some_and(|f| **f == **words),
+                // Dropped or landed above.
+                Written::Reverted { .. } => false,
             };
             if landed {
                 // The draft written stays as it is shown: the record holds
@@ -329,18 +403,55 @@ pub(crate) fn lyrics_arrived(
             k.take_reads.insert(path.clone(), k.take_serial);
             fx.push(Effect::ReadTakes(path.clone(), k.take_serial));
         }
+        let again = match (&lyrics, revert_landed) {
+            (SongLyrics::Found { lyrics, .. }, true) => Some(Arc::clone(lyrics)),
+            _ => None,
+        };
         k.lyrics.insert(path.clone(), lyrics);
+        // Edit Mode on the song takes the words looked up after Revert
+        // where its draft is still the edits.
+        if let Some(again) = again {
+            super::edit::reverted_again(state, &path, &again);
+        }
         super::edit::arrived(state, &path);
     }
 }
 
-/// Edit Mode's write for `path` could not be made, for `why`: a Revert's,
-/// the lyrics as answered shown again; edits', kept as the song's draft to
-/// save again ([`Written::Failed`], never let go of), with their labels,
-/// Edit Mode on the song told neither is saved (what it last saved is what
-/// was answered; the record's labels not known). Said, with where a copy
-/// of them was left (`rescued`).
-fn not_saved(state: &mut State, path: &Path, why: &str, rescued: Option<&Path>) {
+/// What came of Edit Mode's write of the song at `path` ([`WriteAck`]).
+pub(crate) fn lyrics_written(state: &mut State, path: &Path, ack: WriteAck) {
+    match ack {
+        WriteAck::Kept(serial) => kept(state, path, serial),
+        WriteAck::Reverted(serial) => reverted(state, path, serial),
+        WriteAck::NotSaved {
+            serial,
+            why,
+            rescued,
+        } => not_saved(state, path, serial, (&why, rescued.as_deref())),
+    }
+}
+
+/// The write waiting for an answer of the song at `path`, where it is the
+/// one numbered `serial` (an answer to an earlier write, taken over by a
+/// later one, is none of its).
+fn waiting(state: &State, path: &Path, serial: u64) -> bool {
+    match state.karaoke.written.get(path) {
+        Some(Written::Edits { work, .. } | Written::Failed(work)) => work.serial == serial,
+        Some(Written::Reverted { before, .. }) => before.serial == serial,
+        None => false,
+    }
+}
+
+/// Edit Mode's write `serial` for `path` could not be made, for `why` (an
+/// earlier one's than the write waiting only said): a Revert's,
+/// the song as it was before it put back (its edits as answered; Edit Mode
+/// on it told what it had saved, its labels not saved, its draft the song
+/// as detected, to save or undo); edits', kept as the song's draft to save
+/// again ([`Written::Failed`], never let go of), with their labels, Edit
+/// Mode on the song told neither is saved (what it last saved is what was
+/// answered; the record's labels not known). Said, with where a copy of
+/// them was left (`rescued`).
+fn not_saved(state: &mut State, path: &Path, serial: u64, (why, rescued): (&str, Option<&Path>)) {
+    let ours = waiting(state, path, serial);
     let k = &mut state.karaoke;
     let answered = match k.lyrics.get(path) {
         Some(SongLyrics::Found { lyrics, .. }) => Some(Arc::clone(lyrics)),
@@ -349,11 +460,26 @@ fn not_saved(state: &mut State, path: &Path, why: &str, rescued: Option<&Path>) 
     let copy = rescued.map_or_else(String::new, |p| {
         format!(" A copy of your edits is in {}.", p.display())
     });
-    let said = match k.written.remove(path) {
-        Some(Written::AsFound) => {
+    let pending = if ours { k.written.remove(path) } else { None };
+    let said = match pending {
+        Some(Written::Reverted { mut before, .. }) => {
+            // A save kept meanwhile is what the record holds.
+            if let Some(work) = before.failed.take_if(|_| before.kept) {
+                before.saved = work.lyrics.clone();
+                before.labels = work.labels.clone();
+                before.answered = Some(Arc::new(work.lyrics));
+            }
             if let Some(SongLyrics::Found { shown, lyrics, .. }) = k.lyrics.get_mut(path) {
+                if let Some(answered) = before.answered.take() {
+                    *lyrics = answered;
+                }
                 *shown = lyrics.clone();
             }
+            // A save that had failed before is the song's draft again.
+            if let Some(work) = before.failed.take() {
+                k.written.insert(path.to_owned(), Written::Failed(work));
+            }
+            super::edit::revert_failed(state, path, &before);
             format!("Could not save lyrics: {why}. Revert failed.")
         }
         Some(Written::Edits { work: draft, .. } | Written::Failed(draft)) => {
@@ -371,14 +497,53 @@ fn not_saved(state: &mut State, path: &Path, why: &str, rescued: Option<&Path>) 
     };
     state.info(said);
 }
+
+/// Revert's write `serial` of the song at `path` landed (its record set
+/// aside): no write is waiting for it any more, where it is that very
+/// write and it put the song's timing as detected in place (nothing is
+/// looked up for it). One that has the song looked up after it waits for
+/// its answer ([`Lands::ByAnswer`]).
+fn reverted(state: &mut State, path: &Path, serial: u64) {
+    // The Revert a later one carried forward from landed after all: the
+    // song before the later one is as that one left it.
+    if let Some(Written::Reverted { before, .. }) = state.karaoke.written.get_mut(path) {
+        if before
+            .prior
+            .as_ref()
+            .is_some_and(|(prior, _)| *prior == serial)
+        {
+            if let Some((_, own)) = before.prior.take() {
+                **before = *own;
+            }
+            return;
+        }
+    }
+    let by_ack = matches!(
+        state.karaoke.written.get(path),
+        Some(Written::Reverted {
+            lands: Lands::ByAck,
+            ..
+        })
+    );
+    if by_ack && waiting(state, path, serial) {
+        state.karaoke.written.remove(path);
+    }
+}
+
 /// Edit Mode's write `serial` of the song at `path` was kept: the write in
 /// flight marked kept where it is that very write (the record's answer then
 /// lands it); an earlier write's, nothing.
 fn kept(state: &mut State, path: &Path, serial: u64) {
-    if let Some(Written::Edits { work, kept }) = state.karaoke.written.get_mut(path) {
-        if work.serial == serial {
-            *kept = true;
+    match state.karaoke.written.get_mut(path) {
+        Some(Written::Edits { work, kept }) if work.serial == serial => *kept = true,
+        // The save a Revert since took the place of: the record holds it
+        // where that Revert fails.
+        Some(Written::Reverted { before, .. })
+            if before.failed.as_ref().is_some_and(|w| w.serial == serial) =>
+        {
+            before.kept = true;
         }
+        _ => {}
     }
 }
 
