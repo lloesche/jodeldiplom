@@ -8,8 +8,9 @@
 //!   for the karaoke background ([`scenes`]; the picture tools in
 //!   [`picture`]), the cover art decoded ([`art`]), each song's loudness
 //!   ([`loudness`]: measured as its stems are separated, read in as the
-//!   karaoke sings it) and the original singer's phrases ([`shine`]) as
-//!   the karaoke sings it, and the files the setup fetches ([`download`]).
+//!   karaoke sings it) and the original singer's phrases ([`shine`]:
+//!   measured as the song is prepared, read in as the karaoke sings it),
+//!   and the files the setup fetches ([`download`]).
 //!   Each keeps what it makes in the data folder. Their work on the GPU
 //!   goes by model, each model's jobs in a queue of its own ([`stages`]),
 //!   a song's voice taken from its kept stems or separated there

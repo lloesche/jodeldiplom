@@ -113,6 +113,8 @@ fn a_track_with_no_lyrics_found_is_heard_instead() {
         audited: None,
         told: None,
         prepared: None,
+        shone: None,
+        stages: None,
     };
     let (tx, rx) = mpsc::channel();
     let worker = LyricsWorker::new(options, move |path, answer| {
@@ -202,6 +204,8 @@ fn a_track_with_no_lyrics_found_is_heard_once_a_run() {
         audited: None,
         told: None,
         prepared: None,
+        shone: None,
+        stages: None,
     };
     let (tx, rx) = mpsc::channel();
     let worker = LyricsWorker::new(options, move |path, answer| {
@@ -287,6 +291,8 @@ fn a_track_heard_and_kept_is_not_heard_again_after_a_restart() {
             audited: None,
             told: None,
             prepared: None,
+            shone: None,
+            stages: None,
         };
         let (tx, rx) = mpsc::channel();
         let worker = LyricsWorker::new(options, move |path, answer| {
@@ -340,6 +346,8 @@ fn lyrics_found_come_again_with_their_words_timed_and_kept() {
         audited: None,
         told: None,
         prepared: None,
+        shone: None,
+        stages: None,
     };
     let (tx, rx) = mpsc::channel();
     let worker = LyricsWorker::new(options, move |path, answer| {
@@ -890,6 +898,8 @@ fn a_fetched_text_that_does_not_fit_is_swapped_for_one_that_does() {
         audited: None,
         told: None,
         prepared: None,
+        shone: None,
+        stages: None,
     };
     let (tx, rx) = mpsc::channel();
     let worker = LyricsWorker::new(options, move |path, answer| {
@@ -975,6 +985,8 @@ fn a_fitting_text_timed_with_repeats_put_in_is_kept_as_found() {
         audited: None,
         told: None,
         prepared: None,
+        shone: None,
+        stages: None,
     };
     let (tx, rx) = mpsc::channel();
     let worker = LyricsWorker::new(options, move |path, answer| {
@@ -1042,6 +1054,8 @@ fn songs_got_ready_ahead_are_timed_into_the_cache_quietly() {
         audited: None,
         told: None,
         prepared: None,
+        shone: None,
+        stages: None,
     };
     let (tx, rx) = mpsc::channel();
     let worker = LyricsWorker::new(options, move |path, answer| {
@@ -1133,6 +1147,8 @@ fn songs_waiting_to_be_timed_are_not_found_again_when_the_queue_asks_anew() {
             }
         })),
         prepared: None,
+        shone: None,
+        stages: None,
     };
     let worker = LyricsWorker::new(options, |_, _| {});
     worker.prepare(songs.clone());

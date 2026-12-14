@@ -86,8 +86,9 @@ pub(crate) struct MicSession {
     kept: Option<crate::store::keep::Kept>,
     /// A recording of the echo canceller under way.
     echo_recording: Option<jodel_output::EchoRecording>,
-    /// The original singer's phrases, worked out for the shine.
-    shine: crate::work::shine::ShineWorker,
+    /// The original singer's phrases, as preparation kept them, read in
+    /// for the shine.
+    shine: crate::work::shine::ShineReader,
     /// The songs' loudness as played, as measured when each was prepared,
     /// read in for the game's sounds.
     loudness: crate::work::loudness::LoudnessReader,
@@ -95,12 +96,15 @@ pub(crate) struct MicSession {
 
 impl MicSession {
     /// A session opening microphones with `open` and listing them with
-    /// `list`, what it works out kept in the songs' folders in `songs`
-    /// (none: not kept), each result told through `notify`.
+    /// `list`, reading what preparation kept in the songs' folders in
+    /// `songs` (none: nothing kept), a song's shine's yardstick not kept
+    /// asked of its preparation by `ask_shine`, each result told through
+    /// `notify`.
     pub(crate) fn new(
         open: MicOpener,
         list: MicLister,
         songs: Option<&Songs>,
+        ask_shine: crate::work::shine::Ask,
         notify: Notify,
     ) -> MicSession {
         let (opened_tx, opened_rx) = mpsc::channel();
@@ -119,7 +123,11 @@ impl MicSession {
             yin: None,
             kept: None,
             echo_recording: None,
-            shine: crate::work::shine::ShineWorker::new(songs.cloned(), Arc::clone(&notify)),
+            shine: crate::work::shine::ShineReader::new(
+                songs.cloned(),
+                ask_shine,
+                Arc::clone(&notify),
+            ),
             loudness: crate::work::loudness::LoudnessReader::new(songs.cloned(), notify),
         }
     }
@@ -178,8 +186,8 @@ impl MicSession {
 
     /// Takes in what came from the background: a microphone opened (or
     /// not), taken if it is the one still wanted and given to `mixer`; the
-    /// original singer's phrases, for the notes they were worked out for
-    /// (the song's words timed anew since: asked again); the songs'
+    /// original singer's phrases, for the notes they were read in for (the
+    /// song's words timed anew since: asked again); the songs'
     /// loudness, for the game's sounds to follow. Whether anything did.
     pub(crate) fn pump(&mut self, state: &mut State, mixer: Option<&Mixer>) -> bool {
         let mut any = false;
@@ -390,6 +398,9 @@ impl MicSession {
             return;
         };
         let game = state.show().scored;
+        let shine_kept = state.karaoke.shine_kept;
+        // Only words settled or saved have a shine: never a draft not saved.
+        let landed = core::karaoke::edit::shows_landed(state, &path);
         // A word dragged in Edit Mode: its notes follow, the scoring kept.
         let holding = core::karaoke::edit::holding(state);
         let sung_now = state.karaoke.sung_clock(state.heard());
@@ -420,10 +431,13 @@ impl MicSession {
             return;
         }
         // The original singer's phrases, for the shine (the game on, a
-        // microphone open or the demo singing): worked out (or read) off
-        // this thread, set as they come ([`MicSession::pump`]).
-        if game && singing.reference().is_none() {
-            self.shine.want(&path, &lyrics, &waveform);
+        // microphone open or the demo singing): only read in, as the song's
+        // preparation kept them, off this thread, set as they come
+        // ([`MicSession::pump`]); not kept yet, none (no shine), asked of
+        // its preparation and read again once one is kept. Words not saved
+        // in Edit Mode: none, nothing read nor asked.
+        if game && landed && singing.reference().is_none() {
+            self.shine.want(&path, (&lyrics, &waveform), shine_kept);
         }
         // Kept as it is heard, where that is on.
         if state.config.karaoke_keep && self.kept.as_ref().is_none_or(|k| k.song != path) {

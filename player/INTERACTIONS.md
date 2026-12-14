@@ -329,12 +329,12 @@ really found, as its workers tell it: never a progress they did not tell.
   taken as let go: neither stops any work. A
   minute with nothing to do lets every model go, on any card. Karaoke
   mode takes the card (but while a song held for Next waits for its
-  preparation): no job starts but the song sung's own light ones (the
-  singer's phrases; never the story's models, not even for the song
-  sung), a job running for another song stops at its next background
+  preparation): no job starts, not even for the song sung (nothing runs
+  on the GPU as a song is sung: what it needs, its singer's phrases too,
+  is prepared before), a job running stops at its next background
   submission (refused, on the job's own threads too; no model set up for
-  it) and is queued again in its old place, and every model the song's
-  jobs do not need is let go; a job held back holds no queue. An analysis
+  it) and is queued again in its old place, and every model not at work
+  is let go. An analysis
   stopped so keeps no stems file and tells no stems. Leaving the mode, a
   job asked to stop and not stopped yet goes on, the jobs stopped run
   again in their order, what they kept (a story's pictures) not done
@@ -348,9 +348,8 @@ really found, as its workers tell it: never a progress they did not tell.
   - `the_models_not_in_use_make_room_the_oldest_first`
   - `every_model_goes_after_a_minute_with_nothing_to_do`
   - `karaoke_mode_takes_the_card`
-  - `the_story_never_runs_while_the_mode_holds_the_card`
+  - `a_job_granted_as_the_mode_comes_is_cut`
   - `a_job_stopped_for_the_mode_waits_again_in_its_old_place`
-  - `a_job_held_back_by_singing_holds_no_queue`
   - `a_model_whose_footprint_is_not_known_runs_alone`
   - `a_model_that_panics_stops_no_work`
   - `entering_the_mode_stops_a_running_job_and_lets_its_model_go`
@@ -1191,11 +1190,28 @@ really found, as its workers tell it: never a progress they did not tell.
   its start, a seek back over a second) and as it was after a seek back
   under a second. The tier a phrase counts as is the one everything reads:
   the meter's badge, the marks, the effects and sounds, the diploma.
-  The original's phrases are worked out off the audio thread once the
-  words are timed (from the kept stems; a song without them separated
-  for it) and kept in `shine/` in the data folder (schema `shine`, the
-  measuring's version in the file); a song without them has no shine
-  until they come. The meter at the top of the stage fills as the phrase is sung (its words
+  The original's phrases are measured as the song is prepared, never as
+  it is sung: once its words are settled timed and its analysis and stems
+  are kept (from the kept stems' vocals; nothing separated for them), and
+  again for the words a Save or an Audit in Edit Mode settles, as saved,
+  before what waits ahead; kept in the song's folder (schema `shine`, the
+  measuring's version in the file, with the words and melody they were
+  measured for). The karaoke only reads them in: a song sung without them
+  kept for the words it shows has no shine, and its preparation is asked
+  to measure those very words before what waits ahead (a Save's draft as
+  it shows after the Save, not the record read back); it shines once they
+  are kept. Nothing is measured while Karaoke mode holds the card (no
+  heavy work as a song is sung, on the processor either): a song sung
+  without its phrases kept has no shine while it is sung (a measuring
+  under way as the mode comes stops at its next hearing of the voice,
+  nothing kept), and what it asked for is measured first once the mode
+  lets go. A draft not saved,
+  or a take shown in its place, has no shine (nothing read nor asked for
+  it) until it is saved; words timed line by line have none. After a
+  Save the record settled and the draft shown are each measured once this
+  run (the draft last: the one file holds it); the same words settling
+  again are not looked at again. A song analysed anew has its latest words
+  looked at again on the melody kept. The meter at the top of the stage fills as the phrase is sung (its words
   hit) and springs to the shine reached, its tier's name popping over it
   on a badge (popping and fading as the shader times it, drawn over the
   light); the top right shows the points and under them the
@@ -1245,6 +1261,30 @@ really found, as its workers tell it: never a progress they did not tell.
     `nothing_shows_under_the_meter_for_a_rescue` (`gui::stage::meter`),
     `a_shot_zaps_and_its_word_pops_saved_as_it_bursts` (`sfx::happenings`)
   - `shine_files_are_pinned` (schemas)
+  - `preparation_keeps_the_phrases_once_for_the_words_and_melody`,
+    `preparation_waits_for_the_stems_and_the_analysis`,
+    `the_karaoke_reads_what_preparation_kept_and_never_measures`,
+    `nothing_the_karaoke_runs_measures_a_voice`,
+    `a_shine_told_kept_is_read_in_again_for_the_song_sung`,
+    `a_measuring_cut_short_keeps_nothing`,
+    `shine_kept_before_manifests_is_taken_over_by_preparation`
+    (`work::shine`)
+  - `songs_settled_timed_wait_for_their_words_in_their_lane`,
+    `the_karaoke_asks_for_the_words_it_shows_and_the_analysis_for_those_waiting`,
+    `preparation_measures_each_songs_words_once_and_again_after_a_save`,
+    `a_draft_saved_shines_as_the_karaoke_shows_it_after_the_save`,
+    `the_lyrics_worker_measures_what_the_karaoke_and_the_analysis_ask_for`,
+    `an_ask_is_never_replaced_by_words_settled_after_it`,
+    `words_forgotten_or_replaced_while_measured_are_not_held_again`,
+    `words_settled_again_are_not_looked_at_again_this_run`,
+    `an_analysis_kept_anew_has_the_latest_words_looked_at_again`,
+    `words_cut_short_are_first_again`,
+    `words_settled_while_an_ask_waits_come_after_it`,
+    `words_cut_short_go_back_to_their_lane`,
+    `nothing_is_measured_while_the_mode_holds_the_card`
+    (`work::lyrics::shining`)
+  - `only_words_settled_or_saved_are_landed_for_the_shine`
+    (`core::karaoke::edit`)
   - `the_game_is_heard_where_it_lands`,
     `a_seek_calls_off_what_the_game_planned` (sfx: the events' jingles
     played live by the desk's synth, on the song's grid, in its key),

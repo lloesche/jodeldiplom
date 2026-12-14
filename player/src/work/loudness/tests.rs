@@ -266,7 +266,9 @@ fn voice_level_remeasures_only_loudness() {
         separated,
         "never separated again"
     );
-    assert!(crate::work::shine::load(&folder, "k").is_some());
+    assert!(crate::work::shine::standing(&folder, "k")
+        .unwrap()
+        .is_some());
 }
 
 /// A loudness kept before manifests that still says what plays stands as

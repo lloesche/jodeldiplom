@@ -24,18 +24,16 @@
 //! a minute ([`plan::IDLE`]), every model is let go, on any card: the
 //! memory goes back to the game and the other programs.
 //!
-//! Karaoke mode takes the card ([`sing`]): while it holds it, no job for
-//! another song starts, nor any of the story's models ([`Stage::story`]:
-//! not even for the song sung), one running stops at its next background
-//! submission ([`jodel_gpu::pace::Cut`]) and is queued again in its old
-//! place, and every model the song's own jobs do not need goes (a thread
-//! working for the song sung says so: [`for_the_song_sung`]; its jobs load
-//! and run). Once the mode lets go, a job asked to stop that has not been
-//! stopped yet goes on ([`Cut::withdraw`]), and the jobs stopped run again
-//! in the order they were queued, their models loaded again as the plan
-//! allows. A
-//! model's upload, its memory and its work would come out of the game's
-//! frames otherwise.
+//! Karaoke mode takes the card ([`sing`]): while it holds it, no job
+//! starts, not even for the song sung (nothing heavy runs as a song is
+//! sung: what it needs was prepared before), one running stops at its next
+//! background submission ([`jodel_gpu::pace::Cut`]) and is queued again in
+//! its old place, and every model not at work goes. Once the mode lets go,
+//! a job asked to stop that has not been stopped yet goes on
+//! ([`Cut::withdraw`]), and the jobs stopped run again in the order they
+//! were queued, their models loaded again as the plan allows. A model's
+//! upload, its memory and its work would come out of the game's frames
+//! otherwise.
 //!
 //! One thread plans each set of stages ([`Stages::planned`]: the
 //! process's, [`Stages::global`], or a test's own): it reads the budget,
@@ -56,9 +54,8 @@
 //!   make room for.
 //! - **One song's whole work for the model** (every chunk, every piece): a
 //!   model is let go only between jobs.
-//! - **Stopped, and run again:** a job for another song while a song is
-//!   sung ends at its next background submission (refused: the GPU's work
-//!   errs with [`jodel_gpu::pace::INTERRUPTED`]) and runs again, whole,
+//! - **Stopped, and run again:** a job running while a song is sung ends
+//!   at its next background submission (refused: the GPU's work errs with [`jodel_gpu::pace::INTERRUPTED`]) and runs again, whole,
 //!   once its turn comes back: what it kept meanwhile (a story's pictures
 //!   drawn, its scenes taken apart, a voice's stems kept) it finds there;
 //!   what it held only in memory is done again. What it gave back when it
@@ -90,7 +87,7 @@ use plan::Plan;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Stage {
     /// The separator of the stems in the background (an analysis's, the
-    /// lyrics' voice, the singer's phrases), not the track playing's.
+    /// lyrics' voice), not the track playing's.
     Stems,
     /// The beat network of an analysis.
     Beats,
@@ -134,40 +131,17 @@ impl Stage {
         Stage::SceneSharp,
         Stage::SceneInfiniSplat,
     ];
-
-    /// Whether it is one of the story's (the moods' model, its language
-    /// model, its image model's text encoder, the image model, the scenes'
-    /// models): their
-    /// jobs never run while Karaoke mode holds the card, not even for the
-    /// song sung (its story cannot show while it is sung: it is made once
-    /// the mode lets go, or in a round after). The song's light jobs (its
-    /// stems, beats, hearing, timing) run for it.
-    pub fn story(self) -> bool {
-        matches!(
-            self,
-            Stage::Moods
-                | Stage::StoryPlan
-                | Stage::StoryEncode
-                | Stage::StoryDraw
-                | Stage::Scenes
-                | Stage::SceneSharp
-                | Stage::SceneInfiniSplat
-        )
-    }
 }
 
 thread_local! {
     /// The turns this thread holds ([`run`]).
     static TURNS: Cell<usize> = const { Cell::new(0) };
-    /// Whether this thread works for the song being sung
-    /// ([`for_the_song_sung`]).
-    static SUNG: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Runs `job`, which needs the models of `stages`, on this thread once its
 /// turn comes in the process's stages ([`Stages::global`]), `what` naming
-/// it in the trace; what it gives back. Stopped while a song is sung (it is
-/// not the song's: [`sing`]), it runs again once its turn comes back.
+/// it in the trace; what it gives back. Stopped while a song is sung
+/// ([`sing`]), it runs again once its turn comes back.
 ///
 /// # Panics
 /// Inside another job's turn: a turn inside a turn could wait for ever.
@@ -187,12 +161,6 @@ pub fn sing() -> Singing<'static> {
     Stages::global().sing()
 }
 
-/// Marks the calling thread as working for the song being sung: its jobs
-/// load their models and run while Karaoke mode holds the card.
-pub fn for_the_song_sung() {
-    SUNG.set(true);
-}
-
 /// The plan, the models it plans for, and what the planner is told.
 struct Inner {
     plan: Plan,
@@ -203,8 +171,8 @@ struct Inner {
     dirty: bool,
     /// The tickets whose jobs start (their models' room made).
     started: Vec<u64>,
-    /// The cuts of the jobs running, by ticket ([`Stages::sing`] asks those
-    /// not for the song sung).
+    /// The cuts of the jobs running, by ticket ([`Stages::sing`] asks them
+    /// all).
     cuts: Vec<(u64, Cut)>,
 }
 
@@ -305,10 +273,9 @@ impl Stages {
             TURNS.get() == 0,
             "{what}: a turn on the GPU inside another job's turn"
         );
-        let sung = SUNG.get();
         let ticket = {
             let mut inner = self.lock();
-            let ticket = inner.plan.queue(stages, sung);
+            let ticket = inner.plan.queue(stages);
             self.tell(&mut inner);
             ticket
         };
@@ -322,11 +289,11 @@ impl Stages {
                 turn.end(false);
                 return done;
             }
-            // Stopped for the song sung: what it gave back dropped, queued
+            // Stopped for Karaoke mode: what it gave back dropped, queued
             // again in its old place.
             drop(done);
             crate::trace::note(format_args!(
-                "stages: {stages:?} for {what} stopped for the song sung, queued again"
+                "stages: {stages:?} for {what} stopped for Karaoke mode, queued again"
             ));
             turn.end(true);
         }
@@ -334,8 +301,8 @@ impl Stages {
 
     /// Waits until `ticket`'s job (its `stages`, `what` it is for the
     /// trace) is granted: its turn, and the cut it runs under (asked at
-    /// once where Karaoke mode took the card just after the grant and the
-    /// job may not run in it: [`plan::Plan::sung_may_run`]).
+    /// once where Karaoke mode took the card just after the grant: no job
+    /// runs in it).
     fn granted(&self, ticket: u64, (stages, what): (&[Stage], &str)) -> (Turn<'_>, Cut) {
         let queued = self.clock.now();
         let mut inner = self.lock();
@@ -347,7 +314,7 @@ impl Stages {
         }
         inner.started.retain(|&t| t != ticket);
         let cut = Cut::default();
-        if inner.singers > 0 && !inner.plan.sung_may_run(ticket) {
+        if inner.singers > 0 {
             cut.ask();
         }
         inner.cuts.push((ticket, cut.clone()));
@@ -369,24 +336,38 @@ impl Stages {
     }
 
     /// Karaoke mode holds the card until what this gives goes: while anyone
-    /// does, no job for another song starts, those running are stopped
-    /// (their cuts asked: they end at their next background submission and
-    /// are queued again), and the models the song's own jobs do not need
-    /// go ([`plan::Plan::sing`]).
+    /// does, no job starts, those running are stopped (their cuts asked:
+    /// they end at their next background submission and are queued
+    /// again), and the models not at work go ([`plan::Plan::sing`]).
     pub fn sing(&self) -> Singing<'_> {
         let mut inner = self.lock();
         inner.singers += 1;
         if inner.singers == 1 {
             inner.plan.sing(true);
-            let others = inner.plan.others_running();
-            for (ticket, cut) in &inner.cuts {
-                if others.contains(ticket) {
-                    cut.ask();
-                }
+            for (_, cut) in &inner.cuts {
+                cut.ask();
             }
             self.tell(&mut inner);
         }
         Singing { stages: self }
+    }
+
+    /// Whether Karaoke mode holds the card now ([`Stages::sing`]).
+    pub fn sung(&self) -> bool {
+        self.lock().singers > 0
+    }
+
+    /// Waits while Karaoke mode holds the card: what does no heavy work
+    /// while a song is sung, even on the processor, waits here (the
+    /// shine's preparation: `crate::work::lyrics`).
+    pub fn wait_unsung(&self) {
+        let mut inner = self.lock();
+        while inner.singers > 0 {
+            inner = self
+                .changed
+                .wait(inner)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
     }
 
     /// Whether `stage`'s model may be on the card now.

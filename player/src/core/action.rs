@@ -666,6 +666,11 @@ pub enum Action {
     /// prepared), or given up on this run, why
     /// ([`crate::core::karaoke::edit::inspect::prepared`]).
     TracksPrepared(PathBuf, Result<(), String>),
+    /// The song's preparation kept its original singer's phrases, the
+    /// shine's yardstick (measured now, or found standing for words the
+    /// karaoke asked for): the song sung reads them in again
+    /// ([`crate::core::karaoke::KaraokeState::shine_kept`]).
+    ShinePrepared(PathBuf),
     /// The vocal tracks Inspect asked for (by the song and the read's
     /// number), or why there are none.
     InspectRead(
@@ -810,6 +815,10 @@ pub enum Effect {
     /// with [`Action::Lyrics`]); what was asked for before and not started
     /// is dropped.
     WantLyrics(Vec<PathBuf>),
+    /// The song's analysis is kept (or failed: [`Action::Ready`] of the
+    /// rhythm's job): the shine's preparation waiting for it goes on
+    /// (`crate::work::lyrics::LyricsWorker::analysed`).
+    Analysed(PathBuf),
     /// Get the stories of exactly these songs made, in this order, from
     /// their lyrics as settled (told with [`Heard::Story`], working and
     /// ready as [`Job::Story`]); the songs no longer asked for are given

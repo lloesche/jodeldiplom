@@ -247,10 +247,9 @@ The GPU has one queue for everything (`jodel_gpu::pace`):
   the game at the refresh always; the Shader tab at 60; everything else
   at 30 while background work runs. Input and a press holding the pointer
   are drawn at the refresh always.
-- Karaoke mode takes the card (`work::stages`): no background work runs
-  for another song, nor the story's models even for the song sung; every
-  model the song sung's light jobs (stems, beats, hearing, timing) do not
-  need is let go. Their single dispatches (up to 51–61 ms on the M4 Max)
+- Karaoke mode takes the card (`work::stages`): no GPU job runs, not even
+  for the song sung (what it needs was prepared before), and every model
+  not at work is let go. Their single dispatches (up to 51–61 ms on the M4 Max)
   would hold a 120 Hz window up whatever the pace does. Loading them
   again after the mode costs 2–4 s each from the file cache.
 

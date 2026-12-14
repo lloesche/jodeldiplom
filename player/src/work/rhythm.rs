@@ -52,7 +52,7 @@ mod owed;
 #[cfg(test)]
 mod tests_pieces;
 pub use kept::{
-    adopt, cache_key, from_text, kept, load, ready, store, stored, stored_now, to_text,
+    adopt, cache_key, from_text, kept, load, ready, store, stored, stored_now, to_text, waveform,
 };
 pub(crate) use kept::{beats_text, parse_beats};
 

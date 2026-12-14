@@ -33,6 +33,7 @@ impl App {
             Effect::WantDetails(paths) => self.details.want(paths),
             Effect::WantRhythm(paths, recipe) => self.rhythm.want(paths, recipe),
             Effect::WantLyrics(paths) => self.lyrics.want(paths),
+            Effect::Analysed(path) => self.lyrics.analysed(&path),
             Effect::WantStories(songs) => {
                 if let Some(stories) = &self.stories {
                     stories.want(songs);

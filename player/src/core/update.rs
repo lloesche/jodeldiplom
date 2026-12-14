@@ -229,12 +229,18 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         Action::TracksPrepared(path, outcome) => {
             karaoke::edit::inspect::prepared(state, &path, outcome, &mut fx)
         }
+        Action::ShinePrepared(path) => karaoke::shine_prepared(state, &path),
         Action::Heard { path, part } => {
             super::prep::heard(state, &path, &part);
             work::heard(state, path, &part);
         }
         Action::Audited { path, audited } => state.facts.entry(path).or_default().audited = audited,
-        Action::Ready { path, job, facts } => work::ready(state, path, job, facts),
+        Action::Ready { path, job, facts } => {
+            if job == super::Job::Rhythm {
+                fx.push(Effect::Analysed(path.clone()));
+            }
+            work::ready(state, path, job, facts)
+        }
         Action::Failed(text) => state.error(text),
         Action::LibraryChanged(fresh) => state.take_library(*fresh),
         Action::LooksChanged(read) => state.take_looks(*read),
@@ -351,6 +357,7 @@ fn is_input(action: &Action) -> bool {
         | Action::Ready { .. }
         | Action::Heard { .. }
         | Action::TracksPrepared(..)
+        | Action::ShinePrepared(_)
         | Action::Audited { .. }
         | Action::QueueSaved(_)
         | Action::PlaylistRead { .. }

@@ -46,6 +46,7 @@
 //! edits kept), [`models`] (the models' files), [`timer`] (the speech
 //! model's timing and the voice it times against), [`evidence`] (what is
 //! kept of the voice), [`tracks`] (the inspector's vocal tracks),
+//! `shining` (the shine's yardsticks prepared, on a thread of their own),
 //! [`aligners`] (the aligners installed, and which run), [`versions`] (the
 //! other aligners' timings, to compare).
 
@@ -61,6 +62,7 @@ pub mod edits;
 pub mod evidence;
 mod finder;
 pub mod models;
+mod shining;
 pub mod store;
 pub mod timer;
 mod timing;
@@ -182,7 +184,17 @@ pub struct Options {
     /// Edit Mode's Inspect reads): kept whole and current (newly, or found
     /// so for the inspector's ask), or given up on this run, why.
     pub prepared: Option<Arc<Prepared>>,
+    /// Told each time a song's preparation keeps its original singer's
+    /// phrases, the shine's yardstick, measured now (what the karaoke reads
+    /// in: [`crate::work::shine::ShineReader`]).
+    pub shone: Option<Arc<Shone>>,
+    /// The GPU's stages whose Karaoke mode the shine's preparation waits
+    /// out (none: the process's, [`crate::work::stages::Stages::global`]).
+    pub stages: Option<&'static crate::work::stages::Stages>,
 }
+
+/// Told that a song's shine's yardstick was kept.
+pub type Shone = dyn Fn(&Path) + Send + Sync;
 
 /// Told what a song's preparation of its vocal tracks came to: kept, or
 /// given up on this run (why).
@@ -221,6 +233,8 @@ impl Options {
             audited: None,
             written: None,
             prepared: None,
+            shone: None,
+            stages: None,
         }
     }
 }

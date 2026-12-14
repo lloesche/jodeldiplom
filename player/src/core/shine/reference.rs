@@ -96,6 +96,13 @@ impl Reference {
             .filter(|p| super::shines(&p.yardstick) && p.par.shine >= PAR_LEAST)
     }
 
+    /// Whether it is of `notes`' phrases: one a sung line. The one rule
+    /// both its preparation (one kept that is not is measured again) and
+    /// the singing (one that is not is not held to) go by.
+    pub fn fits(&self, notes: &Notes) -> bool {
+        self.phrases.len() == notes.lines.len()
+    }
+
     /// The phrases with a shine.
     pub fn shining(&self) -> usize {
         (0..self.phrases.len())
@@ -276,8 +283,19 @@ impl<'a> Original<'a> {
 
     /// The reference: the least of three hearings, and each phrase's par.
     pub fn reference(&mut self) -> Reference {
+        // Never cut: always made.
+        self.reference_unless(&|| false).unwrap_or_default()
+    }
+
+    /// [`Original::reference`], unless `cut` says to stop, asked before
+    /// each hearing (each a few milliseconds once its rate's pitch frames
+    /// are in): none then, nothing of it kept.
+    pub fn reference_unless(&mut self, cut: &dyn Fn() -> bool) -> Option<Reference> {
         let mut least_of = self.yardsticks(&Hearing::clean(self.rate, 0.0));
         for late in [-REFERENCE_DELAY, REFERENCE_DELAY] {
+            if cut() {
+                return None;
+            }
             let again = self.yardsticks(&Hearing::clean(MIC_RATE, late));
             least(&mut least_of, &again);
         }
@@ -285,6 +303,9 @@ impl<'a> Original<'a> {
         // and their most.
         let mut seen: Vec<Option<[(f64, f64); 2]>> = vec![None; least_of.len()];
         for how in &par_hearings() {
+            if cut() {
+                return None;
+            }
             let heard = self.measure(how, &least_of);
             for (l, (p, y)) in heard.iter().zip(&least_of).enumerate() {
                 let (Some(p), Some(y)) = (p, y) else { continue };
@@ -296,7 +317,7 @@ impl<'a> Original<'a> {
                 }
             }
         }
-        Reference {
+        Some(Reference {
             phrases: least_of
                 .into_iter()
                 .zip(seen)
@@ -310,7 +331,7 @@ impl<'a> Original<'a> {
                     })
                 })
                 .collect(),
-        }
+        })
     }
 }
 

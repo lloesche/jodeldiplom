@@ -120,6 +120,8 @@ fn a_text_kept_by_an_older_player_waits_for_the_web() {
         audited: None,
         told: None,
         prepared: None,
+        shone: None,
+        stages: None,
     };
     let (tx, rx) = mpsc::channel();
     let worker = LyricsWorker::new(options, move |path, answer| {
@@ -403,6 +405,8 @@ fn queue_rescans_tell_the_audit_as_read_and_nothing_where_it_cannot_be() {
             })),
             told: None,
             prepared: None,
+            shone: None,
+            stages: None,
         },
         |_, _| {},
     );
@@ -440,6 +444,8 @@ fn audit_badge_follows_successful_writes_even_when_the_audio_probe_fails() {
             })),
             told: None,
             prepared: None,
+            shone: None,
+            stages: None,
         },
         |_, _| {},
     );
@@ -622,6 +628,8 @@ fn the_worker_answers_in_the_order_asked() {
         audited: None,
         told: None,
         prepared: None,
+        shone: None,
+        stages: None,
     };
     let (tx, rx) = mpsc::channel();
     let worker = LyricsWorker::new(options, move |path, answer| {

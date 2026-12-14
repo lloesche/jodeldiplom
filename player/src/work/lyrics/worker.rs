@@ -14,6 +14,7 @@ use jodel_lyrics::Lyrics;
 use super::aligners;
 use super::edits::EditsWrite;
 use super::finder::{takes_over, Finder};
+use super::shining::{prepare_shines, Shining, SHINER};
 use super::store::now;
 use super::timing::{queue_comparing, time_words, Job, Sinks};
 use super::tracks::{NoTracks, NotPrepared, VocalTracks};
@@ -91,6 +92,10 @@ pub(super) struct Wanted {
     /// Whether anything prepares the songs' evidence (a timer: the timing
     /// thread takes [`Wanted::gathering`]).
     prepares: bool,
+    /// The songs whose original singer's phrases (the shine's yardstick)
+    /// are to be measured, by their preparation's thread of its own; none
+    /// where nothing keeps them (no songs' folder).
+    pub(super) shining: Option<Shining>,
     /// Whether LRCLIB is asked.
     pub(super) online: bool,
 }
@@ -121,8 +126,9 @@ pub(super) struct ToTime {
 
 impl Wanted {
     /// Nothing asked for yet; LRCLIB asked where `online`; the songs'
-    /// evidence prepared where something `prepares` it.
-    fn new(online: bool, prepares: bool) -> Wanted {
+    /// evidence prepared where something `prepares` it, their shine's
+    /// yardsticks by `shining` where something keeps them.
+    pub(super) fn new(online: bool, prepares: bool, shining: Option<Shining>) -> Wanted {
         Wanted {
             looking: Lanes::default(),
             wanted: Vec::new(),
@@ -142,22 +148,30 @@ impl Wanted {
             gave_up: HashMap::new(),
             inspected: HashSet::new(),
             prepares,
+            shining,
             online,
         }
     }
 
-    /// A song settled with its words timed (`path`, its answer `answer`):
-    /// its evidence looked at by its preparation, and kept whole and
-    /// current where it is not ([`super::timing::keep_evidence`]), once a
-    /// run; in the lane it is wanted in, after that lane's timings and
-    /// hearings (the song's own timing's models, so no other model comes
-    /// between). The one place preparation is asked for it.
+    /// A song settled (`path`, its answer `answer`): its shine's yardstick
+    /// measured for its words as settled ([`Shining::settled`], every time:
+    /// words saved by hand are measured for again, wanted now before what
+    /// waits ahead); and, with its words timed, its evidence looked at by
+    /// its preparation, and kept whole and current where it is not
+    /// ([`super::timing::keep_evidence`]), once a run; in the lane it is
+    /// wanted in, after that lane's timings and hearings (the song's own
+    /// timing's models, so no other model comes between). The one place
+    /// preparation is asked for either from what settles.
     pub(super) fn settled(&mut self, path: &Path, answer: &Answer) {
+        let wanted = self.wanted.iter().any(|p| p == path);
+        if let Some(shining) = &mut self.shining {
+            shining.settled(path, answer, wanted);
+        }
         let timed = matches!(answer, Answer::Found { timed: Some(_), .. });
         if !timed || !self.prepares || !self.gathered.insert(path.to_owned()) {
             return;
         }
-        let lane = match self.wanted.iter().any(|p| p == path) {
+        let lane = match wanted {
             true => Ask::Now,
             false => Ask::Ahead,
         };
@@ -193,6 +207,9 @@ impl Wanted {
             .partition(|p| paths.contains(p) || inspected.contains(p));
         *self.gathering.lane(Ask::Now) = now;
         self.gathering.lane(Ask::Ahead).extend(gone);
+        if let Some(shining) = &mut self.shining {
+            shining.want(&paths);
+        }
         self.wanted = paths.clone();
         self.looking.want(paths);
     }
@@ -209,6 +226,9 @@ impl Wanted {
         // again once it is.
         self.gathering.lane(Ask::Ahead).retain(|p| keep.contains(p));
         self.gathered.retain(|p| keep.contains(p));
+        if let Some(shining) = &mut self.shining {
+            shining.prepare(&keep, &self.wanted);
+        }
         self.looking.prepare(paths);
     }
 
@@ -356,6 +376,7 @@ impl LyricsWorker {
         let queue = Arc::new(Queue::new(Wanted::new(
             options.online,
             options.timer.is_some(),
+            options.songs.is_some().then(Shining::default),
         )));
         let sinks = Arc::new(Sinks {
             deliver: Mutex::new(Box::new(deliver)),
@@ -380,6 +401,19 @@ impl LyricsWorker {
                 jodel_gpu::pace::background();
                 time_words(&queue, &*timer, songs.as_ref(), &lrclib, &*probe, &sinks);
             });
+        }
+        if let Some(songs) = options.songs.clone() {
+            let queue = Arc::clone(&queue);
+            let shone = (options.shone.clone()).unwrap_or_else(|| Arc::new(|_| {}));
+            let stages = (options.stages).unwrap_or_else(crate::work::stages::Stages::global);
+            let spawned = thread::Builder::new()
+                .name(SHINER.into())
+                .spawn(move || prepare_shines(&queue, &songs, &*shone, stages));
+            if let Err(e) = spawned {
+                crate::trace::note(format_args!(
+                    "lyrics: the shine's preparation thread not started: {e}"
+                ));
+            }
         }
         let kept_timer = options.timer.clone();
         let inspecting = inspector(
@@ -681,6 +715,35 @@ impl LyricsWorker {
         }
     }
 
+    /// The analysis of the song at `path` is kept (its stems and melody with
+    /// it): its shine's yardstick prepared where its words wait for it
+    /// ([`Shining::analysed`]).
+    pub fn analysed(&self, path: &Path) {
+        self.queue.change(|w| {
+            let wanted = w.wanted.iter().any(|p| p == path);
+            if let Some(shining) = &mut w.shining {
+                shining.analysed(path, wanted);
+            }
+        });
+    }
+
+    /// How the karaoke asks for a song's shine's yardstick found not kept
+    /// for the words it shows ([`crate::work::shine::ShineReader`]): those
+    /// words, on the melody it shows them on, measured by its preparation, before what waits ahead
+    /// ([`Shining::now`]), never by the asker.
+    pub fn shine_asker(&self) -> crate::work::shine::Ask {
+        let queue = Arc::clone(&self.queue);
+        Arc::new(move |path: &Path, lyrics: Arc<Lyrics>, waveform| {
+            if !queue.stopped() {
+                queue.change(|w| {
+                    if let Some(shining) = &mut w.shining {
+                        shining.now(path, lyrics, waveform);
+                    }
+                });
+            }
+        })
+    }
+
     /// Turns the LRCLIB look-ups on or off, from the next track.
     pub fn set_online(&self, online: bool) {
         self.queue.lock().online = online;
@@ -937,7 +1000,7 @@ mod tests {
     /// being timed, its hearing); kept while something is.
     #[test]
     fn a_songs_writes_are_counted_only_while_work_for_it_is_in_flight() {
-        let mut w = Wanted::new(false, true);
+        let mut w = Wanted::new(false, true, None);
         let song = |name: &str| PathBuf::from(name);
         let job = Job::Found(Lyrics::parse_text("Some words", Source::Lrclib));
         for name in ["looked", "written", "timed", "heard", "done"] {
@@ -978,14 +1041,14 @@ mod tests {
         };
         let path = |p: &str| PathBuf::from(p);
         let lane = |w: &mut Wanted, l| w.gathering.lane(l).iter().cloned().collect::<Vec<_>>();
-        let mut idle = Wanted::new(false, false);
+        let mut idle = Wanted::new(false, false, None);
         idle.settled(&path("a"), &timed("a"));
         idle.gather_now(&path("a"));
         assert!(
             idle.gathering.waiting().next().is_none(),
             "nothing prepares it"
         );
-        let mut w = Wanted::new(false, true);
+        let mut w = Wanted::new(false, true, None);
         w.want(vec![path("a")]);
         w.settled(&path("a"), &timed("a"));
         w.settled(&path("b"), &timed("b"));
@@ -1039,7 +1102,7 @@ mod tests {
                 }),
             }
         }
-        let queue = Arc::new(Queue::new(Wanted::new(false, true)));
+        let queue = Arc::new(Queue::new(Wanted::new(false, true, None)));
         let inspecting = inspector(None, Arc::clone(&queue), panics);
         let ask = |path: &str| {
             let (tx, rx) = mpsc::channel();
@@ -1076,7 +1139,7 @@ mod tests {
         };
         assert_eq!(ask("incomplete"), Err(said));
         // Nothing prepares here: said so, never promised.
-        let idle = Arc::new(Queue::new(Wanted::new(false, false)));
+        let idle = Arc::new(Queue::new(Wanted::new(false, false, None)));
         let inspecting_idle = inspector(None, Arc::clone(&idle), panics);
         let (tx, rx) = mpsc::channel();
         let reply = Reply(Some(Box::new(move |r| {
@@ -1108,7 +1171,7 @@ mod tests {
     /// song is wanted or got ready instead; any other's are dropped.
     #[test]
     fn words_owed_to_a_write_are_timed_whatever_is_wanted() {
-        let mut w = Wanted::new(false, true);
+        let mut w = Wanted::new(false, true, None);
         let job = || Job::Found(Lyrics::parse_text("Some words", Source::Lrclib));
         let to_time = |name: &str| ToTime {
             path: PathBuf::from(name),

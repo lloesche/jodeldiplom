@@ -430,6 +430,21 @@ pub fn holding(state: &State) -> bool {
     edit_mode(state).is_some_and(|e| e.held().is_some())
 }
 
+/// Whether the words the song at `path` shows are as settled or saved: no
+/// write of Edit Mode's in flight for it, and Edit Mode, where it is on the
+/// song, showing its draft with nothing of it unsaved, no word held. Only
+/// those words may have the shine's yardstick read in and asked of the
+/// song's preparation ([`crate::work::shine::ShineReader`]): a draft not
+/// saved, or a take shown in its place, has no shine until it is saved.
+pub fn shows_landed(state: &State, path: &Path) -> bool {
+    if state.karaoke.written.contains_key(path) {
+        return false;
+    }
+    edit_mode(state)
+        .filter(|e| e.editor.path == path)
+        .is_none_or(|e| e.showing == Showing::Draft && !e.editor.unsaved() && !e.holding())
+}
+
 /// Whether Edit Mode shows an automatic take in the draft's place (read
 /// only).
 fn previewing(state: &State) -> bool {

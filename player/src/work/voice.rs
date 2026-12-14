@@ -1,13 +1,12 @@
-//! A song's voice, as its words' timing and its singer's phrases take it:
-//! from its kept stems, else separated now on the GPU, in the separator's
-//! turn of the GPU's stages ([`Stage::Stems`]).
+//! A song's voice, as its words' timing takes it: from its kept stems,
+//! else separated now on the GPU, in the separator's turn of the GPU's
+//! stages ([`Stage::Stems`]).
 
 use std::path::Path;
 
 use crate::work::stages::{self, Stage};
 
-/// A song's voice as its words' timing and its singer's phrases take it
-/// ([`voice`]).
+/// A song's voice as its words' timing takes it ([`voice`]).
 pub enum Voice {
     /// Its stems kept: their file.
     Kept(Box<jodel_playback::StemFile>),

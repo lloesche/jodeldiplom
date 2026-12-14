@@ -273,9 +273,9 @@ impl Singing {
     }
 
     /// The original singer's phrases the shine holds these to (none: no
-    /// shine); taken where it has a phrase a line.
+    /// shine); taken where it has a phrase a line ([`Reference::fits`]).
     pub fn set_reference(&mut self, reference: Option<Arc<Reference>>) {
-        self.reference = reference.filter(|r| r.phrases.len() == self.notes.lines.len());
+        self.reference = reference.filter(|r| r.fits(&self.notes));
     }
 
     /// The original singer's phrases, where known.

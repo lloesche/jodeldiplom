@@ -2457,3 +2457,35 @@ fn a_save_kept_while_a_revert_waits_is_what_a_failed_revert_puts_back() {
         other => panic!("{other:?}"),
     }
 }
+
+/// Only words settled or saved have the shine's yardstick read and asked
+/// for: the song clean, with or without Edit Mode on it, and any other
+/// song, yes; a word held, a take shown in the draft's place, a draft not
+/// saved, a write in flight, or one that failed (kept to save again), no.
+#[test]
+fn only_words_settled_or_saved_are_landed_for_the_shine() {
+    let other = std::path::Path::new("/m/other.flac");
+    let mut s = state();
+    assert!(shows_landed(&s, &path()), "clean");
+    op(&mut s, Op::KaraokeEdit);
+    assert!(shows_landed(&s, &path()), "Edit Mode, nothing unsaved");
+    hold(&mut s, (0, 1), Part::Middle);
+    assert!(!shows_landed(&s, &path()), "a word held");
+    assert!(shows_landed(&s, other), "another song");
+    act(&mut s, EditAct::Drop);
+    let e = edit_mut(&mut s).unwrap();
+    e.takes = Takes::Read(vec![Arc::new(song())]);
+    e.showing = Showing::Take(0);
+    assert!(!shows_landed(&s, &path()), "a take shown");
+    edit_mut(&mut s).unwrap().showing = Showing::Draft;
+    drag(&mut s, (0, 1), Part::Middle, (0.2, 0.));
+    assert!(edit(&s).editor.unsaved());
+    assert!(!shows_landed(&s, &path()), "a draft not saved");
+    assert!(shows_landed(&s, other), "another song");
+    act(&mut s, EditAct::Save);
+    assert!(writing_serial(&s).is_some());
+    assert!(!shows_landed(&s, &path()), "a write in flight");
+    fail_write(&mut s);
+    assert!(failed(&s).is_some());
+    assert!(!shows_landed(&s, &path()), "a write that failed");
+}

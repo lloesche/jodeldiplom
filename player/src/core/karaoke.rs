@@ -35,7 +35,7 @@
 //!   level), playback where it is (a count-in under way is called off).
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use jodel_playback::{Command, PlayState};
@@ -290,6 +290,12 @@ pub struct KaraokeState {
     /// here, the sounds are at the floor
     /// ([`crate::sfx::conductor::calibration::FLOOR`]).
     pub loudness: HashMap<PathBuf, Arc<crate::sfx::conductor::calibration::Course>>,
+    /// How often preparation told the song sung's original singer's
+    /// phrases (the shine's yardstick) kept this run
+    /// ([`crate::core::Action::ShinePrepared`]; another song's told changes
+    /// nothing): sung without them, it reads them in again as this changes
+    /// (never measured as it is sung).
+    pub shine_kept: u64,
     /// The best scores sung, by song (its key).
     pub bests: crate::store::scores::Bests,
     /// The songs started, by path, and their keys as the app found them
@@ -373,6 +379,15 @@ pub fn stage_on_tab(state: &State) -> bool {
 /// tab wherever the song has them, the game on or off.
 pub fn scenes_shown(state: &State) -> bool {
     (in_mode(state) && state.show().story) || super::shader_tab::shows(state)
+}
+
+/// Preparation told the original singer's phrases of the song at `path`
+/// kept ([`crate::core::Action::ShinePrepared`]): the song sung, it reads
+/// them in again ([`KaraokeState::shine_kept`]); any other, nothing.
+pub(crate) fn shine_prepared(state: &mut State, path: &Path) {
+    if state.karaoke.singing.song() == Some(path) {
+        state.karaoke.shine_kept += 1;
+    }
 }
 
 /// How long after the singer's last pitch heard it is still the pitch

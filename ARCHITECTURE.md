@@ -240,11 +240,15 @@ budget allows (`jodel_gpu::memory`), taking turns where they do not fit
 together, every one let go after a minute with nothing to do; while a
 song is sung nothing new is loaded but for that song's own work.
 
-In Karaoke mode two more are asked for as a song is sung: the original
-singer's phrases measured from the vocal stem (`work::shine`, the shine's
-yardstick) and the song's loudness as played read in (`work::loudness`,
-measured as its stems were separated, part of the song's preparation;
-the game's sounds follow it).
+In Karaoke mode two more are read in as a song is sung, both made as it
+was prepared and never measured as it is sung: the original singer's
+phrases (`work::shine`, the shine's yardstick: measured from the kept
+stems' vocals for the words as settled timed and the melody, on the
+lyrics' worker's thread of its own for them, again after a Save or an
+Audit in Edit Mode; a song with none kept for the words it shows has no
+shine, and its preparation is asked to measure those very words, the
+shine coming once they are kept; a draft not saved has none) and the song's loudness as played (`work::loudness`, measured as
+its stems were separated; the game's sounds follow it).
 
 ### The game loop
 

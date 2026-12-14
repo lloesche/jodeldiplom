@@ -214,6 +214,19 @@ fn waveform_kept(song: &Path, recipe: &RhythmRecipe) -> io::Result<Option<Wavefo
     Ok(Waveform::from_bytes(&kept.bytes))
 }
 
+/// The waveforms kept in the song's folder `song` from its stems kept there
+/// (the melody heard in their voice), where they stand, whatever analysis
+/// they were kept with; an error where they cannot be read now. What the
+/// shine's preparation holds a song's voice to
+/// ([`crate::work::shine::prepare`]).
+pub fn waveform(song: &Path) -> io::Result<Option<Waveform>> {
+    let world = SongWorld::of(song);
+    let Some(kept) = single::standing(song, piece(WAVEFORMS), &WAVE_FILE, WAVE, &world)? else {
+        return Ok(None);
+    };
+    Ok(Waveform::from_bytes(&kept.bytes))
+}
+
 /// The analysis by `recipe` kept in the song's folder `song` and its
 /// waveform, where both stand; an error where they cannot be read now
 /// (never analysed again for that).

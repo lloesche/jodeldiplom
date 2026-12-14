@@ -343,6 +343,10 @@ impl App {
             lyrics_options.prepared = Some(Arc::new(move |path: &Path, outcome| {
                 prepared.send(Action::TracksPrepared(path.to_owned(), outcome));
             }));
+            let shone = outbox.clone();
+            lyrics_options.shone = Some(Arc::new(move |path: &Path| {
+                shone.send(Action::ShinePrepared(path.to_owned()));
+            }));
             let answers = outbox.clone();
             let worker =
                 crate::work::lyrics::LyricsWorker::new(lyrics_options, move |path, answer| {
@@ -464,6 +468,9 @@ impl App {
         state.config_file = options.config_file.clone();
         state.null_output = matches!(options.output, Output::Null(_));
         state.autoplay = options.autoplay.clone();
+        // The karaoke reads the shine's yardsticks in, and asks their
+        // preparation for one not kept.
+        let shine_asker = lyrics.shine_asker();
         let mut app = App {
             state,
             engine: None,
@@ -474,6 +481,7 @@ impl App {
                 options.mic.clone(),
                 options.mics.clone(),
                 options.songs.as_ref(),
+                shine_asker,
                 options.notify.clone(),
             ),
             art: ArtWorker::new(options.notify.clone()),

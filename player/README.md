@@ -1487,10 +1487,20 @@ makes Diva easier; a phrase the original reaches under 70 % of itself on
 (so rough that half of it sung could be Diva) has no shine. A phrase the
 original is heard too little on (fewer than two words, or under 15 % of
 its notes) only fills its bubbles. The
-original's phrases are worked out off the audio thread once the words
-are timed (a few seconds, from the song's kept stems) and kept in the
-song's folder (`shine.txt`, with what they were measured for: its words
-as timed and its melody); until then the song has no shine. The tier
+original's phrases are measured as the song is prepared, never as it is
+sung: once its words are settled timed and its analysis and stems are
+kept (a few seconds, from the kept stems' vocals; nothing separated for
+them), and again for the words a Save or an Audit in Edit Mode settles,
+as saved. They are kept in the song's folder (`shine.txt`, with what they
+were measured for: its words as timed and its melody); the karaoke only
+reads them in. A song sung without them kept for the words it shows has
+no shine; its preparation is asked to measure those very words, before
+what waits ahead, and it shines once they are kept. Nothing is measured
+while Karaoke mode holds the card (one under way stops at its next
+hearing of the voice, nothing kept): a song sung without them kept has
+no shine while it is sung, and is measured first once the mode lets go. A
+draft not saved in Edit Mode (or a take shown in its place) has no shine
+until it is saved, and words timed line by line have none. The tier
 lights the stage: Good is a rainbow streak (bands fanning out from the
 playhead behind the pills, a swirl round your arrow, the multiplier in
 rainbow; each tier up throws stars, notes and rainbow bits from the
@@ -2495,7 +2505,7 @@ story is not made shows its moods alone.
 | `work::picture` | the picture tools the story scenes are taken apart with: float planes, masks, depth as nearness, the palette, and their codecs |
 | `work::art` | cover decoding and fitting |
 | `work::loudness` | each song's loudness as the karaoke plays it (ITU-R BS.1770, `jodel_rhythm::loudness`): measured from its stems as they are separated (or the stems kept read through, where only it is owed), kept (`loudness.txt` in the song's folder), and read in as the song is sung, for the game's sounds to follow (`sfx::conductor::calibration`) |
-| `work::shine` | the original singer's phrases for the song in Karaoke mode, measured on a thread of their own and kept (`shine.txt` in the song's folder) |
+| `work::shine` | the original singer's phrases (the shine's yardstick): measured from the kept stems' vocals and kept as a song is prepared (`prepare`, on the lyrics' worker's thread for them: `work::lyrics::shining`), only read in as it is sung in Karaoke mode (`reader`); `shine.txt` in the song's folder |
 | `work::download` | the files the setup fetches, checked against their length and SHA-256 before they are put in place |
 | `work::story` | the karaoke story's plan: a unit of work for the language model (Gemma 4 E4B, its thinking on, each token drawn with a seed at a temperature of 0.6) from a song's timed lyrics in two steps, each a chat of its own (`core::story::ask`: the lines split into scenes, then a picture's prompt a scene), each answer read forgivingly (`core::story::repair`) and checked (`core::story::read_split`, `read_board`), a failed try asked again with another seed, three tries in all, else no story; every try kept in the song's model log beside its plan (`work::story::log`), the plan kept (`story.txt` in the song's folder), the model behind a `Writer` (`StoryModel` in `work::story::talk`, or a fake in the tests); `core::story` the plan's types, the two steps' words and JSON, the answers' checks and the scenes' times; `work::story::draw` the image model's two units of work (the prompts encoded, then the pictures painted, each kept by what made it, and the scenes described), `work::story::worker` the story's step of every queued song's preparation: the thread that runs the four in rounds by model over the songs wanted (the plan, the prompts, the pictures, the scenes taken apart), each turn a job of the GPU's stages (`Stage::StoryPlan`, `Stage::StoryEncode`, `Stage::StoryDraw`, `Stage::Scenes`) told to the app as `Job::Story`, the models held in `Kept`s registered there |
 | `store` | what is kept on disk between runs: the two folders (`store::dirs`), a song's folder named by its bytes' hash and the index of the songs known (`store::song`), a move of the data folder (`store::mover`), the old layout taken to a folder a song at the start (`store::rekey`), the session and the queues saved (`store::session`), the singer's delays (`store::delays`), the best scores (`store::scores`), the singing kept (`store::keep`); the thread a store writes its files on, in order (`store::writer`) |
