@@ -145,12 +145,15 @@ pub fn plain_lines(r: &SongResult, next: &str) -> Vec<LyricLine> {
         r.words,
         r.streak
     );
+    // The heading's kinds, for their looks where no stage draws: the
+    // verdict as large as a title, the counts as an artist, the rest notes
+    // (no lane's panel draws a result: the stage's result screen does).
     [
-        (r.title.clone(), LineKind::Info),
-        (format!("{name} {verdict}"), LineKind::Current),
-        (counts, LineKind::Next),
-        (best_words(r), LineKind::Info),
-        (format!("{next} · {PRESS_NEXT}"), LineKind::Info),
+        (r.title.clone(), LineKind::Note),
+        (format!("{name} {verdict}"), LineKind::Title),
+        (counts, LineKind::Artist),
+        (best_words(r), LineKind::Note),
+        (format!("{next} · {PRESS_NEXT}"), LineKind::Note),
     ]
     .into_iter()
     .filter(|(text, _)| !text.is_empty())

@@ -3,11 +3,11 @@
 //! accent), the lines coming (smaller, dimmer), sizes by what each line
 //! is (smaller where too wide), stacked and centred; moving into their
 //! places as the lines change (their size and colour too), new ones rising
-//! in as they fade in, those gone rising away as they fade out. Without
-//! the song's lane (the notes off, or a song without notes) these are all
-//! the lines; with it only those that are no lyric (the song's title and
-//! artist as it starts, a note in a long pause, a warning), the lane's
-//! own lines at the bottom ([`super::lines`]).
+//! in as they fade in, those gone rising away as they fade out. Only
+//! without the song's lane (the notes off, or a song without notes): with
+//! it nothing of this layout is set, over the lane or anywhere (the lane's
+//! own panel at the bottom holds the lines, the song's heading as it starts
+//! or waits too: [`super::lines`]; no note in a long pause).
 //!
 //! Under the line being sung, where its notes are known: a bar under the
 //! letters each is sung on, as high as it goes against the line's middle,
@@ -95,9 +95,9 @@ fn slots(
         .iter()
         .map(|l| {
             let px = match l.kind {
-                LineKind::Current => big,
-                LineKind::Next | LineKind::Previous => big * 0.62,
-                LineKind::Info => big * 0.42,
+                LineKind::Current | LineKind::Title => big,
+                LineKind::Next | LineKind::Previous | LineKind::Artist => big * 0.62,
+                LineKind::Note | LineKind::Pause => big * 0.42,
                 LineKind::Warning => big * 0.36,
             };
             let w = text.measure(&l.text, px);
@@ -157,11 +157,21 @@ fn bar(px: f32, y: f32, height: f32) -> (f32, f32) {
     (y + bottom - (height + 1.0) / 2.0 * (bottom - top), thick)
 }
 
-/// Where each of the lines `now` was among the lines `before` (the same
-/// lyric line: the same id), and which of `before` are gone from `now`:
-/// how lines move as they change.
+/// Whether `a` and `b` are the same line of the picture as it changes: a
+/// lyric by its id; a line that is no lyric (the title, the artist, a
+/// note, a warning) by what it is and what it says.
+fn same(a: &LyricLine, b: &LyricLine) -> bool {
+    match (a.id, b.id) {
+        (Some(x), Some(y)) => x == y,
+        (None, None) => a.kind == b.kind && a.text == b.text,
+        _ => false,
+    }
+}
+
+/// Where each of the lines `now` was among the lines `before` ([`same`]),
+/// and which of `before` are gone from `now`: how lines move as they
+/// change.
 pub(super) fn moved(now: &[&LyricLine], before: &[&LyricLine]) -> (Vec<Option<usize>>, Vec<usize>) {
-    let same = |a: &LyricLine, b: &LyricLine| a.id.is_some() && a.id == b.id;
     let was = now
         .iter()
         .map(|l| before.iter().position(|b| same(l, b)))
@@ -202,19 +212,18 @@ impl Set<'_> {
     }
 }
 
-/// `picture`'s lines that `keep` keeps (those it moves from too), set in
+/// `picture`'s lines (those it moves from too), set in
 /// the window's `area` (left, top, width, height), their glyphs in `text`
 /// (the lines' face): centred, moving into their places while they
 /// scroll; none that does not show.
 fn set<'a>(
     text: &mut BigText,
     picture: &'a KaraokePicture,
-    keep: impl Fn(&LyricLine) -> bool,
     (x, y, w, h): (f32, f32, f32, f32),
 ) -> Vec<Set<'a>> {
     let big = big_of(h);
-    let lines: Vec<&LyricLine> = picture.lines.iter().filter(|l| keep(l)).collect();
-    let before: Vec<&LyricLine> = picture.before.iter().filter(|l| keep(l)).collect();
+    let lines: Vec<&LyricLine> = picture.lines.iter().collect();
+    let before: Vec<&LyricLine> = picture.before.iter().collect();
     let now = slots(text, &lines, w, (y, h), big);
     let moving = picture.moved < 1.0 && !before.is_empty();
     let then = if moving {
@@ -308,21 +317,6 @@ fn set<'a>(
     out
 }
 
-/// Which of a picture's lines the stage sets in the middle.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Which {
-    /// All of them: no lane.
-    All,
-    /// Those that are no lyric: the lane draws the lyrics.
-    Info,
-}
-
-impl Which {
-    fn keeps(self, line: &LyricLine) -> bool {
-        self == Which::All || line.id.is_none()
-    }
-}
-
 impl Stage {
     /// `text` in `face` (glyphs made at `base`, drawn `px` high) with its
     /// line's top-left at `at`, left of `split` (pixels across) in
@@ -377,21 +371,24 @@ impl Stage {
         }
     }
 
-    /// `picture`'s lines that `which` says set in the middle of the
-    /// window's `area` into `out`, with their notes and the singing on
-    /// them; their bubbles' liquid into `over` (over everything the stage
-    /// draws of the picture) and its bursts into `sprays`. Gives back the
-    /// bar under the word being sung (its centre and half size), where
-    /// the singing's shine goes ([`Stage::rim_shine`]).
+    /// `picture`'s lines set in the middle of the window's `area` into
+    /// `out` (where the stage draws no lane), with their notes and the
+    /// singing on them; their bubbles' liquid into `over` (over everything
+    /// the stage draws of the picture) and its bursts into `sprays`. Gives
+    /// back the bar under the word being sung (its centre and half size),
+    /// where the singing's shine goes ([`Stage::rim_shine`]).
     pub(super) fn lyrics(
         &mut self,
         (out, over, sprays): (&mut Vec<Instance>, &mut Vec<Instance>, &mut Vec<Spray>),
         picture: &KaraokePicture,
-        (area, which): ((f32, f32, f32, f32), Which),
+        area: (f32, f32, f32, f32),
     ) -> Option<((f32, f32), (f32, f32))> {
         let face = self.faces.get(Face::LINE);
-        let keep = |l: &LyricLine| which.keeps(l) && picture.result.is_none();
-        let sets = set(face, picture, keep, area);
+        // The result screen stands alone (its own words drawn on it).
+        if picture.result.is_some() {
+            return None;
+        }
+        let sets = set(face, picture, area);
         let mut rim = None;
         for s in &sets {
             let (sung, rest) = (rgba8(s.colors.0, s.alpha), rgba8(s.colors.1, s.alpha));
@@ -639,17 +636,17 @@ mod tests {
     /// The lines set as the processor paints them: centred, the line sung
     /// largest, its fill where its characters sung end; on the stage each
     /// a run of text at its own size on whole pixels, the sung part in the
-    /// accent; with the lane, only the lines that are no lyric.
+    /// accent.
     #[test]
     fn the_lines_are_set_in_the_middle_crisp_and_filled() {
         let area = (0.0, 0.0, 1600.0, 900.0);
         let p = picture(vec![
             lyric("the line before", 1.0, LineKind::Previous, Some(0)),
             lyric("the line sung now", 0.5, LineKind::Current, Some(1)),
-            lyric("♪", 0.0, LineKind::Info, None),
+            lyric("♪", 0.0, LineKind::Pause, None),
         ]);
         let mut big = BigText::of(Face::LINE);
-        let sets = set(&mut big, &p, |_| true, area);
+        let sets = set(&mut big, &p, area);
         assert_eq!(sets.len(), 3);
         let sung = &sets[1];
         assert_eq!(sung.px, big_of(900.0));
@@ -661,7 +658,7 @@ mod tests {
         let mut stage = Stage::default();
         let (mut out, mut over, mut sprays) = (Vec::new(), Vec::new(), Vec::new());
         let into = (&mut out, &mut over, &mut sprays);
-        assert_eq!(stage.lyrics(into, &p, (area, Which::All)), None);
+        assert_eq!(stage.lyrics(into, &p, area), None);
         assert_eq!(out.len(), 3 * 10, "each run over its nine dark copies");
         assert!(out[..9]
             .iter()
@@ -675,10 +672,6 @@ mod tests {
         }
         assert_eq!(out[1].params[1], sung.fill_x);
         assert_eq!(out[1].color2, rgba8(palette::ACCENT, 1.0));
-        let mut info = Vec::new();
-        let only = (&mut info, &mut Vec::new(), &mut Vec::new());
-        stage.lyrics(only, &p, (area, Which::Info));
-        assert_eq!(runs(&info).len(), 1);
     }
 
     /// A line wider than the atlas holds at once goes in word by word,

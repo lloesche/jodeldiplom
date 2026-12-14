@@ -6,7 +6,12 @@
 //! ([`crate::gui::fx::Text::Sung`]), the part still to sing plain and
 //! stepping back while it is on ([`still_to_sing`]). They are plain, the
 //! part sung in the theme's accent, on a soft pill of the theme's ground
-//! felt as wide as the widest line shown. Where they are is the lyric band ([`band`]),
+//! felt as wide as the widest line shown (one piece, whatever moves, as
+//! solid as the line most in its place). As the song starts or waits, its
+//! heading in their places: its title, its artist, and a third, smaller
+//! row under them for a note (the song being prepared) or the warning on
+//! lyrics heard by machine, in the warning's colour, the felt reaching
+//! down round it; never a long pause's note (♪). Where they are is the lyric band ([`band`]),
 //! which the screen passes keep mostly clear. Each one's box is kept for
 //! Edit Mode, which takes a double click on it ([`super::edit`]).
 
@@ -73,6 +78,40 @@ pub(crate) fn felt_top(area: (f32, f32, f32, f32)) -> f32 {
     band(area).0 - big(area.3) * FELT_PAD
 }
 
+/// The lines of `lines` the panel draws: the lyrics (the line before, the
+/// line sung, the first line coming: the view gives two), and as the song
+/// starts or waits its heading (its title, its artist, a note or a
+/// warning under them). Never a long pause's note (♪), nor a line coming
+/// that is no timed lyric (untimed lyrics' first lines): those have no
+/// notes, so no lane and no panel shows with them, and the heading's
+/// artist would take their row.
+fn drawn(lines: &[LyricLine]) -> Vec<&LyricLine> {
+    let first_next = lines.iter().position(|l| l.kind == LineKind::Next);
+    (lines.iter().enumerate())
+        .filter(|&(i, l)| match l.kind {
+            LineKind::Next => Some(i) == first_next && l.id.is_some(),
+            LineKind::Pause => false,
+            LineKind::Previous | LineKind::Current => true,
+            kind => kind.heading(),
+        })
+        .map(|(_, l)| l)
+        .collect()
+}
+
+/// A line of the panel as it is drawn now.
+struct Placed<'a> {
+    line: &'a LyricLine,
+    /// Its top.
+    top: f32,
+    /// Its size, a share of the line sung's.
+    scale: f32,
+    /// How much of it shows.
+    alpha: f32,
+    /// How far it is in its place (0 gone or still to come, 1 there): what
+    /// the felt shows by.
+    shows: f32,
+}
+
 impl Stage {
     /// Draws `picture`'s line sung and the next into `out`, in the window's
     /// `area`, the line sung in the lyric treatment `effects` have on it.
@@ -86,81 +125,124 @@ impl Stage {
         // The line sung and the next, moving up as the lines change.
         let big = big(h);
         let treat = fx::treatment(Text::Sung, effects);
+        let (cur, next) = (y + h * LINES.0, y + h * LINES.1);
+        // The heading: its title where the line sung goes, its artist and
+        // the row under it (a note or the warning) close under that. As the
+        // controls' bar comes up it keeps clear of it, felt and all: lifted
+        // (no higher than its felt keeping off the lane's glass) and, where
+        // that is not room enough (a small window), made smaller.
+        let pad = big * FELT_PAD;
+        let under =
+            (picture.lines.iter()).any(|l| matches!(l.kind, LineKind::Note | LineKind::Warning));
+        let (artist, third) = (big * 1.2, big * (1.2 + 0.66 * 1.25));
+        let tall = match under {
+            true => third + big * 0.45 * 1.3,
+            false => artist + big * 0.66 * 1.3,
+        };
+        let coming = (picture.controls).map_or(0.0, |fade| {
+            crate::core::karaoke::controls::handover(fade).0 as f32
+        });
+        let room = y + h * (1.0 - picture.bar) - pad;
+        let lane = super::Lane::new((x, y, w, h), 0.0)
+            .glass((x, y, w, h))
+            .rect()[3];
+        let highest = (cur - pad - big * 0.15 - lane).max(0.0);
+        let lift = (cur + tall - room).clamp(0.0, highest);
+        let fit = ((room - cur + lift) / tall).clamp(0.3, 1.0);
+        let (lift, k) = (lift * coming, 1.0 - (1.0 - fit) * coming);
+        let head = cur - lift;
+        let head_bottom = head + tall * k;
         let slot = |kind: LineKind| -> Option<(f32, f32, f32)> {
-            let (cur, next) = (y + h * LINES.0, y + h * LINES.1);
             match kind {
                 LineKind::Current => Some((cur, 1.0, 1.0)),
                 LineKind::Next => Some((next, 0.66, 0.75)),
                 LineKind::Previous => Some((cur - (next - cur), 0.66, 0.0)),
-                _ => None,
+                LineKind::Title => Some((head, k, 1.0)),
+                LineKind::Artist => Some((head + artist * k, 0.66 * k, 0.75)),
+                LineKind::Note => Some((head + third * k, 0.45 * k, 0.75)),
+                LineKind::Warning => Some((head + third * k, 0.42 * k, 1.0)),
+                LineKind::Pause => None,
             }
-        };
+        }; // Whether a line shows in its place (the line before does not).
+        let shown = |kind: LineKind| slot(kind).map_or(0.0, |s| f32::from(s.2 > 0.0));
         let moved = picture.moved.clamp(0.0, 1.0) as f32;
-        let mut drawn: Vec<(&LyricLine, f32, f32, f32)> = Vec::new();
-        // Only the first line coming (the view gives two).
-        let first_next = picture
-            .lines
-            .iter()
-            .position(|l| l.kind == LineKind::Next && l.id.is_some());
-        let now: Vec<&LyricLine> = picture.lines.iter().collect();
-        let before: Vec<&LyricLine> = picture.before.iter().filter(|b| b.id.is_some()).collect();
+        let lerp = |a: f32, b: f32| a + (b - a) * moved;
+        let mut placed: Vec<Placed> = Vec::new();
+        let (now, before) = (drawn(&picture.lines), drawn(&picture.before));
         let (was, gone) = super::lyrics::moved(&now, &before);
-        for (i, &line) in now.iter().enumerate().filter(|(_, l)| l.id.is_some()) {
-            if line.kind == LineKind::Next && Some(i) != first_next {
-                continue;
-            }
-            let Some((ty, scale, alpha)) = slot(line.kind) else {
+        for (i, &line) in now.iter().enumerate() {
+            let Some((top, scale, alpha)) = slot(line.kind) else {
                 continue;
             };
-            let from = was[i].and_then(|j| slot(before[j].kind)).unwrap_or((
-                ty + (y + h * LINES.1 - y - h * LINES.0),
-                scale,
-                0.0,
-            ));
-            let lerp = |a: f32, b: f32| a + (b - a) * moved;
-            drawn.push((
+            // From where it was; a new one rising into its place.
+            let from = was[i].map(|j| before[j].kind);
+            let at = (from.and_then(slot)).unwrap_or((top + (next - cur), scale, 0.0));
+            placed.push(Placed {
                 line,
-                lerp(from.0, ty),
-                lerp(from.1, scale),
-                lerp(from.2, alpha),
-            ));
+                top: lerp(at.0, top),
+                scale: lerp(at.1, scale),
+                alpha: lerp(at.2, alpha),
+                shows: lerp(from.map_or(0.0, shown), shown(line.kind)),
+            });
         }
         if moved < 1.0 {
-            for b in gone.into_iter().map(|j| before[j]) {
-                let (Some(from), Some(to)) = (slot(b.kind), slot(LineKind::Previous)) else {
+            for line in gone.into_iter().map(|j| before[j]) {
+                let Some(from) = slot(line.kind) else {
                     continue;
                 };
-                let lerp = |a: f32, b: f32| a + (b - a) * moved;
-                drawn.push((
-                    b,
-                    lerp(from.0, to.0),
-                    lerp(from.1, to.1),
-                    lerp(from.2, to.2),
-                ));
+                // A lyric gone rises into the line before's place as it
+                // fades; the heading fades where it is, gone in the first
+                // quarter of the move (the lyrics rising into its rows).
+                let (top, scale, alpha) = if line.kind.heading() {
+                    (from.0, from.1, from.2 * (1.0 - 4.0 * moved).max(0.0))
+                } else {
+                    let to = slot(LineKind::Previous).unwrap_or(from);
+                    (lerp(from.0, to.0), lerp(from.1, to.1), lerp(from.2, to.2))
+                };
+                let shows = lerp(shown(line.kind), 0.0);
+                placed.push(Placed {
+                    line,
+                    top,
+                    scale,
+                    alpha,
+                    shows,
+                });
             }
         }
         // Each line's size and place, then the soft pill of felt they lie
-        // on, as wide as the widest shown (as far as it shows).
+        // on, as wide as the widest shown (as far as it shows), as solid as
+        // the line most in its place, round the lyrics' band or the
+        // heading's rows (between the two as one gives way to the other).
         let mut runs = Vec::new();
-        let mut widest = 0.0f32;
-        for (line, ty, scale, alpha) in drawn {
-            let alpha = alpha * line.alpha as f32;
+        let (mut widest, mut lyric, mut heading) = (0.0f32, 0.0f32, 0.0f32);
+        for p in placed {
+            let alpha = p.alpha * p.line.alpha as f32;
             if alpha <= 0.01 {
                 continue;
             }
             // Smaller where it would not fit.
-            let width = self.measure(Face::LINE, &line.text, big);
-            let scale = scale * (w * 0.84 / width.max(1.0)).min(1.0);
+            let width = self.measure(Face::LINE, &p.line.text, big);
+            let scale = p.scale * (w * 0.84 / (width * p.scale).max(1.0)).min(1.0);
             widest = widest.max(width * scale * alpha.min(1.0).sqrt());
-            runs.push((line, ty, scale, alpha, width));
+            let shows = p.shows * p.line.alpha.clamp(0.0, 1.0) as f32;
+            match p.line.kind.heading() {
+                true => heading = heading.max(shows),
+                false => lyric = lyric.max(shows),
+            }
+            runs.push((p.line, p.top, scale, alpha, width));
         }
         if runs.is_empty() {
             return;
         }
+        let band = band((x, y, w, h));
+        let t = heading / (heading + lyric).max(1e-6);
+        let (top, bottom) = (
+            band.0 + (head - band.0) * t,
+            band.1 + (head_bottom - band.1) * t,
+        );
+        let most = heading.max(lyric);
         let ui = &effects.theme.ui;
         let unit = super::shapes::made::unit(h);
-        let (top, bottom) = band((x, y, w, h));
-        let pad = big * FELT_PAD;
         let half = (
             (widest / 2.0 + big * 1.3).min(w * 0.48),
             (bottom - top) / 2.0 + pad,
@@ -170,7 +252,7 @@ impl Stage {
             half,
             half.1,
             Color {
-                a: 0.84,
+                a: 0.84 * most.min(1.0),
                 ..ui.ground
             },
             unit,
@@ -208,10 +290,13 @@ impl Stage {
             };
             // Plain on its pill: the line coming dimmer, the part sung in
             // the accent; the line sung then dressed for its treatment.
-            let rest = if line.kind == LineKind::Current {
-                ink(ui.ink, 0.97 * alpha)
-            } else {
-                ink(ui.dim_ink, alpha)
+            let rest = match line.kind {
+                LineKind::Current | LineKind::Title => ink(ui.ink, 0.97 * alpha),
+                LineKind::Warning => {
+                    let [r, g, b] = crate::view::palette::WARN;
+                    ink(Color::from_rgb8(r, g, b), alpha)
+                }
+                _ => ink(ui.dim_ink, alpha),
             };
             let run = self.text(
                 out,
@@ -491,6 +576,232 @@ mod tests {
             match rtl {
                 true => assert!(split > middle && split < right, "{text}: {split}"),
                 false => assert!(split < middle && split > left, "{text}: {split}"),
+            }
+        }
+    }
+
+    /// The song's lines around line `i` as the view gives them: the line
+    /// before, the line sung, the two coming.
+    fn around(i: usize) -> Vec<LyricLine> {
+        vec![
+            line(
+                &format!("the line {}", i - 1),
+                LineKind::Previous,
+                1.0,
+                i - 1,
+            ),
+            line(&format!("the line sung {i}"), LineKind::Current, 0.3, i),
+            line(&format!("next {}", i + 1), LineKind::Next, 0.0, i + 1),
+            line(&format!("then {}", i + 2), LineKind::Next, 0.0, i + 2),
+        ]
+    }
+
+    /// A line that is no lyric, of `kind`.
+    fn info(text: &str, kind: LineKind) -> LyricLine {
+        LyricLine {
+            id: None,
+            ..line(text, kind, 0.0, 0)
+        }
+    }
+
+    /// The song's heading with `under` it (a note or the warning).
+    fn heading(under: LyricLine) -> Vec<LyricLine> {
+        vec![
+            info("A Song", LineKind::Title),
+            info("Its Singer", LineKind::Artist),
+            under,
+        ]
+    }
+
+    /// What the panel draws of `now`, `moved` of the way from `before`, in
+    /// `area`.
+    fn drawn_of(
+        (now, before): (&[LyricLine], &[LyricLine]),
+        moved: f64,
+        area: (f32, f32, f32, f32),
+    ) -> Vec<Instance> {
+        let frame = Board::default().frame_of(
+            std::iter::empty(),
+            &crate::gui::streak::Step::default(),
+            &Music::NEUTRAL,
+            2.0,
+        );
+        let picture = KaraokePicture {
+            bar: 0.2,
+            reach: 0.0,
+            lines: now.to_vec(),
+            count: None,
+            cue: None,
+            controls: None,
+            next: None,
+            before: before.to_vec(),
+            moved,
+            score: None,
+            result: None,
+        };
+        let mut out = Vec::new();
+        Stage::default().lines(&mut out, &picture, area, &frame);
+        out
+    }
+
+    /// Through a handover, into a long pause and out of it, as the song
+    /// starts (its heading) and its first line comes: the panel is one
+    /// piece of felt every frame, as solid as the line most in its place
+    /// (never more than its own), and no two lines that show lie over each
+    /// other (the second line coming, not drawn, rises in as a new one:
+    /// it never shows at once over the first as that moves up). The
+    /// pause's note is never drawn; the heading's three rows are.
+    #[test]
+    fn the_panel_is_one_piece_and_its_lines_never_overlap() {
+        let pause = vec![
+            line("the line 7", LineKind::Previous, 1.0, 7),
+            info("♪", LineKind::Pause),
+            line("next 8", LineKind::Next, 0.0, 8),
+            line("then 9", LineKind::Next, 0.0, 9),
+        ];
+        let first = vec![
+            line("the first line", LineKind::Current, 0.0, 0),
+            line("the second", LineKind::Next, 0.0, 1),
+        ];
+        let warned = heading(info(crate::core::karaoke::HEARD_WARNING, LineKind::Warning));
+        let preparing = heading(info("⠋ Being prepared: the stems", LineKind::Note));
+        let changes = [
+            (around(9), around(8)),
+            (pause.clone(), around(7)),
+            (around(8), pause.clone()),
+            (first.clone(), warned.clone()),
+            (first, preparing.clone()),
+            (warned.clone(), Vec::new()),
+        ];
+        for area in [(0.0, 0.0, 1600.0, 900.0), (0.0, 0.0, 640.0, 800.0)] {
+            for (now, before) in &changes {
+                for step in 0..=10 {
+                    let moved = f64::from(step) / 10.0;
+                    let out = drawn_of((now, before), moved, area);
+                    let what = format!("{:?} at {moved}", now[1].text);
+                    let felt: Vec<&Instance> = out.iter().filter(|i| i.is(Shape::Felt)).collect();
+                    // One piece while any line shows (none before a line
+                    // has faded in at all).
+                    let any = out.iter().any(|i| i.is(Shape::Text));
+                    assert_eq!(felt.len(), usize::from(any), "{what}");
+                    if let Some(f) = felt.first() {
+                        assert!(f.color[3] <= 0.84 + 1e-4, "{what}: {f:?}");
+                    }
+                    let shown: Vec<&Instance> = (out.iter())
+                        .filter(|i| i.is(Shape::Text) && i.color[3] > 0.2)
+                        .collect();
+                    for (k, a) in shown.iter().enumerate() {
+                        for b in &shown[k + 1..] {
+                            let across = a.quad[0] < b.quad[2] && b.quad[0] < a.quad[2];
+                            let tall = (a.quad[3] - a.quad[1]).min(b.quad[3] - b.quad[1]);
+                            let down = a.quad[3].min(b.quad[3]) - a.quad[1].max(b.quad[1]);
+                            assert!(!across || down < tall * 0.5, "{what}: {a:?} {b:?}");
+                        }
+                    }
+                }
+            }
+            // Settled: the pause's note never, the felt full; the heading's
+            // three rows, all on the felt, the warning in its colour.
+            for (lines, runs) in [(&pause, 1), (&warned, 3), (&preparing, 3)] {
+                let out = drawn_of((lines, &[]), 1.0, area);
+                let texts: Vec<&Instance> = out.iter().filter(|i| i.is(Shape::Text)).collect();
+                assert_eq!(texts.len(), runs, "{lines:?}");
+                let felt = out.iter().find(|i| i.is(Shape::Felt)).expect("the felt");
+                assert!((felt.color[3] - 0.84).abs() < 1e-4, "{felt:?}");
+                let bottom = felt.shape[1] + felt.shape[3];
+                let pad = crate::gui::big_text::COVER_PAD as f32 * 2.0;
+                assert!(texts.iter().all(|t| t.quad[3] - pad <= bottom), "{texts:?}");
+            }
+            let out = drawn_of((&warned, &[]), 1.0, area);
+            let [r, g, b] = crate::view::palette::WARN;
+            let warn = Color::from_rgb8(r, g, b);
+            assert!(out
+                .iter()
+                .any(|i| i.is(Shape::Text) && i.color[..3] == [warn.r, warn.g, warn.b]));
+        }
+    }
+
+    /// The heading fading (the title's time running out): the felt fades
+    /// with it; and a seek away while it shows lets it fade out quickly
+    /// where it is, not vanish.
+    #[test]
+    fn the_heading_fades_out_with_its_felt() {
+        let area = (0.0, 0.0, 1600.0, 900.0);
+        let shown = heading(info("⠋ Being prepared: the stems", LineKind::Note));
+        let mut fading = shown.clone();
+        for l in &mut fading {
+            l.alpha = 0.5;
+        }
+        let out = drawn_of((&fading, &[]), 1.0, area);
+        let felt = out.iter().find(|i| i.is(Shape::Felt)).expect("the felt");
+        assert!((felt.color[3] - 0.42).abs() < 1e-3, "{felt:?}");
+        // A seek into the song while the heading shows: it fades away.
+        let first = vec![line("the first line", LineKind::Current, 0.0, 0)];
+        let out = drawn_of((&first, &shown), 0.1, area);
+        let texts = (out.iter())
+            .filter(|i| i.is(Shape::Text) && i.color[3] > 0.3)
+            .count();
+        assert!(texts >= 2, "{out:?}");
+    }
+
+    /// With the controls' bar up over the stage's bottom, in windows as
+    /// small as Karaoke mode is used in: the heading (its third row too) is
+    /// lifted clear of the bar (made smaller where there is not room),
+    /// its felt as well, and its felt stays off the lane's glass.
+    #[test]
+    fn the_heading_keeps_clear_of_the_controls_bar() {
+        let frame = Board::default().frame_of(
+            std::iter::empty(),
+            &crate::gui::streak::Step::default(),
+            &Music::NEUTRAL,
+            2.0,
+        );
+        let warned = heading(info(crate::core::karaoke::HEARD_WARNING, LineKind::Warning));
+        let preparing = heading(info("⠋ Being prepared: the stems", LineKind::Note));
+        for (w, h) in [(1024.0, 768.0), (800.0, 480.0), (1600.0, 900.0)] {
+            let area = (0.0, 0.0, w, h);
+            let bar = crate::gui::screens::karaoke::mode::bar_share(h);
+            let bar_top = h * (1.0 - bar);
+            let glass = crate::gui::stage::Lane::new(area, 0.0).glass(area).rect();
+            for lines in [&warned, &preparing] {
+                let picture = KaraokePicture {
+                    bar,
+                    reach: 0.0,
+                    lines: lines.clone(),
+                    count: None,
+                    cue: None,
+                    controls: Some(1.0),
+                    next: None,
+                    before: Vec::new(),
+                    moved: 1.0,
+                    score: None,
+                    result: None,
+                };
+                let mut out = Vec::new();
+                Stage::default().lines(&mut out, &picture, area, &frame);
+                let pad = crate::gui::big_text::COVER_PAD as f32;
+                let texts: Vec<&Instance> = out.iter().filter(|i| i.is(Shape::Text)).collect();
+                assert_eq!(texts.len(), 3, "{w}x{h}");
+                for t in &texts {
+                    let (top, bottom) = (t.quad[1] + pad, t.quad[3] - pad);
+                    assert!(
+                        bottom <= bar_top,
+                        "{w}x{h}: {t:?} under the bar at {bar_top}"
+                    );
+                    assert!(
+                        top >= glass[3],
+                        "{w}x{h}: {t:?} over the lane to {}",
+                        glass[3]
+                    );
+                }
+                let felt = out.iter().find(|i| i.is(Shape::Felt)).expect("the felt");
+                let felt_bottom = felt.shape[1] + felt.shape[3];
+                assert!(
+                    felt_bottom <= bar_top + 1.0,
+                    "{w}x{h}: {felt_bottom} {bar_top}"
+                );
+                let felt_top = felt.shape[1] - felt.shape[3];
+                assert!(felt_top >= glass[3], "{w}x{h}: {felt_top} {glass:?}");
             }
         }
     }

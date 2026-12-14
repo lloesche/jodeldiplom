@@ -772,7 +772,7 @@ fn the_title_shows_once_and_not_again_after_the_count_in() {
         let now = state.now_ms;
         update(&mut state, Action::Tick(now));
         let lines = lines_now(&state, t);
-        let title = lines.iter().any(|l| l.kind == LineKind::Warning);
+        let title = lines.iter().any(|l| l.kind == LineKind::Title);
         warned |= lines.iter().any(|l| l.kind == LineKind::Warning);
         if title && t > 0.0 {
             titled_after_count.push(t);

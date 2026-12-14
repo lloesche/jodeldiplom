@@ -9,7 +9,6 @@
 //! Mode's fog while it shows.
 
 use super::gpu::StageFrame;
-use super::lyrics::Which;
 use super::next::{Look, Place};
 use super::{clip, Song, Stage, Tint};
 use crate::core::keymap::Op;
@@ -39,14 +38,21 @@ impl Stage {
         }
         self.targets.clear();
         self.edit = super::edit::Targets::default();
-        // What lies under the lane (as the pixmap did): the lines set in
-        // the middle, the score; over it, the bubbles of the lines set in
-        // the middle. The count-in (and the cue after a break) over it all,
-        // last.
+        // What lies under the lane (as the pixmap did): the score; without
+        // the lane, the lines set in the middle under it, their bubbles over
+        // it (with the lane, none of that layout: the lane's panel holds the
+        // lines, the song's heading as it starts too, [`super::lines`]).
+        // The count-in (and the cue after a break) over it all, last. The
+        // lane's choice is made twice: the lines set in the middle must go
+        // in before the score (under it), the lane's frame after the result
+        // screen is known (which stands instead of both).
         let (mut under, mut over, mut sprays) = (Vec::new(), Vec::new(), Vec::new());
-        let which = if lane { Which::Info } else { Which::All };
         let into = (&mut under, &mut over, &mut sprays);
-        let rim = self.lyrics(into, picture, (area, which));
+        let rim = if lane {
+            None
+        } else {
+            self.lyrics(into, picture, area)
+        };
         self.score(&mut under, picture, area, dt, song.theme);
         let (x, y, w, h) = area;
         let above = [x, y, x + w, y + h * (1.0 - picture.bar)];
@@ -221,6 +227,90 @@ mod tests {
         assert!(frame.is_none() && stage.targets().is_empty());
     }
 
+    /// With the song's lane, nothing of the lyrics' centred layout is set:
+    /// no text in the lane's glass, in a long pause (its ♪) or as the song
+    /// starts or waits (its title, its artist, a warning or a note); the
+    /// heading in the lane's panel under it instead, its third row inside
+    /// the felt. Without the lane, all of them in the middle, as before.
+    #[test]
+    fn with_the_lane_no_lyric_layout_is_set_over_it() {
+        use crate::gui::stage::gpu::Shape;
+        use crate::view::karaoke::{LineKind, LyricLine};
+        let line = |text: &str, kind: LineKind, id: Option<usize>| LyricLine {
+            text: text.into(),
+            fill: 0.0,
+            kind,
+            id,
+            alpha: 1.0,
+            notes: Vec::new(),
+            hits: Vec::new(),
+            liquid: Vec::new(),
+            trail: Vec::new(),
+            voice: None,
+        };
+        let pause = vec![
+            line("the sky was the limit", LineKind::Previous, Some(7)),
+            line("♪", LineKind::Pause, None),
+            line("into the great wide open", LineKind::Next, Some(8)),
+            line("under them skies of blue", LineKind::Next, Some(9)),
+        ];
+        let heading = |under: LyricLine| {
+            vec![
+                line("Un-Break My Heart", LineKind::Title, None),
+                line("Toni Braxton", LineKind::Artist, None),
+                under,
+            ]
+        };
+        let warned = heading(line(
+            crate::core::karaoke::HEARD_WARNING,
+            LineKind::Warning,
+            None,
+        ));
+        let preparing = heading(line("⠋ Being prepared: the stems", LineKind::Note, None));
+        let singing = Singing::default();
+        let song = Song::new(&singing, Vec::new(), None);
+        for (w, h) in [(1600.0, 900.0), (1280.0, 800.0), (640.0, 800.0)] {
+            let area = (0.0, 0.0, w, h);
+            let glass = crate::gui::stage::Lane::new(area, 0.0).glass(area).rect();
+            let panel = crate::gui::stage::lines::felt_top(area);
+            for (lines, in_panel) in [
+                (pause.clone(), 1),
+                (warned.clone(), 3),
+                (preparing.clone(), 3),
+            ] {
+                let mut picture = waiting(h, true);
+                (picture.lines, picture.next) = (lines, None);
+                let mut stage = Stage::default();
+                let frame = stage.scene((&song, true), &picture, area, (1.0, 0.0), &Tint::STAGE);
+                let frame = frame.expect("the lane");
+                let all = || frame.instances.iter().chain(&frame.top);
+                let texts: Vec<&Instance> = all().filter(|i| i.is(Shape::Text)).collect();
+                let [x0, y0, x1, y1] = glass;
+                for t in &texts {
+                    let [a, b, c, d] = t.quad;
+                    let inside = a < x1 && c > x0 && b < y1 && d > y0;
+                    assert!(!inside, "{w}x{h}: {t:?} in {glass:?}");
+                }
+                let under: Vec<&&Instance> = texts.iter().filter(|t| t.quad[1] >= panel).collect();
+                assert_eq!(under.len(), in_panel, "{w}x{h}: {:?}", picture.lines);
+                // All of them on the panel's felt.
+                let felt = all()
+                    .find(|i| i.is(Shape::Felt) && i.shape[1] > panel)
+                    .expect("the panel");
+                let felt_bottom = felt.shape[1] + felt.shape[3];
+                for t in &under {
+                    let ink = t.quad[3] - crate::gui::big_text::COVER_PAD as f32 * 2.0;
+                    assert!(ink <= felt_bottom, "{w}x{h}: {t:?} under {felt_bottom}");
+                }
+                // Without the lane: every line set in the middle.
+                let mut stage = Stage::default();
+                let frame = stage.scene((&song, false), &picture, area, (1.0, 0.0), &Tint::STAGE);
+                let runs = crate::gui::stage::runs(&frame.expect("the lines").instances);
+                // (A long line in runs of words.)
+                assert!(runs.len() >= picture.lines.len(), "{w}x{h}");
+            }
+        }
+    }
     /// With the lane off and nothing else to show, a theme's things over the
     /// backdrop (Winter's near snow) still show, behind everything; not
     /// where the backdrop is not dressed (the Shader tab), nor in a theme

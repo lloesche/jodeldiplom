@@ -209,7 +209,7 @@ mod tests {
         };
         let pausing = vec![
             lyric("sung before", 1.0, LineKind::Previous, Some(0)),
-            lyric("♪", 0.0, LineKind::Info, None),
+            lyric("♪", 0.0, LineKind::Pause, None),
             lyric("coming back", 0.0, LineKind::Next, Some(1)),
         ];
         let coming = vec![

@@ -143,10 +143,30 @@ pub enum LineKind {
     Next,
     /// Just sung (smaller, fading).
     Previous,
-    /// Not a lyric: the title, the artist, a note.
-    Info,
+    /// The song's title, as it starts (or while it waits): the line sung's
+    /// size and place, never sung.
+    Title,
+    /// Its artist, under the title: the next line's size and place.
+    Artist,
+    /// A note under them: what is known of the lyrics, the song being
+    /// prepared, nothing queued.
+    Note,
+    /// The note in a long pause between lines (♪): set in the middle without
+    /// the lane, never in its panel.
+    Pause,
     /// A warning (lyrics no trusted source has), in the warning colour.
     Warning,
+}
+
+impl LineKind {
+    /// Whether it is part of the song's heading (its title, its artist, a
+    /// note or a warning under them), no lyric.
+    pub fn heading(self) -> bool {
+        matches!(
+            self,
+            LineKind::Title | LineKind::Artist | LineKind::Note | LineKind::Warning
+        )
+    }
 }
 
 /// A line of the mode's picture.
@@ -423,7 +443,7 @@ pub fn title_and_artist(state: &State, index: usize) -> (String, String) {
 /// None: the title and artist and what is known.
 pub fn lines_now(state: &State, t: f64) -> Vec<LyricLine> {
     let Some(index) = karaoke::song_index(state) else {
-        return vec![line(nothing_queued(), 0.0, LineKind::Info)];
+        return vec![line(nothing_queued(), 0.0, LineKind::Note)];
     };
     // How the song before was sung, until the next is started: its words
     // (the stage draws it instead where it draws: [`KaraokePicture::result`]).
@@ -432,12 +452,12 @@ pub fn lines_now(state: &State, t: f64) -> Vec<LyricLine> {
     }
     let (title, artist) = title_and_artist(state, index);
     let heading = |note: &str| {
-        let mut lines = vec![line(title.clone(), 0.0, LineKind::Current)];
+        let mut lines = vec![line(title.clone(), 0.0, LineKind::Title)];
         if !artist.is_empty() {
-            lines.push(line(artist.clone(), 0.0, LineKind::Next));
+            lines.push(line(artist.clone(), 0.0, LineKind::Artist));
         }
         if !note.is_empty() {
-            lines.push(line(note, 0.0, LineKind::Info));
+            lines.push(line(note, 0.0, LineKind::Note));
         }
         lines
     };
@@ -539,7 +559,7 @@ pub fn timed_lines(lines: &[&jodel_lyrics::Line], t: f64) -> Option<Vec<LyricLin
     let pausing = t > end_of(i) + 1.0 && next.is_none_or(|n| n - end_of(i) > PAUSE);
     if pausing && next.is_none_or(|n| n - t > EARLY) {
         out.push(lyric(lines, i, 1.0, LineKind::Previous));
-        out.push(line("♪", 0.0, LineKind::Info));
+        out.push(line("♪", 0.0, LineKind::Pause));
         out.extend((i + 1..lines.len().min(i + 3)).map(|k| lyric(lines, k, 0.0, LineKind::Next)));
         return Some(out);
     }
@@ -778,9 +798,9 @@ pub fn points_text(points: u32) -> String {
 /// The colour of a line's unsung text in the window.
 pub fn line_color(kind: LineKind) -> [u8; 3] {
     match kind {
-        LineKind::Current => palette::TEXT,
-        LineKind::Next => [190, 190, 198],
-        LineKind::Previous | LineKind::Info => palette::DIM,
+        LineKind::Current | LineKind::Title => palette::TEXT,
+        LineKind::Next | LineKind::Artist => [190, 190, 198],
+        LineKind::Previous | LineKind::Note | LineKind::Pause => palette::DIM,
         LineKind::Warning => palette::WARN,
     }
 }
