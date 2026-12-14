@@ -571,7 +571,7 @@ fn voice_evidence_vocal_tracks_and_takes_are_pinned() {
     let written = evidence::to_bytes(&capture, true);
     let kept = pinned(&cache::VOICE_EVIDENCE, "bin", &written);
     assert_eq!(evidence::from_bytes(&kept), Some((capture.clone(), true)));
-    let tracks = VocalTracks::of(&capture, true);
+    let tracks = VocalTracks::of(&capture);
     let kept = pinned(&cache::VOCAL_TRACKS, "bin", &tracks.to_bytes().unwrap());
     assert_eq!(VocalTracks::from_bytes(&kept), Some(tracks));
     let dir = jodel_testkit::TempDir::new("takes");

@@ -249,6 +249,65 @@ pub fn adopt(song: &Path) -> io::Result<bool> {
     )
 }
 
+/// Where a song's kept evidence stands ([`standing`]): data only (the
+/// inspector's words for it are [`super::tracks::NotPrepared`]'s).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// Kept whole, by these models, both of the recogniser's passes run.
+    Complete,
+    /// Kept, but one of the recogniser's passes did not run.
+    Incomplete,
+    /// Kept, but made of something else than now (other models, other
+    /// stems, an older format): what changed.
+    Stale(Vec<check::Why>),
+    /// None kept (or none whole).
+    Missing,
+    /// Not to be judged now: this input of it is not to be had.
+    Waiting(String),
+}
+
+/// Where the evidence kept of the song's folder `song` stands: its
+/// manifest read and judged against its inputs now (its file checked whole
+/// by its length and hash, as every manifest's outputs are: read once a run
+/// while it stays as it is), then the flag its first bytes keep. Nothing is
+/// decoded. One kept before manifests counts as none until it is taken
+/// over; a file gone or cut short meanwhile as none. An error where it
+/// cannot be read now.
+pub fn standing(song: &Path) -> io::Result<Standing> {
+    use crate::store::pieces::{commit, State};
+    let p = piece(VOICE_EVIDENCE);
+    let Some(m) = commit::read(song, p.id)? else {
+        return Ok(Standing::Missing);
+    };
+    match check::judge(p, Some(&m), &check::digests(p, &SongWorld::of(song))?) {
+        State::Current => {}
+        State::Missing => return Ok(Standing::Missing),
+        State::Waiting(what) => return Ok(Standing::Waiting(what)),
+        State::Stale(why) => return Ok(Standing::Stale(why)),
+    }
+    let Some(file) = m.outputs.iter().find(|o| EVIDENCE_FILE.names(&o.name)) else {
+        return Ok(Standing::Missing);
+    };
+    let mut head = [0; SONG.len() + 1];
+    let at = crate::store::mover::locate(&song.join(&file.name));
+    match std::fs::File::open(at).and_then(|mut f| f.read_exact(&mut head)) {
+        Ok(()) => {}
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::UnexpectedEof
+            ) =>
+        {
+            return Ok(Standing::Missing)
+        }
+        Err(e) => return Err(e),
+    }
+    Ok(match (head.strip_prefix(SONG), head[SONG.len()]) {
+        (Some(_), 1) => Standing::Complete,
+        (Some(_), 0) => Standing::Incomplete,
+        _ => Standing::Missing,
+    })
+}
 /// Keeps `capture` as the song's folder `song`'s evidence, `complete` or
 /// not. The file it was kept in before ([`BEFORE`]) goes once it is.
 pub fn save(song: &Path, capture: &Capture, complete: bool) -> io::Result<()> {

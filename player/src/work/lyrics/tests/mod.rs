@@ -112,6 +112,7 @@ fn a_track_with_no_lyrics_found_is_heard_instead() {
         written: None,
         audited: None,
         told: None,
+        prepared: None,
     };
     let (tx, rx) = mpsc::channel();
     let worker = LyricsWorker::new(options, move |path, answer| {
@@ -200,6 +201,7 @@ fn a_track_with_no_lyrics_found_is_heard_once_a_run() {
         written: None,
         audited: None,
         told: None,
+        prepared: None,
     };
     let (tx, rx) = mpsc::channel();
     let worker = LyricsWorker::new(options, move |path, answer| {
@@ -284,6 +286,7 @@ fn a_track_heard_and_kept_is_not_heard_again_after_a_restart() {
             written: None,
             audited: None,
             told: None,
+            prepared: None,
         };
         let (tx, rx) = mpsc::channel();
         let worker = LyricsWorker::new(options, move |path, answer| {
@@ -336,6 +339,7 @@ fn lyrics_found_come_again_with_their_words_timed_and_kept() {
         written: None,
         audited: None,
         told: None,
+        prepared: None,
     };
     let (tx, rx) = mpsc::channel();
     let worker = LyricsWorker::new(options, move |path, answer| {
@@ -885,6 +889,7 @@ fn a_fetched_text_that_does_not_fit_is_swapped_for_one_that_does() {
         written: None,
         audited: None,
         told: None,
+        prepared: None,
     };
     let (tx, rx) = mpsc::channel();
     let worker = LyricsWorker::new(options, move |path, answer| {
@@ -969,6 +974,7 @@ fn a_fitting_text_timed_with_repeats_put_in_is_kept_as_found() {
         written: None,
         audited: None,
         told: None,
+        prepared: None,
     };
     let (tx, rx) = mpsc::channel();
     let worker = LyricsWorker::new(options, move |path, answer| {
@@ -1035,6 +1041,7 @@ fn songs_got_ready_ahead_are_timed_into_the_cache_quietly() {
         written: None,
         audited: None,
         told: None,
+        prepared: None,
     };
     let (tx, rx) = mpsc::channel();
     let worker = LyricsWorker::new(options, move |path, answer| {
@@ -1125,6 +1132,7 @@ fn songs_waiting_to_be_timed_are_not_found_again_when_the_queue_asks_anew() {
                 }
             }
         })),
+        prepared: None,
     };
     let worker = LyricsWorker::new(options, |_, _| {});
     worker.prepare(songs.clone());
@@ -1252,13 +1260,35 @@ mod lookup;
 mod pieces;
 
 /// A timer that times by `marker`, counting its timings, and tells each
-/// time a song's evidence is asked of it (as the inspector asks: in a
-/// turn of the recogniser's on its GPU stages, a capture heard; none
-/// there, it panics).
+/// time a song's evidence is gathered (in a turn of the recogniser's on
+/// the test's GPU stages, where it has them), a capture heard: kept, with
+/// its vocal tracks, where it keeps them (`keep`). Each thread that asks
+/// anything of it is noted; never the inspector's (it panics there).
 struct Gathering {
     timed: std::sync::atomic::AtomicUsize,
     asked: Mutex<mpsc::Sender<PathBuf>>,
     stages: Option<&'static crate::work::stages::Stages>,
+    keep: Option<Songs>,
+    threads: Mutex<Vec<String>>,
+    /// How many times it was asked to hear a song.
+    heard: std::sync::atomic::AtomicUsize,
+    /// The songs it was told are prepared for Inspect.
+    prepared: Mutex<Vec<PathBuf>>,
+    /// Why it was told preparation gave up on a song's tracks this run.
+    gave_up: Mutex<Vec<String>>,
+}
+
+impl Gathering {
+    /// The calling thread noted: never the inspector's.
+    fn asked_on(&self) {
+        let name = thread::current().name().unwrap_or("").to_owned();
+        assert_ne!(
+            name,
+            super::worker::INSPECTOR,
+            "a model asked for by the inspector"
+        );
+        self.threads.lock().unwrap().push(name);
+    }
 }
 
 impl WordTimer for Gathering {
@@ -1271,27 +1301,43 @@ impl WordTimer for Gathering {
     }
 
     fn time(&self, _: &Path, lyrics: &Lyrics, _: &Text) -> Result<Lyrics, String> {
+        self.asked_on();
         (self.timed).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(timed_by(lyrics, "marker"))
     }
 
+    fn transcribe(&self, _: &Path) -> Result<(Lyrics, Lyrics), String> {
+        self.asked_on();
+        (self.heard).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Err("nothing heard".into())
+    }
+
     fn evidence(&self, path: &Path) -> Result<evidence::KeptEvidence, String> {
-        let _ = self.asked.lock().unwrap().send(path.to_owned());
-        let stages = self.stages.expect("stages to hear on");
+        self.asked_on();
         let heard = || evidence::KeptEvidence {
             capture: super::tracks::tests::capture(),
             complete: true,
         };
-        Ok(stages.run(&[crate::work::stages::Stage::Hearing], "a test's", heard))
+        let kept = match self.stages {
+            Some(stages) => stages.run(&[crate::work::stages::Stage::Hearing], "a test's", heard),
+            None => heard(),
+        };
+        if let Some(song) = self.keep.as_ref().and_then(|s| s.folder(path)) {
+            evidence::save(&song, &kept.capture, true).map_err(|e| e.to_string())?;
+            super::tracks::keep(&song, &kept.capture);
+        }
+        let _ = self.asked.lock().unwrap().send(path.to_owned());
+        Ok(kept)
     }
 }
 
-/// A worker for the song `song` (its lyrics beside it) timed by a
-/// [`Gathering`]; its answers, and the songs whose evidence was asked.
+/// A worker for the song `song` (its lyrics beside it where `lyrics`)
+/// timed by a [`Gathering`] (keeping what it gathers where `keep`); its
+/// answers, and the songs whose evidence was gathered.
 fn gathering(
     dir: &Path,
     song: &Path,
-    stages: Option<&'static crate::work::stages::Stages>,
+    (stages, lyrics, keep): (Option<&'static crate::work::stages::Stages>, bool, bool),
 ) -> (
     LyricsWorker,
     Arc<Gathering>,
@@ -1299,16 +1345,31 @@ fn gathering(
     mpsc::Receiver<PathBuf>,
 ) {
     durable::write_atomic(song, b"not audio").unwrap();
-    durable::write_atomic(&song.with_extension("lrc"), b"[00:01.00]Some words\n").unwrap();
+    if lyrics {
+        durable::write_atomic(&song.with_extension("lrc"), b"[00:01.00]Some words\n").unwrap();
+    }
+    let songs = Songs::open(dir.join("cache"));
     let (asked, gathered) = mpsc::channel();
     let timer = Arc::new(Gathering {
         timed: Default::default(),
         asked: Mutex::new(asked),
         stages,
+        keep: keep.then(|| songs.clone()),
+        threads: Mutex::default(),
+        heard: Default::default(),
+        prepared: Mutex::default(),
+        gave_up: Mutex::default(),
     });
+    let told = Arc::clone(&timer);
     let options = Options {
-        songs: Some(Songs::open(dir.join("cache"))),
+        songs: Some(songs),
         timer: Some(Arc::clone(&timer) as Arc<dyn WordTimer>),
+        prepared: Some(Arc::new(
+            move |path: &Path, outcome: Result<(), String>| match outcome {
+                Ok(()) => told.prepared.lock().unwrap().push(path.to_owned()),
+                Err(why) => told.gave_up.lock().unwrap().push(why),
+            },
+        )),
         probe: Arc::new(|path: &Path| {
             Some(Track {
                 path: path.to_owned(),
@@ -1323,18 +1384,18 @@ fn gathering(
     });
     (worker, timer, rx, gathered)
 }
-
 /// Aligners compared are extra work after the song's own timing, never a
 /// condition for it: chosen, they leave its timing standing (asked again,
 /// it comes from the cache, not timed again), and with no evidence kept of
 /// the song's voice they are passed over, its evidence never gathered for
-/// them (on the GPU, in the way of the songs' own timings).
+/// them (on the GPU, in the way of the songs' own timings): only the song's
+/// preparation gathers it, once a run, however often it is asked for.
 #[test]
 fn comparisons_never_hold_up_a_songs_timing_nor_gather_its_evidence() {
     use std::sync::atomic::Ordering;
     let dir = jodel_testkit::TempDir::new("lyrics-compared");
     let song = dir.join("song.flac");
-    let (worker, timer, rx, gathered) = gathering(&dir, &song, None);
+    let (worker, timer, rx, gathered) = gathering(&dir, &song, (None, true, false));
     worker.set_aligners(&[aligners::default().version(), 27]);
     let wait = Duration::from_secs(10);
     let timed = |answer: Answer| matches!(answer, Answer::Found { timed: Some(_), .. });
@@ -1348,6 +1409,11 @@ fn comparisons_never_hold_up_a_songs_timing_nor_gather_its_evidence() {
     worker.set_aligners(&[aligners::default().version(), 35]);
     worker.want(vec![song.clone()]);
     assert!(timed(rx.recv_timeout(wait).unwrap()));
+    assert_eq!(
+        gathered.recv_timeout(wait).unwrap(),
+        song,
+        "its preparation's"
+    );
     assert!(gathered.recv_timeout(Duration::from_millis(300)).is_err());
     assert_eq!(timer.timed.load(Ordering::SeqCst), 1);
 }
@@ -1410,12 +1476,15 @@ fn comparisons_take_the_kept_evidence() {
     assert_eq!(timing::compare_on(&song, &text, &aligners[..2]), Ok(()));
 }
 
-/// The inspector's vocal tracks of a song timed before its evidence was
-/// kept are made while Karaoke mode holds the card: their evidence
-/// gathered as the song sung's work (never waiting for the mode to end).
-/// Stages of the test's own, so no other test's turns wait meanwhile.
+/// Inspect never computes: with nothing kept for the song, the inspector
+/// answers at once that it is not prepared (even while Karaoke mode holds
+/// the card, never waiting on the GPU), and asks its preparation, which
+/// gathers its evidence on the timing thread once the card is free (never
+/// for the song sung, never on the inspector's thread); asked again, the
+/// inspector reads the tracks kept. Stages of the test's own, so no other
+/// test's turns wait meanwhile.
 #[test]
-fn the_inspector_gathers_for_the_song_sung_while_karaoke_holds_the_card() {
+fn the_inspector_only_reads_and_asks_preparation_for_what_is_missing() {
     use crate::clock::AppClock;
     use jodel_gpu::memory::Budget;
     let budget = || {
@@ -1427,51 +1496,96 @@ fn the_inspector_gathers_for_the_song_sung_while_karaoke_holds_the_card() {
     let stages = crate::work::stages::Stages::planned(AppClock::default(), budget);
     let dir = jodel_testkit::TempDir::new("lyrics-inspected");
     let song = dir.join("song.flac");
-    let (worker, _, answers, gathered) = gathering(&dir, &song, Some(stages));
-    // Looked up: known by its key.
+    // No lyrics: looked up (known by its key), heard, nothing found, and so
+    // nothing of its voice gathered by its preparation.
+    let (worker, timer, answers, gathered) = gathering(&dir, &song, (Some(stages), false, true));
+    let wait = Duration::from_secs(10);
     worker.want(vec![song.clone()]);
-    answers.recv_timeout(Duration::from_secs(10)).unwrap();
-    let singing = stages.sing();
-    let (tx, rx) = mpsc::channel();
-    worker.inspect(song.clone(), move |tracks| {
-        let _ = tx.send(tracks);
-    });
-    assert_eq!(
-        gathered.recv_timeout(Duration::from_secs(10)).unwrap(),
-        song
-    );
-    let tracks = rx.recv_timeout(Duration::from_secs(10)).unwrap().unwrap();
-    drop(singing);
-    let c = super::tracks::tests::capture();
-    assert_eq!(tracks, super::tracks::VocalTracks::of(&c, true));
-}
-
-/// A making of the inspector's that panics is answered (why), and the
-/// inspector goes on answering.
-#[test]
-fn the_inspector_answers_a_making_that_panicked_and_goes_on() {
-    let dir = jodel_testkit::TempDir::new("lyrics-inspect-panic");
-    let song = dir.join("song.flac");
-    let (worker, _, answers, gathered) = gathering(&dir, &song, None);
-    worker.want(vec![song.clone()]);
-    answers.recv_timeout(Duration::from_secs(10)).unwrap();
-    for _ in 0..2 {
+    assert_eq!(answers.recv_timeout(wait).unwrap(), Answer::NotFound);
+    let inspect = || {
         let (tx, rx) = mpsc::channel();
         worker.inspect(song.clone(), move |tracks| {
             let _ = tx.send(tracks);
         });
-        assert_eq!(
-            gathered.recv_timeout(Duration::from_secs(10)).unwrap(),
-            song
-        );
-        let why = rx.recv_timeout(Duration::from_secs(10)).unwrap();
-        assert!(why.unwrap_err().contains("failed"));
+        rx.recv_timeout(wait).unwrap()
+    };
+    let not_prepared = || {
+        Err(super::tracks::NoTracks::NotPrepared {
+            why: super::tracks::NotPrepared::Evidence(evidence::Standing::Missing),
+            gave_up: None,
+        })
+    };
+    let singing = stages.sing();
+    assert_eq!(inspect(), not_prepared());
+    // Its preparation waits for the card.
+    assert!(gathered.recv_timeout(Duration::from_millis(500)).is_err());
+    // Inspected again while that gather is in flight: not prepared yet,
+    // its preparation asked again.
+    assert_eq!(inspect(), not_prepared());
+    drop(singing);
+    assert_eq!(gathered.recv_timeout(wait).unwrap(), song);
+    // Told prepared, so Edit Mode reads them again: by the gather that kept
+    // them, and by the one after that finds them kept (gathering nothing).
+    let told = Instant::now();
+    while timer.prepared.lock().unwrap().len() < 2 {
+        assert!(told.elapsed() < wait, "told prepared twice");
+        thread::sleep(Duration::from_millis(10));
     }
+    assert!(timer.prepared.lock().unwrap().iter().all(|p| *p == song));
+    let tracks = inspect().unwrap();
+    assert_eq!(
+        tracks,
+        super::tracks::VocalTracks::of(&super::tracks::tests::capture())
+    );
+    // Read again: nothing gathered again.
+    assert_eq!(inspect().unwrap(), tracks);
+    assert!(gathered.recv_timeout(Duration::from_millis(300)).is_err());
+    let threads = timer.threads.lock().unwrap().clone();
+    assert!(!threads.is_empty());
+    assert!(
+        threads.iter().all(|t| t != super::worker::INSPECTOR),
+        "{threads:?}"
+    );
 }
 
+/// A song whose evidence was kept incomplete (a pass of the recogniser's
+/// failed) is said not prepared, why, and its preparation asked: gathered
+/// again there, whole, then read.
+#[test]
+fn incomplete_evidence_is_not_prepared_and_gathered_again_by_preparation() {
+    let dir = jodel_testkit::TempDir::new("lyrics-inspect-incomplete");
+    let song = dir.join("song.flac");
+    let (worker, _, answers, gathered) = gathering(&dir, &song, (None, false, true));
+    let wait = Duration::from_secs(10);
+    worker.want(vec![song.clone()]);
+    assert_eq!(answers.recv_timeout(wait).unwrap(), Answer::NotFound);
+    let folder = Songs::open(dir.join("cache")).folder(&song).unwrap();
+    evidence::save(&folder, &super::tracks::tests::capture(), false).unwrap();
+    let inspect = || {
+        let (tx, rx) = mpsc::channel();
+        worker.inspect(song.clone(), move |tracks| {
+            let _ = tx.send(tracks);
+        });
+        rx.recv_timeout(wait).unwrap()
+    };
+    assert_eq!(
+        inspect(),
+        Err(super::tracks::NoTracks::NotPrepared {
+            why: super::tracks::NotPrepared::Evidence(evidence::Standing::Incomplete),
+            gave_up: None,
+        })
+    );
+    assert_eq!(gathered.recv_timeout(wait).unwrap(), song);
+    assert_eq!(
+        evidence::standing(&folder).unwrap(),
+        evidence::Standing::Complete
+    );
+    assert!(inspect().is_ok());
+}
 /// A timing's gather waiting (here for the song's stems being written)
-/// never holds the song's lock meanwhile: the inspector's gather of the
-/// same song, with the real timer, reads the evidence kept and answers.
+/// never holds the song's lock meanwhile: another gather of the same song
+/// (its preparation's), with the real timer, reads the evidence kept and
+/// answers.
 #[test]
 fn a_waiting_gather_holds_no_other_gather_of_the_song_up() {
     use crate::store::stems;
@@ -1524,4 +1638,335 @@ fn a_waiting_gather_holds_no_other_gather_of_the_song_up() {
         .unwrap();
     writing.finish().unwrap();
     assert!(timing.join().unwrap().is_err());
+}
+
+/// A song's record by hand, saved or audited, is never timed nor heard
+/// again by anything: looked up, got ready, wanted with other aligners
+/// chosen, saved again as it is, or with a timing or a hearing queued for
+/// it before it was saved, it comes as the user left it (its record's
+/// words where they were kept), and the timer never times it. Its
+/// evidence is still prepared (that never touches its words).
+#[test]
+fn a_record_by_hand_is_never_timed_again() {
+    use super::edits::{EditsWrite, HandWork};
+    use super::timing::Job;
+    use super::worker::ToTime;
+    use crate::work::Lane;
+    use jodel_lyrics::Hand;
+    use std::sync::atomic::Ordering;
+    for status in [Hand::Saved, Hand::Audited] {
+        let dir = jodel_testkit::TempDir::new("lyrics-hand-kept");
+        let song = dir.join("song.flac");
+        let other = dir.join("other.flac");
+        // Other bytes: another song (a song is known by its audio).
+        durable::write_atomic(&other, b"other audio").unwrap();
+        let (worker, timer, answers, _) = gathering(&dir, &song, (None, true, true));
+        let folder = Songs::open(dir.join("cache")).folder(&song).unwrap();
+        let mut hand = timed_by(&Lyrics::parse_text("Some words", Source::Lrclib), "aligner");
+        hand.lines[0].words[1].pin_to(4.25, 4.75);
+        hand.timing.origin = hand.timing.origin.confirmed(status);
+        let record = edits::keep(&folder, &hand, None, 1).unwrap();
+        let kept = record.lyrics();
+        // What was saved is what is kept: every word where it was left.
+        let times = |l: &Lyrics| -> Vec<_> { l.words().map(|(_, w)| (w.start, w.end)).collect() };
+        assert_eq!(times(&kept), times(&hand), "{status:?}");
+        let as_kept = |answer: Answer| match answer {
+            Answer::Found { timed: Some(t), .. } => assert_eq!(t, kept, "{status:?}"),
+            other => panic!("{status:?}: {other:?}"),
+        };
+        let wait = Duration::from_secs(10);
+        worker.want(vec![song.clone()]);
+        as_kept(answers.recv_timeout(wait).unwrap());
+        worker.prepare(vec![song.clone()]);
+        worker.set_aligners(&[27]);
+        worker.want(vec![song.clone()]);
+        as_kept(answers.recv_timeout(wait).unwrap());
+        // Saved again as it is: kept as it is, never timed.
+        let work = HandWork {
+            lyrics: kept.clone(),
+            labels: None,
+            serial: 1,
+        };
+        worker.edited(song.clone(), EditsWrite::Keep(work));
+        as_kept(answers.recv_timeout(wait).unwrap());
+        // A timing and a hearing queued for it before it was saved, then
+        // another song's timing: that one timed, this one never.
+        let text = Lyrics::parse_text("Some words", Source::Lrclib);
+        worker.queue().change(|w| {
+            let to_time = |path: &Path, job| ToTime {
+                path: path.to_owned(),
+                job,
+                generation: w.generation(path),
+            };
+            let found = to_time(&song, Job::Found(text.clone()));
+            let edited = to_time(
+                &song,
+                Job::Edited {
+                    edits: text.clone(),
+                    found: None,
+                },
+            );
+            let marker = to_time(&other, Job::Found(text.clone()));
+            w.heard
+                .insert(song.clone(), super::worker::Hearing::Coming(0));
+            let heard = w.hearing.lane(Lane::Now);
+            heard.extend([song.clone(), other.clone()]);
+            let now = w.timing.lane(Lane::Now);
+            now.extend([found, edited, marker]);
+        });
+        // The other song timed, then heard: what was queued before it done.
+        let begun = Instant::now();
+        while timer.heard.load(Ordering::SeqCst) == 0 {
+            assert!(begun.elapsed() < wait, "{status:?}: the other song heard");
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            timer.timed.load(Ordering::SeqCst),
+            1,
+            "{status:?}: only the other"
+        );
+        assert_eq!(
+            timer.heard.load(Ordering::SeqCst),
+            1,
+            "{status:?}: only the other"
+        );
+        assert_eq!(
+            edits::checked(&folder).unwrap().map(|k| k.lyrics()),
+            Some(kept.clone()),
+            "{status:?}: the record as kept"
+        );
+        drop(worker);
+    }
+}
+
+/// A timing that ends after the song was saved by hand neither keeps nor
+/// shows its machine words for the song: no timing cached, no preview told,
+/// nothing settled from it; the song comes as saved.
+#[test]
+fn a_timing_ending_after_a_save_keeps_and_shows_nothing() {
+    use super::edits::{EditsWrite, HandWork};
+    use jodel_lyrics::Hand;
+    let dir = jodel_testkit::TempDir::new("lyrics-save-fence");
+    let song = dir.join("song.flac");
+    durable::write_atomic(&song, b"not audio").unwrap();
+    durable::write_atomic(&song.with_extension("lrc"), b"[00:01.00]Some words\n").unwrap();
+    let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    let (busy, timing) = mpsc::channel();
+    let busy = Mutex::new(busy);
+    let previews = Arc::new(Mutex::new(0));
+    let shown = Arc::clone(&previews);
+    let options = Options {
+        songs: Some(Songs::open(dir.join("cache"))),
+        timer: Some(Arc::new(Gated(Arc::clone(&gate)))),
+        probe: Arc::new(|path: &Path| {
+            Some(Track {
+                path: path.to_owned(),
+                ..Track::default()
+            })
+        }),
+        working: Some(Arc::new(move |_: &Path, on: bool| {
+            let _ = busy.lock().unwrap().send(on);
+        })),
+        told: Some(Arc::new(move |_: &Path, words| {
+            if matches!(words, Words::Timed(_)) {
+                *shown.lock().unwrap() += 1;
+            }
+        })),
+        ..Options::new(false)
+    };
+    let (tx, rx) = mpsc::channel();
+    let worker = LyricsWorker::new(options, move |_, answer| {
+        let _ = tx.send(answer);
+    });
+    let wait = Duration::from_secs(10);
+    worker.want(vec![song.clone()]);
+    while !timing.recv_timeout(wait).unwrap() {}
+    // Delivered as found meanwhile.
+    let found = rx.recv_timeout(wait).unwrap();
+    assert!(
+        matches!(found, Answer::Found { timed: None, .. }),
+        "{found:?}"
+    );
+    // Saved by hand while it is timed.
+    let mut hand = timed_by(&Lyrics::parse_text("Some words", Source::Lrclib), "aligner");
+    hand.lines[0].words[0].pin_to(2.5, 3.0);
+    hand.timing.origin = hand.timing.origin.confirmed(Hand::Saved);
+    let work = HandWork {
+        lyrics: hand.clone(),
+        labels: None,
+        serial: 1,
+    };
+    worker.edited(song.clone(), EditsWrite::Keep(work));
+    let saved = rx.recv_timeout(wait).unwrap();
+    let Answer::Found {
+        timed: Some(saved), ..
+    } = saved
+    else {
+        panic!("{saved:?}")
+    };
+    // The timing ends now.
+    *gate.0.lock().unwrap() = true;
+    gate.1.notify_all();
+    assert!(!timing.recv_timeout(wait).unwrap(), "the timing ended");
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(
+        *previews.lock().unwrap(),
+        0,
+        "no preview of the machine's words"
+    );
+    assert!(rx.try_recv().is_err(), "nothing settled from it");
+    let folder = Songs::open(dir.join("cache")).folder(&song).unwrap();
+    let text = Lyrics::parse_text("Some words", Source::Lrclib);
+    assert!(
+        store::timing(&folder, &text, false, None)
+            .unwrap()
+            .is_none(),
+        "no timing cached"
+    );
+    worker.want(vec![song.clone()]);
+    let again = rx.recv_timeout(wait).unwrap();
+    assert!(matches!(again, Answer::Found { timed: Some(t), .. } if t == saved));
+    drop(worker);
+}
+
+/// Where preparation gives up on a song's vocal tracks this run (here: its
+/// evidence gathered, the tracks not kept), the inspector's ask is told why,
+/// and the inspector says so next time without asking again.
+#[test]
+fn preparation_giving_up_is_told_and_not_asked_again() {
+    let dir = jodel_testkit::TempDir::new("lyrics-gave-up");
+    let song = dir.join("song.flac");
+    let (worker, timer, answers, gathered) = gathering(&dir, &song, (None, false, false));
+    let wait = Duration::from_secs(10);
+    worker.want(vec![song.clone()]);
+    assert_eq!(answers.recv_timeout(wait).unwrap(), Answer::NotFound);
+    let inspect = || {
+        let (tx, rx) = mpsc::channel();
+        worker.inspect(song.clone(), move |tracks| {
+            let _ = tx.send(tracks);
+        });
+        rx.recv_timeout(wait).unwrap()
+    };
+    let missing = super::tracks::NotPrepared::Evidence(evidence::Standing::Missing);
+    let not_prepared = |gave_up: Option<&str>| {
+        Err(super::tracks::NoTracks::NotPrepared {
+            why: missing.clone(),
+            gave_up: gave_up.map(str::to_owned),
+        })
+    };
+    assert_eq!(inspect(), not_prepared(None));
+    assert_eq!(gathered.recv_timeout(wait).unwrap(), song);
+    let begun = Instant::now();
+    while timer.gave_up.lock().unwrap().is_empty() {
+        assert!(begun.elapsed() < wait, "told it gave up");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(*timer.gave_up.lock().unwrap(), ["they were not kept"]);
+    assert_eq!(inspect(), not_prepared(Some("they were not kept")));
+    assert!(
+        gathered.recv_timeout(Duration::from_millis(300)).is_err(),
+        "not asked again"
+    );
+}
+
+/// A hearer that hears only once let go, counting its hearings.
+struct GatedHearer(Arc<(Mutex<bool>, std::sync::Condvar)>);
+
+impl WordTimer for GatedHearer {
+    fn ready(&self) -> bool {
+        true
+    }
+
+    fn maker(&self) -> Maker {
+        Transcriber.maker()
+    }
+
+    fn time(&self, path: &Path, lyrics: &Lyrics, text: &Text) -> Result<Lyrics, String> {
+        Transcriber.time(path, lyrics, text)
+    }
+
+    fn transcribe(&self, path: &Path) -> Result<(Lyrics, Lyrics), String> {
+        let (open, told) = &*self.0;
+        let mut open = open.lock().unwrap();
+        while !*open {
+            open = told.wait(open).unwrap();
+        }
+        Transcriber.transcribe(path)
+    }
+}
+
+/// A hearing that ends after the song was saved by hand neither keeps nor
+/// shows the words it heard: no text nor timing cached, nothing told found
+/// or previewed, nothing settled from it; the song comes as saved.
+#[test]
+fn a_hearing_ending_after_a_save_keeps_and_shows_nothing() {
+    use super::edits::{EditsWrite, HandWork};
+    use jodel_lyrics::Hand;
+    let dir = jodel_testkit::TempDir::new("lyrics-hear-fence");
+    let song = dir.join("song.flac");
+    durable::write_atomic(&song, b"not audio").unwrap();
+    let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    let (busy, hearing) = mpsc::channel();
+    let busy = Mutex::new(busy);
+    let shown = Arc::new(Mutex::new(Vec::new()));
+    let told = Arc::clone(&shown);
+    let options = Options {
+        songs: Some(Songs::open(dir.join("cache"))),
+        timer: Some(Arc::new(GatedHearer(Arc::clone(&gate)))),
+        probe: Arc::new(|path: &Path| {
+            Some(Track {
+                path: path.to_owned(),
+                ..Track::default()
+            })
+        }),
+        working: Some(Arc::new(move |_: &Path, on: bool| {
+            let _ = busy.lock().unwrap().send(on);
+        })),
+        told: Some(Arc::new(move |_: &Path, words| {
+            if matches!(words, Words::Found(_) | Words::Timed(_)) {
+                told.lock().unwrap().push(words);
+            }
+        })),
+        ..Options::new(false)
+    };
+    let (tx, rx) = mpsc::channel();
+    let worker = LyricsWorker::new(options, move |_, answer| {
+        let _ = tx.send(answer);
+    });
+    let wait = Duration::from_secs(10);
+    worker.want(vec![song.clone()]);
+    while !hearing.recv_timeout(wait).unwrap() {}
+    // Saved by hand while it is heard.
+    let mut hand = timed_by(&Lyrics::parse_text("Mine", Source::Lrclib), "aligner");
+    hand.timing.origin = hand.timing.origin.confirmed(Hand::Saved);
+    let work = HandWork {
+        lyrics: hand,
+        labels: None,
+        serial: 1,
+    };
+    worker.edited(song.clone(), EditsWrite::Keep(work));
+    let Answer::Found {
+        timed: Some(saved), ..
+    } = rx.recv_timeout(wait).unwrap()
+    else {
+        panic!("the record")
+    };
+    *gate.0.lock().unwrap() = true;
+    gate.1.notify_all();
+    assert!(!hearing.recv_timeout(wait).unwrap(), "the hearing ended");
+    thread::sleep(Duration::from_millis(200));
+    assert!(
+        shown.lock().unwrap().is_empty(),
+        "nothing told found nor shown"
+    );
+    assert!(rx.try_recv().is_err(), "nothing settled from it");
+    let folder = Songs::open(dir.join("cache")).folder(&song).unwrap();
+    assert!(
+        matches!(store::text(&folder), Kept::Missing),
+        "no text cached"
+    );
+    worker.want(vec![song.clone()]);
+    let again = rx.recv_timeout(wait).unwrap();
+    assert!(matches!(again, Answer::Found { timed: Some(t), .. } if t == saved));
+    drop(worker);
 }

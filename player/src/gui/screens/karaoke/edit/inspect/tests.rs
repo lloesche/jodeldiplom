@@ -221,7 +221,12 @@ fn the_lane_stays_under_the_panels_as_rows_and_labels_come() {
     );
     let shown = |s: &State| laid(s, (size, 1.)).open.unwrap().shown.rows.len();
     let before = shown(&s);
-    let id = edit::edit_mode(&s).unwrap().inspector.pending.unwrap();
+    let id = edit::edit_mode(&s)
+        .unwrap()
+        .inspector
+        .read
+        .pending()
+        .unwrap();
     let ev = edit::inspect::Evidence::of(crate::work::lyrics::tracks::VocalTracks {
         spectrum: crate::work::lyrics::tracks::Spectrum(vec![[0; 64]; 32]),
         ..Default::default()
@@ -329,7 +334,12 @@ fn the_first_view_after_opening_shows_the_rows() {
 #[test]
 fn the_panels_share_the_pill_box_s_sides_and_its_time() {
     let mut s = labelling();
-    let id = edit::edit_mode(&s).unwrap().inspector.pending.unwrap();
+    let id = edit::edit_mode(&s)
+        .unwrap()
+        .inspector
+        .read
+        .pending()
+        .unwrap();
     let ev = edit::inspect::Evidence::of(crate::work::lyrics::tracks::VocalTracks {
         spectrum: crate::work::lyrics::tracks::Spectrum(vec![[0; 64]; 32]),
         ..Default::default()
@@ -380,7 +390,7 @@ fn the_panels_share_the_pill_box_s_sides_and_its_time() {
         let room = (h * ROWS).min(lowest - before - TOOLS).max(LEAST_ROWS);
         assert!(p.bottom() <= before + TOOLS + room + 1e-3, "{w}×{h}");
         // What is on the felt clear of its stitches.
-        let clear = o.pad;
+        let clear = o.cloth.stitched() / scale;
         let (left, right) = (felt.x, felt.x + felt.width);
         assert!(p.names >= left + clear, "{w}×{h}");
         assert!(p.lanes.1 <= right - clear, "{w}×{h}");
@@ -396,6 +406,19 @@ fn the_panels_share_the_pill_box_s_sides_and_its_time() {
         assert!(rows_end <= felt.y + felt.height - clear + 1e-3, "{w}×{h}");
         assert!(o.tools_y + TOOLS_AIR >= felt.y + clear - 1e-3, "{w}×{h}");
         assert!(p.wave.0 >= wave.y + clear - 1e-3, "{w}×{h}");
+        // The zoom readout inside the waveform's felt, clear of its
+        // stitches, in the names' gutter left of the lane.
+        let r = o.readout;
+        assert!(r.height > 0. && r.width > 0., "{w}×{h}: {r:?}");
+        assert!(r.x >= wave.x + clear - 1e-3, "{w}×{h}: {r:?}");
+        assert!(r.x + r.width <= p.lanes.0 + 1e-3, "{w}×{h}: {r:?}");
+        assert!(r.y >= wave.y + clear - 1e-3, "{w}×{h}: {r:?}");
+        let r_end = r.y + r.height;
+        assert!(
+            r_end <= wave.y + wave.height - clear + 1e-3,
+            "{w}×{h}: {r:?}"
+        );
+        assert!(r_end + 1e-3 < felt.y, "{w}×{h}: not on the rows' felt");
         assert!(
             p.wave.0 + p.wave.1 <= wave.y + wave.height - clear + 1e-3,
             "{w}×{h}"

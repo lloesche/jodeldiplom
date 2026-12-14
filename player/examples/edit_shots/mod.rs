@@ -229,12 +229,28 @@ pub fn edit_shots(theme: &'static Theme) -> Vec<(&'static str, State)> {
     }
     act(&mut inspector, EditAct::Audit);
     use jodeldiplom::core::karaoke::edit::inspect::{Act, Evidence};
+    // Inspect open on a song its preparation has not kept the vocal tracks
+    // of: said so on its panel, nothing made meanwhile.
+    let mut unprepared = None;
     let requests = jodeldiplom::core::update(
         &mut inspector,
         Action::KaraokeEdit(EditAct::Inspect(Act::Toggle)),
     );
     for request in requests {
         if let jodeldiplom::core::Effect::InspectVoice(path, id) = request {
+            let mut not_kept = inspector.clone();
+            use jodeldiplom::work::lyrics::evidence::Standing;
+            use jodeldiplom::work::lyrics::tracks::{NoTracks, NotPrepared};
+            let why = NoTracks::NotPrepared {
+                why: NotPrepared::Evidence(Standing::Missing),
+                gave_up: None,
+            };
+            jodeldiplom::core::update(
+                &mut not_kept,
+                Action::InspectRead(path.clone(), id, Err(why)),
+            );
+            sung_notes(&mut not_kept);
+            unprepared = Some(not_kept);
             let mut voice = vec![0.; 76 * 16000];
             for (k, (_, w)) in jodeldiplom::core::karaoke::edit::edit_mode(&inspector)
                 .unwrap()
@@ -296,7 +312,7 @@ pub fn edit_shots(theme: &'static Theme) -> Vec<(&'static str, State)> {
                 glimpses: windows.to_vec(),
                 emissions: empty,
             };
-            let tracks = jodeldiplom::work::lyrics::tracks::VocalTracks::of(&capture, true);
+            let tracks = jodeldiplom::work::lyrics::tracks::VocalTracks::of(&capture);
             let ev = Evidence::of(tracks);
             jodeldiplom::core::update(
                 &mut inspector,
@@ -384,6 +400,10 @@ pub fn edit_shots(theme: &'static Theme) -> Vec<(&'static str, State)> {
         ("karaoke-edit-inspector-paged", paged),
         ("karaoke-edit-inspector-held", held),
         ("karaoke-edit-inspector-left", left),
+        (
+            "karaoke-edit-inspector-unprepared",
+            unprepared.expect("Inspect asked for the vocal tracks"),
+        ),
         ("karaoke-edit-word", word),
         ("karaoke-edit-line", line),
         ("karaoke-edit-ask", ask),

@@ -9,9 +9,9 @@
 use super::{edit_mode, edit_mut, Effect, State};
 use crate::core::keymap::Op;
 pub use crate::work::lyrics::tracks::Mark;
-use crate::work::lyrics::tracks::{self, row, Spectrum, VocalTracks};
+use crate::work::lyrics::tracks::{self, row, NoTracks, NotPrepared, Spectrum, VocalTracks};
 use jodel_lyrics::Lyrics;
-use std::{path::PathBuf, sync::Arc};
+use std::{path::Path, path::PathBuf, sync::Arc};
 
 /// Inspect's controls.
 #[derive(Clone, Debug, PartialEq)]
@@ -111,8 +111,6 @@ impl Track {
 pub struct Evidence {
     /// Its rows.
     pub(crate) tracks: Vec<Track>,
-    /// Whether every row was made (else some are missing).
-    pub(crate) complete: bool,
 }
 impl Evidence {
     /// What Inspect shows of a song's vocal tracks: the spectrogram first,
@@ -129,7 +127,6 @@ impl Evidence {
         });
         Evidence {
             tracks: spectrum.into_iter().chain(rows).collect(),
-            complete: vocal.complete,
         }
     }
 }
@@ -165,12 +162,50 @@ pub(crate) struct Inspector {
     pub(super) zoom: f64,
     /// The kinds of rows hidden.
     pub hidden: Vec<TrackKind>,
-    /// The read of the vocal tracks waited for, by its number.
-    pub pending: Option<u64>,
-    /// Whether they could not be read (or not all of them).
-    pub failed: bool,
-    /// The vocal tracks read.
-    pub evidence: Option<Arc<Evidence>>,
+    /// Where the read of the song's vocal tracks stands.
+    pub read: Read,
+}
+
+/// Where Inspect's read of the song's vocal tracks stands.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Read {
+    /// Not asked for yet (Inspect not opened on the song).
+    #[default]
+    Unasked,
+    /// Asked for, by the read's number.
+    Pending(u64),
+    /// Read: what shows.
+    Shown(Arc<Evidence>),
+    /// The song's preparation has not kept them yet: why, and why it gave
+    /// up on them this run where it did. Its preparation is asked for
+    /// (unless it gave up); nothing is made while Inspect shows, and they
+    /// are read again once it keeps them ([`prepared`]).
+    NotPrepared {
+        /// Why.
+        why: NotPrepared,
+        /// Why preparation gave up on them this run, where it did.
+        gave_up: Option<String>,
+    },
+    /// They could not be read (said as news).
+    Unavailable,
+}
+
+impl Read {
+    /// The read waited for, by its number.
+    pub fn pending(&self) -> Option<u64> {
+        match self {
+            Read::Pending(id) => Some(*id),
+            _ => None,
+        }
+    }
+
+    /// What shows, where they were read.
+    pub fn shown(&self) -> Option<&Arc<Evidence>> {
+        match self {
+            Read::Shown(ev) => Some(ev),
+            _ => None,
+        }
+    }
 }
 /// Inspect's zoom of Edit Mode's lanes: how many times as wide as Karaoke
 /// mode's they are (1: the same), about the time held at the usual playhead
@@ -217,7 +252,7 @@ fn request(state: &mut State, fx: &mut Vec<Effect>) {
     state.karaoke.take_serial += 1;
     let id = state.karaoke.take_serial;
     if let Some(e) = edit_mut(state) {
-        e.inspector.pending = Some(id);
+        e.inspector.read = Read::Pending(id);
         fx.push(Effect::InspectVoice(e.editor.path.clone(), id));
     }
 }
@@ -245,32 +280,61 @@ pub(super) fn apply(state: &mut State, op: Op) -> bool {
 }
 /// The vocal tracks read for request `id` of the song at `path`: taken
 /// where they are the read waited for (an older one, or another song's,
-/// dropped), else said why there are none.
+/// dropped). Not prepared yet: said on Inspect's panel (not as news), read
+/// again once its preparation keeps them ([`prepared`]).
 pub(crate) fn read(
     state: &mut State,
     (path, id): (PathBuf, u64),
-    result: Result<Arc<Evidence>, String>,
+    result: Result<Arc<Evidence>, NoTracks>,
 ) {
     let Some(i) = edit_mut(state)
         .filter(|e| e.editor.path == path)
         .map(|e| &mut e.inspector)
-        .filter(|i| i.pending == Some(id))
+        .filter(|i| i.read.pending() == Some(id))
     else {
         return;
     };
-    i.pending = None;
     match result {
-        Ok(ev) if ev.complete || !ev.tracks.is_empty() => {
-            i.failed = !ev.complete;
-            i.evidence = Some(ev);
-        }
-        other => {
-            i.failed = true;
-            state.info(other.err().unwrap_or_else(|| "No acoustic evidence".into()));
+        Ok(ev) => i.read = Read::Shown(ev),
+        Err(NoTracks::NotPrepared { why, gave_up }) => i.read = Read::NotPrepared { why, gave_up },
+        Err(NoTracks::Unavailable(why)) => {
+            i.read = Read::Unavailable;
+            state.info(why);
         }
     }
 }
 
+/// What the song at `path`'s preparation of its vocal tracks came to
+/// ([`crate::core::Action::TracksPrepared`]): kept (`Ok`), read again where
+/// Edit Mode is on it and found it not prepared, or is reading it now (that
+/// read may have begun before they were kept: its answer, by an older
+/// number, is dropped), and while Inspect is closed, read when it opens;
+/// given up on this run (`Err`: why), said where it shows not prepared.
+pub(crate) fn prepared(
+    state: &mut State,
+    path: &Path,
+    outcome: Result<(), String>,
+    fx: &mut Vec<Effect>,
+) {
+    let Some(i) = edit_mut(state)
+        .filter(|e| e.editor.path == path)
+        .map(|e| &mut e.inspector)
+    else {
+        return;
+    };
+    match (outcome, &mut i.read) {
+        (Err(why), Read::NotPrepared { gave_up, .. }) => {
+            *gave_up = Some(why);
+            return;
+        }
+        (Ok(()), Read::NotPrepared { .. } | Read::Pending(_)) => {}
+        _ => return,
+    }
+    i.read = Read::Unasked;
+    if i.open {
+        request(state, fx);
+    }
+}
 /// Carries out `a`.
 pub(super) fn handle(state: &mut State, a: Act, fx: &mut Vec<Effect>) {
     if matches!(a, Act::Solo)
@@ -297,7 +361,8 @@ pub(super) fn handle(state: &mut State, a: Act, fx: &mut Vec<Effect>) {
             i.open = !i.open;
             i.solo = false;
             i.tracks = false;
-            if i.open && i.evidence.is_none() && i.pending.is_none() {
+            let asked = matches!(i.read, Read::Pending(_) | Read::Shown(_));
+            if i.open && !asked {
                 request(state, fx)
             }
         }

@@ -12,10 +12,13 @@ use jodel_lyrics::aligner::Aligner;
 use jodel_lyrics::prepare::{Others, Text};
 use jodel_lyrics::{Found, Lyrics, Source};
 
+use super::edits;
 use super::evidence;
 use super::store::{self, now};
+use super::tracks::{self, NotPrepared};
 use super::versions;
 use super::web::Lrclib;
+use super::worker::GaveUp;
 use super::worker::{Hearing, ToTime, Wanted};
 use super::{Answer, Done, Probe, Told, WordTimer, Working, TOO_LITTLE_HEARD};
 use crate::core::prep::{Origin, Preview, Words};
@@ -144,6 +147,8 @@ pub(super) struct Sinks {
     pub(super) done: Arc<Done>,
     /// Told what came of a write of a song's edits.
     pub(super) written: Arc<super::Written>,
+    /// Told that a song's vocal tracks are kept, whole and current.
+    pub(super) prepared: Arc<super::Prepared>,
 }
 
 /// Takes each answer, with its track's path.
@@ -155,7 +160,7 @@ impl Sinks {
         (self.deliver.lock().unwrap_or_else(|e| e.into_inner()))(path, answer);
     }
 
-    /// `path` settled as `facts` (told so), and `answer` delivered when the
+    /// `path` settled as `how` (told so), and `answer` delivered when the
     /// track is still wanted or the answer is owed to a write of its edits
     /// ([`Wanted::owed`]), in `w` (the work, locked); neither where its
     /// edits were asked to be written since its work began (`generation`:
@@ -168,16 +173,36 @@ impl Sinks {
         how: LyricsFacts,
     ) {
         fenced(w, &path, generation, |w| {
-            let settled = SettledLyrics {
-                how,
-                ..SettledLyrics::of(&answer)
-            };
-            (self.done)(&path, settled);
-            let owed = w.owed.remove(&path);
-            if owed || w.wanted.contains(&path) {
-                self.deliver(path.clone(), answer);
-            }
+            self.settle_now(w, path.clone(), answer, how)
         });
+    }
+
+    /// [`Sinks::settle`], inside its fence.
+    fn settle_now(&self, w: &mut Wanted, path: PathBuf, answer: Answer, how: LyricsFacts) {
+        let settled = SettledLyrics {
+            how,
+            ..SettledLyrics::of(&answer)
+        };
+        self.settled(w, &path, &answer, settled);
+        let owed = w.owed.remove(&path);
+        if owed || w.wanted.contains(&path) {
+            self.deliver(path, answer);
+        }
+    }
+    /// `path` settled as `settled` (told so), its answer `answer`, in `w`
+    /// (the work, locked): a song settled with its words timed has its
+    /// evidence prepared ([`Wanted::settled`]). Every answer settled goes by
+    /// here (a timing that failed settles no answer: the text stays as it
+    /// came).
+    pub(super) fn settled(
+        &self,
+        w: &mut Wanted,
+        path: &Path,
+        answer: &Answer,
+        settled: SettledLyrics,
+    ) {
+        (self.done)(path, settled);
+        w.settled(path, answer);
     }
 }
 
@@ -207,6 +232,8 @@ enum Task {
     Time(Box<ToTime>),
     /// A song heard.
     Hear(PathBuf),
+    /// A song's evidence kept whole and current, asked for in this lane.
+    Gather(PathBuf, Lane),
     /// A song's text timed by the aligners compared.
     Compare(PathBuf, Box<Lyrics>),
 }
@@ -235,6 +262,10 @@ pub(super) fn time_words(
                 if let Some(path) = w.hearing.lane(lane).pop_front() {
                     return Some(Task::Hear(path));
                 }
+                if let Some(path) = w.gathering.lane(lane).pop_front() {
+                    w.inspected.remove(&path);
+                    return Some(Task::Gather(path, lane));
+                }
             }
             let (path, text) = w.comparing.pop_front()?;
             Some(Task::Compare(path, Box::new(text)))
@@ -249,6 +280,28 @@ pub(super) fn time_words(
                 hear(queue, timer, songs, sinks, path);
                 continue;
             }
+            Some(Task::Gather(path, lane)) => {
+                // Told where kept now, and every outcome of an ask for now
+                // (the inspector waits on it); given up on, kept for the run.
+                let prepared = &*sinks.prepared;
+                match keep_evidence(timer, songs, &path) {
+                    Ok(kept) if kept || lane == Lane::Now => prepared(&path, Ok(())),
+                    Ok(_) => {}
+                    Err(gave_up) => {
+                        crate::trace::note(format_args!(
+                            "lyrics: {}: its vocal tracks not prepared this run: {}",
+                            path.display(),
+                            gave_up.why
+                        ));
+                        let why = gave_up.why.clone();
+                        queue.change(|w| w.gave_up.insert(path.clone(), gave_up));
+                        if lane == Lane::Now {
+                            prepared(&path, Err(why));
+                        }
+                    }
+                }
+                continue;
+            }
             Some(Task::Compare(path, text)) => {
                 compare(queue, songs, &path, &text);
                 continue;
@@ -259,6 +312,15 @@ pub(super) fn time_words(
         // not again.
         let song = songs.and_then(|s| s.folder(&path));
         let song = song.as_deref();
+        // A song with a record by hand: its words are the user's, never
+        // timed again (whatever was queued before it was saved).
+        if song.is_some_and(hand_kept) {
+            crate::trace::note(format_args!(
+                "lyrics: {}: kept by hand, not timed",
+                path.display()
+            ));
+            continue;
+        }
         let kept = match song.map(|s| job.cached(s, timer)) {
             Some(Err(e)) => {
                 // Not timed again for a file not read now.
@@ -313,23 +375,95 @@ pub(super) fn time_words(
                 continue;
             }
         };
-        let found_text = matches!(job, Job::Found(_));
-        let (lyrics, found) = job.store(song, &timed);
-        if found_text {
-            queue.change(|w| queue_comparing(w, &path, &lyrics));
-        }
-        if let Some(preview) = Preview::of(&timed) {
-            told(&path, Words::Timed(Arc::new(preview)));
-        }
-        let answer = Answer::Found {
-            lyrics,
-            timed: Some(timed),
-            found,
-        };
-        queue.change(|w| sinks.settle(w, (path, generation), answer, LyricsFacts::Timed));
+        // Kept, shown and settled only where the song's edits were not
+        // written meanwhile (a Save since: its words are the user's, the
+        // machine's neither cached nor shown for it). The queue stays locked
+        // across these small durable writes so a Save asked meanwhile comes
+        // after them, never between the check and the write.
+        queue.change(|w| {
+            fenced(w, &path, generation, |w| {
+                let found_text = matches!(job, Job::Found(_));
+                let (lyrics, found) = job.store(song, &timed);
+                if found_text {
+                    queue_comparing(w, &path, &lyrics);
+                }
+                if let Some(preview) = Preview::of(&timed) {
+                    told(&path, Words::Timed(Arc::new(preview)));
+                }
+                let answer = Answer::Found {
+                    lyrics,
+                    timed: Some(timed),
+                    found,
+                };
+                sinks.settle_now(w, path.clone(), answer, LyricsFacts::Timed);
+            })
+        });
     }
 }
 
+/// Whether the song's folder `song` holds a record of its lyrics confirmed
+/// by hand, saved or audited ([`edits::Kept::Record`]), or edits not read now:
+/// its words are the user's, never timed nor heard again by anything (an
+/// older player's pin-only edits are no record: timed around their pins
+/// once, then taken over as one).
+fn hand_kept(song: &Path) -> bool {
+    !matches!(edits::checked(song), Ok(None | Some(edits::Kept::Pins(_))))
+}
+
+/// The evidence of the song at `path` kept whole and current, with the
+/// vocal tracks made of it, by its preparation (on this thread, the GPU's
+/// work in its stages' turns), by where its tracks stand
+/// ([`tracks::readiness`], their manifest alone): standing, nothing to
+/// make; evidence complete, the tracks made of it (no model); else gathered
+/// ([`WordTimer::evidence`]: made anew where none is kept or it is of other
+/// models, the recogniser heard again where a pass of it failed, once a
+/// run). Whether they were kept now (by it: the timer tells what it keeps
+/// itself); where it gives up on them this run, why, and how they stand
+/// then. Never the song's words: its timing and its record are not
+/// touched.
+pub(super) fn keep_evidence(
+    timer: &dyn WordTimer,
+    songs: Option<&Songs>,
+    path: &Path,
+) -> Result<bool, GaveUp> {
+    let Some(song) = songs.and_then(|s| s.folder(path)) else {
+        return Err(GaveUp {
+            at: None,
+            why: "the song has no folder here".into(),
+        });
+    };
+    let give_up = |why: String| GaveUp {
+        at: tracks::readiness(&song).ok().flatten(),
+        why,
+    };
+    let why = match tracks::readiness(&song) {
+        Ok(None) => return Ok(false),
+        Ok(Some(why)) => why,
+        Err(e) => return Err(give_up(format!("they are not read now ({e})"))),
+    };
+    match &why {
+        NotPrepared::Evidence(evidence::Standing::Waiting(what)) => {
+            Err(give_up(format!("its {what} is not kept yet")))
+        }
+        NotPrepared::TracksNotMade => match evidence::read(&song) {
+            Some(kept) if kept.complete => match tracks::keep(&song, &kept.capture) {
+                tracks::Keep::Written => Ok(true),
+                tracks::Keep::Stood => Ok(false),
+                tracks::Keep::Failed => Err(give_up("they could not be kept".into())),
+            },
+            _ => Err(give_up("its evidence is not read now".into())),
+        },
+        NotPrepared::Evidence(_) if !timer.ready() => Err(give_up(super::worker::NO_MODEL.into())),
+        NotPrepared::Evidence(_) => match timer.evidence(path) {
+            Ok(kept) if !kept.complete => Err(give_up(
+                "its evidence stays incomplete (a pass of the recogniser failed)".into(),
+            )),
+            Ok(_) if tracks::stands(&song) => Ok(false),
+            Ok(_) => Err(give_up("they were not kept".into())),
+            Err(e) => Err(give_up(e)),
+        },
+    }
+}
 /// Hears the words sung in `path` ([`WordTimer::transcribe`]), for a track
 /// no source has lyrics for: kept in the cache as the track's text (marked
 /// as heard, not from a trusted source) and timing, and delivered when the
@@ -348,43 +482,57 @@ fn hear(
     path: PathBuf,
 ) {
     let (working, told) = (&*sinks.working, &*sinks.told);
+    let song = songs.and_then(|s| s.folder(&path));
+    // Saved by hand since it was asked for: its words are the user's, never
+    // heard; the song no longer waits for a hearing (a look-up after a
+    // Revert asks again, as for any song).
+    if song.as_deref().is_some_and(hand_kept) {
+        queue.change(|w| w.heard.remove(&path));
+        return;
+    }
     working(&path, true);
     told(&path, Words::Hearing);
     let heard = timer.transcribe(&path);
     working(&path, false);
-    let song = songs.and_then(|s| s.folder(&path));
-    let answer = match heard {
-        Ok((text, timed)) => {
-            if let Some(song) = &song {
-                let _ = store::store_text(song, &text);
-                let _ = store::store_timed(song, &text, &timed);
-            }
-            told(&path, Words::Found(Origin::Heard));
-            if let Some(preview) = Preview::of(&timed) {
-                told(&path, Words::Timed(Arc::new(preview)));
-            }
-            Answer::Found {
-                found: Some(Box::new(text.clone())),
-                lyrics: text,
-                timed: Some(timed),
-            }
-        }
-        Err(e) if e == TOO_LITTLE_HEARD => {
-            if let Some(song) = &song {
-                let _ = store::store_none(song, &Found::Instrumental, now());
-            }
-            Answer::Instrumental
-        }
-        Err(_) => Answer::NotFound,
-    };
-    let facts = LyricsFacts::of(&answer);
+    // Kept, shown and settled only where the song's edits were not written
+    // since the look-up that asked for it (a Save meanwhile: its words are
+    // the user's, the machine's neither cached nor shown for it). The queue
+    // stays locked across these small writes so a Save asked meanwhile
+    // comes after them, never between the check and the write.
     queue.change(|w| {
-        if let Some(Hearing::Coming(generation)) = w.heard.insert(path.clone(), Hearing::Heard) {
-            sinks.settle(w, (path, generation), answer, facts);
-        }
+        let Some(Hearing::Coming(generation)) = w.heard.insert(path.clone(), Hearing::Heard) else {
+            return;
+        };
+        fenced(w, &path, generation, |w| {
+            let answer = match heard {
+                Ok((text, timed)) => {
+                    if let Some(song) = &song {
+                        let _ = store::store_text(song, &text);
+                        let _ = store::store_timed(song, &text, &timed);
+                    }
+                    told(&path, Words::Found(Origin::Heard));
+                    if let Some(preview) = Preview::of(&timed) {
+                        told(&path, Words::Timed(Arc::new(preview)));
+                    }
+                    Answer::Found {
+                        found: Some(Box::new(text.clone())),
+                        lyrics: text,
+                        timed: Some(timed),
+                    }
+                }
+                Err(e) if e == TOO_LITTLE_HEARD => {
+                    if let Some(song) = &song {
+                        let _ = store::store_none(song, &Found::Instrumental, now());
+                    }
+                    Answer::Instrumental
+                }
+                Err(_) => Answer::NotFound,
+            };
+            let facts = LyricsFacts::of(&answer);
+            sinks.settle_now(w, path.clone(), answer, facts);
+        });
     });
 }
-
 /// Times the text `text` of `path` by each aligner compared
 /// ([`Wanted::compare`]) on its evidence as kept ([`compare_on`]). What
 /// fails is noted, nothing more: the song's own timing never waits on it

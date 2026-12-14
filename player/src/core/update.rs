@@ -226,6 +226,9 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
             super::prep::working(state, &path, job, on);
             work::working(state, path, job, on);
         }
+        Action::TracksPrepared(path, outcome) => {
+            karaoke::edit::inspect::prepared(state, &path, outcome, &mut fx)
+        }
         Action::Heard { path, part } => {
             super::prep::heard(state, &path, &part);
             work::heard(state, path, &part);
@@ -347,6 +350,7 @@ fn is_input(action: &Action) -> bool {
         | Action::Working { .. }
         | Action::Ready { .. }
         | Action::Heard { .. }
+        | Action::TracksPrepared(..)
         | Action::Audited { .. }
         | Action::QueueSaved(_)
         | Action::PlaylistRead { .. }

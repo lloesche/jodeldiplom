@@ -661,12 +661,20 @@ pub enum Action {
     /// ([`Effect::ReadDetected`], by the read's number), or why it cannot
     /// be.
     DetectedRead(PathBuf, u64, Result<Arc<jodel_lyrics::Lyrics>, String>),
+    /// What the song's preparation of its vocal tracks came to: kept, whole
+    /// and current (Inspect reads them again where it found the song not
+    /// prepared), or given up on this run, why
+    /// ([`crate::core::karaoke::edit::inspect::prepared`]).
+    TracksPrepared(PathBuf, Result<(), String>),
     /// The vocal tracks Inspect asked for (by the song and the read's
     /// number), or why there are none.
     InspectRead(
         PathBuf,
         u64,
-        Result<Arc<crate::core::karaoke::edit::inspect::Evidence>, String>,
+        Result<
+            Arc<crate::core::karaoke::edit::inspect::Evidence>,
+            crate::work::lyrics::tracks::NoTracks,
+        >,
     ),
     /// A worker started (`on`) or ended work on a file: its analysis, or
     /// its lyrics looked up or timed.

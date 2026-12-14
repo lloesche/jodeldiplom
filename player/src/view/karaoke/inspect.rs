@@ -89,7 +89,7 @@ pub(crate) fn made(state: &State, last: Rows) -> Rows {
             takes: e.takes().to_vec(),
             original: e.inspector.original.clone(),
             found: found_text(state, &e.editor.path).cloned(),
-            evidence: e.inspector.evidence.clone(),
+            evidence: e.inspector.read.shown().cloned(),
             saved: digest.finish(),
         }
     });
@@ -135,7 +135,7 @@ pub(crate) fn rows(state: &State) -> Vec<Track> {
             rows.extend(Track::of(TrackKind::Aligner(m.version), timed(take, false)));
         }
     }
-    if let Some(ev) = &e.inspector.evidence {
+    if let Some(ev) = e.inspector.read.shown() {
         rows.extend(ev.tracks.iter().cloned());
     }
     rows.sort_by_key(|r| r.spectrum.is_none());

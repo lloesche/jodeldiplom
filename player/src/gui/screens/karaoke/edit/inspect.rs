@@ -82,15 +82,15 @@ struct Open {
     felt: [Rectangle; 2],
     /// The pill box's felt they are made of.
     cloth: crate::gui::stage::Cloth,
-    /// How far in from a piece's edges what it holds keeps: past its
-    /// stitches' thread.
-    pad: f32,
     /// The controls' band's top.
     tools_y: f32,
     /// The rows' top.
     rows_y: f32,
     /// The rows shown.
     shown: RowsShown,
+    /// The zoom readout's box: in the names' gutter of the waveform's
+    /// felt, its whole height inside the felt's stitches.
+    readout: Rectangle,
 }
 
 /// The rows Inspect shows.
@@ -273,6 +273,16 @@ impl Open {
             piece(panel, (rows_y + rows.height + pad).min(bottom) - panel),
         ];
         let wave_y = up(lifted + pad);
+        let wave_felt = felt[0];
+        let inside = (wave_felt.y + pad, wave_felt.y + wave_felt.height - pad);
+        let readout_x = names.max(left + pad);
+        let readout = Rectangle::new(
+            iced::Point::new(readout_x, inside.0),
+            Size::new(
+                LABEL.min(x0 - readout_x).max(0.),
+                (inside.1 - inside.0).max(0.),
+            ),
+        );
         Panels {
             wave: (wave_y, down(lifted + pad + high) - wave_y),
             lanes: (x0, x1),
@@ -281,10 +291,10 @@ impl Open {
             open: Some(Open {
                 felt,
                 cloth: pill_box.cloth,
-                pad,
                 tools_y,
                 rows_y,
                 shown: rows,
+                readout,
             }),
         }
     }
@@ -464,30 +474,34 @@ pub(super) fn panel<'a>(
     };
     let msg = |a| act(EditAct::Inspect(a));
     let (top, height) = panels.wave;
-    let readout = container(
-        text(format!("{:.2}×", i.magnification()))
-            .size(size::CAPTION)
-            .font(look::font::numbers())
-            .color(look::dim_ink()),
-    )
-    .width(LABEL)
-    .height(height)
-    .align_y(Alignment::Center);
+    // The zoom readout, `wide` by `high` points: one line, never taller.
+    let readout = |(wide, high): (f32, f32)| {
+        container(
+            text(format!("{:.2}×", i.magnification()))
+                .size(size::CAPTION.min(high * 0.8).max(1.))
+                .font(look::font::numbers())
+                .color(look::dim_ink())
+                .wrapping(text::Wrapping::None),
+        )
+        .width(wide)
+        .height(high)
+        .clip(true)
+        .align_y(Alignment::Center)
+    };
     let Some(o) = &panels.open else {
-        let waveform = iced::widget::stack![readout, gestures().boxed()]
+        let waveform = iced::widget::stack![readout((LABEL, height)), gestures().boxed()]
             .width((width - 2. * space::XL).max(1.))
             .height(height);
         return Some(pin(waveform).x(panels.names).y(top).boxed());
     };
     let [wave_felt, felt] = o.felt;
     let left = felt.x;
-    // The waveform's felt: its readout in the names' gutter, its gestures
-    // all over it.
-    let readout = container(readout).padding(Padding {
-        top: o.pad,
-        left: panels.names - left,
-        ..Padding::ZERO
-    });
+    // The waveform's felt: its readout in the names' gutter, inside the
+    // stitches ([`Open::readout`]), its gestures all over it.
+    let r = o.readout;
+    let readout = pin(readout((r.width, r.height)))
+        .x(r.x - left)
+        .y(r.y - wave_felt.y);
     let waveform = iced::widget::stack![readout, gestures().boxed()]
         .width(wave_felt.width)
         .height(wave_felt.height);
@@ -506,11 +520,20 @@ pub(super) fn panel<'a>(
             .on_press(msg(Act::Solo)),
     };
     keys = keys.push(solo.small().id("inspect-solo").into());
-    let note = |s: &'static str| text(s).size(size::CAPTION).color(look::dim_ink()).boxed();
-    if i.pending.is_some() {
-        keys = keys.push(note("Reading saved tracks…"));
-    } else if i.failed {
-        keys = keys.push(note("Vocal tracks unavailable"));
+    let note = |s: String| {
+        (text(s).size(size::CAPTION).color(look::dim_ink()))
+            .wrapping(text::Wrapping::None)
+            .ellipsis(text::Ellipsis::End)
+            .boxed()
+    };
+    use edit::inspect::Read;
+    match &i.read {
+        Read::Pending(_) => keys = keys.push(note("Reading saved tracks…".into())),
+        Read::NotPrepared { why, gave_up } => {
+            keys = keys.push(note(unprepared(state, why, gave_up.as_deref())))
+        }
+        Read::Unavailable => keys = keys.push(note("Vocal tracks unavailable".into())),
+        Read::Unasked | Read::Shown(_) => {}
     }
     if l.more {
         keys = keys.push(
@@ -521,8 +544,8 @@ pub(super) fn panel<'a>(
                 .into(),
         );
     }
-    if all.is_empty() && i.pending.is_none() && !i.failed {
-        keys = keys.push(note("No timed comparison tracks available"));
+    if all.is_empty() && matches!(i.read, Read::Shown(_)) {
+        keys = keys.push(note("No timed comparison tracks available".into()));
     }
     let (x0, x1) = panels.lanes;
     let controls = container(keys)
@@ -589,6 +612,29 @@ pub(super) fn panel<'a>(
     Some(stack.width(Fill).height(Fill).boxed())
 }
 
+/// What Inspect says of a song whose vocal tracks are not prepared (`why`),
+/// and when they show: not this run where its preparation gave up on them
+/// (`gave_up`, why); once its input is kept where one is not to be had;
+/// else once prepared, and while Karaoke mode holds the GPU, after it lets
+/// it go (preparation waits) where the GPU is needed.
+fn unprepared(
+    state: &State,
+    why: &crate::work::lyrics::tracks::NotPrepared,
+    gave_up: Option<&str>,
+) -> String {
+    use crate::work::lyrics::{evidence::Standing, tracks::NotPrepared};
+    let when = match (gave_up, why) {
+        (Some(gave_up), _) => format!("It won't be prepared this run: {gave_up}"),
+        (None, NotPrepared::Evidence(Standing::Waiting(what))) => {
+            format!("They show once its {what} is kept")
+        }
+        (None, NotPrepared::Evidence(_)) if crate::core::karaoke::holds_the_card(state) => {
+            "They show once prepared, after Karaoke mode lets the GPU go".to_owned()
+        }
+        (None, _) => "They show once prepared".to_owned(),
+    };
+    format!("Not prepared: {why}. {when}")
+}
 /// The dots of a guide ([`guides`]): each this long, in points, with as
 /// much between them.
 const DOT: f32 = 3.;

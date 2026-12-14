@@ -17,6 +17,7 @@ use crate::core::history::Scope;
 use crate::core::keymap::{lookup, Key, KeyCode, Meaning};
 use crate::core::{update, Action, Screen, Side, DOUBLE_CLICK_MS};
 use crate::work::lyrics::edits::EditsWrite;
+use crate::work::lyrics::tracks::NoTracks;
 use crate::work::lyrics::WriteAck;
 use inspect::TrackKind;
 
@@ -461,7 +462,7 @@ fn rows_shown(s: &State) -> Vec<inspect::Track> {
 }
 
 /// The vocal tracks read `id` of the song answered.
-fn evidence(s: &mut State, id: u64, result: Result<Arc<inspect::Evidence>, String>) {
+fn evidence(s: &mut State, id: u64, result: Result<Arc<inspect::Evidence>, NoTracks>) {
     update(s, Action::InspectRead(path(), id, result));
 }
 
@@ -962,20 +963,79 @@ fn inspector_is_read_only_and_rejects_stale_voice_results() {
     };
 
     assert_eq!(p, &path());
-    evidence(&mut s, serial + 1, Err("old".into()));
-    assert_eq!(edit(&s).inspector.pending, Some(*serial));
+    evidence(&mut s, serial + 1, Err(NoTracks::Unavailable("old".into())));
+    assert_eq!(edit(&s).inspector.read.pending(), Some(*serial));
     act(&mut s, EditAct::Compare);
     assert_eq!(edit(&s).editor, before);
     op(&mut s, Op::KaraokeEdit);
     op(&mut s, Op::KaraokeEdit);
     act(&mut s, EditAct::Inspect(Toggle));
-    assert!(edit(&s).inspector.pending.is_some());
-    evidence(&mut s, *serial, Err("old".into()));
-    assert!(edit(&s).inspector.pending.is_some());
-    assert!(!edit(&s).inspector.failed);
+    assert!(edit(&s).inspector.read.pending().is_some());
+    evidence(&mut s, *serial, Err(NoTracks::Unavailable("old".into())));
+    assert!(edit(&s).inspector.read.pending().is_some());
+    assert!(!matches!(
+        edit(&s).inspector.read,
+        inspect::Read::Unavailable
+    ));
     assert!(s.karaoke.written.is_empty());
 }
 
+/// Inspect on a song not prepared says so on its panel (not as news), and
+/// reads the tracks again once its preparation tells they are kept, also
+/// when told while a read is under way (its answer then dropped); a read
+/// that fails is news; another song's preparation asks nothing.
+#[test]
+fn a_song_not_prepared_is_read_again_once_prepared() {
+    use crate::work::lyrics::evidence::Standing;
+    use crate::work::lyrics::tracks::NotPrepared;
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    let fx = act(&mut s, EditAct::Inspect(inspect::Act::Toggle));
+    let [Effect::InspectVoice(_, id)] = fx.as_slice() else {
+        panic!("{fx:?}")
+    };
+    let why = NotPrepared::Evidence(Standing::Missing);
+    let not_prepared = || NoTracks::NotPrepared {
+        why: why.clone(),
+        gave_up: None,
+    };
+    // Told while the read is under way: read again, the first one dropped.
+    let prepared = |s: &mut State, path: PathBuf| update(s, Action::TracksPrepared(path, Ok(())));
+    let fx = prepared(&mut s, path());
+    let [Effect::InspectVoice(_, second)] = fx.as_slice() else {
+        panic!("{fx:?}")
+    };
+    assert_ne!(second, id);
+    evidence(&mut s, *id, Err(not_prepared()));
+    assert_eq!(edit(&s).inspector.read.pending(), Some(*second), "dropped");
+    evidence(&mut s, *second, Err(not_prepared()));
+    let shown = inspect::Read::NotPrepared {
+        why: why.clone(),
+        gave_up: None,
+    };
+    assert_eq!(edit(&s).inspector.read, shown);
+    assert!(s.message.is_none(), "not news");
+    // Given up on this run: said where it shows, nothing read.
+    let gave_up = Action::TracksPrepared(path(), Err("no speech model is here".into()));
+    assert!(update(&mut s, gave_up).is_empty());
+    let said = inspect::Read::NotPrepared {
+        why: why.clone(),
+        gave_up: Some("no speech model is here".into()),
+    };
+    assert_eq!(edit(&s).inspector.read, said);
+    assert!(prepared(&mut s, PathBuf::from("another.flac")).is_empty());
+    let fx = prepared(&mut s, path());
+    let [Effect::InspectVoice(p, again)] = fx.as_slice() else {
+        panic!("{fx:?}")
+    };
+    assert_eq!(
+        (p, edit(&s).inspector.read.pending()),
+        (&path(), Some(*again))
+    );
+    evidence(&mut s, *again, Err(NoTracks::Unavailable("gone".into())));
+    assert_eq!(edit(&s).inspector.read, inspect::Read::Unavailable);
+    assert!(s.message.is_some(), "news");
+}
 #[test]
 fn comparing_is_read_only_and_returns_to_the_exact_draft() {
     let mut s = state();
@@ -1055,7 +1115,7 @@ fn vocal_tracks_arriving_during_a_drag_show_at_once() {
     let mut s = state();
     op(&mut s, Op::KaraokeEdit);
     act(&mut s, EditAct::Inspect(inspect::Act::Toggle));
-    let id = edit(&s).inspector.pending.unwrap();
+    let id = edit(&s).inspector.read.pending().unwrap();
     hold(&mut s, (0, 1), Part::Middle);
     let ev = inspect::Evidence::of(crate::work::lyrics::tracks::VocalTracks {
         spectrum: crate::work::lyrics::tracks::Spectrum(vec![[0; 64]; 32]),
@@ -1635,7 +1695,7 @@ fn next_rows_pages_round_the_rows_shown() {
     let id = reading(&s);
     read(&mut s, id, Ok(vec![Arc::new(take)]), Some(vec![]));
     act(&mut s, EditAct::Inspect(inspect::Act::Toggle));
-    let id = edit(&s).inspector.pending.unwrap();
+    let id = edit(&s).inspector.read.pending().unwrap();
     let ev = inspect::Evidence::of(crate::work::lyrics::tracks::VocalTracks {
         spectrum: crate::work::lyrics::tracks::Spectrum(vec![[0; 64]; 32]),
         ..Default::default()

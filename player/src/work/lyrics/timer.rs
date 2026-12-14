@@ -51,9 +51,14 @@ pub struct SpeechTimer {
     /// The aligner it times with ([`WordTimer::set_aligner`]).
     aligner: Mutex<&'static dyn Aligner>,
     models: Arc<Models>,
-    /// Each song's evidence gathered by one at a time (the timing thread,
-    /// the inspector).
+    /// Each song's evidence gathered by one at a time.
     gathering: Gathering,
+    /// The songs (their folders, else files) whose incomplete evidence the
+    /// recogniser heard again this run, or left incomplete: each once.
+    heard_again: Mutex<std::collections::HashSet<PathBuf>>,
+    /// Told each time it keeps a song's vocal tracks
+    /// ([`WordTimer::tell_prepared`]).
+    prepared: Mutex<Option<Arc<super::Prepared>>>,
     /// The songs' folders, the voice taken from the stems kept there.
     stems: Option<Songs>,
     /// The speech model on the GPU.
@@ -141,6 +146,8 @@ impl SpeechTimer {
         SpeechTimer {
             aligner: Mutex::new(aligners::default()),
             gathering: Gathering::default(),
+            heard_again: Mutex::default(),
+            prepared: Mutex::default(),
             models,
             stems,
             gpu,
@@ -182,6 +189,29 @@ impl SpeechTimer {
         })
     }
 
+    /// Whether the incomplete evidence of the song `key` (its folder, else
+    /// its file) is to be heard again: the first time this run it is asked.
+    fn hear_again(&self, key: &Path) -> bool {
+        let mut heard = self.heard_again.lock().unwrap_or_else(|e| e.into_inner());
+        heard.insert(key.to_owned())
+    }
+
+    /// Keeps the vocal tracks of the complete evidence `capture` of the
+    /// song at `path` (its folder `song`), told where it newly wrote them.
+    fn keep_tracks(&self, path: &Path, song: &Path, capture: &Capture) {
+        if tracks::keep(song, capture) != tracks::Keep::Written {
+            return;
+        }
+        let told = self
+            .prepared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some(told) = told {
+            told(path, Ok(()));
+        }
+    }
+
     /// The aligner it times with.
     fn aligner(&self) -> &'static dyn Aligner {
         *self.aligner.lock().unwrap_or_else(|e| e.into_inner())
@@ -193,11 +223,14 @@ impl SpeechTimer {
     /// kept, with the vocal tracks made from it. `require_transcript`: an
     /// error where the recogniser hears nothing (none to time without).
     ///
+    /// Preparation's alone (the timing thread's: a song's timing, hearing,
+    /// and its evidence kept whole: [`super::timing::keep_evidence`]); the
+    /// inspector never gathers, it only reads what is kept.
+    ///
     /// The song's lock ([`Gathering`]) is held only to read what is kept
     /// and to keep what was gathered, never while its turn on the GPU is
-    /// waited for: the inspector's gather (for the song sung) never waits
-    /// behind a timing's that waits for Karaoke mode to end. Two gathering
-    /// the same song both gather; the first kept whole stands.
+    /// waited for. Two gathering the same song both gather; the first kept
+    /// whole stands.
     fn gather(
         &self,
         path: &Path,
@@ -215,8 +248,10 @@ impl SpeechTimer {
             steps.complete = kept.complete;
             let mut r = kept.capture;
             let mut changed = false;
-            if !kept.complete {
-                // The signal and the emissions kept; only the hearing again.
+            if !kept.complete && self.hear_again(song.unwrap_or(path)) {
+                // The signal and the emissions kept; only the hearing again
+                // (once a run: what failed fails the same until something
+                // changes, a model or the next run).
                 match self.heard(path, steps, (self.recogniser(), &r.voice), |_| Ok(())) {
                     Ok((transcript, glimpses)) => {
                         changed = steps.complete
@@ -264,9 +299,17 @@ impl SpeechTimer {
             // Kept whole meanwhile by another gather: that stands.
             if let Some(whole) = changed.then(|| evidence::read(song)).flatten() {
                 if whole.complete {
-                    tracks::keep(song, &whole.capture, true);
+                    self.keep_tracks(path, song, &whole.capture);
                     return Ok(whole);
                 }
+            }
+            if let Some(why) = steps.incomplete.as_deref() {
+                // Said once: the recogniser runs for it once a run.
+                self.hear_again(song);
+                crate::trace::note(format_args!(
+                    "lyrics: {}: its voice's evidence incomplete ({why}): heard again next run",
+                    path.display(),
+                ));
             }
             if changed {
                 if let Err(e) = evidence::save(song, &r, steps.complete) {
@@ -276,7 +319,9 @@ impl SpeechTimer {
                     ));
                 }
             }
-            tracks::keep(song, &r, steps.complete);
+            if steps.complete {
+                self.keep_tracks(path, song, &r);
+            }
         }
         Ok(evidence::KeptEvidence {
             capture: r,
@@ -334,6 +379,10 @@ impl WordTimer for SpeechTimer {
         *self.aligner.lock().unwrap_or_else(|e| e.into_inner()) = aligner;
     }
 
+    fn tell_prepared(&self, prepared: Arc<super::Prepared>) {
+        *self.prepared.lock().unwrap_or_else(|e| e.into_inner()) = Some(prepared);
+    }
+
     fn evidence(&self, path: &Path) -> Result<evidence::KeptEvidence, String> {
         let song = self.song(path);
         self.gather(path, song.as_deref(), &mut Steps::default(), false)
@@ -353,6 +402,8 @@ struct Steps {
     glimpsed: Step,
     /// Both recognition passes succeeded, even if they heard silence.
     complete: bool,
+    /// Why they did not, where one failed (or could not run).
+    incomplete: Option<String>,
     pitched: Duration,
     aligned: Duration,
 }
@@ -398,11 +449,18 @@ impl Steps {
         voice: &[f32],
         enough: impl Fn(&Transcript) -> Result<(), String>,
     ) -> Result<(Transcript, Vec<Part>), String> {
-        let asr = asr.ok_or("the speech recogniser does not set up here")?;
-        let heard = self.hear(asr, || asr.run(|a| a.transcribe(voice)), |s| &mut s.heard)?;
+        let Some(asr) = asr else {
+            let why = "the speech recogniser does not set up here";
+            self.incomplete = Some(why.into());
+            return Err(why.into());
+        };
+        let heard = self.hear(asr, || asr.run(|a| a.transcribe(voice)), |s| &mut s.heard);
+        let heard =
+            heard.inspect_err(|e| self.incomplete = Some(format!("its transcript failed: {e}")))?;
         enough(&heard)?;
         let glimpses = self.hear(asr, || asr.run(|a| a.glimpses(voice)), |s| &mut s.glimpsed);
-        self.complete = glimpses.is_ok();
+        self.incomplete = (glimpses.as_ref().err()).map(|e| format!("its glimpses failed: {e}"));
+        self.complete = self.incomplete.is_none();
         Ok((heard, glimpses.unwrap_or_default()))
     }
 

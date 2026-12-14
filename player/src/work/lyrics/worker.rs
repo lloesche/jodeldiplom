@@ -16,13 +16,12 @@ use super::edits::EditsWrite;
 use super::finder::{takes_over, Finder};
 use super::store::now;
 use super::timing::{queue_comparing, time_words, Job, Sinks};
-use super::tracks::VocalTracks;
+use super::tracks::{NoTracks, NotPrepared, VocalTracks};
 use super::web::Lrclib;
 use super::{Answer, Options, WordTimer, WriteAck, FAILED_PAUSE};
 use crate::core::prep::{Origin, Words};
 use crate::core::SettledLyrics;
 use crate::store::song::Songs;
-use crate::work::stages;
 use crate::work::{Lane as Ask, Lanes, Queue};
 
 /// Where a track no source has lyrics for stands in this run's hearing.
@@ -74,8 +73,37 @@ pub(super) struct Wanted {
     pub(super) comparing: VecDeque<(PathBuf, Lyrics)>,
     /// The songs compared this run (or to be), each once.
     pub(super) compared: HashSet<PathBuf>,
+    /// Songs whose voice's evidence (and the vocal tracks made of it) is to
+    /// be kept whole and current, by their preparation ([`Wanted::gather`]):
+    /// wanted now (the inspector found one not prepared), and ahead (each
+    /// song settled with its words timed, looked at once a run).
+    pub(super) gathering: Lanes<PathBuf>,
+    /// The songs whose evidence is (or was) looked at this run.
+    pub(super) gathered: HashSet<PathBuf>,
+    /// The songs the inspector asked to be prepared, waiting in
+    /// [`Wanted::gathering`]'s Now lane until taken (whatever is wanted
+    /// meanwhile: its answer is waited for).
+    pub(super) inspected: HashSet<PathBuf>,
+    /// The songs whose vocal tracks their preparation gave up on this run
+    /// ([`super::timing::keep_evidence`]): tried again next run, or once
+    /// they stand otherwise than they did.
+    pub(super) gave_up: HashMap<PathBuf, GaveUp>,
+    /// Whether anything prepares the songs' evidence (a timer: the timing
+    /// thread takes [`Wanted::gathering`]).
+    prepares: bool,
     /// Whether LRCLIB is asked.
     pub(super) online: bool,
+}
+
+/// Why a song's preparation gave up on its vocal tracks this run, and how
+/// they stood then (none: not read): the inspector says so, and asks again
+/// only once they stand otherwise.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct GaveUp {
+    /// How they stood once it gave up.
+    pub(super) at: Option<NotPrepared>,
+    /// Why, in a few words.
+    pub(super) why: String,
 }
 
 /// A song's words to be timed ([`Wanted::timing`]): its song, the job, and
@@ -92,8 +120,9 @@ pub(super) struct ToTime {
 }
 
 impl Wanted {
-    /// Nothing asked for yet; LRCLIB asked where `online`.
-    fn new(online: bool) -> Wanted {
+    /// Nothing asked for yet; LRCLIB asked where `online`; the songs'
+    /// evidence prepared where something `prepares` it.
+    fn new(online: bool, prepares: bool) -> Wanted {
         Wanted {
             looking: Lanes::default(),
             wanted: Vec::new(),
@@ -108,16 +137,62 @@ impl Wanted {
             compare: Vec::new(),
             comparing: VecDeque::new(),
             compared: HashSet::new(),
+            gathering: Lanes::default(),
+            gathered: HashSet::new(),
+            gave_up: HashMap::new(),
+            inspected: HashSet::new(),
+            prepares,
             online,
         }
     }
 
+    /// A song settled with its words timed (`path`, its answer `answer`):
+    /// its evidence looked at by its preparation, and kept whole and
+    /// current where it is not ([`super::timing::keep_evidence`]), once a
+    /// run; in the lane it is wanted in, after that lane's timings and
+    /// hearings (the song's own timing's models, so no other model comes
+    /// between). The one place preparation is asked for it.
+    pub(super) fn settled(&mut self, path: &Path, answer: &Answer) {
+        let timed = matches!(answer, Answer::Found { timed: Some(_), .. });
+        if !timed || !self.prepares || !self.gathered.insert(path.to_owned()) {
+            return;
+        }
+        let lane = match self.wanted.iter().any(|p| p == path) {
+            true => Ask::Now,
+            false => Ask::Ahead,
+        };
+        self.gathering.lane(lane).push_back(path.to_owned());
+    }
+
+    /// The song at `path` found not prepared by the inspector: its
+    /// evidence looked at by its preparation before what waits ahead,
+    /// whether it was this run or not (once waiting).
+    pub(super) fn gather_now(&mut self, path: &Path) {
+        if !self.prepares {
+            return;
+        }
+        self.gathered.insert(path.to_owned());
+        self.inspected.insert(path.to_owned());
+        let path = path.to_owned();
+        self.gathering.hurry(&path);
+        if !self.gathering.lane(Ask::Now).contains(&path) {
+            self.gathering.lane(Ask::Now).push_back(path);
+        }
+    }
     /// Exactly `paths` wanted now ([`LyricsWorker::want`]): words waiting to
     /// be timed now for others dropped, but those owed to a write of their
     /// edits ([`Wanted::owed`]: a Revert's words timed again).
     fn want(&mut self, paths: Vec<PathBuf>) {
         let owed = &self.owed;
         (self.timing.lane(Ask::Now)).retain(|t| paths.contains(&t.path) || owed.contains(&t.path));
+        // The evidence of a song no longer wanted waits ahead, after those
+        // wanted (let go there too where it is not ahead either); but for
+        // one the inspector asked for: its answer is waited for.
+        let inspected = &self.inspected;
+        let (now, gone): (VecDeque<_>, VecDeque<_>) = (self.gathering.lane(Ask::Now).drain(..))
+            .partition(|p| paths.contains(p) || inspected.contains(p));
+        *self.gathering.lane(Ask::Now) = now;
+        self.gathering.lane(Ask::Ahead).extend(gone);
         self.wanted = paths.clone();
         self.looking.want(paths);
     }
@@ -130,6 +205,10 @@ impl Wanted {
         (self.timing.lane(Ask::Ahead)).retain(|t| keep.contains(&t.path) || owed.contains(&t.path));
         self.comparing.retain(|(p, _)| keep.contains(p));
         self.compared.retain(|p| keep.contains(p));
+        // As the comparisons: a song no longer ahead let go, looked at
+        // again once it is.
+        self.gathering.lane(Ask::Ahead).retain(|p| keep.contains(p));
+        self.gathered.retain(|p| keep.contains(p));
         self.looking.prepare(paths);
     }
 
@@ -242,7 +321,7 @@ pub struct LyricsWorker {
 
 /// Takes the vocal tracks the inspector asked for
 /// ([`LyricsWorker::inspect`]), or why there are none.
-pub type Inspected = Box<dyn FnOnce(Result<VocalTracks, String>) + Send>;
+pub type Inspected = Box<dyn FnOnce(Result<VocalTracks, NoTracks>) + Send>;
 
 /// An inspector's ask's answer, made once: dropped unmade (the ask passed
 /// over for a later one, its thread gone), it answers why.
@@ -250,7 +329,7 @@ struct Reply(Option<Inspected>);
 
 impl Reply {
     /// Answers with `tracks`.
-    fn give(mut self, tracks: Result<VocalTracks, String>) {
+    fn give(mut self, tracks: Result<VocalTracks, NoTracks>) {
         if let Some(reply) = self.0.take() {
             reply(tracks);
         }
@@ -260,7 +339,9 @@ impl Reply {
 impl Drop for Reply {
     fn drop(&mut self) {
         if let Some(reply) = self.0.take() {
-            reply(Err("Vocal tracks not made: asked again meanwhile".into()));
+            reply(Err(NoTracks::Unavailable(
+                "Vocal tracks not read: asked again meanwhile".into(),
+            )));
         }
     }
 }
@@ -272,19 +353,24 @@ impl LyricsWorker {
         options: Options,
         deliver: impl FnMut(PathBuf, Answer) + Send + 'static,
     ) -> LyricsWorker {
-        let queue = Arc::new(Queue::new(Wanted::new(options.online)));
+        let queue = Arc::new(Queue::new(Wanted::new(
+            options.online,
+            options.timer.is_some(),
+        )));
         let sinks = Arc::new(Sinks {
             deliver: Mutex::new(Box::new(deliver)),
             working: (options.working.clone()).unwrap_or_else(|| Arc::new(|_, _| {})),
             told: (options.told.clone()).unwrap_or_else(|| Arc::new(|_, _| {})),
             done: (options.done.clone()).unwrap_or_else(|| Arc::new(|_, _| {})),
             written: (options.written.clone()).unwrap_or_else(|| Arc::new(|_, _| {})),
+            prepared: (options.prepared.clone()).unwrap_or_else(|| Arc::new(|_, _| {})),
         });
         let audited = (options.audited.clone()).unwrap_or_else(|| Arc::new(|_, _| {}));
         // One LRCLIB for both threads, so they keep to its spacing together.
         let lrclib = Lrclib::new(Arc::clone(&options.http), options.base.clone());
         if let Some(timer) = options.timer.clone() {
             timer.set_online(options.online);
+            timer.tell_prepared(Arc::clone(&sinks.prepared));
             let (queue, sinks) = (Arc::clone(&queue), Arc::clone(&sinks));
             let songs = options.songs.clone();
             let lrclib = lrclib.clone();
@@ -296,7 +382,11 @@ impl LyricsWorker {
             });
         }
         let kept_timer = options.timer.clone();
-        let inspecting = inspector(options.songs.clone(), options.timer.clone());
+        let inspecting = inspector(
+            options.songs.clone(),
+            Arc::clone(&queue),
+            super::tracks::load,
+        );
         let worker = Arc::clone(&queue);
         thread::spawn(move || {
             let queue = &*worker;
@@ -353,7 +443,7 @@ impl LyricsWorker {
                         .or_insert_with(|| (options.probe)(&path).and_then(|t| t.duration));
                     let song = finder.songs.as_ref().and_then(|s| s.folder(&path));
                     let told = (&*sinks, &*audited);
-                    if write(&path, edits, (song.as_deref(), duration), told) == Flow::Done {
+                    if write(queue, &path, edits, (song.as_deref(), duration), told) == Flow::Done {
                         continue;
                     }
                 }
@@ -483,7 +573,8 @@ impl LyricsWorker {
                                     queue_comparing(wanted, &path, lyrics);
                                 }
                             }
-                            (sinks.done)(&path, SettledLyrics::of(&answer));
+                            let settled = SettledLyrics::of(&answer);
+                            sinks.settled(wanted, &path, &answer, settled);
                         }
                     }
                     // Found by work now (fetched, or to be timed): told
@@ -567,14 +658,15 @@ impl LyricsWorker {
     }
 
     /// The vocal tracks of the song at `path` for the inspector, to
-    /// `reply` ([`super::tracks::load`]): on the inspector's own thread,
-    /// working for the song sung (Karaoke mode's, which holds the card), the
-    /// last asked for only (one asked before and not started yet is
-    /// dropped, its reply never made).
+    /// `reply`, as its preparation kept them ([`super::tracks::load`]: only
+    /// read, never made); on the inspector's own thread, the last asked for
+    /// only (one asked before and not started yet is dropped, its reply
+    /// never made). A song not prepared is answered so, and its preparation
+    /// asked for before what waits ahead ([`Wanted::gather`]).
     pub fn inspect(
         &self,
         path: PathBuf,
-        reply: impl FnOnce(Result<VocalTracks, String>) + Send + 'static,
+        reply: impl FnOnce(Result<VocalTracks, NoTracks>) + Send + 'static,
     ) {
         if let Err(mpsc::SendError((path, reply))) =
             self.inspecting.send((path, Reply(Some(Box::new(reply)))))
@@ -583,7 +675,9 @@ impl LyricsWorker {
                 "lyrics: {}: the inspector's thread is gone",
                 path.display()
             ));
-            reply.give(Err("Vocal tracks unavailable".into()));
+            reply.give(Err(NoTracks::Unavailable(
+                "Vocal tracks unavailable".into(),
+            )));
         }
     }
 
@@ -596,38 +690,91 @@ impl LyricsWorker {
     }
 }
 
-/// The inspector's thread: each song's vocal tracks asked for, the last
-/// asked for at a time (those passed over answered so), as the song sung's
-/// work (it gathers their evidence on the GPU while Karaoke mode holds the
-/// card: [`stages::for_the_song_sung`]), giving way to the window's frames.
-/// A making that panics is answered so, and the thread goes on. It ends
-/// with its worker.
+/// Why nothing prepares a song's vocal tracks where there is no timer.
+pub(super) const NO_MODEL: &str = "no speech model is here";
+
+/// The inspector's thread's name.
+pub(super) const INSPECTOR: &str = "lyrics-inspector";
+
+/// How the inspector reads a song's vocal tracks ([`super::tracks::load`]).
+type Load = fn(Option<&Songs>, &Path) -> Result<VocalTracks, NoTracks>;
+
+/// The inspector's thread ([`INSPECTOR`]): each song's vocal tracks asked
+/// for, the last asked for at a time (those passed over answered so), only
+/// read as their preparation kept them. It holds no timer, no model and
+/// nothing of the GPU's: a song not prepared is answered so, and its
+/// preparation asked of the work in `queue` ([`Wanted::gather_now`]), never
+/// done here while the editor looks. Each read by `load`
+/// ([`super::tracks::load`]); one that panics is answered so, and the
+/// thread goes on. It ends with its worker.
 fn inspector(
     songs: Option<Songs>,
-    timer: Option<Arc<dyn WordTimer>>,
+    queue: Arc<Queue<Wanted>>,
+    load: Load,
 ) -> mpsc::Sender<(PathBuf, Reply)> {
     let (inspecting, asked) = mpsc::channel::<(PathBuf, Reply)>();
-    thread::spawn(move || {
-        jodel_gpu::pace::background();
-        stages::for_the_song_sung();
-        while let Ok(mut next) = asked.recv() {
-            while let Ok(later) = asked.try_recv() {
-                next = later;
-            }
-            let (path, reply) = next;
-            let load = || super::tracks::load(songs.as_ref(), timer.as_deref(), &path);
-            let tracks = std::panic::catch_unwind(std::panic::AssertUnwindSafe(load))
-                .unwrap_or_else(|_| {
+    let spawned = thread::Builder::new()
+        .name(INSPECTOR.into())
+        .spawn(move || {
+            while let Ok(mut next) = asked.recv() {
+                while let Ok(later) = asked.try_recv() {
+                    next = later;
+                }
+                let (path, reply) = next;
+                let load = || load(songs.as_ref(), &path);
+                let tracks = std::panic::catch_unwind(std::panic::AssertUnwindSafe(load))
+                    .unwrap_or_else(|_| {
+                        crate::trace::note(format_args!(
+                            "lyrics: {}: reading its vocal tracks panicked",
+                            path.display()
+                        ));
+                        Err(NoTracks::Unavailable(
+                            "Vocal tracks not read: it failed".into(),
+                        ))
+                    });
+                // Not prepared: its preparation asked for, after the reply
+                // (whatever preparation keeps meanwhile is told, and read
+                // again); one it gave up on this run, as it stands now, is
+                // said so and not asked again.
+                let mut tracks = tracks;
+                let mut ask = false;
+                if let Err(NoTracks::NotPrepared { why, gave_up }) = &mut tracks {
+                    *gave_up = {
+                        let w = queue.lock();
+                        match w.prepares {
+                            // Nothing here prepares it: no promise.
+                            false => Some(NO_MODEL.to_owned()),
+                            true => (w.gave_up.get(&path))
+                                .filter(|g| g.at.as_ref().is_none_or(|at| at == why))
+                                .map(|g| g.why.clone()),
+                        }
+                    };
+                    ask = gave_up.is_none();
+                    let song = path.display();
                     crate::trace::note(format_args!(
-                        "lyrics: {}: making its vocal tracks panicked",
-                        path.display()
+                        "lyrics: {song}: not prepared for the inspector ({why})"
                     ));
-                    Err("Vocal tracks not made: it failed".into())
-                });
-            reply.give(tracks);
-        }
-    });
+                }
+                reply.give(tracks);
+                if ask && !queue.stopped() {
+                    queue.change(|w| w.gather_now(&path));
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        crate::trace::note(format_args!(
+            "lyrics: the inspector's thread not started: {e}"
+        ));
+    }
     inspecting
+}
+
+#[cfg(test)]
+impl LyricsWorker {
+    /// Its work, for the tests that queue it by hand.
+    pub(super) fn queue(&self) -> &Queue<Wanted> {
+        &self.queue
+    }
 }
 
 impl Drop for LyricsWorker {
@@ -655,6 +802,7 @@ enum Flow {
 /// aligner's); one without it has the song looked up, its words timed
 /// again. Not written: nothing more.
 fn write(
+    queue: &Queue<Wanted>,
     path: &Path,
     edits: &EditsWrite,
     (song, duration): (Option<&Path>, Option<f64>),
@@ -705,7 +853,7 @@ fn write(
                 timed: Some(timed),
                 found: None,
             };
-            (sinks.done)(path, SettledLyrics::of(&answer));
+            queue.change(|w| sinks.settled(w, path, &answer, SettledLyrics::of(&answer)));
             (sinks.written)(path.to_owned(), WriteAck::Reverted(*serial));
             Flow::Done
         }
@@ -789,7 +937,7 @@ mod tests {
     /// being timed, its hearing); kept while something is.
     #[test]
     fn a_songs_writes_are_counted_only_while_work_for_it_is_in_flight() {
-        let mut w = Wanted::new(false);
+        let mut w = Wanted::new(false, true);
         let song = |name: &str| PathBuf::from(name);
         let job = Job::Found(Lyrics::parse_text("Some words", Source::Lrclib));
         for name in ["looked", "written", "timed", "heard", "done"] {
@@ -815,11 +963,152 @@ mod tests {
         assert_eq!(w.generation(&song("done")), 0, "counted from naught");
     }
 
+    /// A song settled with its words timed has its evidence looked at by its
+    /// preparation once a run, in the lane it is wanted in (none settled
+    /// untimed, none where nothing prepares it); the inspector's asks go
+    /// before what waits ahead, whenever they come; a song no longer wanted
+    /// waits ahead, one no longer ahead is let go and looked at again once
+    /// it is.
+    #[test]
+    fn a_songs_evidence_is_prepared_once_a_run_but_for_the_inspectors_asks() {
+        let timed = |_: &str| Answer::Found {
+            lyrics: Lyrics::parse_text("Some words", Source::Lrclib),
+            timed: Some(Lyrics::parse_text("Some words", Source::Lrclib)),
+            found: None,
+        };
+        let path = |p: &str| PathBuf::from(p);
+        let lane = |w: &mut Wanted, l| w.gathering.lane(l).iter().cloned().collect::<Vec<_>>();
+        let mut idle = Wanted::new(false, false);
+        idle.settled(&path("a"), &timed("a"));
+        idle.gather_now(&path("a"));
+        assert!(
+            idle.gathering.waiting().next().is_none(),
+            "nothing prepares it"
+        );
+        let mut w = Wanted::new(false, true);
+        w.want(vec![path("a")]);
+        w.settled(&path("a"), &timed("a"));
+        w.settled(&path("b"), &timed("b"));
+        w.settled(&path("c"), &Answer::NotFound);
+        assert_eq!(lane(&mut w, Ask::Now), [path("a")]);
+        assert_eq!(lane(&mut w, Ask::Ahead), [path("b")]);
+        w.gathering.lane(Ask::Now).clear();
+        w.settled(&path("a"), &timed("a"));
+        assert!(lane(&mut w, Ask::Now).is_empty(), "once a run");
+        // The inspector's ask: hurried from ahead, else asked now, once.
+        w.gather_now(&path("b"));
+        w.gather_now(&path("a"));
+        w.gather_now(&path("a"));
+        assert_eq!(lane(&mut w, Ask::Now), [path("b"), path("a")]);
+        assert!(lane(&mut w, Ask::Ahead).is_empty());
+        // Another song wanted: the inspector's asks stay, waited for.
+        w.want(vec![path("c")]);
+        assert_eq!(lane(&mut w, Ask::Now), [path("b"), path("a")]);
+        // Once taken, they are asks like any other.
+        w.inspected.clear();
+        // No longer wanted: ahead; no longer ahead: let go.
+        w.want(vec![path("a")]);
+        assert_eq!(lane(&mut w, Ask::Now), [path("a")]);
+        assert_eq!(lane(&mut w, Ask::Ahead), [path("b")]);
+        w.prepare(vec![path("c")]);
+        assert!(lane(&mut w, Ask::Ahead).is_empty());
+        assert!(!w.gathered.contains(&path("b")));
+        w.settled(&path("b"), &timed("b"));
+        assert_eq!(lane(&mut w, Ask::Ahead), [path("b")], "looked at again");
+    }
+    /// A read of the inspector's that panics is answered (why), and the
+    /// inspector goes on answering; a song not prepared has its preparation
+    /// asked for, before what waits ahead.
+    #[test]
+    fn the_inspector_answers_a_read_that_panicked_and_goes_on() {
+        use super::super::evidence::Standing;
+        let missing = || NoTracks::NotPrepared {
+            why: NotPrepared::Evidence(Standing::Missing),
+            gave_up: None,
+        };
+        fn panics(_: Option<&Songs>, path: &Path) -> Result<VocalTracks, NoTracks> {
+            match path.to_str() {
+                Some("panics") => panic!("a read that panics"),
+                Some("incomplete") => Err(NoTracks::NotPrepared {
+                    why: NotPrepared::Evidence(Standing::Incomplete),
+                    gave_up: None,
+                }),
+                _ => Err(NoTracks::NotPrepared {
+                    why: NotPrepared::Evidence(Standing::Missing),
+                    gave_up: None,
+                }),
+            }
+        }
+        let queue = Arc::new(Queue::new(Wanted::new(false, true)));
+        let inspecting = inspector(None, Arc::clone(&queue), panics);
+        let ask = |path: &str| {
+            let (tx, rx) = mpsc::channel();
+            let reply = Reply(Some(Box::new(move |r| {
+                let _ = tx.send(r);
+            })));
+            inspecting.send((PathBuf::from(path), reply)).unwrap();
+            rx.recv_timeout(Duration::from_secs(10)).unwrap()
+        };
+        for _ in 0..2 {
+            let failed = Err(NoTracks::Unavailable(
+                "Vocal tracks not read: it failed".into(),
+            ));
+            assert_eq!(ask("panics"), failed);
+        }
+        // Given up on this run as it stands: said, nothing asked; given up
+        // on as it stood otherwise: asked again.
+        let incomplete = NotPrepared::Evidence(Standing::Incomplete);
+        let gave_up = |at: NotPrepared| GaveUp {
+            at: Some(at),
+            why: "a pass of the recogniser failed".into(),
+        };
+        let gave = gave_up(NotPrepared::TracksNotMade);
+        queue.lock().gave_up.insert(PathBuf::from("song"), gave);
+        assert_eq!(ask("song"), Err(missing()));
+        let gave = gave_up(incomplete.clone());
+        queue
+            .lock()
+            .gave_up
+            .insert(PathBuf::from("incomplete"), gave);
+        let said = NoTracks::NotPrepared {
+            why: incomplete,
+            gave_up: Some("a pass of the recogniser failed".into()),
+        };
+        assert_eq!(ask("incomplete"), Err(said));
+        // Nothing prepares here: said so, never promised.
+        let idle = Arc::new(Queue::new(Wanted::new(false, false)));
+        let inspecting_idle = inspector(None, Arc::clone(&idle), panics);
+        let (tx, rx) = mpsc::channel();
+        let reply = Reply(Some(Box::new(move |r| {
+            let _ = tx.send(r);
+        })));
+        inspecting_idle
+            .send((PathBuf::from("song"), reply))
+            .unwrap();
+        let no_model = NoTracks::NotPrepared {
+            why: NotPrepared::Evidence(Standing::Missing),
+            gave_up: Some(NO_MODEL.into()),
+        };
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+            Err(no_model)
+        );
+        assert!(idle.lock().gathering.waiting().next().is_none());
+        // Asked for after the reply: waited for here, by the reply's time.
+        let begun = std::time::Instant::now();
+        while queue.lock().gathering.waiting().count() == 0 {
+            assert!(begun.elapsed() < Duration::from_secs(10));
+            thread::sleep(Duration::from_millis(5));
+        }
+        let waiting: Vec<_> = queue.lock().gathering.waiting().cloned().collect();
+        assert_eq!(waiting, [PathBuf::from("song")]);
+    }
+
     /// Words to be timed owed to a write of their edits stay when another
     /// song is wanted or got ready instead; any other's are dropped.
     #[test]
     fn words_owed_to_a_write_are_timed_whatever_is_wanted() {
-        let mut w = Wanted::new(false);
+        let mut w = Wanted::new(false, true);
         let job = || Job::Found(Lyrics::parse_text("Some words", Source::Lrclib));
         let to_time = |name: &str| ToTime {
             path: PathBuf::from(name),

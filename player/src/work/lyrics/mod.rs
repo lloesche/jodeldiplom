@@ -178,7 +178,15 @@ pub struct Options {
     /// Told what came of each write of a song's edits by hand, in order
     /// with the answers (before the look-up a kept write brings).
     pub written: Option<Arc<Written>>,
+    /// Told what a song's preparation of its vocal tracks came to (what
+    /// Edit Mode's Inspect reads): kept whole and current (newly, or found
+    /// so for the inspector's ask), or given up on this run, why.
+    pub prepared: Option<Arc<Prepared>>,
 }
+
+/// Told what a song's preparation of its vocal tracks came to: kept, or
+/// given up on this run (why).
+pub type Prepared = dyn Fn(&Path, Result<(), String>) + Send + Sync;
 
 /// Told what came of a write of a song's edits by hand.
 pub type Written = dyn Fn(std::path::PathBuf, WriteAck) + Send + Sync;
@@ -212,6 +220,7 @@ impl Options {
             told: None,
             audited: None,
             written: None,
+            prepared: None,
         }
     }
 }
@@ -287,10 +296,15 @@ pub trait WordTimer: Send + Sync {
     fn set_aligner(&self, _aligner: &'static dyn jodel_lyrics::aligner::Aligner) {}
 
     /// The evidence of the voice of `path` its words are timed on: as kept
-    /// in its folder, else gathered now (on the GPU) and kept.
+    /// in its folder, else gathered now (on the GPU) and kept. Preparation's
+    /// alone (the timing thread's): never asked while a song is inspected.
     fn evidence(&self, _path: &Path) -> Result<evidence::KeptEvidence, String> {
         Err("no speech model".into())
     }
+
+    /// Tells `prepared` each time it keeps a song's vocal tracks (as it
+    /// times a song, its evidence gathered: [`tracks::keep`]).
+    fn tell_prepared(&self, _prepared: Arc<Prepared>) {}
 }
 
 /// Timed heard lyrics with their lines made again where the words' timing
