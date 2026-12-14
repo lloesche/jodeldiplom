@@ -21,7 +21,18 @@ pub const LEAD: f64 = 1.0 / 3.0;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TimeView {
     place: Place,
-    pan: Option<Pan>,
+    pan: Option<Drag>,
+}
+
+/// A drag of a view under way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Drag {
+    /// Moved by the pointer at its own scale ([`Pan`]).
+    Panned(Pan),
+    /// Placed by whoever drags it, step by step ([`TimeView::hold`]): its
+    /// owner works out where each step puts it (Edit Mode's lanes, by
+    /// their time map).
+    Placed,
 }
 
 /// Where a view is.
@@ -83,16 +94,22 @@ impl TimeView {
     /// seconds, a unit across worth `per_unit` seconds ([`Pan`]); it is held
     /// once the pointer moves.
     pub fn start_pan(&mut self, at: f32, start: f64, per_unit: f64) {
-        self.pan = Some(Pan {
+        self.pan = Some(Drag::Panned(Pan {
             at,
             start,
             per_unit,
-        });
+        }));
+    }
+
+    /// A drag of it starts that its owner places step by step
+    /// ([`TimeView::hold`]); it ends as any drag does.
+    pub fn start_drag(&mut self) {
+        self.pan = Some(Drag::Placed);
     }
 
     /// The pointer dragging it is `at` across: held where that puts it.
     pub fn pan_to(&mut self, at: f32) {
-        if let Some(pan) = self.pan {
+        if let Some(Drag::Panned(pan)) = self.pan {
             self.hold(pan.start_at(at));
         }
     }
@@ -340,6 +357,15 @@ mod tests {
         v.pan_to(0.0);
         assert!(!v.panning());
         assert_eq!(v.leading(5.0, Some(50.0)), Some(12.0));
+        // A drag its owner places: the pointer alone moves it not.
+        let mut v = TimeView::default();
+        v.start_drag();
+        assert!(v.panning());
+        v.pan_to(80.0);
+        assert!(v.is_following());
+        v.hold(3.0);
+        v.end_pan();
+        assert!(!v.panning() && v == TimeView::held(3.0));
     }
 
     /// The widest span that cuts no more words than the floor does.

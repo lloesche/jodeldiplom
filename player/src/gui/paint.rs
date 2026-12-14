@@ -544,12 +544,15 @@ impl Paint {
             &app.state,
             place.points,
         ));
+        // The song's lane laid for this frame first: the waveform and the
+        // rows go by the one the pills are drawn on.
+        let axis = stage.lay(&app.state, (size, place.scale), heard);
         let spots = super::screens::lane_spots(
             &app.state,
             (place.points, place.scale),
             metrics,
             heard,
-            &rows,
+            (axis.as_ref(), &rows),
         );
         lanes.show(spots, place.scale, false, &app.state.theme().ui);
         lanes.frame(heard);

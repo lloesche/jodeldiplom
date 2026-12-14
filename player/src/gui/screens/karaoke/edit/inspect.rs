@@ -3,9 +3,10 @@
 //! [`crate::gui::lanes::inspect`]) with the transcripts' text over them.
 //!
 //! Everything Edit Mode draws and takes presses on goes by one time map
-//! ([`Axis`]): the pill lane and its labels (the stage lays the lane by it
-//! in pixels: [`crate::gui::stage::Stage::song_lane`]), the waveform and
-//! every row. The rows are made from the state by
+//! ([`Axis`]: the song's own lane as Karaoke mode lays it, zoomed): the
+//! pill lane and its labels (the stage lays the lane: [`crate::gui::stage::Stage::song_lane`]),
+//! the waveform and every row (their grids stretched where the lane runs
+//! faster: [`Axis::warp`]), the transcripts' text and the guides. The rows are made from the state by
 //! [`crate::gui::stage_view::StageView::inspect_rows`] (the same rows
 //! while what they are made from is the same) and handed down.
 use super::*;
@@ -99,35 +100,34 @@ pub(super) fn bottom(state: &State, size: Size) -> f32 {
     }
 }
 
-/// Where, in points from the window's top, the stage's lane must start in
-/// Edit Mode (its glass's top: the stage works out its band from it,
-/// [`crate::gui::stage::Lane::inset_for`]): under its panels and the
-/// labels' palette ([`super::labels::PALETTE`]).
+/// Where, in points from the window's top, the stage must start while
+/// Inspect is open (its lane's glass's top: the stage works out its area
+/// from it, [`crate::gui::stage::Lane::inset_for`]): under its panels and
+/// the labels' palette ([`super::labels::PALETTE`]). None while it is
+/// closed: the waveform and the palette fit over the lane where Karaoke
+/// mode lays it ([`super::strip_place`]).
 pub(crate) fn reserved(state: &State, size: Size) -> Option<f32> {
-    edit::edit_mode(state)?;
+    open(state)?;
     Some(bottom(state, size) + super::labels::PALETTE)
 }
 
-/// The seconds the waveform and the rows show in a window of `size`.
-pub(super) fn window(i: &Inspector, size: Size, heard: f64) -> (f64, f64) {
-    let axis = Axis::new(i, size, heard);
-    (
-        axis.time(space::XL + LABEL),
-        axis.time((size.width - space::XL).max(space::XL + LABEL + 1.)),
-    )
+/// What the waveform and the rows show in a window of `size` by `axis`:
+/// their grid's span ([`Axis::grid`]).
+pub(super) fn window(axis: &Axis, size: Size) -> (f64, f64) {
+    let right = (size.width - space::XL).max(space::XL + LABEL + 1.);
+    axis.grid((space::XL + LABEL, right))
 }
 
 /// The rows of `all` for the window's lanes to draw in a window of `size`
 /// at `scale` pixels a point, the waveform's spot `voice` the time they go
-/// by.
+/// by (else Edit Mode's time map `axis`).
 pub(crate) fn spot(
     state: &State,
-    size: Size,
-    scale: f32,
-    heard: f64,
+    (size, scale): (Size, f32),
+    (heard, axis): (f64, Option<&Axis>),
     (voice, all): (Option<&LaneSpot>, &[Track]),
 ) -> Option<LaneSpot> {
-    let i = open(state)?;
+    open(state)?;
     let l = layout(state, size, all);
     if l.rows.is_empty() {
         return None;
@@ -138,22 +138,24 @@ pub(crate) fn spot(
     if w == 0 {
         return None;
     }
-    let (span, head) = if let Some(LaneSpot {
+    let (span, head, warp) = if let Some(LaneSpot {
         part: Part::Wave(p, _),
         ..
     }) = voice
     {
-        ((p.start, p.end, p.follow), p.playhead)
+        ((p.start, p.end, p.follow), p.playhead, p.warp.clone())
     } else {
         crate::core::karaoke::song_index(state)?;
-        let (a, b) = window(i, size, heard);
-        ((a, b, None), Some(heard))
+        let axis = axis?;
+        let (a, b) = window(axis, size);
+        ((a, b, None), Some(heard), axis.warp())
     };
     Some(LaneSpot {
         rect: (x, px(l.top + TOOLS), w, px(l.height)),
         part: Part::Inspect(Plot {
             span,
             head,
+            warp,
             rows: l.rows,
         }),
     })
@@ -175,14 +177,19 @@ fn name(kind: TrackKind) -> String {
     }
 }
 
-/// Keep each prefix visible even when the clip began before this viewport.
-/// Only the label stops at the next start. The tip reports the full clip.
-fn clip_boxes(
-    track: &Track,
-    (start, end): (f64, f64),
-    width: f32,
-) -> impl Iterator<Item = (f32, f32, &edit::inspect::Mark)> {
-    let x = move |time: f64| ((time - start) / (end - start)).clamp(0., 1.) as f32 * width;
+/// Keep each prefix visible even when the clip began before this viewport
+/// (`width` across from `left`, laid by `axis`: on a lane running right to
+/// left, each clip from its right). Only the label stops at the next
+/// start. The tip reports the full clip.
+fn clip_boxes<'t>(
+    track: &'t Track,
+    axis: &'t Axis,
+    (left, width): (f32, f32),
+) -> impl Iterator<Item = (f32, f32, &'t edit::inspect::Mark)> {
+    let x = move |time: f64| (axis.x(time) - left).clamp(0., width);
+    // The latest time shown: at the right, or at the left where later is
+    // further left.
+    let end = axis.time(left + width).max(axis.time(left));
     track
         .marks
         .iter()
@@ -190,24 +197,24 @@ fn clip_boxes(
         .take_while(move |(_, m)| m.start < end)
         .filter_map(move |(k, m)| {
             let stop = track.marks.get(k + 1).map_or(m.end, |n| m.end.min(n.start));
-            if stop <= start {
-                return None;
-            }
-            let left = x(m.start);
-            let right = x(stop);
+            let (a, b) = (x(m.start), x(stop));
+            let (left, right) = (a.min(b), a.max(b));
             (right > left).then_some((left, right - left, m))
         })
 }
-
-/// The transcripts' text over their rows, each clip's whole text in its
-/// tip.
-fn transcripts<'a>(layout: &Layout, span: (f64, f64), width: f32) -> Element<'a, Message> {
+/// The transcripts' text over their rows (`width` across from `left`,
+/// laid by `axis`), each clip's whole text in its tip.
+fn transcripts<'a>(
+    layout: &Layout,
+    axis: &Axis,
+    (left, width): (f32, f32),
+) -> Element<'a, Message> {
     let mut layer = Stack::new().width(Fill).height(layout.height);
     let mut top = 0.;
     for track in &layout.rows {
         let height = layout.step * track.units() as f32;
         if track.kind.transcript() {
-            for (left, w, m) in clip_boxes(track, span, width) {
+            for (at, w, m) in clip_boxes(track, axis, (left, width)) {
                 let full = if m.text.is_empty() {
                     "No words detected"
                 } else {
@@ -233,7 +240,7 @@ fn transcripts<'a>(layout: &Layout, span: (f64, f64), width: f32) -> Element<'a,
                     .align_y(Alignment::Center);
                 layer = layer.push(
                     pin(widgets::tip(cell.boxed(), tip))
-                        .x(LABEL + left)
+                        .x(LABEL + at)
                         .y(top)
                         .boxed(),
                 );
@@ -248,13 +255,19 @@ fn transcripts<'a>(layout: &Layout, span: (f64, f64), width: f32) -> Element<'a,
 /// readout and its gestures, and while open the panel under it (its
 /// controls, its rows' names and transcripts) with, while a pill is held,
 /// the guides at its edges down both ([`guides`]).
-pub(super) fn panel<'a>(state: &State, size: Size, all: &[Track]) -> Option<Element<'a, Message>> {
+pub(super) fn panel<'a>(
+    state: &State,
+    size: Size,
+    all: &[Track],
+    axis: Axis,
+) -> Option<Element<'a, Message>> {
     let e = edit::edit_mode(state)?;
     let i = &e.inspector;
-    let axis = Axis::new(i, size, state.heard());
+    let pan = axis.clone();
     let gestures = move || {
+        let axis = pan.clone();
         widgets::area()
-            .on_right_press(move |_, at| Message::Grab(Grab::edit_pan(axis, at, None), at))
+            .on_right_press(move |_, at| Message::Grab(Grab::edit_pan(axis.clone(), at, None), at))
             .on_scroll(|_, _, delta| Message::Act(crate::gui::pointer::edit_zoom(delta)))
     };
     let msg = |a| act(EditAct::Inspect(a));
@@ -345,7 +358,7 @@ pub(super) fn panel<'a>(state: &State, size: Size, all: &[Track]) -> Option<Elem
         container(controls).style(|_| container::Style::default().background(look::panel())),
         iced::widget::stack![
             container(names).width(Fill).height(l.height),
-            transcripts(&l, window(i, size, state.heard()), lane_width),
+            transcripts(&l, &axis, (space::XL + LABEL, lane_width)),
             gestures().boxed()
         ]
         .height(l.height),
@@ -366,7 +379,7 @@ pub(super) fn panel<'a>(state: &State, size: Size, all: &[Track]) -> Option<Elem
         (top, top + height),
         (l.top + TOOLS, l.top + TOOLS + l.height),
     );
-    let stack = match guides(e, axis, (wave, rows), size.width) {
+    let stack = match guides(e, &axis, (wave, rows), size.width) {
         Some(lines) => stack.push(lines),
         None => stack,
     };
@@ -418,7 +431,7 @@ impl iced::widget::canvas::Program<Message> for Guides {
 /// nothing is held.
 fn guides<'a>(
     e: &edit::EditMode,
-    axis: Axis,
+    axis: &Axis,
     (wave, rows): ((f32, f32), (f32, f32)),
     width: f32,
 ) -> Option<Element<'a, Message>> {

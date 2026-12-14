@@ -103,6 +103,32 @@ impl LaneMap {
         self.base
     }
 
+    /// The same map `k` times as wide: every speed and every point of the
+    /// lane `k` times as far (a zoom; 1: itself, exactly).
+    pub fn scaled(&self, k: f32) -> LaneMap {
+        if k == 1.0 {
+            return self.clone();
+        }
+        let kf = f64::from(k);
+        LaneMap {
+            base: self.base * k,
+            knots: (self.knots.as_deref()).map(|knots| {
+                (knots.iter())
+                    .map(|n| Knot {
+                        t: n.t,
+                        v: n.v * kf,
+                        x: n.x * kf,
+                    })
+                    .collect()
+            }),
+        }
+    }
+
+    /// Whether it runs at its usual speed all through.
+    pub fn is_steady(&self) -> bool {
+        self.knots.is_none()
+    }
+
     /// Its speed's corners, if it ever runs faster: time, speed.
     fn corners(&self) -> Option<&[Knot]> {
         self.knots.as_deref()
@@ -128,8 +154,9 @@ impl LaneMap {
         a.x + a.v * dt + 0.5 * slope * dt * dt
     }
 
-    /// When the lane's point lying at `x` is (seconds into the song).
-    fn time(&self, x: f64) -> f64 {
+    /// When the lane's point lying at `x` is (seconds into the song): the
+    /// inverse of [`LaneMap::at`].
+    pub fn time(&self, x: f64) -> f64 {
         let b = f64::from(self.base);
         let Some(k) = self.corners() else {
             return x / b;
@@ -210,6 +237,54 @@ impl LaneMap {
     }
 }
 
+/// A song's lane map read as time on a grid (the window's lanes': the
+/// waveform's, Inspect's rows'): its lane seconds, how far along the lane a
+/// moment lies in seconds at its usual speed, the way the lane runs
+/// ([`Warp::on`]: on a lane running right to left, less than none and
+/// falling as the song goes on), so a grid even in them, left to right,
+/// stretches where the lane runs faster and runs the way it does. None for
+/// a map at one speed all through, left to right: a grid's seconds are the
+/// song's own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Warp {
+    map: LaneMap,
+    dir: f32,
+}
+
+impl Warp {
+    /// `map` read as a grid's time on a lane running `dir` (1: left to
+    /// right; -1: right to left); none at one speed, left to right.
+    pub fn of(map: &LaneMap, dir: f32) -> Option<Warp> {
+        (!map.is_steady() || dir < 0.0).then(|| Warp {
+            map: map.clone(),
+            dir,
+        })
+    }
+
+    /// The lane seconds of `t` (seconds into the song).
+    pub fn on(&self, t: f64) -> f64 {
+        let along = match self.map.is_steady() {
+            true => t,
+            false => self.map.at(t) / f64::from(self.map.base),
+        };
+        f64::from(self.dir) * along
+    }
+
+    /// The time (seconds into the song) at lane seconds `u`: the inverse of
+    /// [`Warp::on`].
+    pub fn back(&self, u: f64) -> f64 {
+        let along = f64::from(self.dir) * u;
+        match self.map.is_steady() {
+            true => along,
+            false => self.map.time(along * f64::from(self.map.base)),
+        }
+    }
+
+    /// Whether later is further right on it.
+    pub fn forward(&self) -> bool {
+        self.dir > 0.0
+    }
+}
 /// Stretch `(from, to, speed)`'s ramps at `t` over the usual speed `b`:
 /// `speed` through it, straight down to `b` over the [`RAMP`] either
 /// side, `b` further off.
@@ -312,6 +387,27 @@ mod tests {
             let px = 40.0;
             assert!((m.span(t - m.took(t, px), t) - px).abs() < 1e-3);
         }
+    }
+
+    /// Zoomed, every point of the lane lies `k` times as far and the map
+    /// is still its own inverse; at 1, the map itself. A warp's lane
+    /// seconds are the same at any zoom and come back to the song's time.
+    #[test]
+    fn a_zoomed_map_is_the_map_k_times_as_wide() {
+        let m = LaneMap::new(BASE, &[(10.0, 10.5, 900.0)]);
+        assert_eq!(m.scaled(1.0), m);
+        let z = m.scaled(2.0);
+        for t in [-1.0, 3.0, 9.8, 10.2, 10.7, 20.0] {
+            assert!((z.at(t) - 2.0 * m.at(t)).abs() < 1e-9, "{t}");
+            assert!((z.time(z.at(t)) - t).abs() < 1e-9, "{t}");
+            let (w, wz) = (Warp::of(&m, 1.0).unwrap(), Warp::of(&z, 1.0).unwrap());
+            assert!((w.on(t) - wz.on(t)).abs() < 1e-9, "{t}");
+            assert!((w.back(w.on(t)) - t).abs() < 1e-9, "{t}");
+        }
+        assert_eq!(Warp::of(&LaneMap::steady(BASE), 1.0), None);
+        let back = Warp::of(&m, -1.0).unwrap();
+        assert!((back.on(12.0) + Warp::of(&m, 1.0).unwrap().on(12.0)).abs() < 1e-12);
+        assert!((back.back(back.on(10.3)) - 10.3).abs() < 1e-9 && !back.forward());
     }
 
     /// However dense, the lane runs as fast as it needs: no cap.

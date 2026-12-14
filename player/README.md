@@ -1187,10 +1187,18 @@ rows made from the state as they are drawn: `view::karaoke::inspect`) lays
 read-only comparison rows under the waveform: the voice's spectrogram, the
 source's times, the raw path, each aligner's take, the recogniser's
 letters and transcripts, what was saved by hand. The pill lane, the
-waveform and the rows share one time map (`gui::stage::Axis`): in Edit
-Mode each pill starts at its word's sung time, the lane at one speed (zoom
-parts a dense phrase). While a pill is held, dotted guides at its edges
-run down the waveform and the rows. In the pill box, under the words,
+waveform and the rows share one time map (`gui::stage::Axis`): the
+song's own lane as Karaoke mode lays it (the same code: at 1×, following
+the playhead, every pill is where, as big and as fast as in Karaoke mode),
+zoomed by Inspect, the one thing Edit Mode changes of it; the waveform
+and the rows stretch where the lane runs faster through a dense passage,
+so a pill and its marks stay one over the other (running right to left
+for a right-to-left song, as its pills do; a guide for a word the aligner
+left out is laid after the song's words and moves none of them).
+Closed, the waveform and the palette fit over the lane's glass and
+nothing of the lane moves; open, Inspect's panels push the stage down
+under them. While a pill is held, dotted guides at its edges run down
+the waveform and the rows. In the pill box, under the words,
 **labels** (`core::karaoke::edit::labels`, drawn by `gui::stage::edit`)
 mark what else is heard over a stretch (a breath, backing vocals, a shout,
 …: ten kinds on the palette over the pill box, or `1` … `0`): a kind dragged

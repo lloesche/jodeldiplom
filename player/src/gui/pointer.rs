@@ -44,7 +44,7 @@ use crate::gui::widgets::piano;
 /// pointer's moves anywhere in the window go to it, and its release lands
 /// it, each turned into the core's actions by what it holds. Its bounds
 /// are in the window's points, as the widget was laid out when pressed.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Grab {
     /// The seek bar's track: the share across it under the pointer is
     /// where a drag would go, sought on release.
@@ -73,12 +73,10 @@ pub enum Grab {
     /// view pans; a click hears the word or the label pressed (the mix, or
     /// with shift held as it is pressed the voice alone), else seeks there.
     EditPan {
-        /// Time at the normal head.
-        focus: f64,
-        /// Seconds per logical point.
-        seconds: f64,
-        /// Time under the pointer for click seeking.
-        time: f64,
+        /// The time map as pressed.
+        axis: Axis,
+        /// Where across it was pressed.
+        from: f32,
         /// A click here hears this word or label instead.
         clip: Option<Clip>,
     },
@@ -174,9 +172,8 @@ impl Grab {
     /// to the time there.
     pub fn edit_pan(axis: Axis, at: Point, clip: Option<Clip>) -> Grab {
         Grab::EditPan {
-            focus: axis.focus(),
-            seconds: axis.seconds(),
-            time: axis.time(at.x),
+            axis,
+            from: at.x,
             clip,
         }
     }
@@ -218,13 +215,7 @@ impl Grab {
                 time: lanes_time(state, block, bounds, at),
                 extend: false,
             }),
-            Grab::EditPan { focus, seconds, .. } => {
-                Some(Action::KaraokeEdit(EditAct::Inspect(Inspect::PanStart {
-                    at: at.x,
-                    focus,
-                    seconds,
-                })))
-            }
+            Grab::EditPan { .. } => Some(Action::KaraokeEdit(EditAct::Inspect(Inspect::PanStart))),
             Grab::Pan { of, bounds } => Some(Action::Pan {
                 of,
                 input: PanInput::Start {
@@ -235,7 +226,7 @@ impl Grab {
             Grab::KaraokeWord {
                 line, word, part, ..
             } => Some(Action::KaraokeEdit(EditAct::Hold { line, word, part })),
-            Grab::Label { axis, on, .. } => {
+            Grab::Label { ref axis, on, .. } => {
                 Some(Action::KaraokeEdit(EditAct::Label(LabelAct::Press {
                     time: axis.time(at.x),
                     on,
@@ -253,10 +244,15 @@ impl Grab {
     /// a word or a label heard as `hear` asks, the keys held as it was
     /// pressed).
     fn clicked(&self, at: Point, state: &State, hear: Hear) -> Option<Action> {
-        if let Grab::EditPan { time, clip, .. } = *self {
+        if let Grab::EditPan {
+            ref axis,
+            from,
+            clip,
+        } = *self
+        {
             return Some(Action::KaraokeEdit(match clip {
                 Some(clip) => EditAct::Listen(clip, hear),
-                None => EditAct::Inspect(Inspect::Jump(time)),
+                None => EditAct::Inspect(Inspect::Jump(axis.time(from))),
             }));
         }
         let Grab::Pan { of, bounds } = *self else {
@@ -306,11 +302,15 @@ impl Grab {
                     extend: true,
                 })
             }
-            Grab::EditPan { .. } => {
-                Some(Action::KaraokeEdit(EditAct::Inspect(Inspect::PanTo(at.x))))
+            // The time pressed stays under the pointer: the time held at
+            // the usual playhead as far the other way, by the map as
+            // pressed.
+            Grab::EditPan { ref axis, from, .. } => {
+                let focus = axis.time(axis.head() + (from - at.x));
+                Some(Action::KaraokeEdit(EditAct::Inspect(Inspect::PanTo(focus))))
             }
             // A tremble of a few points is no drag, as on a word.
-            Grab::Label { axis, from, .. } => left(from, at)
+            Grab::Label { ref axis, from, .. } => left(from, at)
                 .then(|| Action::KaraokeEdit(EditAct::Label(LabelAct::Drag(axis.time(at.x))))),
             Grab::LabelKind { .. } => None,
             Grab::Pan { of, .. } => Some(Action::Pan {
@@ -372,7 +372,11 @@ impl Grab {
             Grab::Slider(..) => Some(Action::KaraokeSlideEnd),
             Grab::KaraokeWord { .. } => Some(Action::KaraokeEdit(EditAct::Drop)),
             Grab::Label { .. } => Some(Action::KaraokeEdit(EditAct::Drop)),
-            Grab::LabelKind { kind, axis, glass } => glass.contains(at).then(|| {
+            Grab::LabelKind {
+                kind,
+                ref axis,
+                glass,
+            } => glass.contains(at).then(|| {
                 Action::KaraokeEdit(EditAct::Label(LabelAct::Place {
                     kind,
                     time: axis.time(at.x),
@@ -595,12 +599,19 @@ mod tests {
     #[test]
     fn an_edit_pan_follows_the_pointer_and_a_click_listens() {
         let state = State::new("/m".into(), Default::default());
-        let grab = Grab::EditPan {
-            focus: 2.,
-            seconds: 0.02,
-            time: 2.1,
-            clip: Some(Clip::Word(3, 4)),
+        // 50 points a second, 2 s at the head (at 100).
+        let lane = crate::gui::stage::SongMap {
+            map: crate::gui::stage::LaneMap::steady(50.),
+            head: 100.,
+            dir: 1.,
         };
+        let axis = Axis::of(&lane, crate::gui::stage::Zoom { by: 1., held: None }, 2.);
+        let pan = |clip| Grab::EditPan {
+            axis: axis.clone(),
+            from: 105.,
+            clip,
+        };
+        let grab = pan(Some(Clip::Word(3, 4)));
         assert_eq!(grab.button(), MouseButton::Right);
         assert!(matches!(
             grab.clicked(Point::ORIGIN, &state, Hear::Mix),
@@ -609,12 +620,6 @@ mod tests {
                 Hear::Mix
             )))
         ));
-        let pan = |clip| Grab::EditPan {
-            focus: 2.,
-            seconds: 0.02,
-            time: 2.1,
-            clip,
-        };
         assert!(matches!(
             pan(Some(Clip::Label(2))).clicked(Point::ORIGIN, &state, Hear::Voice),
             Some(Action::KaraokeEdit(EditAct::Listen(
@@ -624,11 +629,17 @@ mod tests {
         ));
         assert!(matches!(
             pan(None).clicked(Point::ORIGIN, &state, Hear::Voice),
-            Some(Action::KaraokeEdit(EditAct::Inspect(Inspect::Jump(t)))) if t == 2.1
+            Some(Action::KaraokeEdit(EditAct::Inspect(Inspect::Jump(t)))) if (t - 2.1).abs() < 1e-9
         ));
         assert!(matches!(
-            grab.moved(Point::new(450., 80.), &state),
-            Some(Action::KaraokeEdit(EditAct::Inspect(Inspect::PanTo(x)))) if x == 450.
+            grab.pressed(Point::new(105., 80.), &state),
+            Some(Action::KaraokeEdit(EditAct::Inspect(Inspect::PanStart)))
+        ));
+        // Dragged 50 points right: the view a second earlier, the time
+        // pressed still under the pointer.
+        assert!(matches!(
+            grab.moved(Point::new(155., 80.), &state),
+            Some(Action::KaraokeEdit(EditAct::Inspect(Inspect::PanTo(f)))) if (f - 1.).abs() < 1e-9
         ));
         assert!(matches!(
             grab.released(Point::ORIGIN),
@@ -644,10 +655,15 @@ mod tests {
     fn labels_are_held_and_kinds_dropped_by_the_one_time_map() {
         let state = State::new("/m".into(), Default::default());
         let i = crate::core::karaoke::edit::inspect::Inspector::default();
-        let axis = Axis::new(&i, iced::Size::new(1280., 800.), 10.);
+        let lane = crate::gui::stage::SongMap::usual((1280., 800.));
+        let axis = Axis::of(&lane, i.lane_zoom(), 10.);
         let from = Point::new(400., 500.);
         let on = Some((3, Part::End));
-        let held = Grab::Label { axis, from, on };
+        let held = Grab::Label {
+            axis: axis.clone(),
+            from,
+            on,
+        };
         assert!(matches!(
             held.pressed(from, &state),
             Some(Action::KaraokeEdit(EditAct::Label(LabelAct::Press { time, on: o })))
@@ -660,7 +676,11 @@ mod tests {
         ));
         let glass = Rectangle::new(Point::new(40., 300.), iced::Size::new(1200., 300.));
         let kind = LabelKind::Spoken;
-        let chip = Grab::LabelKind { kind, axis, glass };
+        let chip = Grab::LabelKind {
+            kind,
+            axis: axis.clone(),
+            glass,
+        };
         assert!(matches!(
             chip.pressed(Point::new(100., 120.), &state),
             Some(Action::KaraokeEdit(EditAct::Label(LabelAct::Kind(k)))) if k == kind

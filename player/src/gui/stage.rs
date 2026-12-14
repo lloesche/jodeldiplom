@@ -66,7 +66,8 @@ use self::gpu::{Instance, Shape, StageFrame};
 use self::palette::{rgba, Rgb, ACTIVE, CORAL, GOLD, GOLD_TOP, WHITE};
 use self::shade::Shade;
 use self::shapes::made::{self, role};
-pub use axis::Axis;
+pub use crate::core::karaoke::edit::inspect::Zoom;
+pub use axis::{Axis, SongMap};
 pub use lane_map::LaneMap;
 pub use lines::dress_line_sung;
 pub use result::Tint;
@@ -124,7 +125,11 @@ const PILL: f32 = 0.052;
 /// How far the lane's glass reaches over and under its band, a share of a
 /// pill's height ([`Lane::glass`]).
 const GLASS_OVER: f32 = 0.55;
-/// The most of a window's height Edit Mode's panels push the lane down
+/// The highest the lane's glass reaches, a share of the stage's height (a
+/// pill no taller than its share of the height, [`PILL`]: one held to
+/// its most is lower): what Edit Mode keeps its panels over.
+pub const GLASS_TOP: f32 = BAND.0 - PILL * GLASS_OVER;
+/// The most of a window's height Inspect's panels push the stage down
 /// ([`Lane::inset_for`]).
 const INSET_MOST: f32 = 0.65;
 /// The air round the HUD's band ([`Lane::hud`]), a share of the height.
@@ -184,6 +189,8 @@ pub struct Stage {
     edit: edit::Targets,
     /// Edit Mode's labels' rows, kept while the labels stay the same.
     stacked: edit::Stacked,
+    /// The song's lane as the last frame laid it ([`Stage::song_map`]).
+    song_map: Option<SongMap>,
 }
 
 /// What the stage keeps of a run of the game between frames: nothing of it
@@ -230,9 +237,6 @@ type PairKey = (&'static str, u64, Option<u64>, Option<Box<str>>);
 
 /// What the stage is made from, besides the picture.
 pub struct Song<'a> {
-    /// Edit Mode's one time map in the stage's pixels, while it is on: the
-    /// pill lane is laid by it ([`Stage::song_lane`]).
-    pub edit_map: Option<Axis>,
     /// The singing, scored.
     pub singing: &'a crate::core::singing::Singing,
     /// The song's sung lines (those with words), as its notes are of.
@@ -329,7 +333,6 @@ impl<'a> Song<'a> {
             backdrop: super::backdrop::theme_shown(state),
             scene: None,
             depths: None,
-            edit_map: None,
             edit: crate::core::karaoke::edit::view(state),
         }
     }
@@ -360,9 +363,17 @@ impl<'a> Song<'a> {
             backdrop: true,
             scene: None,
             depths: None,
-            edit_map: None,
             edit: None,
         }
+    }
+
+    /// Inspect's zoom of the lane while Edit Mode is on, none off it
+    /// ([`Song::edit`]): the one thing Edit Mode changes of the lane
+    /// ([`Stage::song_lane`], [`Axis`]), and what says every part of the
+    /// stage only Edit Mode has is drawn (its labels' band, its rail, its
+    /// guides, what the pointer takes).
+    pub fn editing(&self) -> Option<Zoom> {
+        self.edit.as_ref().and_then(|e| e.zoom)
     }
 
     /// What its theme makes over the backdrop in felt and clay, where it
@@ -448,8 +459,9 @@ pub struct Lane {
     pub dir: f32,
     /// The pixels of the lane that show behind the playhead.
     pub back: f32,
-    /// The room kept under the band inside the glass, for Edit Mode's
-    /// labels ([`edit::label_band`]); none outside Edit Mode.
+    /// The room the glass reaches further down under the band, for Edit
+    /// Mode's labels ([`edit::label_band`]): the words' band as it is;
+    /// none outside Edit Mode.
     pub foot: f32,
 }
 
@@ -471,14 +483,12 @@ impl Lane {
         }
     }
 
-    /// How far down a window `height` high the stage's area starts for
-    /// Edit Mode's lane (its pill as high as the whole window's: the
-    /// song's lane in Edit Mode) to have its glass's top at `top` or below:
-    /// what Edit Mode's panels over it reserve; none where it is already,
-    /// no more than [`INSET_MOST`] of the height.
+    /// How far down a window `height` high the stage's area starts (the
+    /// rest of the window its area) for its lane's glass's top to be at
+    /// `top` or below: what Inspect's panels over it reserve while open;
+    /// none where it is already, no more than [`INSET_MOST`] of the height.
     pub fn inset_for(height: f32, top: f32) -> f32 {
-        let pill = Lane::new((0.0, 0.0, 1.0, height), 0.0).pill;
-        let inset = (top + pill * GLASS_OVER - height * BAND.0) / (1.0 - BAND.0);
+        let inset = (top - height * GLASS_TOP) / (1.0 - GLASS_TOP);
         inset.clamp(0.0, height * INSET_MOST)
     }
 

@@ -26,17 +26,11 @@ pub enum Act {
     Page(usize),
     /// Vertical wheel motion, including fractional trackpad steps.
     Zoom(f64),
-    /// Hold the time at the normal playhead position while dragging.
-    PanStart {
-        /// Pointer position in logical points.
-        at: f32,
-        /// Time at the usual head.
-        focus: f64,
-        /// Seconds per logical point.
-        seconds: f64,
-    },
-    /// Move the view only.
-    PanTo(f32),
+    /// A drag of the view starts (the window works out where it goes, by
+    /// Edit Mode's time map: [`PanTo`](Act::PanTo)).
+    PanStart,
+    /// The view dragged: this time held at the usual playhead.
+    PanTo(f64),
     /// Keep the view where the pointer released it.
     PanEnd,
     /// A secondary click on empty track seeks and resumes following.
@@ -178,10 +172,31 @@ pub(crate) struct Inspector {
     /// The vocal tracks read.
     pub evidence: Option<Arc<Evidence>>,
 }
+/// Inspect's zoom of Edit Mode's lanes: how many times as wide as Karaoke
+/// mode's they are (1: the same), about the time held at the usual playhead
+/// (none: the one heard, the view following it).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Zoom {
+    /// How many times as wide.
+    pub by: f64,
+    /// The time held at the usual playhead, if any.
+    pub held: Option<f64>,
+}
+
+impl Zoom {
+    /// The time at the usual playhead, `heard` seconds into the song.
+    pub fn focus(self, heard: f64) -> f64 {
+        self.held.unwrap_or(heard)
+    }
+}
+
 impl Inspector {
-    /// The time held at the usual playhead (`heard`, following it).
-    pub fn focus(&self, heard: f64) -> f64 {
-        self.view.leading(0., None).unwrap_or(heard)
+    /// Its zoom of Edit Mode's lanes.
+    pub fn lane_zoom(&self) -> Zoom {
+        Zoom {
+            by: self.magnification(),
+            held: self.view.leading(0., None),
+        }
     }
     /// How much the time scale is magnified (1: the game's).
     pub fn magnification(&self) -> f64 {
@@ -286,14 +301,11 @@ pub(super) fn handle(state: &mut State, a: Act, fx: &mut Vec<Effect>) {
                 request(state, fx)
             }
         }
-        Act::PanStart { at, focus, seconds }
-            if !dragging && at.is_finite() && focus.is_finite() && seconds.is_finite() =>
-        {
-            i.view.start_pan(at, focus, seconds);
+        Act::PanStart if !dragging => {
+            i.view.start_drag();
         }
-        Act::PanTo(at) if i.view.panning() && at.is_finite() => {
-            i.view.pan_to(at);
-            i.view.hold(i.focus(0.).min(duration));
+        Act::PanTo(focus) if i.view.panning() && focus.is_finite() => {
+            i.view.hold(focus.clamp(0., duration));
         }
         Act::PanEnd => i.view.end_pan(),
         Act::Jump(time) if seekable && time.is_finite() => {

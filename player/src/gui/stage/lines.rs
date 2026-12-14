@@ -21,6 +21,9 @@ use crate::view::karaoke::{KaraokePicture, LineKind, LyricLine};
 
 /// The line sung and the next: their tops, shares of the height.
 const LINES: (f32, f32) = (0.68, 0.78);
+/// The felt round the lines reaches over and under them, a share of the
+/// line sung's size.
+const FELT_PAD: f32 = 0.5;
 
 /// The lines' size in the window's `h` (pixels high): the line sung's.
 fn big(h: f32) -> f32 {
@@ -62,6 +65,12 @@ pub fn dress_line_sung(run: &mut Instance, treat: Option<Treat>, ui: &Ui, clock:
 /// next's bottom (the next a little smaller: [`LINES`]).
 pub(crate) fn band((_, y, _, h): (f32, f32, f32, f32)) -> (f32, f32) {
     (y + h * LINES.0, y + h * LINES.1 + big(h) * 0.66 * 1.3)
+}
+
+/// The top of the felt the lines lie on in the window's `area`: over the
+/// lyric band ([`band`]) by half the line sung's size.
+pub(crate) fn felt_top(area: (f32, f32, f32, f32)) -> f32 {
+    band(area).0 - big(area.3) * FELT_PAD
 }
 
 impl Stage {
@@ -151,7 +160,7 @@ impl Stage {
         let ui = &effects.theme.ui;
         let unit = super::shapes::made::unit(h);
         let (top, bottom) = band((x, y, w, h));
-        let pad = big * 0.5;
+        let pad = big * FELT_PAD;
         let half = (
             (widest / 2.0 + big * 1.3).min(w * 0.48),
             (bottom - top) / 2.0 + pad,

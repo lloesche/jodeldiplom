@@ -17,7 +17,7 @@ pub(super) fn paint(
     target: &mut Target,
     pen: &mut Pen,
     plot: &RulerPlot,
-    cols: Columns,
+    cols: &Columns,
     (x0, y0, w, h): PixelRect,
 ) {
     let line = pen.metrics.line();

@@ -174,7 +174,7 @@ impl WordLines {
 
 /// Lays `words` (timed, in order: the whole song's) out along a lane: each
 /// at `x_of(its start)` (the lane's units, cells or pixels, from a fixed
-/// origin), a character `cell` units wide at `per` units a second, as wide
+/// origin), a character `cell` units wide at its `pace` ([`Pace`]), as wide
 /// as it is sung (up to the next word's start, never cut below its
 /// characters), on the first of `lines.rows` lines where its place is free
 /// (a word crowding the one before on the first line goes under it, where
@@ -186,16 +186,16 @@ impl WordLines {
 /// on. Returns how many were left out (or, with `keep_all`, went in late).
 /// The words are laid out from the song's start, so where one stands
 /// never depends on which others are in view.
-pub fn lay_out_words(
+pub fn lay_out_words<'p>(
     words: &[&jodel_lyrics::Word],
     x_of: &dyn Fn(f64) -> f64,
-    per: f64,
+    pace: impl Into<Pace<'p>>,
     cell: f64,
     lines: WordLines,
     place: &mut dyn FnMut(usize, f64, usize, usize) -> bool,
 ) -> usize {
+    let pace = pace.into();
     let rows = lines.rows.clamp(1, 4);
-    let chars_per_second = per / cell.max(1e-9);
     let mut free = [f64::NEG_INFINITY; 4];
     let mut left_out = 0;
     for (k, w) in words.iter().enumerate() {
@@ -213,7 +213,7 @@ pub fn lay_out_words(
                 .and_then(|n| n.start)
                 .map_or(f64::INFINITY, x_of);
             let room = ((next - x) / cell).floor().clamp(0., 1e6) as usize;
-            let sung = ((end - start) * chars_per_second).floor().max(0.) as usize;
+            let sung = pace.cells((start, end), cell).floor().max(0.) as usize;
             let wide = sung.max(letters).min(room);
             if wide > 0 && !place(k, x, wide, 0) {
                 break;
@@ -242,7 +242,7 @@ pub fn lay_out_words(
             .and_then(|n| n.start)
             .map_or(f64::INFINITY, x_of);
         let room = ((next - at) / cell - 1.0).floor().clamp(0.0, 1e6) as usize;
-        let sung = ((end - start) * chars_per_second).floor().max(0.0) as usize;
+        let sung = pace.cells((start, end), cell).floor().max(0.0) as usize;
         let wide = sung.min(room).max(letters);
         free[row] = at + (wide + 1) as f64 * cell;
         if !place(k, at, wide, row) {
@@ -250,6 +250,42 @@ pub fn lay_out_words(
         }
     }
     left_out
+}
+
+/// How far along a lane a word is sung, in the lane's units: at a steady
+/// `per` units a second, or by where each moment lies on it (a lane laid by
+/// a song's lane map, Edit Mode's waveform: its units at each time, unfloored),
+/// so a word sung through a stretch the lane runs faster through is wider.
+#[derive(Clone, Copy)]
+pub enum Pace<'a> {
+    /// So many units a second.
+    Steady(f64),
+    /// Where each time lies along the lane.
+    Mapped(&'a dyn Fn(f64) -> f64),
+}
+
+impl From<f64> for Pace<'_> {
+    fn from(per: f64) -> Self {
+        Pace::Steady(per)
+    }
+}
+
+impl Pace<'_> {
+    /// The characters `cell` units wide from `a` to `b` (seconds).
+    pub fn cells(&self, (a, b): (f64, f64), cell: f64) -> f64 {
+        match *self {
+            Pace::Steady(per) => (b - a) * (per / cell.max(1e-9)),
+            Pace::Mapped(at) => (at(b) - at(a)).abs() / cell.max(1e-9),
+        }
+    }
+
+    /// The characters `cell` units wide from `start` to `t` seconds after it.
+    pub fn after(&self, start: f64, t: f64, cell: f64) -> f64 {
+        match *self {
+            Pace::Steady(per) => t * (per / cell.max(1e-9)),
+            Pace::Mapped(_) => self.cells((start, start + t), cell),
+        }
+    }
 }
 
 /// How many of `words` a lane of `rows` lines leaves out at `per` cells a

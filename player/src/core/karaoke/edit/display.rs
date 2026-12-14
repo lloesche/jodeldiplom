@@ -85,6 +85,9 @@ pub struct EditShown {
     pub shown: f32,
     /// Whether it is on (else going).
     pub on: bool,
+    /// Inspect's zoom of its lanes, while it is on: what says every part of
+    /// it is drawn ([`super::inspect::Zoom`]).
+    pub zoom: Option<super::inspect::Zoom>,
     /// The word selected.
     pub selected: Option<SungWord>,
     /// The word held.
@@ -145,6 +148,7 @@ pub fn view(state: &State) -> Option<EditShown> {
     let mut out = EditShown {
         shown: share,
         on: edit.is_some(),
+        zoom: edit.map(|e| e.inspector.lane_zoom()),
         selected: None,
         held: None,
         writing: None,

@@ -252,7 +252,7 @@ impl Stage {
         out: &mut Vec<Instance>,
     ) {
         self.edit.words.clear();
-        self.edit.on = song.edit.as_ref().is_some_and(|e| e.on);
+        self.edit.on = song.editing().is_some();
         let Some(edit) = song.edit.as_ref().filter(|_| self.edit.on) else {
             return;
         };
@@ -301,7 +301,7 @@ impl Stage {
 }
 
 mod labels;
-pub use labels::{keep_label_band, label_band, LabelTarget, Stacked};
+pub use labels::{label_band, label_foot, LabelTarget, Stacked};
 
 #[cfg(test)]
 mod tests {

@@ -291,7 +291,7 @@ fn empty_click_keeps_the_view_when_the_edited_song_is_not_seekable() {
         assert!(!fx
             .iter()
             .any(|e| matches!(e, Effect::Engine(Command::Seek(_)))));
-        assert_eq!(edit(&s).inspector.focus(0.), 12.);
+        assert_eq!(edit(&s).inspector.lane_zoom().focus(0.), 12.);
     }
 }
 
@@ -462,10 +462,10 @@ fn editor_zoom_reset_and_follow_are_independent() {
         i.zoom = 2.;
         press(&mut s, 'z');
         assert_eq!(edit(&s).inspector.magnification(), 1.);
-        assert_eq!(edit(&s).inspector.focus(5.), 12.);
+        assert_eq!(edit(&s).inspector.lane_zoom().focus(5.), 12.);
         act(&mut s, EditAct::Inspect(inspect::Act::Zoom(8.)));
         press(&mut s, '.');
-        assert_eq!(edit(&s).inspector.focus(5.), 5.);
+        assert_eq!(edit(&s).inspector.lane_zoom().focus(5.), 5.);
         assert_eq!(edit(&s).inspector.magnification(), 2.);
     }
     assert_eq!(edit(&s).editor, before);

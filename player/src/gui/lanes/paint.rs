@@ -12,7 +12,9 @@ use jodel_rhythm::waveform::{self, Melody, Waveform};
 use super::keys::{self, Back, ColumnKey, MARK_CUE, MARK_CURSOR, MARK_EDIT};
 use super::words::Words;
 use super::Pen;
+use crate::core::lanes::Pace;
 use crate::gui::pixels::{mix, pack, PixelRect, Pixels, Target};
+use crate::gui::stage::lane_map::Warp;
 use crate::view::lanes::{self, WavePlot};
 use jodel_looks::math::{linear_to_srgb, srgb_to_linear};
 
@@ -20,35 +22,74 @@ use jodel_looks::math::{linear_to_srgb, srgb_to_linear};
 /// grid of `px` seconds from the start of the track. The grid is the same
 /// from frame to frame while the span shown and the width are, so a view
 /// that scrolls shows the same columns, moved by whole pixels (its start
-/// is within a pixel of the plot's).
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// is within a pixel of the plot's). Where a lane is laid by a song's
+/// lane map that runs faster somewhere (Edit Mode's: [`Warp`]), the grid is
+/// in that map's lane seconds, so it stretches where the lane does.
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Columns {
-    /// The seconds a column.
+    /// The seconds a column (lane seconds, where warped).
     pub(super) px: f64,
     /// The first column's place on the grid.
     pub(super) n0: i64,
+    /// The map the grid's seconds are lane seconds of, if any.
+    pub(super) warp: Option<Warp>,
 }
 
 impl Columns {
-    /// The grid for `start..end` seconds across `w` columns.
-    pub(super) fn new(start: f64, end: f64, w: usize) -> Columns {
+    /// The grid for `start..end` seconds (lane seconds of `warp`, where
+    /// there is one) across `w` columns.
+    pub(super) fn new(start: f64, end: f64, w: usize, warp: Option<Warp>) -> Columns {
         // Rounded, so a span that differs in its last bits from the last
         // frame's gives the same grid.
         let px = ((end - start) / w.max(1) as f64 * 1e12).round().max(1.0) / 1e12;
         Columns {
             px,
             n0: (start / px).round() as i64,
+            warp,
         }
     }
 
     /// The seconds at the left edge of column `x`.
     pub(super) fn time(&self, x: f64) -> f64 {
-        (self.n0 as f64 + x) * self.px
+        let on = (self.n0 as f64 + x) * self.px;
+        self.warp.as_ref().map_or(on, |w| w.back(on))
+    }
+
+    /// `time` in the grid's seconds (lane seconds, where warped).
+    pub(super) fn on(&self, time: f64) -> f64 {
+        self.warp.as_ref().map_or(time, |w| w.on(time))
+    }
+
+    /// Where on the whole grid `time` is, in columns (fractional).
+    pub(super) fn at(&self, time: f64) -> f64 {
+        self.on(time) / self.px
     }
 
     /// The column `time` falls in (outside `0..w` where it is not shown).
     pub(super) fn of(&self, time: f64) -> i64 {
-        (time / self.px).floor() as i64 - self.n0
+        self.at(time).floor() as i64 - self.n0
+    }
+
+    /// The times at column `x`'s two edges, the earlier first.
+    pub(super) fn span(&self, x: f64) -> (f64, f64) {
+        let (a, b) = (self.time(x), self.time(x + 1.0));
+        (a.min(b), a.max(b))
+    }
+
+    /// How far along it a word is sung, `along` (its columns at each time,
+    /// [`Columns::at`]) where warped: so many columns a second, else as far
+    /// as its grid goes (wider where the lane runs faster).
+    pub(super) fn pace<'a>(&self, along: &'a dyn Fn(f64) -> f64) -> Pace<'a> {
+        match self.warp {
+            None => Pace::Steady(1.0 / self.px),
+            Some(_) => Pace::Mapped(along),
+        }
+    }
+
+    /// Whether later is further right on it (not on a lane running right to
+    /// left).
+    pub(super) fn forward(&self) -> bool {
+        self.warp.as_ref().is_none_or(Warp::forward)
     }
 }
 
@@ -126,7 +167,7 @@ pub(super) fn paint(
     target: &mut Target,
     pen: &mut Pen,
     plot: &WavePlot,
-    cols: Columns,
+    cols: &Columns,
     (x0, y0, w, h): PixelRect,
     rows: Rows,
 ) {
@@ -191,7 +232,7 @@ fn paint_columns(
     px: &mut Pixels,
     keys: &[ColumnKey],
     plot: &WavePlot,
-    cols: Columns,
+    cols: &Columns,
     notes: Option<&NoteRows>,
     (line, h, rows): (usize, usize, Rows),
     inks: Inks,
@@ -204,7 +245,7 @@ fn paint_columns(
     let mid = full as f64 / 2.0;
     let curve = lanes::CURVE;
     for (x, &key) in keys.iter().enumerate() {
-        let (t0, t1) = (cols.time(x as f64), cols.time(x as f64 + 1.0));
+        let (t0, t1) = cols.span(x as f64);
         let back = match key.back {
             Back::Selected => lanes::SELECT_BG,
             Back::Shown => lanes::SHOWN_BG,
@@ -383,4 +424,44 @@ fn deep(c: [u8; 3]) -> [u8; 3] {
     let lin = |v: u8| srgb_to_linear(f32::from(v) / 255.0);
     let enc = |v: f32| (linear_to_srgb(v.clamp(0.0, 1.0)) * 255.0).round() as u8;
     c.map(|v| enc(lin(v) * 0.12))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gui::stage::LaneMap;
+
+    /// A grid laid by a warp is in its lane seconds: a moment's column is
+    /// where the lane puts it, columns wider in time where the lane runs
+    /// faster (each shows less of the song), and each column's time comes
+    /// back to it; without one, the song's seconds as they always were.
+    #[test]
+    fn a_warped_grid_stretches_where_the_lane_runs_faster() {
+        let map = LaneMap::new(300.0, &[(10.0, 10.5, 900.0)]);
+        let warp = Warp::of(&map, 1.0);
+        let cols = Columns::new(9.0, 12.0, 300, warp.clone());
+        let plain = Columns::new(9.0, 12.0, 300, None);
+        for x in [0.0, 50.0, 120.0, 299.0] {
+            assert!(
+                (cols.at(cols.time(x)) - (cols.n0 as f64 + x)).abs() < 1e-6,
+                "{x}"
+            );
+            assert!((plain.time(x) - (plain.n0 as f64 + x) * plain.px).abs() < 1e-12);
+        }
+        let step = |c: &Columns, t: f64| {
+            c.time(f64::from(c.of(t) as i32 + 1)) - c.time(f64::from(c.of(t) as i32))
+        };
+        assert!(
+            step(&cols, 10.25) < step(&cols, 9.2) * 0.5,
+            "faster through the stretch"
+        );
+        assert!((step(&plain, 10.25) - step(&plain, 9.2)).abs() < 1e-9);
+        // A word sung through the stretch is as wide as the grid goes over
+        // it (its letters likewise); on the plain grid, its seconds' worth.
+        let (along, plain_along) = (|t: f64| cols.at(t), |t: f64| plain.at(t));
+        let wide = cols.pace(&along).cells((10.0, 10.5), 1.0);
+        assert!((wide - (cols.at(10.5) - cols.at(10.0))).abs() < 1e-9);
+        assert!(wide > 1.5 * plain.pace(&plain_along).cells((10.0, 10.5), 1.0));
+        assert!((cols.pace(&along).after(10.0, 0.5, 1.0) - wide).abs() < 1e-9);
+    }
 }

@@ -1580,10 +1580,20 @@ really found, as its workers tell it: never a progress they did not tell.
   hand (Audited, or Saved). The vocal tracks are read once it opens (a
   read overtaken by a newer one, or another song's, is dropped; none
   read, it says so). The pill lane, the waveform, every row and the label
-  lane lie on one time map: a word's pill starts at its sung time where its
-  marks are in the rows, the spectrogram and the waveform (a dense
-  phrase's pills overlap, the one under the playhead over the others; zoom parts
-  them), and the lane runs left to right whatever the song's script.
+  lane lie on one time map, the song's own lane as Karaoke mode lays it
+  (the same code), zoomed: at 1× following the playhead, every pill is
+  where it is in Karaoke mode, as big, and goes by as fast (faster through
+  a dense passage); zoomed, the lane is that map as many times as wide
+  about the time held at the playhead. A word's pill lies over its marks
+  in the rows, the spectrogram and the waveform, which stretch where the
+  lane runs faster. The lane runs as the song's script does, and the
+  waveform, the spectrogram, the rows and their text with it (a
+  right-to-left song's right to left). A word the aligner left out shows
+  as a guide laid after the song's words, over the lane they made: it
+  moves none of them. With Inspect closed the waveform and the labels'
+  palette fit over the lane's glass (in a window tall enough) and the
+  lane does not move, the labels' band under the words stopping over
+  the lines' felt; open, the stage starts under Inspect's panels.
   Under a pill its text made longer than the word is sung, a thin rail
   shows the sung time (in Edit Mode only). The panel keeps room for its
   rows whatever is in them: the lane under it keeps its place as rows
@@ -1630,10 +1640,16 @@ really found, as its workers tell it: never a progress they did not tell.
     `transcript_boxes_clip_at_the_viewport_and_hover_shows_the_whole_clip`,
     `the_first_view_after_opening_shows_the_rows`
     (`gui::screens::karaoke::edit::inspect`)
-  - `edit_and_inspect_lay_pills_on_the_one_time_map_and_restore_them`,
-    `the_timing_rail_shows_only_in_edit_mode`,
-    `the_word_at_the_playhead_is_drawn_over_overlapping_pills`
-    (`gui::stage::words`)
+  - `edit_mode_lays_and_plays_karaoke_mode_s_pills_exactly`,
+    `a_guide_for_a_word_left_out_moves_no_pill`,
+    `zoomed_the_pills_waveform_and_rows_share_the_one_time_map`,
+    `a_right_to_left_song_s_waveform_and_rows_run_as_its_pills`,
+    `the_timing_rail_shows_only_in_edit_mode` (`gui::stage::words`)
+  - `an_axis_zooms_the_song_s_lane_about_the_time_held` (`gui::stage::axis`)
+  - `a_warped_grid_stretches_where_the_lane_runs_faster` (`gui::lanes::paint`)
+  - `a_mark_runs_the_way_its_lane_does` (`gui::lanes::inspect`)
+  - `a_word_on_a_mapped_lane_is_as_wide_as_the_lane_goes` (`view::lanes`)
+  - `the_label_band_stops_over_the_lines_felt` (`gui::stage::edit::labels`)
   - `a_press_takes_a_bubble_s_end_or_middle_or_a_line` (`gui::stage::edit`)
   - `the_tracks_keep_the_frame_clock_and_part_repeated_letters`
     (`work::lyrics::tracks`)

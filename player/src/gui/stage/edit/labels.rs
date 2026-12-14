@@ -1,6 +1,7 @@
 //! Edit Mode's labels on the stage ([`crate::core::karaoke::edit::labels`]):
-//! a band of rows under the words, inside the lane's glass ([`label_band`]:
-//! the room [`keep_label_band`] keeps there), each label a pill in its
+//! a band of rows under the words, the lane's glass reaching further down
+//! for it ([`label_band`]: the room [`label_foot`] adds there, the words'
+//! band as Karaoke mode lays it), each label a pill in its
 //! kind's colour with its kind's name, laid by the lane's time map as the
 //! words are, so their edges line up; in the row [`labels::stack`] gives it.
 //! Each is taken by the pointer as a word's bubble is: by its start, its
@@ -15,12 +16,12 @@ use crate::core::karaoke::edit::labels::{self, Label, Rows};
 use crate::gui::big_text::{Face, COVER_PAD};
 
 /// How many rows of labels show at their full height: more share their
-/// room, which is kept whatever the labels ([`keep_label_band`]).
+/// room, which is kept whatever the labels ([`label_foot`]).
 const ROWS: usize = 3;
-/// The labels' band's height, a share of a pill's.
+/// The labels' band's height at most, a share of a pill's.
 const ROOM: f32 = 1.2;
-/// The most of the words' band the labels' band takes.
-const MOST: f32 = 0.4;
+/// The air kept between the glass and the lines' felt, a share of a pill.
+const AIR: f32 = 0.05;
 /// A label's half height, a share of its row's.
 const HALF: f32 = 0.42;
 
@@ -31,7 +32,8 @@ const HALF: f32 = 0.42;
 pub struct LabelTarget {
     /// Its place.
     pub label: usize,
-    /// Its start and its end across.
+    /// Its start and its end across (its start right of its end on a lane
+    /// running right to left).
     pub x: (f32, f32),
     /// Its middle line down.
     pub y: f32,
@@ -60,18 +62,30 @@ impl Stacked {
     }
 }
 
-/// Edit Mode's `lane` (its band as laid without labels) given room under
-/// its words' band for the labels' band ([`Lane::foot`]): [`ROOM`] of a
-/// pill, never more than [`MOST`] of what the band leaves over a pill, so
-/// the words keep at least a pill's height. The glass stays where it was.
-pub fn keep_label_band(lane: &mut Lane) {
-    let spare = (lane.band.1 - lane.band.0 - lane.pill).max(0.0);
-    lane.foot = (lane.pill * ROOM).min(spare * MOST);
-    lane.band.1 -= lane.foot;
+/// How much further down `song`'s `lane` reaches its glass for the labels'
+/// band under the words' ([`Lane::foot`]): in Edit Mode, the room Karaoke
+/// mode leaves between the glass and the felt the lines lie on in the
+/// window's `area` (a little air kept), [`ROOM`] of a pill at most,
+/// whatever labels there are (the words' band, and every pill on it, as
+/// they are); else none.
+pub fn label_foot(song: &Song, lane: &Lane, area: (f32, f32, f32, f32)) -> f32 {
+    match song.editing() {
+        Some(_) => label_room(lane, area),
+        None => 0.0,
+    }
 }
 
-/// The labels' band's top and bottom on `lane`: under the words' band,
-/// [`Lane::foot`] high, at the glass's foot.
+/// The labels' band's room under `lane`'s glass in the window's `area`:
+/// down to [`AIR`] of a pill over the lines' felt, [`ROOM`] of a pill at
+/// most.
+fn label_room(lane: &Lane, area: (f32, f32, f32, f32)) -> f32 {
+    let glass = lane.band.1 + lane.pill * GLASS_OVER;
+    let felt = crate::gui::stage::lines::felt_top(area) - lane.pill * AIR;
+    (felt - glass).clamp(0.0, lane.pill * ROOM)
+}
+
+/// The labels' band's top and bottom on `lane`: under the words' band and
+/// the glass's air under it, [`Lane::foot`] high, at the glass's foot.
 pub fn label_band(lane: &Lane) -> (f32, f32) {
     let top = lane.band.1 + lane.pill * GLASS_OVER;
     (top, top + lane.foot)
@@ -85,7 +99,8 @@ pub(super) fn hit(labels: &[LabelTarget], (x, y): (f32, f32)) -> Hit {
         .filter(|t| (y - t.y).abs() <= t.radius)
         .find(|t| {
             let reach = t.radius * REACH;
-            x >= t.x.0 - reach && x <= t.x.1 + reach
+            let (x0, x1) = (t.x.0.min(t.x.1), t.x.0.max(t.x.1));
+            x >= x0 - reach && x <= x1 + reach
         });
     Hit::Label(on.map(|t| (t.label, part_along(x, t.x, t.radius))))
 }
@@ -128,8 +143,10 @@ impl Stage {
         let ui = &song.theme.ui;
         let from = out.len();
         for (k, (label, &r)) in shown.list.iter().zip(&rows.of).enumerate() {
-            let (x0, x1) = (lane.x(label.start), lane.x(label.end));
-            let (x0, x1) = (x0.min(x1), x0.max(x1));
+            // Its start and its end (its start right of its end on a lane
+            // running right to left), and its left and right.
+            let ends = (lane.x(label.start), lane.x(label.end));
+            let (x0, x1) = (ends.0.min(ends.1), ends.0.max(ends.1));
             if x1 < left || x0 > right {
                 continue;
             }
@@ -137,7 +154,7 @@ impl Stage {
             if pressed {
                 self.edit.labels.push(LabelTarget {
                     label: k,
-                    x: (x0, x1),
+                    x: ends,
                     y,
                     radius,
                 });
@@ -215,6 +232,32 @@ mod tests {
         assert_eq!(at(260.0, 40.0), on(1, Part::Start));
         assert_eq!(at(350.0, 20.0), Hit::Label(None), "past it in its row");
         assert_eq!(at(200.0, 32.0), Hit::Label(None), "between the rows");
+        // On a lane running right to left: its start on its right.
+        let rtl = [target(0, (300.0, 100.0), 20.0)];
+        let at = |x, y| hit(&rtl, (x, y));
+        assert_eq!(at(297.0, 20.0), on(0, Part::Start));
+        assert_eq!(at(104.0, 20.0), on(0, Part::End));
+        assert_eq!(at(98.0, 20.0), on(0, Part::End), "just past its end");
+        assert_eq!(at(200.0, 20.0), on(0, Part::Middle));
+    }
+
+    /// The labels' band reaches the glass down into the room Karaoke mode
+    /// leaves over the lines' felt, never onto it, at every window size,
+    /// a good share of a pill high.
+    #[test]
+    fn the_label_band_stops_over_the_lines_felt() {
+        use crate::gui::stage::{lines, SIZES};
+        for (w, h) in SIZES
+            .into_iter()
+            .chain([(1280.0, 1000.0), (2000.0, 1125.0)])
+        {
+            let area = (0.0, 0.0, w, h);
+            let mut lane = Lane::new(area, 0.0);
+            lane.foot = label_room(&lane, area);
+            let bottom = lane.glass(area).rect()[3];
+            assert!(bottom < lines::felt_top(area), "{w}x{h}: {bottom}");
+            assert!(lane.foot >= lane.pill * 0.8, "{w}x{h}: {}", lane.foot);
+        }
     }
 
     /// The labels are stacked again only as they change.

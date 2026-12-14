@@ -53,7 +53,7 @@ impl Words {
     /// lane, where that shows.
     pub(super) fn lay_out(
         plot: &WavePlot,
-        cols: Columns,
+        cols: &Columns,
         (w, h): (usize, usize),
         rows: Rows,
         pen: &Pen,
@@ -75,9 +75,14 @@ impl Words {
         let labels: Vec<WaveLabel> = match (plot.lyrics.as_deref(), row) {
             (Some(lyrics), Some(_)) => {
                 let words = crate::core::lanes::timed_words(lyrics);
-                let x_of = |t: f64| (t / cols.px).floor();
+                let column = |t: f64| cols.at(t).floor();
+                // Laid out the way the lane runs: on one running right to
+                // left, on the grid mirrored (each column's right edge its
+                // start), so each word reads back leftwards from its start.
+                let fwd = cols.forward();
+                let x_of = |t: f64| if fwd { column(t) } else { -(column(t) + 1.0) };
                 let local = |t: f64| {
-                    let x = x_of(t) as i64 - cols.n0;
+                    let x = column(t) as i64 - cols.n0;
                     (0..w as i64).contains(&x).then_some(x as usize)
                 };
                 let trace = crate::trace::on();
@@ -93,11 +98,13 @@ impl Words {
                 );
                 // A word just past either edge too: its outline reaches in.
                 let reach = (step * text) as f64 + 1.0;
-                let view = (cols.n0 as f64 - reach, (cols.n0 + w as i64) as f64 + reach);
+                let (a, b) = (cols.n0 as f64 - reach, (cols.n0 + w as i64) as f64 + reach);
+                let view = if fwd { (a, b) } else { (-b, -a) };
+                let along = |t: f64| cols.at(t);
                 lanes::lane_labels(
                     &words,
                     &x_of,
-                    1.0 / cols.px,
+                    cols.pace(&along),
                     cw as f64,
                     plot.lines,
                     plot.playhead,
@@ -106,7 +113,11 @@ impl Words {
                 .into_iter()
                 .filter(|l| middle + (l.row + 1) * tch <= full)
                 .map(|l| WaveLabel {
-                    col: l.at as i64,
+                    col: if fwd {
+                        l.at as i64
+                    } else {
+                        -(l.at + (l.slots * cw) as f64) as i64
+                    },
                     slots: l.slots,
                     text: l.text,
                     heard: l.heard,

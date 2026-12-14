@@ -51,22 +51,6 @@ fn interval_marker(x0: f32, x1: f32, y: f32, r: f32, colour: [f32; 4]) -> Instan
 /// The least a word's text is made, a share of its size, to fit before
 /// the next word.
 const SMALLEST_TEXT: f32 = 0.75;
-/// Which of `shown` (words of `words`) has its pill under `lane`'s
-/// playhead (of two, the one starting nearer it): drawn over the others
-/// where pills overlap.
-fn at_playhead(shown: &[Shown], words: &Words, lane: &Lane) -> Option<usize> {
-    let under = |s: &Shown| {
-        let (a, b) = words.laid[s.word].x;
-        (a.min(b)..=a.max(b)).contains(&lane.head)
-    };
-    (shown.iter().enumerate())
-        .filter(|(_, s)| under(s))
-        .max_by(|(_, a), (_, b)| {
-            let start = |s: &Shown| words.laid[s.word].x.0;
-            start(a).total_cmp(&start(b))
-        })
-        .map(|(k, _)| k)
-}
 
 /// The air left between a pill and the next word's, a share of a pill's
 /// height.
@@ -143,14 +127,15 @@ struct Pill {
     text_wide: f32,
 }
 
-/// A song's words laid out once, all of them, for a lane's size: what
-/// they were laid from ([`fingerprint`]), where each moment of the song
-/// lies on the lane ([`LaneMap`]) and each word's pill, in the order they
-/// are sung. While the song plays only the lane moves under them
-/// ([`Layout::place`]).
+/// A song's words laid out once, all of them, for a lane's size and zoom:
+/// what they were laid from ([`fingerprint`]), where each moment of the
+/// song lies on the lane ([`LaneMap`]: zoomed, and at the zoom of none),
+/// and each word's pill, in the order they are sung. While the song plays
+/// only the lane moves under them ([`Layout::place`]).
 pub(super) struct Layout {
     of: Option<u64>,
     map: LaneMap,
+    song_map: LaneMap,
     /// Whether the song runs right to left ([`crate::gui::bidi::rtl_song`]).
     rtl: bool,
     pills: Vec<Pill>,
@@ -162,6 +147,7 @@ impl Default for Layout {
         Layout {
             of: None,
             map: LaneMap::steady(1.0),
+            song_map: LaneMap::steady(1.0),
             rtl: false,
             pills: Vec::new(),
             at: Arc::default(),
@@ -228,14 +214,15 @@ fn guide_word(song: &Song, word: &Word) -> bool {
 
 /// What `song`'s words are laid from on `lane`: every note (its line,
 /// word, times and height) and every word's text, and the lane's size
-/// (its usual pixels a second, a pill's height, the band), and whether
-/// Edit Mode's time map lays them; not where the lane is.
-fn fingerprint(song: &Song, lane: &Lane) -> u64 {
+/// (its usual pixels a second, a pill's height, the band), its `zoom`, and
+/// whether Edit Mode lays its guides; not where the lane is.
+fn fingerprint(song: &Song, lane: &Lane, zoom: f64) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     for v in [lane.map.base(), lane.pill, lane.band.0, lane.band.1] {
         v.to_bits().hash(&mut h);
     }
+    zoom.to_bits().hash(&mut h);
     for (l, notes) in song.singing.notes.lines.iter().enumerate() {
         l.hash(&mut h);
         for n in &notes.notes {
@@ -248,8 +235,8 @@ fn fingerprint(song: &Song, lane: &Lane) -> u64 {
                 .hash(&mut h);
         }
     }
-    let editing = song.edit.as_ref().is_some_and(|e| e.on);
-    (editing, song.edit_map.is_some()).hash(&mut h);
+    let editing = song.editing().is_some();
+    editing.hash(&mut h);
     for line in &song.sung {
         line.words.len().hash(&mut h);
         for (k, w) in line.words.iter().enumerate() {
@@ -444,35 +431,53 @@ impl Stage {
     /// the song): the one every part of the stage goes by, its moments
     /// where the song's [`LaneMap`] lays them, made once with its words'
     /// layout ([`Stage::lay_song`]), laid again only when its notes, its
-    /// words' text or the lane's size change; never as it plays or seeks.
-    /// In Edit Mode, the lane its one time map lays ([`Song::edit_map`]):
-    /// at that speed all through, left to right, the map's time at its
-    /// playhead's place.
+    /// words' text, the lane's size or its zoom change; never as it plays
+    /// or seeks. Edit Mode's lane is this one, zoomed by Inspect about the
+    /// time it holds at the playhead ([`Song::editing`], [`super::Axis`]): at
+    /// 1×, following the playhead, Karaoke mode's exactly. In Edit Mode
+    /// its glass reaches further down for the labels' band
+    /// ([`super::edit::label_foot`]), the words' band as it is.
     pub(super) fn song_lane(&mut self, song: &Song, area: (f32, f32, f32, f32), now: f64) -> Lane {
-        let mut usual = Lane::new(area, now);
-        if let Some(axis) = song.edit_map {
-            // Inspect's panels take room above, never a share of the pills.
-            usual.pill = Lane::new((0., 0., area.2, area.1 + area.3), now).pill;
-            usual.map = LaneMap::steady(axis.speed());
-            // The labels' band under the words, whatever labels there are.
-            super::edit::keep_label_band(&mut usual);
-        }
-        let of = fingerprint(song, &usual);
+        let usual = Lane::new(area, now);
+        let zoom = song.editing().unwrap_or(super::Zoom {
+            by: 1.0,
+            held: None,
+        });
+        let of = fingerprint(song, &usual, zoom.by);
         if self.layout.of != Some(of) {
-            self.layout = self.lay_song(song, &usual);
+            self.layout = self.lay_song(song, &usual, zoom.by);
             self.layout.of = Some(of);
         }
         let lane = Lane {
             map: self.layout.map.clone(),
             ..usual
-        };
-        match song.edit_map {
-            Some(axis) => Lane {
-                head: axis.x(now),
-                ..lane
-            },
-            None => lane.facing(self.layout.rtl, area),
         }
+        .facing(self.layout.rtl, area);
+        let song_map = super::SongMap {
+            map: self.layout.song_map.clone(),
+            head: lane.head,
+            dir: lane.dir,
+        };
+        let head = super::Axis::of(&song_map, zoom, now).x(now);
+        self.song_map = Some(song_map);
+        Lane {
+            head,
+            foot: super::edit::label_foot(song, &lane, area),
+            ..lane
+        }
+    }
+
+    /// `song`'s lane laid for the window's `area` at `now`, as the next
+    /// frame lays it ([`Stage::song_lane`]): for what goes by it before the
+    /// stage is drawn ([`Stage::song_map`]).
+    pub fn lay_lane(&mut self, song: &Song, area: (f32, f32, f32, f32), now: f64) {
+        self.song_lane(song, area, now);
+    }
+
+    /// The song's lane as the last frame laid it, unzoomed: what Edit
+    /// Mode's time map is made from ([`super::Axis`]); none before.
+    pub fn song_map(&self) -> Option<&super::SongMap> {
+        self.song_map.as_ref()
     }
 
     /// The song's words where `lane` (its own: [`Stage::song_lane`]) is
@@ -507,8 +512,12 @@ impl Stage {
     /// length, bends or label ever depend on which words show. The lane
     /// runs at its usual speed where the pills fit so; through a section
     /// that cannot, at the least speed at which it does, up to
-    /// [`room::FASTEST`] times the usual: the song's [`LaneMap`].
-    fn lay_song(&mut self, song: &Song, lane: &Lane) -> Layout {
+    /// [`room::FASTEST`] times the usual: the song's [`LaneMap`]. Zoomed
+    /// `zoom` times (Edit Mode's Inspect: 1 else), the pills are laid on
+    /// that map `zoom` times as wide, from the same starts. In Edit Mode a
+    /// guide for each word the aligner left out is laid after, from its own
+    /// time on that map, moving none of the song's pills.
+    fn lay_song(&mut self, song: &Song, lane: &Lane, zoom: f64) -> Layout {
         let p = lane.pill;
         let text_px = (p * 0.56).round().max(9.0);
         let smallest = text_size(text_px, SMALLEST_TEXT);
@@ -525,15 +534,6 @@ impl Stage {
                 }
             }
         }
-        if song.edit.as_ref().is_some_and(|e| e.on) {
-            for (l, line) in song.sung.iter().enumerate() {
-                for w in 0..line.words.len() {
-                    if let Some((a, b)) = crate::core::lyric_edit::guide(line, w) {
-                        words.push((l, w, a, b));
-                    }
-                }
-            }
-        }
         words.sort_by(|a, b| a.2.total_cmp(&b.2));
         // Where each pill starts, a tiny word given room by its
         // neighbours, and where the lane must run faster ([`room`]).
@@ -546,25 +546,40 @@ impl Stage {
                 )
             })
             .collect();
-        // In Edit Mode, its one time map: every pill from its sung start
-        // on the lane at one speed, as the waveform and Inspect's rows lay
-        // the song (a dense phrase's pills overlap; zoom parts them).
-        let (starts, map) = if song.edit_map.is_some() {
-            let starts: Vec<f64> = needs.iter().map(|n| n.0).collect();
-            (starts, LaneMap::steady(base))
-        } else {
-            let room = room::make_room(&needs, base);
-            (room.starts, LaneMap::new(base, &room.stretches))
-        };
-        let mut words: Vec<(usize, usize, f64, f64, f64)> = (words.iter().zip(&starts))
+        let room = room::make_room(&needs, base);
+        let song_map = LaneMap::new(base, &room.stretches);
+        // Zoomed (Edit Mode's Inspect), the same room and stretches, every
+        // point of the lane `zoom` times as far.
+        let map = song_map.scaled(zoom as f32);
+        let mut words: Vec<(usize, usize, f64, f64, f64)> = (words.iter().zip(&room.starts))
             .map(|(&(l, w, start, end), &left)| (l, w, start, end, left))
             .collect();
         words.sort_by(|a, b| a.4.total_cmp(&b.4));
+        // In Edit Mode, a guide for each word the aligner left out, laid
+        // after the song's words on the map they made, from its own time:
+        // given no room and taking none (it may overlap them), so the
+        // song's pills are Karaoke mode's whatever is left out.
+        let sung = words.len();
+        if song.editing().is_some() {
+            for (l, line) in song.sung.iter().enumerate() {
+                for w in 0..line.words.len() {
+                    if let Some((a, b)) = crate::core::lyric_edit::guide(line, w) {
+                        words.push((l, w, a, b, a));
+                    }
+                }
+            }
+        }
+        let lefts: Vec<f64> = words[..sung].iter().map(|w| w.4).collect();
         let mut pills = Vec::with_capacity(words.len());
         let mut at = HashMap::with_capacity(words.len());
         for (k, &(l, w, start, end, left)) in words.iter().enumerate() {
             let text = pill_text(song, l, w);
-            let next = words.get(k + 1).map_or(f64::INFINITY, |next| next.4);
+            // The next of the song's words (a guide's: the first after it).
+            let next = match k {
+                k if k < sung => lefts.get(k + 1).copied(),
+                _ => lefts.get(lefts.partition_point(|&x| x <= left)).copied(),
+            }
+            .unwrap_or(f64::INFINITY);
             let room = map.span(left, next) - gap;
             let mut px = text_px;
             let mut width = self.measure(Face::BUBBLE, text, px);
@@ -635,6 +650,7 @@ impl Stage {
         Layout {
             of: None,
             map,
+            song_map,
             rtl: crate::gui::bidi::rtl_song(
                 song.sung
                     .iter()
@@ -696,19 +712,9 @@ impl Stage {
                 (make, label, word.px.max(1.))
             })
             .collect();
-        // In Edit Mode a dense phrase's pills overlap: the word at the
-        // playhead over the others (drawn last).
-        let mut makes = makes;
-        if let Some(k) = (song.edit_map.is_some())
-            .then(|| at_playhead(&shown, words, lane))
-            .flatten()
-        {
-            let current = makes.remove(k);
-            makes.push(current);
-        }
         let mut frame = StageFrame::default();
         self.dough_words(&mut frame, &makes);
-        if song.edit_map.is_some() {
+        if song.editing().is_some() {
             self.timing_rail(song, (lane, window), words, (clock, &pair), &mut frame);
         }
         let (left, right) = Stage::lane_inside(lane, glass);
@@ -1052,8 +1058,8 @@ mod tests {
         }
     }
     use crate::core::singing::Singing;
-    use crate::gui::stage::gpu::{Shape, StageFrame};
-    use crate::gui::stage::{Lane, LaneMap, Song, Stage};
+    use crate::gui::stage::gpu::{Instance, Shape, StageFrame};
+    use crate::gui::stage::{Lane, LaneMap, Song, Stage, Zoom};
     use crate::view::karaoke::KaraokePicture;
 
     /// A song of one short word, "my", gliding up from one note to
@@ -1241,6 +1247,15 @@ mod tests {
     /// A song of `lines` of words, each its text, start and end (seconds),
     /// its melody a new pitch every 80 ms, its singing ready.
     fn sung(lines: Vec<Vec<(&str, f64, f64)>>) -> (Singing, std::sync::Arc<jodel_lyrics::Lyrics>) {
+        sung_but(lines, None)
+    }
+
+    /// [`sung`], line `l`'s word `w` (where given) left out by the aligner:
+    /// untimed, so it has no notes.
+    fn sung_but(
+        lines: Vec<Vec<(&str, f64, f64)>>,
+        omit: Option<(usize, usize)>,
+    ) -> (Singing, std::sync::Arc<jodel_lyrics::Lyrics>) {
         let last = lines.iter().flatten().map(|w| w.2).fold(0.0, f64::max);
         let lines = (lines.into_iter())
             .map(|words| jodel_lyrics::Line {
@@ -1255,11 +1270,16 @@ mod tests {
                 ..jodel_lyrics::Line::default()
             })
             .collect();
-        let lyrics = std::sync::Arc::new(jodel_lyrics::Lyrics {
+        let mut lyrics = jodel_lyrics::Lyrics {
             lines,
             source: jodel_lyrics::Source::Unknown,
             timing: jodel_lyrics::Timing::default(),
-        });
+        };
+        if let Some((l, w)) = omit {
+            let word = &mut lyrics.lines[l].words[w];
+            (word.start, word.end, word.omitted) = (None, None, true);
+        }
+        let lyrics = std::sync::Arc::new(lyrics);
         let frames = (last * 100.0) as usize + 200;
         let mut melody = jodel_rhythm::waveform::Melody {
             cents: vec![0; frames],
@@ -1300,6 +1320,21 @@ mod tests {
     /// some running into the next and each line's first word starting
     /// before the line before ends (some before its last word).
     fn dense() -> (Singing, std::sync::Arc<jodel_lyrics::Lyrics>) {
+        dense_in(&TEXTS, None)
+    }
+
+    /// [`dense`], line `l`'s word `w` (where given) left out by the aligner
+    /// ([`sung_but`]).
+    fn dense_but(omit: Option<(usize, usize)>) -> (Singing, std::sync::Arc<jodel_lyrics::Lyrics>) {
+        dense_in(&TEXTS, omit)
+    }
+
+    /// [`dense`] with its words of `texts`, line `l`'s word `w` (where
+    /// given) left out by the aligner ([`sung_but`]).
+    fn dense_in(
+        texts: &[&'static str],
+        omit: Option<(usize, usize)>,
+    ) -> (Singing, std::sync::Arc<jodel_lyrics::Lyrics>) {
         let mut lines = Vec::new();
         let mut t = 1.0;
         for l in 0..16 {
@@ -1308,14 +1343,14 @@ mod tests {
                 let long = 0.06 + 0.16 * f64::from(((l * 7 + k * 5) % 9) as u8) / 8.0;
                 // Every third word runs into the next.
                 let over = if k % 3 == 2 { 0.05 } else { 0.0 };
-                words.push((TEXTS[(l + k * 3) % TEXTS.len()], t, t + long + over));
+                words.push((texts[(l + k * 3) % texts.len()], t, t + long + over));
                 t += long + 0.01;
             }
             // The next line starts before this one's last word ends.
             t -= 0.08;
             lines.push(words);
         }
-        sung(lines)
+        sung_but(lines, omit)
     }
 
     /// The window the songs play in.
@@ -1433,24 +1468,9 @@ mod tests {
             .collect()
     }
 
-    /// In Edit Mode (Inspect open or not, zoomed or held) the lane is its
-    /// one time map, the waveform's and Inspect's rows' ([`super::Axis`]):
-    /// each word's pill from its sung start where the map has it, even in a
-    /// phrase too dense for the game's lane, their size the game's; a press
-    /// on one takes it; left, the game's lane and pills are back, exactly.
-    #[test]
-    fn edit_and_inspect_lay_pills_on_the_one_time_map_and_restore_them() {
-        use crate::core::{
-            karaoke::{edit, SongLyrics},
-            keymap::Op,
-            update, Action, Screen, State,
-        };
-        use crate::gui::stage::edit::Hit;
-        let (singing, lyrics) = sung(vec![vec![
-            ("tired", 28.48, 28.54),
-            ("and", 28.54, 29.48),
-            ("I", 29.48, 29.74),
-        ]]);
+    /// Karaoke mode on `lyrics`' song, Edit Mode on.
+    fn editing(lyrics: &std::sync::Arc<jodel_lyrics::Lyrics>) -> crate::core::State {
+        use crate::core::{karaoke::SongLyrics, keymap::Op, update, Action, Screen, State};
         let mut state = State::new("/m".into(), Default::default());
         state.screen = Screen::Karaoke;
         state.queue.paths.push("/m/song.flac".into());
@@ -1463,77 +1483,223 @@ mod tests {
             },
         );
         update(&mut state, Action::Op(Op::KaraokeEdit));
-        let mut song = Song::new(&singing, lyrics.lines.iter().collect(), Some(60.));
-        let mut stage = Stage::default();
-        let normal = stage.song_lane(&song, AREA, 29.6);
-        let reference = stage.lay_words(&normal);
-        // Too dense for the game's lane at its usual speed.
-        assert_ne!(normal.map, LaneMap::steady(normal.map.base()));
-        song.edit = edit::view(&state);
-        let size = iced::Size::new(AREA.2, AREA.3);
-        for (inset, zoom, focus) in [
-            (0., 0., None),
-            (160., 0., None),
-            (160., 1.5, Some(29.48)),
-            (0., 0., None),
-        ] {
-            update(&mut state, Action::Op(Op::KaraokeEditZoomReset));
-            let zoomed = edit::inspect::Act::Zoom(zoom * 8.);
-            update(
-                &mut state,
-                Action::KaraokeEdit(edit::EditAct::Inspect(zoomed)),
-            );
-            let e = state.karaoke.edit.as_deref_mut().unwrap();
-            match focus {
-                Some(t) => e.inspector.view.hold(t),
-                None => e.inspector.view.follow(),
-            }
-            let i = &state.karaoke.edit.as_deref().unwrap().inspector;
-            let axis = super::super::Axis::new(i, size, 29.6);
-            song.edit_map = Some(axis);
-            let area = (AREA.0, AREA.1 + inset, AREA.2, AREA.3 - inset);
-            let lane = stage.song_lane(&song, area, 29.6);
-            // The labels' band at the glass's foot, under the words' band,
-            // which keeps at least a pill's height.
-            let (top, bottom) = super::super::edit::label_band(&lane);
-            assert!(lane.foot > 0. && top > lane.band.1, "{inset}");
-            assert!((bottom - lane.glass(area).rect()[3]).abs() < 0.01);
-            assert!(lane.band.1 - lane.band.0 >= lane.pill, "{inset}");
-            let words = stage.lay_words(&lane);
-            assert_eq!(words.laid.len(), 3);
-            for (w, original) in words.laid.iter().zip(&reference.laid) {
-                assert_eq!(w.snake.radius, original.snake.radius);
-                assert!(w.px > 0.);
-                assert_eq!(w.left, w.time.0, "from its sung start");
-                for t in [w.time.0, w.time.1, 12.0, 40.0] {
-                    assert!((lane.x(t) - axis.x(t)).abs() < 0.01, "{t}");
-                }
-            }
-            assert!((lane.x(focus.unwrap_or(29.6)) - normal.head).abs() < 0.01);
-            stage.edit_words(&song, (&lane, &lane.glass(area)), &words, &mut vec![]);
-            let w = &words.laid[2];
-            let x = (w.x.0 + w.x.1) * 0.5;
-            let hit = stage.edit_targets().hit((x, w.snake.y_at(x)));
-            assert!(matches!(hit, Some(Hit::Word { word: 2, .. })), "{hit:?}");
-        }
-        song.edit = None;
-        song.edit_map = None;
-        let lane = stage.song_lane(&song, AREA, 29.6);
-        assert_eq!(lane, normal);
-        assert_eq!(lane.head, Lane::new(AREA, 29.6).head);
-        let words = stage.lay_words(&lane);
-        let laid = |w: &super::Words| -> Vec<_> {
-            (w.laid.iter())
-                .map(|w| (w.left, w.x, w.px, w.text_at, w.snake.points.clone()))
-                .collect()
-        };
-        assert_eq!(
-            laid(&words),
-            laid(&reference),
-            "the game's pills as they were"
-        );
+        state
     }
 
+    /// What of a frame is the words' pills: their strings of dough and
+    /// their labels' glyphs, their middle lines and their records.
+    fn pills_of(frame: &StageFrame) -> (Vec<crate::gui::stage::gpu::Instance>, StageFrame) {
+        let pills = (frame.instances.iter())
+            .filter(|i| i.is(Shape::Dough) || i.is(Shape::DoughInk))
+            .copied()
+            .collect();
+        let rest = StageFrame {
+            paths: frame.paths.clone(),
+            doughs: frame.doughs.clone(),
+            ..StageFrame::default()
+        };
+        (pills, rest)
+    }
+
+    /// Edit Mode at 1× following the playhead lays and draws the words'
+    /// pills exactly as Karaoke mode does, by the same code: frame by frame
+    /// as the song plays through a passage dense enough for the lane to run
+    /// faster (each pill's place, size, shape, label and dough the same),
+    /// the lane the same but for its glass reaching down for the labels;
+    /// every word where both lanes put it as it goes by.
+    #[test]
+    fn edit_mode_lays_and_plays_karaoke_mode_s_pills_exactly() {
+        let (singing, lyrics) = dense();
+        plays_as_karaoke_mode(&singing, &lyrics, None);
+    }
+
+    /// A word the aligner left out, shown in Edit Mode as a guide, moves
+    /// none of the song's pills: they are Karaoke mode's exactly, the
+    /// guide laid after them over the lane they made.
+    #[test]
+    fn a_guide_for_a_word_left_out_moves_no_pill() {
+        let (line, word) = (1, 4);
+        let (singing, lyrics) = dense_but(Some((line, word)));
+        let key = (line as u64) << 24 | word as u64;
+        plays_as_karaoke_mode(&singing, &lyrics, Some(key));
+    }
+
+    /// [`edit_mode_lays_and_plays_karaoke_mode_s_pills_exactly`] for
+    /// `lyrics`, the word `guide` (its key) shown in Edit Mode alone.
+    fn plays_as_karaoke_mode(
+        singing: &Singing,
+        lyrics: &std::sync::Arc<jodel_lyrics::Lyrics>,
+        guide: Option<u64>,
+    ) {
+        use crate::core::karaoke::edit;
+        let state = editing(lyrics);
+        let game = Song::new(singing, lyrics.lines.iter().collect(), Some(60.0));
+        let mut editing = Song::new(singing, lyrics.lines.iter().collect(), Some(60.0));
+        editing.edit = edit::view(&state);
+        assert!(editing.edit.as_ref().is_some_and(|e| e.on));
+        let picture = crate::gui::stage::picture(Vec::new(), Vec::new(), 1.0);
+        let (mut karaoke, mut edit) = (Stage::default(), Stage::default());
+        let map = karaoke.song_lane(&game, AREA, 0.0).map;
+        assert!(!map.is_steady(), "it runs faster where it is dense");
+        // Played through the dense passage at 30 frames a second, a
+        // seek back on the way.
+        let times = (0..90).map(|f| 2.0 + f64::from(f) / 30.0);
+        let (mut faster, mut guided) = (0, 0);
+        for now in times.chain([2.5, 2.0 + 1.0 / 30.0]) {
+            let a = karaoke.frame(&game, &picture, AREA, now, 1.0 / 30.0);
+            let b = edit.frame(&editing, &picture, AREA, now, 1.0 / 30.0);
+            let (ka, kr) = pills_of(&a);
+            let (ea, mut er) = pills_of(&b);
+            assert!(!ka.is_empty(), "{now:.3}: pills drawn");
+            match guide {
+                None => assert_eq!(ka, ea, "{now:.3}: the pills' instances"),
+                Some(key) => {
+                    // The guide's string and glyphs among them besides,
+                    // drawn last; its label's glyphs may lie elsewhere in
+                    // the atlas.
+                    let shown = er.doughs.len();
+                    er.doughs.retain(|d| d.key != key);
+                    guided += usize::from(er.doughs.len() < shown);
+                    er.paths.truncate(kr.paths.len());
+                    let strings = |v: &[Instance]| -> Vec<Instance> {
+                        v.iter().filter(|i| i.is(Shape::Dough)).copied().collect()
+                    };
+                    let (ks, es) = (strings(&ka), strings(&ea));
+                    assert_eq!(ks, es[..ks.len()], "{now:.3}: the strings");
+                    let ink = |v: &[Instance]| -> Vec<Instance> {
+                        (v.iter().filter(|i| i.is(Shape::DoughInk)))
+                            .map(|i| Instance { uv: [0.0; 4], ..*i })
+                            .collect()
+                    };
+                    let mut rest = ink(&ea).into_iter();
+                    for glyph in ink(&ka) {
+                        assert!(rest.any(|g| g == glyph), "{now:.3}: a label's glyph");
+                    }
+                }
+            }
+            assert_eq!(kr, er, "{now:.3}: their middle lines and doughs");
+            let lane = karaoke.song_lane(&game, AREA, now);
+            let edited = edit.song_lane(&editing, AREA, now);
+            assert!(edited.foot > 0.0, "the labels' band");
+            assert_eq!(
+                Lane {
+                    foot: 0.0,
+                    ..edited.clone()
+                },
+                lane,
+                "{now:.3}"
+            );
+            let (kw, ew) = (karaoke.lay_words(&lane), edit.lay_words(&edited));
+            assert_eq!(ew.laid.len(), kw.laid.len() + usize::from(guide.is_some()));
+            for (k, e) in kw.laid.iter().zip(&ew.laid) {
+                assert_eq!((k.x, k.left, k.key()), (e.x, e.left, e.key()), "{now:.3}");
+            }
+            faster += usize::from(lane.speed(0.0) > lane.map.base());
+            karaoke.keep_words(kw);
+            edit.keep_words(ew);
+        }
+        assert!(faster > 10, "through a stretch: {faster} frames");
+        assert!(
+            guide.is_none() || guided > 10,
+            "the guide shown: {guided} frames"
+        );
+    }
+    /// Zoomed 2×, Edit Mode's lane is Karaoke mode's map twice as wide about
+    /// the time held at the playhead: each word's pill starts where the one
+    /// time map ([`super::super::Axis`]) puts its time, inside a stretch
+    /// too, the waveform's and Inspect's grid ([`super::super::Axis::grid`],
+    /// laid by its warp) the same; a press on a pill takes it.
+    #[test]
+    fn zoomed_the_pills_waveform_and_rows_share_the_one_time_map() {
+        use crate::core::karaoke::edit;
+        use crate::gui::stage::edit::Hit;
+        let (singing, lyrics) = dense();
+        let state = editing(&lyrics);
+        let mut song = Song::new(&singing, lyrics.lines.iter().collect(), Some(60.0));
+        let mut stage = Stage::default();
+        let (now, at) = (3.0, 3.2);
+        let usual = stage.song_lane(&song, AREA, now);
+        song.edit = edit::view(&state);
+        let zoom = Zoom {
+            by: 2.0,
+            held: Some(at),
+        };
+        song.edit.as_mut().unwrap().zoom = Some(zoom);
+        let lane = stage.song_lane(&song, AREA, now);
+        let axis = super::super::Axis::of(stage.song_map().unwrap(), zoom, now);
+        assert!(
+            (axis.x(at) - usual.head).abs() < 1e-3,
+            "held at the playhead"
+        );
+        let warp = axis.warp().expect("a lane that runs faster");
+        let (u0, u1) = axis.grid((AREA.0, AREA.0 + AREA.2));
+        let words = stage.lay_words(&lane);
+        let mut inside = 0;
+        for w in &words.laid {
+            let x = axis.x(w.left);
+            assert!((w.x.0 - x).abs() < 0.01, "{}: {} vs {x}", w.left, w.x.0);
+            let on = ((warp.on(w.left) - u0) / (u1 - u0)) as f32 * AREA.2;
+            assert!((on - x).abs() < 0.01, "{}: {on} vs {x}", w.left);
+            assert!((axis.time(x) - w.left).abs() < 1e-4);
+            let span = lane.map.span(w.left, w.left + 0.01);
+            let k = usual.map.span(w.left, w.left + 0.01);
+            assert!((span - 2.0 * k).abs() < 1e-3, "twice as wide");
+            inside += usize::from(usual.map.speed(w.left) > usual.map.base());
+        }
+        assert!(inside > 10, "inside a stretch: {inside}");
+        stage.edit_words(&song, (&lane, &lane.glass(AREA)), &words, &mut vec![]);
+        let shown = (words.laid.iter())
+            .find(|w| (AREA.0..AREA.2).contains(&w.x.0))
+            .unwrap();
+        let x = (shown.x.0 + shown.x.1) * 0.5;
+        let hit = stage.edit_targets().hit((x, shown.snake.y_at(x)));
+        assert!(
+            matches!(hit, Some(Hit::Word { line, word, .. }) if (line, word) == (shown.line, shown.word)),
+            "{hit:?}"
+        );
+        stage.keep_words(words);
+        // Out of Edit Mode, the game's lane as it was.
+        song.edit = None;
+        assert_eq!(stage.song_lane(&song, AREA, now), usual);
+    }
+
+    /// On a right-to-left song's lane Edit Mode's waveform and rows run as
+    /// the pills do: each pill's start lies where the one time map puts its
+    /// time, and where the waveform's and the rows' grid ([`super::super::Axis::grid`],
+    /// laid by its warp, left to right) has it, inside a stretch too; later
+    /// further left on both.
+    #[test]
+    fn a_right_to_left_song_s_waveform_and_rows_run_as_its_pills() {
+        use crate::core::karaoke::edit;
+        const HEBREW: [&str; 7] = ["א", "בו", "שיר", "שלום", "מתמתחחח", "אהבהאהבה", "ת"];
+        let (singing, lyrics) = dense_in(&HEBREW, None);
+        let state = editing(&lyrics);
+        let mut song = Song::new(&singing, lyrics.lines.iter().collect(), Some(60.0));
+        song.edit = edit::view(&state);
+        let mut stage = Stage::default();
+        for by in [1.0, 2.0] {
+            let (now, at) = (3.0, 3.1);
+            let zoom = Zoom { by, held: Some(at) };
+            song.edit.as_mut().unwrap().zoom = Some(zoom);
+            let lane = stage.song_lane(&song, AREA, now);
+            assert_eq!(lane.dir, -1.0);
+            let axis = super::super::Axis::of(stage.song_map().unwrap(), zoom, now);
+            let warp = axis.warp().expect("a grid laid by the lane");
+            let (u0, u1) = axis.grid((AREA.0, AREA.0 + AREA.2));
+            assert!(axis.x(at + 1.0) < axis.x(at), "later further left");
+            let words = stage.lay_words(&lane);
+            let mut inside = 0;
+            for w in &words.laid {
+                let x = axis.x(w.left);
+                assert!((w.x.0 - x).abs() < 0.01, "{}: {} vs {x}", w.left, w.x.0);
+                let on = ((warp.on(w.left) - u0) / (u1 - u0)) as f32 * AREA.2;
+                assert!((on - x).abs() < 0.01, "{}: {on} vs {x}", w.left);
+                inside += usize::from(lane.map.speed(w.left) > lane.map.base());
+            }
+            assert!(inside > 10, "inside a stretch: {inside}");
+            stage.keep_words(words);
+        }
+    }
     /// Edit Mode's timing rail (a word's sung time under a pill its text
     /// made longer) is drawn in Edit Mode only, never on the game's lane;
     /// what is drawn is the same whether the player traces or not.
@@ -1574,64 +1740,7 @@ mod tests {
         };
         assert_eq!(rail(&song), 0, "not on the game's lane");
         song.edit = edit::view(&state);
-        let i = &state.karaoke.edit.as_deref().unwrap().inspector;
-        song.edit_map = Some(super::super::Axis::new(
-            i,
-            iced::Size::new(AREA.2, AREA.3),
-            28.5,
-        ));
         assert!(rail(&song) > 0, "under the pill longer than it is sung");
-    }
-
-    /// In Edit Mode, where a dense phrase's pills overlap, the word whose
-    /// pill is under the playhead is drawn last (over the others), the
-    /// rest in their order; on the game's lane, the order as laid.
-    #[test]
-    fn the_word_at_the_playhead_is_drawn_over_overlapping_pills() {
-        use crate::core::{karaoke::edit, keymap::Op, update, Action, Screen, State};
-        let (singing, lyrics) = sung(vec![vec![
-            ("tired", 28.48, 28.54),
-            ("and", 28.54, 29.48),
-            ("I", 29.48, 29.74),
-        ]]);
-        let mut state = State::new("/m".into(), Default::default());
-        state.screen = Screen::Karaoke;
-        state.queue.paths.push("/m/song.flac".into());
-        state.karaoke.lyrics.insert(
-            state.queue.paths[0].clone(),
-            crate::core::karaoke::SongLyrics::Found {
-                lyrics: lyrics.clone(),
-                shown: lyrics.clone(),
-                found: None,
-            },
-        );
-        update(&mut state, Action::Op(Op::KaraokeEdit));
-        let mut song = Song::new(&singing, lyrics.lines.iter().collect(), Some(60.));
-        let mut stage = Stage::default();
-        let now = 28.56;
-        let mut drawn = |song: &Song| {
-            let lane = stage.song_lane(song, AREA, now);
-            let glass = lane.glass(AREA);
-            let words = stage.lay_words(&lane);
-            let window = (AREA.0, AREA.2);
-            let out = stage.lane_words(song, (&lane, &glass, window), &words, (now, None, 1.0));
-            // "tired"'s pill reaches over "and"'s, under the playhead too.
-            let under = |w: &Word| (w.x.0.min(w.x.1)..=w.x.0.max(w.x.1)).contains(&lane.head);
-            let both = under(&words.laid[0]) && under(&words.laid[1]);
-            stage.keep_words(words);
-            let keys: Vec<u64> = out.doughs.iter().map(|d| d.key).collect();
-            (keys, both)
-        };
-        let key = |w: u64| w;
-        let (game, _) = drawn(&song);
-        assert_eq!(game, [key(0), key(1), key(2)], "as laid");
-        song.edit = edit::view(&state);
-        let i = &state.karaoke.edit.as_deref().unwrap().inspector;
-        let size = iced::Size::new(AREA.2, AREA.3);
-        song.edit_map = Some(super::super::Axis::new(i, size, now));
-        let (edit, both) = drawn(&song);
-        assert!(both, "the pills overlap under the playhead");
-        assert_eq!(edit, [key(0), key(2), key(1)], "\"and\" over the others");
     }
 
     /// A song whose pills fit at the lane's usual speed scrolls at exactly

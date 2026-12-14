@@ -13,6 +13,7 @@ use std::sync::Arc;
 use super::paint::{self, Columns, Rows};
 use super::{ruler, Pen};
 use crate::gui::pixels::{pack, PixelRect, Target};
+use crate::gui::stage::lane_map::Warp;
 use crate::view::lanes::WavePlot;
 use crate::view::transition::RulerPlot;
 
@@ -39,6 +40,16 @@ impl Part {
             Part::Wave(p, _) => (p.start, p.end, p.follow),
             Part::Ruler(p) => (p.start, p.end, p.follow),
             Part::Inspect(p) => p.span,
+        }
+    }
+
+    /// The map its grid's seconds are lane seconds of, if any
+    /// ([`Columns::warp`]).
+    fn warp(&self) -> Option<Warp> {
+        match self {
+            Part::Wave(p, _) => p.warp.clone(),
+            Part::Ruler(_) => None,
+            Part::Inspect(p) => p.warp.clone(),
         }
     }
 
@@ -74,6 +85,7 @@ impl Part {
                     && (a.deep, a.key) == (b.deep, b.key)
                     && a.downbeats == b.downbeats
                     && a.unclear == b.unclear
+                    && a.warp == b.warp
             }
             (Part::Ruler(a), Part::Ruler(b)) => a.bars == b.bars && a.follow == b.follow,
             (Part::Inspect(a), Part::Inspect(b)) => a.same(b),
@@ -199,9 +211,9 @@ impl Strip {
     /// `part` in `rect`, painted with `pen` as frames ask for its tiles.
     pub(super) fn new(part: Part, rect: PixelRect, pen: &Pen) -> Strip {
         let (start, end, lead) = part.span();
-        let cols = Columns::new(start, end, rect.2);
+        let cols = Columns::new(start, end, rect.2, part.warp());
         let words = match &part {
-            Part::Wave(plot, _) => word_columns(plot, cols, pen),
+            Part::Wave(plot, _) => word_columns(plot, &cols, pen),
             Part::Ruler(_) | Part::Inspect(_) => Vec::new(),
         };
         let n = slots(rect.2);
@@ -225,7 +237,7 @@ impl Strip {
     pub(super) fn same(&self, part: &Part, rect: PixelRect) -> bool {
         let (start, end, _) = part.span();
         rect == self.rect
-            && Columns::new(start, end, rect.2).px == self.cols.px
+            && Columns::new(start, end, rect.2, None).px == self.cols.px
             && self.part.same_ground(part)
     }
 
@@ -234,17 +246,16 @@ impl Strip {
     /// side (a mark's width, a bar number pushed along).
     pub(super) fn update(&mut self, part: Part, pen: &Pen) {
         let pad = (6 * pen.metrics.cell.0) as i64;
-        let px = self.cols.px;
         for (t0, t1) in self.part.marks_changed(&part) {
-            let c0 = (t0 / px).floor() as i64 - pad;
-            let c1 = (t1 / px).floor() as i64 + pad;
+            let c0 = self.cols.at(t0).floor() as i64 - pad;
+            let c1 = self.cols.at(t1).floor() as i64 + pad;
             self.stale
                 .extend(c0.div_euclid(TILE as i64)..=c1.div_euclid(TILE as i64));
         }
         self.stale.sort_unstable();
         self.stale.dedup();
         let (start, end, _) = part.span();
-        self.cols = Columns::new(start, end, self.rect.2);
+        self.cols = Columns::new(start, end, self.rect.2, part.warp());
         self.span = end - start;
         self.part = part;
     }
@@ -258,6 +269,10 @@ impl Strip {
         let px = self.cols.px;
         let (left, at) = match self.lead {
             Some(lead) => {
+                // Only a lane in the song's own seconds follows by itself (a
+                // lane laid by a map is placed each frame: its start is never
+                // held at the song's).
+                debug_assert!(self.cols.warp.is_none(), "a warped lane follows");
                 let start = (heard - lead * self.span).max(0.0);
                 (start / px, self.part.playhead().map(|_| heard))
             }
@@ -325,7 +340,7 @@ impl Strip {
         // The playhead as wide as two lines, from the column it falls in.
         let line = pen.metrics.line();
         let playhead = at
-            .map(|t| (t / px - left) as f32)
+            .map(|t| (self.cols.at(t) - left) as f32)
             .filter(|&x| x >= 0.0 && (x as usize) < w)
             .map(|x| (x, 2 * line));
         let fresh = std::mem::take(&mut self.fresh);
@@ -367,7 +382,7 @@ impl Strip {
 
 /// Each word's times and the columns it takes on `plot`'s lane (its
 /// outline in), as the words lay them out on the grid `cols`.
-fn word_columns(plot: &WavePlot, cols: Columns, pen: &Pen) -> Vec<(f64, f64, i64, i64)> {
+fn word_columns(plot: &WavePlot, cols: &Columns, pen: &Pen) -> Vec<(f64, f64, i64, i64)> {
     let Some(lyrics) = plot.lyrics.as_deref() else {
         return Vec::new();
     };
@@ -375,19 +390,27 @@ fn word_columns(plot: &WavePlot, cols: Columns, pen: &Pen) -> Vec<(f64, f64, i64
     let cw = (pen.metrics.cell.0 * text) as f64;
     let margin = (pen.metrics.line() * text) as i64 + 1;
     let timed = crate::core::lanes::timed_words(lyrics);
-    let x_of = |t: f64| (t / cols.px).floor();
+    // As the words lay them out (on a lane running right to left, on the
+    // grid mirrored: [`super::words`]).
+    let fwd = cols.forward();
+    let x_of = |t: f64| match fwd {
+        true => cols.at(t).floor(),
+        false => -(cols.at(t).floor() + 1.0),
+    };
+    let along = |t: f64| cols.at(t);
     let mut words = Vec::new();
     crate::core::lanes::lay_out_words(
         &timed,
         &x_of,
-        1.0 / cols.px,
+        cols.pace(&along),
         cw,
         plot.lines,
         &mut |k, at, wide, _| {
             let w = timed[k];
             if let (Some(a), Some(b)) = (w.start, w.end) {
-                let c0 = at as i64 - margin;
-                let c1 = at as i64 + (wide as f64 * cw) as i64 + margin;
+                let (l, r) = (at, at + wide as f64 * cw);
+                let (l, r) = if fwd { (l, r) } else { (-r, -l) };
+                let (c0, c1) = (l as i64 - margin, r as i64 + margin);
                 words.push((a, b, c0, c1));
             }
             true
@@ -402,6 +425,7 @@ pub(super) fn paint_tile(pen: &mut Pen, part: &Part, px: f64, tile: i64, h: usiz
     let cols = Columns {
         px,
         n0: tile * TILE as i64,
+        warp: part.warp(),
     };
     let ground = if part.is_wave() {
         pen.ground()
@@ -416,10 +440,10 @@ pub(super) fn paint_tile(pen: &mut Pen, part: &Part, px: f64, tile: i64, h: usiz
     };
     match part {
         Part::Wave(plot, rows) => {
-            paint::paint(&mut target, pen, plot, cols, (0, 0, TILE, h), *rows)
+            paint::paint(&mut target, pen, plot, &cols, (0, 0, TILE, h), *rows)
         }
-        Part::Ruler(plot) => ruler::paint(&mut target, pen, plot, cols, (0, 0, TILE, h)),
-        Part::Inspect(plot) => super::inspect::paint(&mut target, pen, plot, cols, h),
+        Part::Ruler(plot) => ruler::paint(&mut target, pen, plot, &cols, (0, 0, TILE, h)),
+        Part::Inspect(plot) => super::inspect::paint(&mut target, pen, plot, &cols, h),
     }
     pixels.into()
 }

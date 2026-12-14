@@ -361,21 +361,28 @@ pub(super) fn prep_card(state: &State, size: Size, scale: f32) -> Option<(u32, u
 /// pixels a point, painted at `metrics`, `heard` seconds into the playing
 /// track: the Transition tab's, the Karaoke tab's voice lane, Karaoke mode's
 /// Edit Mode's strip at the top and Inspect's rows of `inspect` (made for
-/// this frame).
+/// this frame), both laid by Edit Mode's time map `axis`.
 pub fn lane_spots(
     state: &State,
     (size, scale): (Size, f32),
     metrics: Metrics,
     heard: f64,
-    inspect: &[crate::core::karaoke::edit::inspect::Track],
+    (axis, inspect): (
+        Option<&crate::gui::stage::Axis>,
+        &[crate::core::karaoke::edit::inspect::Track],
+    ),
 ) -> LaneSpots {
     let mut spots = Vec::new();
     if let Some(room) = transition::Room::of(state, size, scale) {
         spots = transition::spots(state, &room, heard);
     }
-    let voice = karaoke::edit::strip(state, size, scale, metrics, heard);
-    let diagnostics =
-        karaoke::edit::inspect::spot(state, size, scale, heard, (voice.as_ref(), inspect));
+    let voice = karaoke::edit::strip(state, (size, scale), metrics, (heard, axis));
+    let diagnostics = karaoke::edit::inspect::spot(
+        state,
+        (size, scale),
+        (heard, axis),
+        (voice.as_ref(), inspect),
+    );
     spots.extend(voice);
     spots.extend(diagnostics);
     let m = metrics::main(size, state.side);

@@ -29,7 +29,7 @@ use super::backdrop::BackdropFrame;
 use super::pointer::Grab;
 use super::present::Painter;
 use super::stage::edit::Hit;
-use super::stage::{Axis, Lane, Stage, Tint};
+use super::stage::{Axis, Lane, SongMap, Stage, Tint, Zoom};
 use super::window::Message;
 use crate::core::karaoke::edit::inspect::Track;
 use crate::core::karaoke::edit::EditAct;
@@ -81,9 +81,11 @@ struct Shared {
     /// Gaussians (none: nothing), and the last answer.
     quality: Option<Ask>,
     answer: Option<Answer>,
-    /// Edit Mode's time map as the last frame laid it (none: off), what a
-    /// press of the secondary button on the lane goes by.
-    axis: Option<Axis>,
+    /// In Edit Mode, the song's lane as the stage laid it for the frame
+    /// under way, with its zoom and the time heard: what Edit Mode's time
+    /// map is made from wherever it is used ([`StageView::axis`]); none
+    /// out of it.
+    laid: Option<(SongMap, Zoom, f64)>,
     /// Where, in the window's points, Edit Mode's panels end over the
     /// stage's lane (none: nothing over it): the stage's area starts below
     /// ([`StageView::reserve`]).
@@ -91,6 +93,29 @@ struct Shared {
     /// Inspect's rows as made for the last frame
     /// ([`StageView::inspect_rows`]).
     inspect: crate::view::karaoke::inspect::Rows,
+}
+
+impl Shared {
+    /// The stage's area in a window of `size` pixels at `scale`: the whole
+    /// window, as in Karaoke mode; while Inspect is open, from under its
+    /// panels down.
+    fn area(&self, size: (u32, u32), scale: f32) -> (f32, f32, f32, f32) {
+        let inset = (self.reserved).map_or(0.0, |top| Lane::inset_for(size.1 as f32, top * scale));
+        (0.0, inset, size.0 as f32, (size.1 as f32 - inset).max(1.))
+    }
+
+    /// The song's lane the stage just laid kept, at Inspect's zoom
+    /// `editing` `heard` seconds in, while Edit Mode is on; none else.
+    fn keep_lane(&mut self, editing: Option<Zoom>, heard: f64) {
+        let lane = self.stage.song_map().cloned();
+        self.laid = editing.zip(lane).map(|(zoom, lane)| (lane, zoom, heard));
+    }
+
+    /// Edit Mode's time map in the window's points, from the lane kept.
+    fn axis(&self) -> Option<Axis> {
+        let (lane, zoom, heard) = self.laid.as_ref()?;
+        Some(Axis::of(lane, *zoom, *heard).in_units(self.scale.max(0.1)))
+    }
 }
 
 /// What the pointer does on the stage: a press of a button, or a turn of
@@ -137,7 +162,7 @@ impl Default for StageView {
             depths: None,
             quality: None,
             answer: None,
-            axis: None,
+            laid: None,
             reserved: None,
             inspect: Default::default(),
         })))
@@ -176,22 +201,54 @@ impl StageView {
         let signals = (backdrop.as_ref()).map_or(jodel_looks::Signals::QUIET, |b| b.signals);
         shared.scene = backdrop.as_ref().and_then(|b| b.scene_camera(size));
         shared.backdrop = backdrop;
-        let inset =
-            (shared.reserved).map_or(0.0, |top| Lane::inset_for(size.1 as f32, top * scale));
-        let area = (0.0, inset, size.0 as f32, (size.1 as f32 - inset).max(1.));
-        shared.axis = crate::core::karaoke::edit::edit_mode(state)
-            .map(|e| Axis::new(&e.inspector, shared.size, heard));
-        // What is placed in the scene goes by its camera and its depth; the
-        // lane, in Edit Mode, by its one time map.
+        let area = shared.area(size, scale);
+        // What is placed in the scene goes by its camera and its depth.
         let song = super::stage::Song {
             scene: shared.scene,
             depths: shared.depths.as_ref(),
-            edit_map: shared.axis.map(|a| a.scaled(scale)),
             ..super::stage::Song::of(state, song, signals, art)
         };
+        let editing = song.editing();
         let song = (&song, super::stage::wanted(state));
         let frame = shared.stage.scene(song, picture, area, (heard, dt), tint);
         shared.frame = merge(shared.frame.take(), frame);
+        shared.keep_lane(editing, heard);
+    }
+
+    /// Edit Mode's time map for the frame about to be drawn of `state`, in a
+    /// window of `size` pixels at `scale` (its points), `heard` seconds
+    /// into the song: the song's lane laid now as the stage's frame then
+    /// lays it (the same layout, made once), so the waveform and Inspect's
+    /// rows go by the lane the pills are drawn on this frame; none out of
+    /// Edit Mode.
+    pub fn lay(&self, state: &State, (size, scale): ((u32, u32), f32), heard: f64) -> Option<Axis> {
+        let mut shared = self.lock();
+        let shared = &mut *shared;
+        shared.scale = scale;
+        let song = super::stage::Song::of(state, None, jodel_looks::Signals::QUIET, None);
+        let editing = song.editing();
+        if editing.is_some() {
+            let area = shared.area(size, scale);
+            shared.stage.lay_lane(&song, area, heard);
+        }
+        shared.keep_lane(editing, heard);
+        shared.axis()
+    }
+
+    /// The song's lane as if the stage had laid `lane` (the window's points
+    /// its pixels) at Inspect's `zoom` `heard` seconds in: for the window's
+    /// tests, which draw no stage.
+    #[cfg(test)]
+    pub(crate) fn laid(&self, lane: SongMap, zoom: Zoom, heard: f64) {
+        let mut shared = self.lock();
+        shared.scale = 1.0;
+        shared.laid = Some((lane, zoom, heard));
+    }
+
+    /// Edit Mode's time map in the window's points as the frame under way
+    /// lays it ([`StageView::lay`], [`Axis`]); none out of Edit Mode.
+    pub fn axis(&self) -> Option<Axis> {
+        self.lock().axis()
     }
 
     /// A frame without the mode: what the stage put into the atlas is
@@ -201,6 +258,7 @@ impl StageView {
         shared.shown = false;
         shared.backdrop = None;
         shared.scene = None;
+        shared.laid = None;
         shared.frame = merge(shared.frame.take(), None);
     }
 
@@ -324,14 +382,14 @@ impl StageView {
                 Some(Message::Grab(grab, at))
             }
             (Press::Main, Hit::Label(on)) => {
-                let axis = shared.axis?;
+                let axis = shared.axis()?;
                 Some(Message::Grab(Grab::Label { axis, from: at, on }, at))
             }
             (Press::Main, Hit::Line(line)) => {
                 Some(Message::Act(Action::KaraokeEdit(EditAct::PressLine(line))))
             }
             (Press::Secondary, Hit::Word { .. } | Hit::Label(_) | Hit::Lane) => {
-                let grab = Grab::edit_pan(shared.axis?, at, hit.clip());
+                let grab = Grab::edit_pan(shared.axis()?, at, hit.clip());
                 Some(Message::Grab(grab, at))
             }
             _ => None,
@@ -353,7 +411,7 @@ impl StageView {
             Point::new(x0 / s, y0 / s),
             Size::new((x1 - x0) / s, (y1 - y0) / s),
         );
-        Some((glass, shared.axis?))
+        Some((glass, shared.axis()?))
     }
 
     /// The pointer over the stage at `at` (the window's points) in Edit

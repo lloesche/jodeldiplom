@@ -26,8 +26,18 @@ fn transcript_boxes_clip_at_the_viewport_and_hover_shows_the_whole_clip() {
             mark(1.5, 4.5, "second observation continuing off screen"),
         ]),
     };
-    let span = (1., 2.5);
-    let boxes: Vec<_> = clip_boxes(&track, span, 300.).collect();
+    // 1 s to 2.5 s across 300 points.
+    let lane = crate::gui::stage::SongMap {
+        map: crate::gui::stage::LaneMap::steady(200.),
+        head: 0.,
+        dir: 1.,
+    };
+    let zoom = crate::gui::stage::Zoom {
+        by: 1.,
+        held: Some(1.),
+    };
+    let axis = Axis::of(&lane, zoom, 0.);
+    let boxes: Vec<_> = clip_boxes(&track, &axis, (0., 300.)).collect();
     assert_eq!((boxes[0].0, boxes[0].1), (0., 100.));
     assert_eq!((boxes[1].0, boxes[1].1), (100., 200.));
     let layout = Layout {
@@ -40,7 +50,7 @@ fn transcript_boxes_clip_at_the_viewport_and_hover_shows_the_whole_clip() {
     let mut sim = iced_test::simulator::Simulator::with_size(
         crate::gui::iced_settings(),
         Size::new(600., 300.),
-        transcripts(&layout, span, 300.),
+        transcripts(&layout, &axis, (0., 300.)),
     );
     for (x, tip) in [
         (50., "0.00–3.00 s\nfirst observation across the left edge"),
@@ -79,6 +89,17 @@ fn editing() -> State {
     s
 }
 
+/// Edit Mode's time map in a window of `size` for `s`, `heard` seconds in:
+/// a song with nothing dense.
+fn axis(s: &State, size: Size, heard: f64) -> Axis {
+    let lane = crate::gui::stage::SongMap::usual((size.width, size.height));
+    Axis::of(
+        &lane,
+        edit::edit_mode(s).unwrap().inspector.lane_zoom(),
+        heard,
+    )
+}
+
 /// Every Inspect row of `s`.
 fn rows(s: &State) -> Vec<Track> {
     crate::view::karaoke::inspect::rows(s)
@@ -95,7 +116,7 @@ fn sent(s: &State, size: Size, y: f32, event: mouse::Event) -> Vec<Message> {
     let mut sim = iced_test::simulator::Simulator::with_size(
         crate::gui::iced_settings(),
         size,
-        panel(s, size, &rows(s)).unwrap(),
+        panel(s, size, &rows(s), axis(s, size, s.heard())).unwrap(),
     );
     sim.point_at(Point::new(500., y));
     sim.simulate([iced::Event::Mouse(event)]);
@@ -106,27 +127,22 @@ fn sent(s: &State, size: Size, y: f32, event: mouse::Event) -> Vec<Message> {
 fn wheel_targets_only_the_waveform_and_rows() {
     let mut s = editing();
     let size = Size::new(1280., 800.);
-    let view = |s: &State| window(&edit::edit_mode(s).unwrap().inspector, size, 29.6);
+    let view = |s: &State| window(&axis(s, size, 29.6), size);
     let initial = view(&s);
     let send = |s: &mut State, a| update(s, Action::KaraokeEdit(EditAct::Inspect(a)));
     send(&mut s, Act::Zoom(8.));
-    let axis = Axis::new(&edit::edit_mode(&s).unwrap().inspector, size, 29.6);
-    send(
-        &mut s,
-        Act::PanStart {
-            at: 500.,
-            focus: axis.focus(),
-            seconds: axis.seconds(),
-        },
-    );
-    send(&mut s, Act::PanTo(300.));
+    let zoomed = axis(&s, size, 29.6);
+    let focus = zoomed.focus();
+    send(&mut s, Act::PanStart);
+    // Dragged 200 points left: the time 200 points right of the head
+    // held there.
+    let to = zoomed.time(zoomed.head() + 200.);
+    send(&mut s, Act::PanTo(to));
     send(&mut s, Act::PanEnd);
     let held = view(&s);
     assert!(((held.1 - held.0) * 2. - (initial.1 - initial.0)).abs() < 1e-6);
-    assert!(
-        (edit::edit_mode(&s).unwrap().inspector.focus(0.) - 29.6 - 200. * axis.seconds()).abs()
-            < 1e-6
-    );
+    assert!((edit::edit_mode(&s).unwrap().inspector.lane_zoom().focus(0.) - to).abs() < 1e-9);
+    assert!(to > focus);
     send(&mut s, Act::Toggle);
     assert_eq!(held, view(&s));
     let l = laid(&s, size);
@@ -175,10 +191,11 @@ fn labelling() -> State {
     s
 }
 
-/// The stage's lane starts under Edit Mode's panels and the labels'
-/// palette, whether Inspect is open or not, and stays put as rows come
-/// (the vocal tracks read while a word may be held) and as labels are
-/// placed, however many rows they take (their band is in the pill box).
+/// While Inspect is open the stage starts under its panels and the labels'
+/// palette, and stays put as rows come (the vocal tracks read while a word
+/// may be held) and as labels are placed, however many rows they take
+/// (their band is in the pill box); closed, it keeps the whole window, as
+/// in Karaoke mode, the waveform and the palette over its glass.
 #[test]
 fn the_lane_stays_under_the_panels_as_rows_and_labels_come() {
     use crate::core::karaoke::edit::labels::LabelAct;
@@ -208,9 +225,17 @@ fn the_lane_stays_under_the_panels_as_rows_and_labels_come() {
     let base = edit::edit_mode(&s).unwrap().labels.base();
     assert_eq!(edit::labels::stack(&list, base).count, 6);
     assert_eq!(reserved(&s, size), Some(open));
-    // Inspect closed: under the waveform, higher up.
+    // Inspect closed: the stage as Karaoke mode has it, the palette's
+    // foot at the glass's top or over it (in a window tall enough for the
+    // band, the waveform and the palette over the glass at all).
     update(&mut s, Action::KaraokeEdit(EditAct::Inspect(Act::Toggle)));
-    assert!(reserved(&s, size).unwrap() < open);
+    assert_eq!(reserved(&s, size), None);
+    for height in [1000., 1125., 1440., 2160.] {
+        let area = (0., 0., 1280., height);
+        let foot = bottom(&s, Size::new(1280., height)) + super::super::labels::PALETTE;
+        let glass = crate::gui::stage::Lane::new(area, 0.).glass(area).rect()[1];
+        assert!(foot <= glass + 1e-3, "{height}: {foot} under {glass}");
+    }
 }
 
 /// While a label is held, two guides lie down Inspect at its start and its
@@ -222,8 +247,13 @@ fn guides_follow_the_pill_held() {
     let mut s = labelling();
     let drawn = |s: &State| {
         let e = edit::edit_mode(s).unwrap();
-        let axis = Axis::new(&e.inspector, size, s.heard());
-        guides(e, axis, ((40., 100.), (140., 400.)), size.width).is_some()
+        guides(
+            e,
+            &axis(s, size, s.heard()),
+            ((40., 100.), (140., 400.)),
+            size.width,
+        )
+        .is_some()
     };
     assert!(!drawn(&s));
     let lane = |s: &mut State, a| update(s, Action::KaraokeEdit(EditAct::Label(a)));
@@ -252,6 +282,9 @@ fn the_first_view_after_opening_shows_the_rows() {
     let mut s = editing();
     let stage = crate::gui::stage_view::StageView::default();
     let size = Size::new(1280., 800.);
+    let lane = crate::gui::stage::SongMap::usual((size.width, size.height));
+    let zoom = edit::edit_mode(&s).unwrap().inspector.lane_zoom();
+    stage.laid(lane, zoom, s.heard());
     drop(super::super::view(&s, &stage, size));
     update(&mut s, Action::KaraokeEdit(EditAct::Inspect(Act::Toggle)));
     let first = rows(&s).first().map(|r| name(r.kind)).expect("a row");

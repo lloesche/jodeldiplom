@@ -47,10 +47,14 @@ pub(super) fn palette<'a>(
         )
         .padding([2., space::S])
         .style(move |_| chip(kind, chosen));
+        let drop = drop.clone();
         let held = widgets::area()
             .interaction(iced::mouse::Interaction::Grab)
-            .on_press(move |_, at| match drop {
-                Some((glass, axis)) => Message::Grab(Grab::LabelKind { kind, axis, glass }, at),
+            .on_press(move |_, at| match &drop {
+                Some((glass, axis)) => {
+                    let (axis, glass) = (axis.clone(), *glass);
+                    Message::Grab(Grab::LabelKind { kind, axis, glass }, at)
+                }
                 None => act(EditAct::Label(LabelAct::Kind(kind))),
             });
         chips = chips.push(iced::widget::stack![face, Element::from(held)].boxed());

@@ -501,6 +501,7 @@ pub fn plots(state: &State, which: Block, heard: f64, follow: bool) -> Option<Pl
         follow: None,
         deep: false,
         key: None,
+        warp: None,
     };
     let overview = WavePlot {
         start: 0.0,

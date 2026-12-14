@@ -42,16 +42,15 @@ pub(super) struct ColumnKey {
 /// not among the marks: it is drawn over the lane as it shows.
 pub(super) fn keys(
     plot: &WavePlot,
-    cols: Columns,
+    cols: &Columns,
     (w, h): (usize, usize),
     line: usize,
     (above, full): (usize, usize),
 ) -> Vec<ColumnKey> {
     let mut keys = vec![ColumnKey::default(); w];
-    // The stretches where the beat is unclear are in order: walked along.
-    let mut unclear = plot.unclear.iter().peekable();
+
     for (x, key) in keys.iter_mut().enumerate() {
-        let (t0, t1) = (cols.time(x as f64), cols.time(x as f64 + 1.0));
+        let (t0, t1) = cols.span(x as f64);
         let over = |r: Option<(f64, f64)>| r.is_some_and(|(a, b)| t1 > a && t0 < b);
         key.back = if over(plot.selection) {
             Back::Selected
@@ -65,10 +64,10 @@ pub(super) fn keys(
             Back::None
         };
         let middle = 0.5 * (t0 + t1);
-        while unclear.next_if(|&&(_, b)| b <= middle).is_some() {}
-        key.unclear = unclear
-            .peek()
-            .is_some_and(|&&(a, b)| middle >= a && middle < b);
+        // The stretches where the beat is unclear are in order (the
+        // columns too, but on a lane running right to left backwards).
+        let next = plot.unclear.partition_point(|&(_, b)| b <= middle);
+        key.unclear = (plot.unclear.get(next)).is_some_and(|&(a, b)| middle >= a && middle < b);
         key.gain = plot.gain_at(middle).to_bits();
     }
     // A line `width` pixels wide from the column `t` falls in, where that
@@ -168,10 +167,11 @@ mod tests {
             follow: None,
             deep: false,
             key: None,
+            warp: None,
         };
         let keys = |plot: &WavePlot| {
-            let cols = Columns::new(plot.start, plot.end, 100);
-            keys(plot, cols, (100, 4), 1, (0, 4))
+            let cols = Columns::new(plot.start, plot.end, 100, None);
+            keys(plot, &cols, (100, 4), 1, (0, 4))
         };
         let shaded = keys(&plot);
         assert_eq!(shaded[50].back, Back::Shown);

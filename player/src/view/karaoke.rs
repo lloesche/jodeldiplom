@@ -148,6 +148,7 @@ pub fn voice_plot_of(
         follow: Some(VOICE_LEAD),
         deep: true,
         key: a.key,
+        warp: None,
     })
 }
 

@@ -26,6 +26,7 @@ use crate::core::keymap::{self, Context, Op};
 use crate::core::{Action, State};
 use crate::gui::lanes::{LaneSpot, Metrics, Part, Rows};
 use crate::gui::look::{self, size, space};
+use crate::gui::stage::Axis;
 use crate::gui::stage_view::StageView;
 use crate::gui::widgets::{self, button, Icon};
 use crate::gui::window::Message;
@@ -38,22 +39,24 @@ pub const BAR: f32 = look::height::SMALL_CONTROL + 2.0 * space::S;
 const AIR: f32 = space::S;
 /// How opaque the band's felt is.
 const FELT: f32 = 0.9;
-/// The lowest the waveform is, in points.
-const LEAST_STRIP: f32 = 36.0;
-/// How far down the window the waveform reaches, a share of its height:
-/// clear of the lane's glass under it (the stage's lane band starts at
-/// 0.18 of the height).
-const STRIP_FLOOR: f32 = 0.145;
+/// The lowest the waveform is, in points (in a window too short for it
+/// over the lane, the palette under it reaches into the glass's air over
+/// the words).
+const LEAST_STRIP: f32 = 20.0;
 /// The question's card's width, in points.
 const CARD: f32 = 460.0;
 /// The least width of the text field, in points.
 const LEAST_FIELD: f32 = 140.0;
 
 /// The waveform's place in a window `height` points high, in points: its
-/// top and its height (Edit Mode all the way in).
+/// top and its height (Edit Mode all the way in). It and the labels'
+/// palette under it fit over the lane's glass where Karaoke mode lays it
+/// ([`crate::gui::stage::GLASS_TOP`]): with Inspect closed nothing of the
+/// lane moves for them.
 fn strip_place(height: f32) -> (f32, f32) {
     let top = AIR + BAR + AIR;
-    (top, (height * STRIP_FLOOR - top).max(LEAST_STRIP))
+    let floor = height * crate::gui::stage::GLASS_TOP - labels::PALETTE - AIR;
+    (top, (floor - top).max(LEAST_STRIP))
 }
 
 /// How far up the band and the waveform are, in points, Edit Mode
@@ -67,14 +70,14 @@ fn lifted(height: f32, shown: f32) -> f32 {
 /// point, painted at `metrics`, `heard` seconds into the song: the voice's
 /// lane of the song Karaoke mode is about, its melody and its words, as
 /// far in as Edit Mode is (its top cut off by the window's while it slides
-/// in or out). None while Edit Mode neither shows nor goes, or the song
-/// has no stems to show.
+/// in or out), laid by Edit Mode's time map `axis` (stretching where the
+/// pill lane does). None while Edit Mode neither shows nor goes, before the
+/// stage laid its lane, or the song has no stems to show.
 pub fn strip(
     state: &State,
-    size: Size,
-    scale: f32,
+    (size, scale): (Size, f32),
     metrics: Metrics,
-    heard: f64,
+    (heard, axis): (f64, Option<&Axis>),
 ) -> Option<LaneSpot> {
     let shown = edit::shown(state);
     if shown <= 0.0 || !crate::core::karaoke::in_mode(state) {
@@ -104,7 +107,9 @@ pub fn strip(
         if e.inspector.open {
             plot.lines = crate::core::lanes::WordLines::INSPECT;
         }
-        (plot.start, plot.end) = inspect::window(&e.inspector, size, heard);
+        let axis = axis?;
+        (plot.start, plot.end) = inspect::window(axis, size);
+        plot.warp = axis.warp();
         plot.follow = None;
     }
     Some(LaneSpot {
@@ -130,7 +135,8 @@ pub fn view<'a>(state: &State, stage: &StageView, size: Size) -> Element<'a, Mes
     let Some(shown) = edit::view(state) else {
         return Space::new().boxed();
     };
-    let panel = inspect::panel(state, size, &stage.inspect_rows(state));
+    let axis = stage.axis();
+    let panel = axis.and_then(|axis| inspect::panel(state, size, &stage.inspect_rows(state), axis));
     let inspecting = edit::edit_mode(state).is_some_and(|e| e.inspector.open);
     let mut layers: Vec<Element<'a, Message>> = vec![bar(&shown, size, inspecting)];
     layers.extend(panel);

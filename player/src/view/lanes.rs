@@ -133,6 +133,10 @@ pub struct WavePlot {
     /// The song's key, whose scale the notes stand on (lines across the
     /// lane where it is `deep`).
     pub key: Option<jodel_rhythm::key::Key>,
+    /// The map `start` and `end` are lane seconds of, where the lane is
+    /// laid by a song's lane map that runs faster somewhere (Edit Mode's
+    /// waveform: [`crate::gui::stage::Axis::warp`]); none: seconds.
+    pub warp: Option<crate::gui::stage::lane_map::Warp>,
 }
 
 /// What a label holds a sound with: a line, joined from cell to cell.
@@ -160,6 +164,18 @@ pub struct Label {
 /// those after; [`HOLD`] in the cells between, and after the last up to
 /// `wide` (held).
 pub fn timed_label(word: &str, letters: &[f32], per: f64, wide: usize) -> String {
+    timed_label_by(word, letters, &|t| t * per, wide)
+}
+
+/// [`timed_label`], each letter `cells(t)` characters from the word's start
+/// for its time `t` from it (on a lane that runs faster somewhere, as far
+/// as the lane goes: [`lanes::Pace`]).
+pub fn timed_label_by(
+    word: &str,
+    letters: &[f32],
+    cells: &dyn Fn(f64) -> f64,
+    wide: usize,
+) -> String {
     let chars: Vec<char> = word.chars().collect();
     let n = chars.len();
     if n == 0 || letters.len() != n || wide < n {
@@ -168,7 +184,7 @@ pub fn timed_label(word: &str, letters: &[f32], per: f64, wide: usize) -> String
     let mut out = vec![HOLD; wide];
     let mut prev: Option<usize> = None;
     for (i, (&c, &t)) in chars.iter().zip(letters).enumerate() {
-        let mut p = (f64::from(t) * per).floor().max(0.0) as usize;
+        let mut p = cells(f64::from(t)).floor().max(0.0) as usize;
         p = p.min(wide - (n - i));
         if let Some(q) = prev {
             p = p.max(q + 1);
@@ -271,26 +287,26 @@ pub fn word_label(word: &str, slots: usize) -> String {
 /// The labels of `words` (timed, in order: the whole song's) along a lane,
 /// those reaching into `view` (`lo..hi`, in the lane's units), as
 /// [`lanes::lay_out_words`] places them: each a character `cell` units wide
-/// at `per` units a second, as wide as it is sung ([`timed_label`], else
+/// at its `pace`, as wide as it is sung ([`timed_label`], else
 /// [`word_label`]), and whether it is heard at `playhead`.
 #[allow(clippy::too_many_arguments)]
-pub fn lane_labels(
+pub fn lane_labels<'p>(
     words: &[&jodel_lyrics::Word],
     x_of: &dyn Fn(f64) -> f64,
-    per: f64,
+    pace: impl Into<lanes::Pace<'p>>,
     cell: f64,
     lines: WordLines,
     playhead: Option<f64>,
     (lo, hi): (f64, f64),
 ) -> Vec<Label> {
-    let chars_per_second = per / cell.max(1e-9);
+    let pace = pace.into();
     let mut out = Vec::new();
     // Words come in order of their start, but one placed late (on a line
     // freeing after it) can start past the view while a later one, on
     // another line, is still in it: stop only once a whole line's width
     // past it.
     let stop = hi + (hi - lo).max(0.0);
-    lanes::lay_out_words(words, x_of, per, cell, lines, &mut |k, at, wide, row| {
+    lanes::lay_out_words(words, x_of, pace, cell, lines, &mut |k, at, wide, row| {
         if at >= stop {
             return false;
         }
@@ -307,7 +323,8 @@ pub fn lane_labels(
         } else if w.letters.is_empty() {
             word_label(&w.text, wide)
         } else {
-            timed_label(&w.text, &w.letters, chars_per_second, wide)
+            let start = w.start.unwrap_or_default();
+            timed_label_by(&w.text, &w.letters, &|t| pace.after(start, t, cell), wide)
         };
         let heard = playhead
             .is_some_and(|p| w.start.is_some_and(|s| p >= s) && w.end.is_some_and(|e| p < e));
@@ -350,6 +367,7 @@ impl WavePlot {
             follow: None,
             deep: false,
             key: None,
+            warp: None,
         }
     }
 
@@ -457,6 +475,50 @@ mod tests {
         }
     }
 
+    /// On a lane that runs faster through a stretch (a lane map's grid), a
+    /// word sung through it is as wide as the lane goes over its time, and
+    /// each of its timed letters where the lane has its time.
+    #[test]
+    fn a_word_on_a_mapped_lane_is_as_wide_as_the_lane_goes() {
+        // Ten cells a second, twenty from 1.5 s on.
+        let at = |t: f64| {
+            if t < 1.5 {
+                10.0 * t
+            } else {
+                15.0 + 20.0 * (t - 1.5)
+            }
+        };
+        let x_of = |t: f64| at(t).floor();
+        let words = [word(
+            1.0,
+            2.0,
+            "Mister",
+            &[0.0, 0.125, 0.25, 0.625, 0.75, 0.875],
+        )];
+        let all: Vec<&jodel_lyrics::Word> = words.iter().collect();
+        let mapped = lane_labels(
+            &all,
+            &x_of,
+            lanes::Pace::Mapped(&at),
+            1.0,
+            WordLines::ONE,
+            None,
+            (0.0, 100.0),
+        );
+        // "Mister" `wide` slots, its letters at `at`, held between.
+        let held = |wide: usize, at: [usize; 6]| {
+            let mut out = vec![HOLD; wide];
+            for (c, p) in "Mister".chars().zip(at) {
+                out[p] = c;
+            }
+            out.into_iter().collect::<String>()
+        };
+        assert_eq!(mapped[0].slots, 15);
+        assert_eq!(mapped[0].text, held(15, [0, 1, 2, 7, 10, 12]));
+        let steady = lane_labels(&all, &x_of, 10.0, 1.0, WordLines::ONE, None, (0.0, 100.0));
+        assert_eq!(steady[0].slots, 10);
+        assert_eq!(steady[0].text, held(10, [0, 1, 2, 6, 7, 8]));
+    }
     /// Labels over `start..end` across `cells` cells.
     fn labels(
         words: &[jodel_lyrics::Word],
