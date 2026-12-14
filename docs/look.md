@@ -143,7 +143,10 @@ sans-serif.
   and the clay's prints and tool marks come from two small swatches
   (`player/assets/felt.rg8`, `clay.rg8`, 1024² of height and tone, drawn
   by FLUX.2 klein with the felt LoRA and made tileable:
-  `assets/swatches.txt`), read at six texels a point, as the research's
+  `assets/swatches.txt`), read at six texels a point fixed to the piece
+  (a word's string of dough from its middle line's first point, in
+  points: its prints ride with it as the lane scrolls, never stand still
+  on the screen nor breathe with its width), as the research's
   prototype read them (`examples/look_mock.rs` draws its mock-up in the
   player's widgets, to compare). Colours come per piece from the theme's dress: no theme in the
   shader. A widget's plates are one primitive (`plate::draw`), every

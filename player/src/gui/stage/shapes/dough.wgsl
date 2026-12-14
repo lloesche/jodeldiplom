@@ -315,11 +315,16 @@ fn dough_string(o: Out, p: vec2<f32>) -> vec4<f32> {
     let c = dough.c;
     let bits = dough_bits(w, s, t, along, half);
     // The dough's colour mixed as pigments, as clay (its prints, mottled
-    // where it was kneaded), its height the rolled edge's.
+    // where it was kneaded), its height the rolled edge's. Its prints are
+    // read in points from its middle line's first point, so they ride with
+    // the word as the lane moves it (pure translation, pixel for pixel),
+    // and never in half widths: they would slide and breathe along it as
+    // its radius pumps, swells or shrinks. Never at the frame's own pixel
+    // either: prints fixed to the screen stood still as every word slid by.
     let height = w.height;
     let bevel = min(half * 0.95, 14.0 * unit);
     let roll = min(2.0 * r * 0.16, 6.5 * unit);
-    let clay = clay_surface(p / unit, w.seed, dough_mix(w.unsung, w.pushed, c), height * profile(-d, bevel, roll), unit);
+    let clay = clay_surface((p - path_point(w.first).xy) / unit, w.seed, dough_mix(w.unsung, w.pushed, c), height * profile(-d, bevel, roll), unit);
     var albedo = clay.albedo;
     // A chip: crisp, matte; under the dough, seen faintly through it.
     albedo = mix(albedo, w.chips[bits.which].rgb, bits.chip * mix(1.0, 0.45, bits.under));

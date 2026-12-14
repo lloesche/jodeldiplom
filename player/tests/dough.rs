@@ -5,7 +5,8 @@
 //! strings as the stage draws them (nothing of the push ahead of its
 //! front, the press leaning to the side the voice is off, a word mid-push
 //! and sung through against their goldens, no seam across a bent string,
-//! the label readable at every step of the push), and what the dough
+//! the clay's prints riding with the word as it moves, the label readable
+//! at every step of the push), and what the dough
 //! costs the GPU. Skipped without a GPU, but where `JODEL_REQUIRE_GPU=1`
 //! asks for one.
 
@@ -928,6 +929,189 @@ fn a_bent_string_has_no_seam() {
         b <= 1.3 * s + 0.02,
         "bent: a step of {b:.3}, straight: {s:.3}"
     );
+}
+
+/// The word the prints tests draw: bent over three notes, 40 to 230
+/// across, mirrored for a lane running right to left (`rtl`: its first
+/// point its rightmost).
+fn ride_snake(rtl: bool) -> Snake {
+    let notes = [
+        (40.0, 110.0, 70.0),
+        (110.0, 170.0, 40.0),
+        (170.0, 230.0, 72.0),
+    ];
+    let mut snake = Snake::through(&notes, (40.0, 230.0), 19.0);
+    if rtl {
+        snake.points = (snake.points.iter().rev())
+            .map(|&(x, y)| (270.0 - x, y))
+            .collect();
+    }
+    snake
+}
+
+/// `snake` (its dough kneaded under `key`) drawn `radius` thick, one dough
+/// on both sides of the push and no bits, so only the clay itself shows
+/// (its prints, mottling and light), sung `progress` of the way.
+fn ride_word(
+    gpu: &mut Offscreen,
+    (snake, key): (&Snake, u64),
+    radius: f32,
+    progress: f32,
+) -> Vec<[u8; 3]> {
+    let one = colour::hex(0xFEC899);
+    let pair = Pair {
+        unsung: one,
+        pushed: one,
+        chips: Vec::new(),
+    };
+    let make = Make {
+        key,
+        snake,
+        radius,
+        pair: &pair,
+        progress,
+        quality: 0.9,
+        seek: 0,
+        seed: 31,
+        look: jodeldiplom::themes::dough::built_in("classic"),
+        sparkle: 0.0,
+        confetti: 0.0,
+        glow: Color::TRANSPARENT,
+        emit: 0.0,
+        unit: 1.0,
+        press: 0.0,
+        thumb: 0.0,
+        lean: 0.0,
+        label: None,
+    };
+    let mut frame = StageFrame::bare(0.0, &CLASSIC);
+    Stage::default().dough_words(&mut frame, &[(make, "", 22.0)]);
+    shown(gpu, &frame)
+}
+
+/// How far apart pixels `pairs` of two pictures are: how many looked at,
+/// how many more than 4 off in any channel, the worst, the mean.
+fn ride_apart(pairs: impl Iterator<Item = ([u8; 3], [u8; 3])>) -> (usize, usize, u8, f32) {
+    let (mut looked, mut off, mut far, mut sum) = (0usize, 0usize, 0u8, 0u64);
+    for (a, b) in pairs {
+        let d = (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap_or(0);
+        looked += 1;
+        sum += u64::from(d);
+        far = far.max(d);
+        off += usize::from(d > 4);
+    }
+    (looked, off, far, sum as f32 / looked.max(1) as f32)
+}
+
+/// The prints ride with the word: one word, bent over three notes, drawn
+/// where the lane has scrolled it (moved across, and down, as opening
+/// Inspect drops the lane) is the same picture pixel for pixel relative to
+/// itself wherever it is, on a lane running either way: its clay's prints
+/// and mottling, its light, its round ends. Prints read at the frame's own
+/// pixel stood still on the screen as every word slid under them.
+///
+/// Moved by even pixels only: the light's slopes (`dpdxFine`) are taken
+/// over each 2 × 2 block of pixels, so a word moved by an odd pixel pairs
+/// its pixels the other way and its light differs a little on its creases
+/// and edges whatever its prints do.
+#[test]
+fn the_prints_ride_with_the_word() {
+    let Some(mut gpu) = offscreen() else {
+        return;
+    };
+    for rtl in [false, true] {
+        let base = ride_snake(rtl);
+        let key = 5 + u64::from(rtl);
+        let draw = |gpu: &mut Offscreen, (dx, dy): (u32, u32)| {
+            let mut snake = base.clone().moved(dx as f32);
+            for p in &mut snake.points {
+                p.1 += dy as f32;
+            }
+            ride_word(gpu, (&snake, key), snake.radius, 0.5)
+        };
+        // Its dough kneaded on the first frame, as the lane's first frame
+        // of a word does; every frame after it draws the same dough.
+        draw(&mut gpu, (0, 0));
+        let home = draw(&mut gpu, (0, 0));
+        dump(&format!("ride-{rtl}-0"), &home, SIZE);
+        // The word's box, round ends, swell and shade with room to spare.
+        let [x0, y0, x1, y1] = base.bounds();
+        let reach = 2.0 * base.radius;
+        let (x0, x1) = ((x0 - reach).max(0.0) as u32, (x1 + reach) as u32);
+        let (y0, y1) = ((y0 - reach).max(0.0) as u32, (y1 + reach) as u32);
+        for (k, shift) in [(1, (62, 0)), (2, (138, 0)), (3, (264, 10)), (4, (290, 18))] {
+            assert!(
+                shift.0 % 2 == 0 && shift.1 % 2 == 0,
+                "{shift:?}: even pixels only"
+            );
+            let moved = draw(&mut gpu, shift);
+            dump(&format!("ride-{rtl}-{k}"), &moved, SIZE);
+            let pixels = (y0..y1.min(SIZE.1 - shift.1))
+                .flat_map(|y| (x0..x1.min(SIZE.0 - shift.0)).map(move |x| (x, y)));
+            let (looked, off, far, mean) = ride_apart(pixels.map(|(x, y)| {
+                let b = ((y + shift.1) * SIZE.0 + x + shift.0) as usize;
+                (home[(y * SIZE.0 + x) as usize], moved[b])
+            }));
+            assert!(looked > 20_000, "{looked}");
+            assert!(
+                off * 1000 <= looked && mean < 0.25,
+                "{} moved by {shift:?}: {off} of {looked} pixels off by more than 4 \
+                 (the worst {far}, {mean:.3} on average)",
+                if rtl {
+                    "right to left"
+                } else {
+                    "left to right"
+                }
+            );
+        }
+    }
+}
+
+/// The prints never slide or breathe along a word as its width pumps (a
+/// word held in full swells, a missed one shrinks): kneaded at its radius,
+/// then drawn 12 % thicker, the same snake shows the same prints along its
+/// middle line, on its far half too (where prints read in half widths
+/// along it slid furthest), within the flat top of its bevel. Sung only
+/// at its start (its strip's length set by its first knead), so no fold
+/// of the dough creases the far half.
+#[test]
+fn the_prints_hold_still_as_the_word_pumps() {
+    let Some(mut gpu) = offscreen() else {
+        return;
+    };
+    for rtl in [false, true] {
+        let snake = ride_snake(rtl);
+        let key = 7 + u64::from(rtl);
+        let r = snake.radius;
+        ride_word(&mut gpu, (&snake, key), r, 0.05);
+        let still = ride_word(&mut gpu, (&snake, key), r, 0.05);
+        let pumped = ride_word(&mut gpu, (&snake, key), 1.12 * r, 0.05);
+        dump(&format!("pump-{rtl}"), &pumped, SIZE);
+        // The far half from its first point, clear of its round end.
+        let xs: Vec<u32> = if rtl {
+            (40 + r as u32..135).collect()
+        } else {
+            (135..230 - r as u32).collect()
+        };
+        let rows = xs.iter().flat_map(|&x| {
+            let mid = snake.y_at(x as f32).round() as i32;
+            (-3..=3).map(move |dy| (x, (mid + dy) as u32))
+        });
+        let (looked, off, far, mean) = ride_apart(rows.map(|(x, y)| {
+            let k = (y * SIZE.0 + x) as usize;
+            (still[k], pumped[k])
+        }));
+        assert!(looked > 400, "{looked}");
+        // A little of the light moves with the width (the rolled edge's
+        // roll grows with it): a few pixels a few levels off, never the
+        // prints' own steps (prints sliding a tenth along: a seventh of
+        // the pixels off, 2.4 on average, up to 12).
+        assert!(
+            off * 100 <= 3 * looked && mean < 1.0 && far <= 8,
+            "{}: {off} of {looked} pixels off by more than 4 (the worst {far}, {mean:.3} on average)",
+            if rtl { "right to left" } else { "left to right" }
+        );
+    }
 }
 /// No seam along a round end: as the push nears and reaches a word's end,
 /// each pixel of the end's cap shows the dough of the strip just inside the
