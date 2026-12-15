@@ -348,13 +348,24 @@ pub fn flashes(lights: &[f32], fps: f32) -> usize {
 /// band's brightest tenth (WCAG's ratio, 1 to 21), the band's top and
 /// bottom shares of the height.
 pub fn band_contrast(pixels: &[V3], w: usize, band: (f32, f32)) -> f32 {
-    let h = pixels.len() / w.max(1);
+    if w == 0 || !band.0.is_finite() || !band.1.is_finite() || band.1 <= band.0 {
+        return 21.0;
+    }
+    let h = pixels.len() / w;
+    if h == 0 {
+        return 21.0;
+    }
     // The rows whose middles are in the band.
-    let (a, b) = (
-        ((band.0 * h as f32 - 0.5).ceil().max(0.0) as usize).min(h),
-        ((band.1 * h as f32 - 0.5).floor() as usize + 1).min(h),
-    );
-    let b = b.max(a);
+    let top = (band.0 * h as f32 - 0.5).ceil();
+    let bot = (band.1 * h as f32 - 0.5).floor();
+    if bot < 0.0 || top > bot {
+        return 21.0;
+    }
+    let a = (top.max(0.0) as usize).min(h);
+    let b = (bot as usize).saturating_add(1).min(h);
+    if a >= b {
+        return 21.0;
+    }
     let mut ls: Vec<f32> = pixels[a * w..b * w]
         .iter()
         .map(|&p| light(std::slice::from_ref(&p)))
@@ -402,5 +413,27 @@ mod tests {
     #[test]
     fn the_ceiling_keeps_white_words_readable() {
         assert!(ceiling_contrast() >= 3.0, "{}", ceiling_contrast());
+    }
+
+    #[test]
+    fn band_contrast_handles_empty_and_degenerate_bands() {
+        let white = vec![crate::math::v3(1.0, 1.0, 1.0); 40];
+        // Normal band over white pixels gives contrast 1:1.
+        assert!((band_contrast(&white, 4, (0.0, 1.0)) - 1.0).abs() < 1e-5);
+        // Zero-height band at the top must not read row 0.
+        assert_eq!(band_contrast(&white, 4, (0.0, 0.0)), 21.0);
+        // Thin band above row 0's center (center of row 0 in h=10 is at 0.05).
+        assert_eq!(band_contrast(&white, 4, (0.0, 0.04)), 21.0);
+        // Reversed or zero-width bands elsewhere.
+        assert_eq!(band_contrast(&white, 4, (0.8, 0.2)), 21.0);
+        assert_eq!(band_contrast(&white, 4, (0.5, 0.5)), 21.0);
+        assert_eq!(band_contrast(&white, 4, (-0.5, 0.0)), 21.0);
+        // Non-finite bands and degenerate image dimensions.
+        assert_eq!(band_contrast(&white, 4, (f32::NAN, 0.5)), 21.0);
+        assert_eq!(band_contrast(&white, 4, (0.0, f32::INFINITY)), 21.0);
+        assert_eq!(band_contrast(&white, 0, (0.0, 1.0)), 21.0);
+        assert_eq!(band_contrast(&[], 4, (0.0, 1.0)), 21.0);
+        // Huge finite top/bottom must not overflow usize.
+        assert!((band_contrast(&white, 4, (0.0, 1e30)) - 1.0).abs() < 1e-5);
     }
 }

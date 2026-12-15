@@ -139,10 +139,7 @@ fn a_cover_is_drawn_fitted_with_its_corners_rounded() {
     };
     for scale in [1.0, 2.0] {
         let size = ((1280.0 * scale) as u32, (800.0 * scale) as u32);
-        let art = Art {
-            id: 7,
-            image: Arc::new(sample_cover(256)),
-        };
+        let art = Art::new(7, sample_cover(256));
         let place = ((600.0 * scale) as u32, (500.0 * scale) as u32);
         let mut covers = Covers::default();
         covers.show(Some(&art), &[place], scale);
@@ -167,10 +164,7 @@ fn a_cover_is_drawn_fitted_with_its_corners_rounded() {
 /// no art shows nothing.
 #[test]
 fn a_covers_art_is_kept_by_art_id_and_size() {
-    let art = Art {
-        id: 5,
-        image: Arc::new(sample_cover(64)),
-    };
+    let art = Art::new(5, sample_cover(64));
     /// The image `art` shows with in a cover in a place of `place`.
     fn image(covers: &mut Covers, art: Option<&Art>, place: (u32, u32)) -> Option<ImageId> {
         covers.show(art, &[place], 1.0);
@@ -180,10 +174,7 @@ fn a_covers_art_is_kept_by_art_id_and_size() {
     let first = image(&mut covers, Some(&art), (200, 200));
     assert!(first.is_some());
     assert_eq!(image(&mut covers, Some(&art), (200, 200)), first);
-    let other = Art {
-        id: 6,
-        image: art.image.clone(),
-    };
+    let other = Art::from_shared(6, art.image.clone());
     let anew = image(&mut covers, Some(&other), (200, 200));
     assert!(anew.is_some() && anew != first);
     let bigger = image(&mut covers, Some(&other), (240, 240));

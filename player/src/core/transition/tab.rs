@@ -222,6 +222,7 @@ fn regrid(state: &mut State, which: Block, path: &Path, r: &Rhythmed, analysis: 
             analysis: Arc::clone(&analysis),
             found: Arc::clone(&r.found),
             waveform: r.waveform.clone(),
+            look_strengths: Arc::clone(&r.look_strengths),
         })),
     );
     let b = block_mut(state, which);

@@ -360,6 +360,80 @@ impl Moment {
     };
 }
 
+/// A checked look's passes resolved for one frame (at most
+/// [`guard::MOST_LAYERS`]), kept on the stack so drawing a frame never
+/// allocates on the heap.
+#[derive(Clone, Debug)]
+pub struct Frame {
+    passes: [(&'static Pass, Ctx); guard::MOST_LAYERS],
+    len: usize,
+}
+
+impl Frame {
+    /// An empty frame with no passes.
+    pub fn empty() -> Frame {
+        Frame {
+            passes: [(&passes::grade::LIFT_GAMMA_GAIN, Ctx::default()); guard::MOST_LAYERS],
+            len: 0,
+        }
+    }
+
+    /// The resolved passes as a slice.
+    pub fn as_slice(&self) -> &[(&'static Pass, Ctx)] {
+        &self.passes[..self.len]
+    }
+
+    /// The resolved passes as a mutable slice.
+    pub fn as_mut_slice(&mut self) -> &mut [(&'static Pass, Ctx)] {
+        &mut self.passes[..self.len]
+    }
+}
+
+impl Default for Frame {
+    fn default() -> Frame {
+        Frame::empty()
+    }
+}
+
+impl std::ops::Deref for Frame {
+    type Target = [(&'static Pass, Ctx)];
+
+    fn deref(&self) -> &Self::Target {
+        self.as_slice()
+    }
+}
+
+impl std::ops::DerefMut for Frame {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.as_mut_slice()
+    }
+}
+
+impl AsRef<[(&'static Pass, Ctx)]> for Frame {
+    fn as_ref(&self) -> &[(&'static Pass, Ctx)] {
+        self.as_slice()
+    }
+}
+
+impl IntoIterator for Frame {
+    type Item = (&'static Pass, Ctx);
+    type IntoIter =
+        std::iter::Take<std::array::IntoIter<(&'static Pass, Ctx), { guard::MOST_LAYERS }>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.passes.into_iter().take(self.len)
+    }
+}
+
+impl<'a> IntoIterator for &'a Frame {
+    type Item = &'a (&'static Pass, Ctx);
+    type IntoIter = std::slice::Iter<'a, (&'static Pass, Ctx)>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.as_slice().iter()
+    }
+}
+
 impl Checked {
     /// What it costs the GPU ([`Pass::cost`] added up).
     pub fn cost(&self) -> f32 {
@@ -373,12 +447,7 @@ impl Checked {
 
     /// Each pass's numbers at `moment` with the music `signals` (its
     /// data from `curves`): its knobs moved and held to their ranges.
-    pub fn frame(
-        &self,
-        moment: &Moment,
-        signals: &Signals,
-        curves: Option<&Curves>,
-    ) -> Vec<(&'static Pass, Ctx)> {
+    pub fn frame(&self, moment: &Moment, signals: &Signals, curves: Option<&Curves>) -> Frame {
         let (w, h) = (moment.size.0.max(1) as f32, moment.size.1.max(1) as f32);
         let feed = Feed {
             t: moment.t,
@@ -387,36 +456,36 @@ impl Checked {
         };
         let pal = moment.palette.map(|c| [c[0], c[1], c[2], 0.0]);
         let (top, bottom) = moment.band.unwrap_or((2.0, 2.0));
-        self.layers
-            .iter()
-            .map(|l| {
-                let mut v = l.values;
-                for d in &l.drives {
-                    v[d.slot] += d.amount * signals.get(d.by);
-                }
-                for (i, knob) in l.pass.slots() {
-                    v[i] = knob.clamp(v[i]);
-                }
-                let mut k = [0.0; KNOBS];
-                k.copy_from_slice(&v[..KNOBS]);
-                let data = l.pass.data.map_or([[0.0; 4]; pass::DATA], |f| f(&feed));
-                let ctx = Ctx {
-                    size: [w, h, 1.0 / w, 1.0 / h],
-                    time: [
-                        moment.t as f32,
-                        (moment.seed >> 8) as f32,
-                        moment.dt.clamp(0.0, 0.25),
-                        if moment.forget { 1.0 } else { 0.0 },
-                    ],
-                    k,
-                    band: [top, bottom, l.pass.relief, guard::CEILING],
-                    pal,
-                    mix: [v[MIX] * moment.strength.clamp(0.0, 1.0), 0.0, 0.0, 0.0],
-                    data,
-                };
-                (l.pass, ctx)
-            })
-            .collect()
+        let mut out = Frame::empty();
+        for l in self.layers.iter().take(guard::MOST_LAYERS) {
+            let mut v = l.values;
+            for d in &l.drives {
+                v[d.slot] += d.amount * signals.get(d.by);
+            }
+            for (i, knob) in l.pass.slots() {
+                v[i] = knob.clamp(v[i]);
+            }
+            let mut k = [0.0; KNOBS];
+            k.copy_from_slice(&v[..KNOBS]);
+            let data = l.pass.data.map_or([[0.0; 4]; pass::DATA], |f| f(&feed));
+            let ctx = Ctx {
+                size: [w, h, 1.0 / w, 1.0 / h],
+                time: [
+                    moment.t as f32,
+                    (moment.seed >> 8) as f32,
+                    moment.dt.clamp(0.0, 0.25),
+                    if moment.forget { 1.0 } else { 0.0 },
+                ],
+                k,
+                band: [top, bottom, l.pass.relief, guard::CEILING],
+                pal,
+                mix: [v[MIX] * moment.strength.clamp(0.0, 1.0), 0.0, 0.0, 0.0],
+                data,
+            };
+            out.passes[out.len] = (l.pass, ctx);
+            out.len += 1;
+        }
+        out
     }
 }
 

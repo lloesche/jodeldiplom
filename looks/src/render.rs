@@ -52,6 +52,9 @@ impl Image {
 
     /// Its colour at `uv`, between its pixels, held to its edge.
     pub fn at(&self, uv: V2) -> V3 {
+        if self.w == 0 || self.h == 0 || self.px.len() < self.w.saturating_mul(self.h) {
+            return v3(0.0, 0.0, 0.0);
+        }
         let x = (uv.x * self.w as f32 - 0.5).clamp(0.0, (self.w - 1) as f32);
         let y = (uv.y * self.h as f32 - 0.5).clamp(0.0, (self.h - 1) as f32);
         let (x0, y0) = (x.floor() as usize, y.floor() as usize);
@@ -115,4 +118,25 @@ pub fn draw(passes: &[(&'static Pass, Ctx)], src: &Image, prev: Option<&Image>) 
         };
     }
     now
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sampling_a_zero_sized_image_returns_black_without_panicking() {
+        let empty = Image {
+            w: 0,
+            h: 0,
+            px: Vec::new(),
+        };
+        assert_eq!(empty.at(v2(0.5, 0.5)), v3(0.0, 0.0, 0.0));
+        let zero_w = Image {
+            w: 0,
+            h: 4,
+            px: Vec::new(),
+        };
+        assert_eq!(zero_w.at(v2(0.5, 0.5)), v3(0.0, 0.0, 0.0));
+    }
 }

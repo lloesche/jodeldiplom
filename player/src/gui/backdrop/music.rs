@@ -69,6 +69,8 @@ pub struct Song {
     lanes: Option<Lanes>,
     /// Where the sections start, in seconds.
     pub sections: Vec<f64>,
+    curves_hash: u64,
+    look_strengths: Arc<crate::work::look_strengths::LookStrengths>,
 }
 
 /// A waveform's lanes and how loud each gets: the mix's and the stems'
@@ -94,12 +96,16 @@ impl Song {
             stems: (w.stems.as_ref()).map(|s| s.each_ref().map(|l| Range::of(&l.rms))),
         });
         let sections = (lanes.as_ref()).map_or(Vec::new(), |l| sections(&l.waveform.mix, &bars));
+        let curves_hash =
+            crate::work::look_strengths::curves_hash(Some(a), rhythm.waveform.as_deref());
         static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         Song {
             id: MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             analysis: Arc::clone(a),
             lanes,
             sections,
+            curves_hash,
+            look_strengths: Arc::clone(&rhythm.look_strengths),
         }
     }
 
@@ -143,6 +149,17 @@ impl Song {
     /// Its waveform, where there is one.
     pub fn waveform(&self) -> Option<&Waveform> {
         self.lanes.as_ref().map(|l| &*l.waveform)
+    }
+
+    /// Content hash of this song's analysis and waveform inputs for look
+    /// strength lookup.
+    pub fn curves_hash(&self) -> u64 {
+        self.curves_hash
+    }
+
+    /// Precomputed look strengths loaded during background preparation.
+    pub fn look_strengths(&self) -> &Arc<crate::work::look_strengths::LookStrengths> {
+        &self.look_strengths
     }
 
     /// How loud the mix is at `t` seconds, and each stem (in

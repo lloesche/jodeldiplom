@@ -192,7 +192,7 @@ pub static PIECES: [Piece; 19] = [
         ],
         outputs: Outputs::Files(&[BEATS_FILE]),
         kind: Kind::Derived(Cost::Cpu),
-        sides: &[],
+        sides: &[crate::work::look_strengths::FILE],
         before: &["beats.txt"],
         committed: true,
         about: "beats, bars, tempo and key",

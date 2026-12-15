@@ -248,14 +248,10 @@ fn shade(c: [u8; 3], dark: f32) -> [u8; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
 
     #[test]
     fn the_ground_fills_the_screen_shaded_and_blurred() {
-        let art = Art {
-            id: 7,
-            image: Arc::new(crate::work::art::sample_cover(64)),
-        };
+        let art = Art::new(7, crate::work::art::sample_cover(64));
         let s = small(Some(&art), (320, 180));
         assert_eq!(s.dimensions(), (48, 27));
         // Shaded: nothing near white is left.

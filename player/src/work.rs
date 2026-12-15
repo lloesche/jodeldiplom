@@ -24,6 +24,7 @@
 
 pub mod art;
 pub mod download;
+pub mod look_strengths;
 pub mod loudness;
 pub mod lyrics;
 pub mod moods;

@@ -44,10 +44,7 @@ fn story(colours: [[u8; 3]; 2]) -> Arc<Showing> {
 
 /// A song's cover, `rgb` all over.
 fn art(rgb: [u8; 3]) -> Art {
-    Art {
-        id: 7,
-        image: Arc::new(RgbImage::from_pixel(64, 64, image::Rgb(rgb))),
-    }
+    Art::new(7, RgbImage::from_pixel(64, 64, image::Rgb(rgb)))
 }
 
 /// A cue with the story showing at `at` seconds, `story` (none: not there
@@ -255,12 +252,12 @@ fn waiting_for_start_shows_the_held_song_s_cover_not_the_story_before() {
 /// and green top to bottom over a blue of 128 (blurred and shaded: under
 /// 70 everywhere).
 fn framed_whole_and_in_the_middle() {
-    let cover = Art {
-        id: 9,
-        image: Arc::new(RgbImage::from_fn(64, 64, |x, y| {
+    let cover = Art::new(
+        9,
+        RgbImage::from_fn(64, 64, |x, y| {
             image::Rgb([(x * 4) as u8, (y * 4) as u8, 128])
-        })),
-    };
+        }),
+    );
     let waiting = Cue {
         shows: Shows::Waiting(Some(cover.clone())),
         ..Cue::default()

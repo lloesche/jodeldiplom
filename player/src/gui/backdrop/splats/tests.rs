@@ -908,14 +908,10 @@ fn the_loading_screen_fades_from_the_cover_into_the_scene_on_the_gpu() {
     let story = grey_story(1);
     (story.clouds(Maker::ALL[0]).unwrap()).put(0, Some(orange_cloud()));
     let showing = Arc::new(Showing::new(Arc::clone(&story), None));
-    let blue = crate::work::art::Art {
-        id: 3,
-        image: Arc::new(image::RgbImage::from_pixel(
-            64,
-            64,
-            image::Rgb([40, 40, 220]),
-        )),
-    };
+    let blue = crate::work::art::Art::new(
+        3,
+        image::RgbImage::from_pixel(64, 64, image::Rgb([40, 40, 220])),
+    );
     let window = (256u32, 144u32);
     let middle = (window.1 / 2 * window.0 + window.0 / 2) as usize;
     let mut v = Visualiser::default();

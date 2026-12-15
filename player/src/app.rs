@@ -290,7 +290,12 @@ impl App {
         let (tx, rx) = mpsc::channel();
         let outbox = Outbox::new(tx, options.notify.clone());
         let details = DetailsWorker::new(16, outbox.clone());
-        let rhythm = RhythmWorker::new(outbox.clone(), options.songs.clone(), options.gpu);
+        let rhythm = RhythmWorker::with_looks(
+            outbox.clone(),
+            options.songs.clone(),
+            options.gpu,
+            options.data.as_ref().map(crate::store::dirs::Data::looks),
+        );
         // The lyrics' options: their worker's, and what a song's story
         // reads them by (as that worker settled them).
         let story_lyrics =

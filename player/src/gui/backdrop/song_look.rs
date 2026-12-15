@@ -13,9 +13,12 @@
 //! look, nothing is drawn and nothing held: the ground reads the backdrop
 //! as before.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use jodel_looks::{Ctx, Curves, Pass, Signals};
+use jodel_looks::{Ctx, Curves, Frame, Pass, Signals};
+
+use crate::work::look_strengths::{self, LookStrengths, StrengthKey};
 
 /// A look's frame: the cue it is drawn from, and its passes, each with
 /// its numbers ([`jodel_looks::Checked::frame`]).
@@ -24,7 +27,7 @@ pub struct LookFrame {
     /// The cue.
     pub cue: LookCue,
     /// The passes, in order.
-    pub passes: Vec<(&'static Pass, Ctx)>,
+    pub passes: Frame,
 }
 
 /// The textures' format.
@@ -234,10 +237,12 @@ impl LookPass {
             },
         };
         let now = targets.now;
-        let pipelines: Vec<usize> = (frame.passes.iter())
-            .map(|(p, _)| self.pipeline(device, p))
-            .collect();
-        for (i, (_, ctx)) in frame.passes.iter().enumerate() {
+        let count = frame.passes.len().min(jodel_looks::guard::MOST_LAYERS);
+        let mut pipelines = [0usize; jodel_looks::guard::MOST_LAYERS];
+        for (i, (p, _)) in frame.passes.iter().take(count).enumerate() {
+            pipelines[i] = self.pipeline(device, p);
+        }
+        for (i, (_, ctx)) in frame.passes.iter().take(count).enumerate() {
             queue.write_buffer(&self.uniforms, i as u64 * SLOT, bytemuck::bytes_of(ctx));
         }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -245,8 +250,8 @@ impl LookPass {
         });
         let (chain, outs) = (&targets.chain, &targets.outs);
         let prev = &outs[1 - now].view;
-        let last = frame.passes.len() - 1;
-        for (i, &k) in pipelines.iter().enumerate() {
+        let last = count - 1;
+        for (i, &k) in pipelines[..count].iter().enumerate() {
             let input = if i == 0 {
                 under
             } else {
@@ -310,10 +315,9 @@ impl LookPass {
     }
 }
 
-/// The size of the song's picture made small ([`Looks::picture`]): what
-/// a look's strength is found over and the Shader tab's guards measure
-/// on (what washes out or blacks out does so at any size).
-const MEASURED: (usize, usize) = (48, 27);
+/// Maximum number of live Shader-tab strength measurements retained in memory
+/// per session.
+const MEASURED_CACHE_CAP: usize = 256;
 
 /// The cover's colours as a look takes them (encoded, 0 to 1): its most
 /// vivid, its next most vivid, and its largest; [`jodel_looks::PALETTE`]'s
@@ -377,7 +381,7 @@ pub struct Looks {
     makes: u64,
     drawn: f32,
     finding: Finding,
-    picture: Option<(Under, Arc<jodel_looks::render::Image>)>,
+    measured: HashMap<StrengthKey, f32>,
     last: Option<(String, f64)>,
 }
 
@@ -450,11 +454,14 @@ impl Under {
     }
 }
 
-/// A song's curves ([`jodel_looks::Curves`]) and what they are made from.
+/// A song's curves ([`jodel_looks::Curves`]), what they are made from, their
+/// content hash, and any precomputed look strengths loaded during preparation.
 #[derive(Debug)]
 struct SongCurves {
     of: CurvesOf,
     curves: Arc<Curves>,
+    curves_hash: u64,
+    precomputed: Arc<LookStrengths>,
 }
 
 /// The song as heard at a frame ([`Looks::hear`]): every driver then, the
@@ -516,14 +523,14 @@ impl Made {
     }
 }
 
-/// A look's strength being found on a thread of its own (the drawing
-/// goes on meanwhile), and the next to find once it is (only the newest
-/// kept: a look edited on the Shader tab asks for one each frame), each
-/// with the stamp of the look it is for.
+/// A look's strength being found on a thread of its own for live Shader tab
+/// auditioning (the drawing goes on meanwhile), and the next to find once it
+/// is (only the newest kept: a look edited on the Shader tab asks for one each
+/// frame), each with the stamp of the look it is for and its cache key.
 #[derive(Default)]
 struct Finding {
-    running: Option<(u64, std::thread::JoinHandle<f32>)>,
-    next: Option<(u64, Job)>,
+    running: Option<(u64, StrengthKey, std::thread::JoinHandle<f32>)>,
+    next: Option<(u64, StrengthKey, Job)>,
 }
 
 /// What a strength is found from: the look, the picture, the curves.
@@ -536,40 +543,54 @@ type Job = (
 impl Finding {
     /// `job` to do for the look stamped `stamp` once what runs is done (it
     /// in place of any other waiting).
-    fn ask(&mut self, stamp: u64, job: Job) {
-        self.next = Some((stamp, job));
+    fn ask(&mut self, stamp: u64, key: StrengthKey, job: Job) {
+        self.next = Some((stamp, key, job));
     }
 
-    /// The strength found since the last call and the stamp of the look it
-    /// is for; the next started where nothing runs.
-    fn poll(&mut self) -> Option<(u64, f32)> {
-        let done = self.running.take_if(|(_, h)| h.is_finished());
+    /// The strength found since the last call, its stamp and cache key; the
+    /// next started where nothing runs.
+    fn poll(&mut self) -> Option<(u64, StrengthKey, f32)> {
+        let done = self.running.take_if(|(_, _, h)| h.is_finished());
         if self.running.is_none() {
-            self.running = self.next.take().map(|(stamp, (look, picture, curves))| {
-                let h = std::thread::spawn(move || {
-                    jodel_looks::guard::strength(&look, &picture, curves.as_deref())
+            self.running = self
+                .next
+                .take()
+                .map(|(stamp, key, (look, picture, curves))| {
+                    let h = std::thread::spawn(move || {
+                        jodel_looks::guard::strength(&look, &picture, curves.as_deref())
+                    });
+                    (stamp, key, h)
                 });
-                (stamp, h)
-            });
         }
         // A finding that failed draws the look not at all.
-        done.map(|(stamp, h)| (stamp, h.join().unwrap_or(0.0)))
+        done.map(|(stamp, key, h)| (stamp, key, h.join().unwrap_or(0.0)))
     }
 }
 
-/// What is under a look (`under`: the cover `art`, the built-in picture,
-/// [`super::ground::still`], or a mid grey) made small ([`MEASURED`]),
-/// encoded colours.
-fn small_picture(art: Option<&crate::work::art::Art>, under: Under) -> jodel_looks::render::Image {
-    use jodel_looks::render::Image;
-    let (w, h) = MEASURED;
-    let still = match under {
-        Under::Grey => return Image::flat(w, h, jodel_looks::math::s3(0.3)),
-        Under::BuiltIn => super::ground::still(None, (w as u32, h as u32)),
-        Under::Cover(_) => super::ground::still(art, (w as u32, h as u32)),
-    };
-    let (sw, sh) = still.dimensions();
-    Image::from_rgb(sw as usize, sh as usize, still.as_raw()).resized(w, h)
+/// What is under a look (`under`: the cover `art`, the built-in picture, or a
+/// mid grey) already shrunk to [`look_strengths::MEASURED`] off the UI thread,
+/// with its content hash.
+fn small_picture_with_hash(
+    art: Option<&crate::work::art::Art>,
+    under: Under,
+) -> (Arc<jodel_looks::render::Image>, u64) {
+    match under {
+        Under::Grey => {
+            let (img, hash) = look_strengths::grey_picture();
+            (Arc::clone(img), *hash)
+        }
+        Under::BuiltIn => {
+            let (img, hash) = look_strengths::built_in_picture();
+            (Arc::clone(img), *hash)
+        }
+        Under::Cover(_) => match art {
+            Some(a) => (Arc::clone(&a.small), a.small_hash),
+            None => {
+                let (img, hash) = look_strengths::grey_picture();
+                (Arc::clone(img), *hash)
+            }
+        },
+    }
 }
 
 /// How far a frame's time may be from the last one's and its step and
@@ -618,6 +639,8 @@ impl Looks {
                     lines: Vec::new(),
                 },
                 curves: Arc::clone(jodel_looks::demo::curves()),
+                curves_hash: 0,
+                precomputed: Arc::default(),
             }));
         }
         let step = f64::from(dt.clamp(0.0, LONGEST_STEP));
@@ -659,6 +682,8 @@ impl Looks {
             self.curves = Some(Arc::new(SongCurves {
                 of,
                 curves: Arc::new(curves),
+                curves_hash: song.curves_hash(),
+                precomputed: Arc::clone(song.look_strengths()),
             }));
         }
     }
@@ -687,6 +712,7 @@ impl Looks {
             self.drawn = 0.0;
             return None;
         };
+        let live = crate::core::shader_tab::shows(state);
         let of = song.curves.as_ref().map(|c| &c.of);
         let made = match self.made.take() {
             Some(m) if m.key.is(look, of, under) => m,
@@ -696,7 +722,7 @@ impl Looks {
                     curves: of.cloned(),
                     under,
                 };
-                self.make(was, key, (song.curves.as_deref(), art))
+                self.make(was, key, (song.curves.as_deref(), art), live)
             }
         };
         self.drawn = eased(self.drawn, made.aim(), dt);
@@ -733,10 +759,15 @@ impl Looks {
         self.last = None;
     }
 
-    /// The strength found since the last frame, kept only for the look it
-    /// was found for (one found for a look since gone is let go).
+    /// The strength found since the last frame, kept in the session cache and
+    /// applied only to the look it was found for (one found for a look since
+    /// gone is not applied to the current look).
     fn found(&mut self) {
-        if let Some((stamp, found)) = self.finding.poll() {
+        if let Some((stamp, key, found)) = self.finding.poll() {
+            if self.measured.len() >= MEASURED_CACHE_CAP && !self.measured.contains_key(&key) {
+                self.measured.clear();
+            }
+            self.measured.insert(key, found);
             if let Some(m) = self.made.as_mut().filter(|m| m.stamp == stamp) {
                 m.strength = Some(found);
             }
@@ -754,56 +785,76 @@ impl Looks {
 
     /// The look of `key` made over the song's `curves` (none: no song) and
     /// its picture `art`, in place of `was` (none: none): made safe (kept
-    /// from `was` where it is the same look), its strength asked for;
-    /// `was`'s aimed at meanwhile where it is the same look (by its id)
-    /// over the same picture.
+    /// from `was` where it is the same look), using any precomputed or cached
+    /// strength first. In Karaoke playback (`!live`), never spawns runtime CPU
+    /// guard measurement threads (falls back to `interim` or `1.0`). On the
+    /// interactive Shader tab (`live`), measures uncached edits off the UI
+    /// thread via [`Finding`].
     fn make(
         &mut self,
         was: Option<Made>,
         key: Key,
         (curves, art): (Option<&SongCurves>, Option<&crate::work::art::Art>),
+        live: bool,
     ) -> Made {
         let look = match &was {
             Some(m) if m.key.look == key.look => Arc::clone(&m.look),
             _ => Arc::new(key.look.check()),
         };
+        let (picture, pic_hash) = small_picture_with_hash(art, key.under);
+        let lk_hash = look_strengths::look_hash(&key.look);
+        let cv_hash = curves.map_or(0, |c| c.curves_hash);
+        let strength_key = (lk_hash, pic_hash, cv_hash);
+        let precomputed = self
+            .measured
+            .get(&strength_key)
+            .copied()
+            .or_else(|| curves.and_then(|c| c.precomputed.get(strength_key)))
+            .or_else(|| {
+                (!live && key.under == Under::Grey)
+                    .then(|| curves.and_then(|c| c.precomputed.get_for_look(lk_hash, cv_hash)))
+                    .flatten()
+            });
         let curves = curves.map(|c| Arc::clone(&c.curves));
         let interim = (was.as_ref())
             .filter(|m| (&m.key.look.id, m.key.under) == (&key.look.id, key.under))
             .and_then(|m| m.strength.or(m.interim));
         self.makes += 1;
 
-        let job = (
-            Arc::clone(&look),
-            self.picture(art, key.under),
-            curves.clone(),
-        );
-        self.finding.ask(self.makes, job);
+        let strength = match precomputed {
+            Some(s) => {
+                self.finding.next = None;
+                Some(s)
+            }
+            None if !live => {
+                self.finding.next = None;
+                Some(interim.unwrap_or(1.0))
+            }
+            None => {
+                let job = (Arc::clone(&look), picture, curves.clone());
+                self.finding.ask(self.makes, strength_key, job);
+                None
+            }
+        };
         Made {
             key,
             stamp: self.makes,
             look,
             curves,
-            strength: None,
+            strength,
             interim,
         }
     }
 
     /// What is under a look (`under`: the cover `art`, the built-in
-    /// picture, or grey) made small ([`small_picture`]); made once for it.
+    /// picture, or grey) already shrunk to [`look_strengths::MEASURED`] off
+    /// the UI thread (O(1) `Arc::clone`, no runtime resizing).
     pub fn picture(
         &mut self,
         art: Option<&crate::work::art::Art>,
         under: Under,
     ) -> Arc<jodel_looks::render::Image> {
-        match &self.picture {
-            Some((was, p)) if *was == under => Arc::clone(p),
-            _ => {
-                let p = Arc::new(small_picture(art, under));
-                self.picture = Some((under, Arc::clone(&p)));
-                p
-            }
-        }
+        small_picture_with_hash(art, under).0
     }
 
     /// The look's passes for a frame of `cue` in a window of `size`, `dt`
@@ -885,7 +936,7 @@ mod tests {
             under,
             ..made(0).key
         };
-        let remade = looks.make(Some(found), key(Some(7), Under::Grey), (None, None));
+        let remade = looks.make(Some(found), key(Some(7), Under::Grey), (None, None), true);
         assert_eq!((remade.strength, remade.interim), (None, Some(0.6)));
         looks.made = Some(remade);
         for _ in 0..10 {
@@ -897,19 +948,26 @@ mod tests {
         let mut edited = key(Some(7), Under::Grey);
         edited.look.layers[0].mix = 0.5;
         let was = looks.made.take();
-        let edit = looks.make(was, edited, (None, None));
+        let edit = looks.make(was, edited, (None, None), true);
         assert_eq!(edit.interim, Some(0.6), "an edit of the same look");
         let mut other_look = key(Some(7), Under::Grey);
         other_look.look.id = "another".into();
         assert_eq!(
-            looks.make(Some(edit), other_look, (None, None)).interim,
+            looks
+                .make(Some(edit), other_look, (None, None), true)
+                .interim,
             None
         );
         let found = Made {
             strength: Some(0.6),
             ..made(2)
         };
-        let other = looks.make(Some(found), key(Some(7), Under::Cover(3)), (None, None));
+        let other = looks.make(
+            Some(found),
+            key(Some(7), Under::Cover(3)),
+            (None, None),
+            true,
+        );
         assert_eq!(other.interim, None, "another picture");
         looks.made = Some(other);
         ease(&mut looks, FALL);
@@ -919,7 +977,7 @@ mod tests {
     /// Waits for what runs to be done (a minute at most).
     fn done(looks: &Looks) {
         let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        while (looks.finding.running.as_ref()).is_some_and(|(_, h)| !h.is_finished()) {
+        while (looks.finding.running.as_ref()).is_some_and(|(_, _, h)| !h.is_finished()) {
             assert!(std::time::Instant::now() < until, "the strength found");
             std::thread::yield_now();
         }
@@ -933,15 +991,15 @@ mod tests {
         let job = |m: &Made| {
             (
                 Arc::clone(&m.look),
-                Arc::new(small_picture(None, Under::Grey)),
+                small_picture_with_hash(None, Under::Grey).0,
                 None,
             )
         };
         let gone = made(1);
-        looks.finding.ask(1, job(&gone));
+        looks.finding.ask(1, (1, 0, 0), job(&gone));
         looks.found();
         let now = made(2);
-        looks.finding.ask(2, job(&now));
+        looks.finding.ask(2, (2, 0, 0), job(&now));
         looks.made = Some(now);
         done(&looks);
         looks.found();
@@ -1005,5 +1063,78 @@ mod tests {
             looks.made.is_none() && !looks.settling(),
             "not measured: let go"
         );
+    }
+
+    /// In Karaoke playback (`live = false`), precomputed strengths are used
+    /// immediately and unmeasured looks fall back to `1.0` without ever
+    /// spawning a runtime CPU measurement thread.
+    #[test]
+    fn karaoke_playback_uses_precomputed_strength_and_never_spawns_measurement() {
+        let mut looks = Looks::default();
+        let look = jodel_looks::presets::all()[0].clone();
+        let (_, pic_hash) = look_strengths::grey_picture();
+        let lk_hash = look_strengths::look_hash(&look);
+        let cv_hash = 0x1234_5678u64;
+        let mut table = LookStrengths::default();
+        table.insert((lk_hash, *pic_hash, cv_hash), 0.45, look.id.clone());
+        let song_curves = SongCurves {
+            of: CurvesOf {
+                song: Of::Song(1),
+                lines: Vec::new(),
+            },
+            curves: Arc::clone(jodel_looks::demo::curves()),
+            curves_hash: cv_hash,
+            precomputed: Arc::new(table),
+        };
+        let key = Key {
+            look: look.clone(),
+            curves: Some(song_curves.of.clone()),
+            under: Under::Grey,
+        };
+        let m = looks.make(None, key, (Some(&song_curves), None), false);
+        assert_eq!(m.strength, Some(0.45));
+        assert!(looks.finding.running.is_none() && looks.finding.next.is_none());
+
+        // Even without a precomputed entry, Karaoke mode never spawns a worker.
+        let mut unmeasured_look = look;
+        unmeasured_look.id = "unmeasured".into();
+        let key = Key {
+            look: unmeasured_look,
+            curves: Some(song_curves.of.clone()),
+            under: Under::Grey,
+        };
+        let m = looks.make(None, key, (Some(&song_curves), None), false);
+        assert_eq!(m.strength, Some(1.0));
+        assert!(looks.finding.running.is_none() && looks.finding.next.is_none());
+    }
+
+    /// On the Shader tab (`live = true`), precomputed strengths are reused
+    /// immediately without spawning a worker thread.
+    #[test]
+    fn shader_tab_reuses_precomputed_strength_without_spawning() {
+        let mut looks = Looks::default();
+        let look = jodel_looks::presets::all()[0].clone();
+        let (_, pic_hash) = look_strengths::grey_picture();
+        let lk_hash = look_strengths::look_hash(&look);
+        let cv_hash = 0x9999u64;
+        let mut table = LookStrengths::default();
+        table.insert((lk_hash, *pic_hash, cv_hash), 0.6, look.id.clone());
+        let song_curves = SongCurves {
+            of: CurvesOf {
+                song: Of::Song(2),
+                lines: Vec::new(),
+            },
+            curves: Arc::clone(jodel_looks::demo::curves()),
+            curves_hash: cv_hash,
+            precomputed: Arc::new(table),
+        };
+        let key = Key {
+            look,
+            curves: Some(song_curves.of.clone()),
+            under: Under::Grey,
+        };
+        let m = looks.make(None, key, (Some(&song_curves), None), true);
+        assert_eq!(m.strength, Some(0.6));
+        assert!(looks.finding.running.is_none() && looks.finding.next.is_none());
     }
 }

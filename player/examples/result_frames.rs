@@ -207,10 +207,9 @@ fn main() {
         // Over its picture as a story of one scene, its cover the picture
         // (none: the plain ground), as the window's backdrop: the scene
         // has no Gaussians, so the cover shows, as on the loading screen.
-        let cover = art.as_ref().map(|a| jodeldiplom::work::art::Art {
-            id: 1,
-            image: Arc::new(a.clone()),
-        });
+        let cover = art
+            .as_ref()
+            .map(|a| jodeldiplom::work::art::Art::new(1, a.clone()));
         let cue = Cue {
             shows: Shows::Story(art.as_ref().map(sung::one_scene), cover),
             ..Cue::default()

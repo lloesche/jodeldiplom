@@ -11,7 +11,6 @@ use std::time::Instant;
 
 use jodel_looks::guard;
 use jodel_looks::render::Image;
-use jodel_looks::{Ctx, Pass};
 
 use crate::core::shader_tab;
 use crate::gui::backdrop::BackdropFrame;
@@ -42,13 +41,10 @@ impl Readout {
         let mut strength = 1.0;
         if let Some(look) = frame.and_then(|f| f.look.as_ref()) {
             strength = look.cue.strength;
-            let passes: Vec<(&'static Pass, Ctx)> = (look.passes.iter())
-                .map(|&(p, c)| {
-                    let mut c = c;
-                    c.size = [w, h, 1.0 / w, 1.0 / h];
-                    (p, c)
-                })
-                .collect();
+            let mut passes = look.passes.clone();
+            for (_, c) in passes.iter_mut() {
+                c.size = [w, h, 1.0 / w, 1.0 / h];
+            }
             let out = jodel_looks::render::draw(&passes, small, None);
             self.lights.push_back((now, guard::light(&out.px)));
             exposure = guard::exposure(&out.px);

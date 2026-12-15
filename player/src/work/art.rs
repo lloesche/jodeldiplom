@@ -20,6 +20,84 @@ pub struct Art {
     pub id: u64,
     /// The pixels.
     pub image: Arc<RgbImage>,
+    /// The cover cropped to 16:9 and shrunk to the size the look guards
+    /// measure on ([`crate::work::look_strengths::MEASURED`]), made once
+    /// off the UI thread.
+    pub small: Arc<jodel_looks::render::Image>,
+    /// Content hash of [`Art::small`] ([`crate::work::look_strengths::picture_hash`]).
+    pub small_hash: u64,
+}
+
+impl Art {
+    /// Wraps a decoded cover `image` with `id` and precomputes its small
+    /// guard-measurement image so the UI thread never downscales covers.
+    pub fn new(id: u64, image: RgbImage) -> Art {
+        Self::from_shared(id, Arc::new(image))
+    }
+
+    /// Wraps a shared `image` with `id` and precomputes its small
+    /// guard-measurement image.
+    pub fn from_shared(id: u64, image: Arc<RgbImage>) -> Art {
+        let small = small_from_rgb(&image);
+        let small_hash = crate::work::look_strengths::picture_hash(&small);
+        Art {
+            id,
+            image,
+            small: Arc::new(small),
+            small_hash,
+        }
+    }
+}
+
+/// Crops the 16:9 middle of `image` and bilinearly downscales directly to
+/// [`crate::work::look_strengths::MEASURED`] without allocating a full-size
+/// cropped intermediate buffer or `Vec<V3>`.
+pub fn small_from_rgb(image: &RgbImage) -> jodel_looks::render::Image {
+    use jodel_looks::math::v3;
+    use jodel_looks::render::Image;
+
+    let (w, h) = crate::work::look_strengths::MEASURED;
+    let (iw, ih) = image.dimensions();
+    if iw == 0 || ih == 0 {
+        return Image::flat(w, h, jodel_looks::math::s3(0.3));
+    }
+    let screen = w as f64 / h as f64;
+    let (cw, ch) = if f64::from(iw) / f64::from(ih) > screen {
+        (((f64::from(ih) * screen).round() as u32).clamp(1, iw), ih)
+    } else {
+        (iw, ((f64::from(iw) / screen).round() as u32).clamp(1, ih))
+    };
+    let ox = (iw - cw) / 2;
+    let oy = (ih - ch) / 2;
+    let raw = image.as_raw();
+    let stride = iw as usize;
+    let sample = |x: u32, y: u32| {
+        let idx = ((oy + y) as usize * stride + (ox + x) as usize) * 3;
+        v3(
+            f32::from(raw[idx]),
+            f32::from(raw[idx + 1]),
+            f32::from(raw[idx + 2]),
+        ) / 255.0
+    };
+    let mut px = Vec::with_capacity(w * h);
+    for y in 0..h {
+        let v = (y as f32 + 0.5) / h as f32;
+        let sy = (v * ch as f32 - 0.5).clamp(0.0, (ch - 1) as f32);
+        let y0 = sy.floor() as u32;
+        let y1 = (y0 + 1).min(ch - 1);
+        let fy = sy - y0 as f32;
+        for x in 0..w {
+            let u = (x as f32 + 0.5) / w as f32;
+            let sx = (u * cw as f32 - 0.5).clamp(0.0, (cw - 1) as f32);
+            let x0 = sx.floor() as u32;
+            let x1 = (x0 + 1).min(cw - 1);
+            let fx = sx - x0 as f32;
+            let top = sample(x0, y0) * (1.0 - fx) + sample(x1, y0) * fx;
+            let bottom = sample(x0, y1) * (1.0 - fx) + sample(x1, y1) * fx;
+            px.push(top * (1.0 - fy) + bottom * fy);
+        }
+    }
+    Image { w, h, px }
 }
 
 /// Which cover a song brings, as the window's thread can tell cheaply: a
@@ -57,8 +135,8 @@ pub struct ArtWorker {
     art: Option<Art>,
     /// The cover asked for last (none: none).
     wanted: Option<Wanted>,
-    tx: Sender<(u64, Option<RgbImage>)>,
-    rx: Receiver<(u64, Option<RgbImage>)>,
+    tx: Sender<(u64, Option<Art>)>,
+    rx: Receiver<(u64, Option<Art>)>,
     /// The id of the cover asked for last ([`fresh_id`]).
     next: u64,
     notify: Notify,
@@ -116,7 +194,8 @@ impl ArtWorker {
         let id = self.next;
         let (tx, notify) = (self.tx.clone(), Arc::clone(&self.notify));
         thread::spawn(move || {
-            if tx.send((id, decoded())).is_ok() {
+            let art = decoded().map(|image| Art::new(id, image));
+            if tx.send((id, art)).is_ok() {
                 notify();
             }
         });
@@ -125,13 +204,10 @@ impl ArtWorker {
     /// Takes in the covers decoded: whether the one asked for last came.
     pub fn pump(&mut self) -> bool {
         let mut any = false;
-        while let Ok((id, image)) = self.rx.try_recv() {
+        while let Ok((id, art)) = self.rx.try_recv() {
             if id == self.next {
                 any = true;
-                self.art = image.map(|image| Art {
-                    id,
-                    image: Arc::new(image),
-                });
+                self.art = art;
             }
         }
         any
@@ -141,10 +217,7 @@ impl ArtWorker {
     pub fn set(&mut self, image: Option<RgbImage>) {
         self.next = fresh_id();
         self.wanted = None;
-        self.art = image.map(|image| Art {
-            id: self.next,
-            image: Arc::new(image),
-        });
+        self.art = image.map(|image| Art::new(self.next, image));
     }
 
     /// The cover, once decoded.
@@ -252,5 +325,27 @@ mod tests {
         let back = decode(&bytes).unwrap();
         assert_eq!(back.dimensions(), (32, 32));
         assert!(decode(b"not an image").is_none());
+    }
+
+    #[test]
+    fn small_from_rgb_matches_crop_and_resize_exactly() {
+        let (w, h) = crate::work::look_strengths::MEASURED;
+        for cover in [
+            sample_cover(128),
+            RgbImage::from_fn(200, 80, |x, y| {
+                Rgb([(x % 256) as u8, (y * 3 % 256) as u8, 120])
+            }),
+            RgbImage::from_fn(60, 180, |x, y| {
+                Rgb([40, (x * 4 % 256) as u8, (y % 256) as u8])
+            }),
+        ] {
+            let art = Art::new(1, cover);
+            let still = crate::gui::backdrop::ground::still(Some(&art), (w as u32, h as u32));
+            let (sw, sh) = still.dimensions();
+            let reference =
+                jodel_looks::render::Image::from_rgb(sw as usize, sh as usize, still.as_raw())
+                    .resized(w, h);
+            assert_eq!(*art.small, reference);
+        }
     }
 }

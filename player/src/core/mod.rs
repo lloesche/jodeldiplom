@@ -108,6 +108,9 @@ pub struct Rhythmed {
     pub found: Arc<jodel_rhythm::Analysis>,
     /// The mix's waveform and the stems', when they were made.
     pub waveform: Option<Arc<jodel_rhythm::waveform::Waveform>>,
+    /// Precomputed look strengths for this song, loaded/measured in background
+    /// preparation ([`crate::work::look_strengths`]).
+    pub look_strengths: Arc<crate::work::look_strengths::LookStrengths>,
 }
 
 impl Rhythmed {
@@ -121,7 +124,17 @@ impl Rhythmed {
             found: Arc::clone(&analysis),
             analysis,
             waveform: waveform.map(Arc::new),
+            look_strengths: Arc::default(),
         }
+    }
+
+    /// Attaches precomputed look strengths loaded during background preparation.
+    pub fn with_look_strengths(
+        mut self,
+        look_strengths: Arc<crate::work::look_strengths::LookStrengths>,
+    ) -> Rhythmed {
+        self.look_strengths = look_strengths;
+        self
     }
 
     /// The analysis with `grid` fixed by hand in place of its own.

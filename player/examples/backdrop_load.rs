@@ -91,10 +91,7 @@ fn main() {
     );
 
     // The cover of the song waited for, framed at the window's size.
-    let art = Art {
-        id: 1,
-        image: Arc::new(picture(1200, 1200, 3)),
-    };
+    let art = Art::new(1, picture(1200, 1200, 3));
     let started = Instant::now();
     let framed = ground::framed(&art, window);
     println!(
