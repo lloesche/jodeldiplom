@@ -26,7 +26,7 @@ use super::browse::shown_title;
 use super::karaoke;
 use super::queue::Edit;
 use super::work;
-use super::{Effect, Job, State};
+use super::{Effect, State};
 
 /// A queued track waiting for its preparation to finish before playback
 /// starts.
@@ -38,46 +38,38 @@ pub struct PendingPlay {
     pub path: PathBuf,
 }
 
-/// Active preparation jobs not yet finished for queue row `index`.
-pub fn jobs_left(state: &State, index: usize) -> Vec<Job> {
-    let Some(path) = state.queue.paths.get(index) else {
-        return Vec::new();
-    };
-    jobs_left_for_path(state, path)
-}
-
-/// Active preparation jobs not yet finished for `path`.
-pub fn jobs_left_for_path(state: &State, path: &Path) -> Vec<Job> {
-    work::still_to_do(state, path)
-}
-
 /// Whether queue row `index` is fully prepared and ready to play.
 pub fn is_ready(state: &State, index: usize) -> bool {
-    jobs_left(state, index).is_empty()
+    waiting_for_index(state, index).is_none()
 }
 
-/// Human-readable summary of the jobs in `left` still remaining for `path`.
-pub fn describe_left(state: &State, path: &Path, left: &[Job]) -> String {
-    left.iter()
-        .map(|&job| work::job_words(state, path, job))
-        .collect::<Vec<_>>()
-        .join("; ")
+/// Human-readable summary of everything still being prepared for `path`, or
+/// `None` when the track is fully prepared.
+pub fn waiting_for(state: &State, path: &Path) -> Option<String> {
+    let active = state
+        .preparing
+        .iter()
+        .copied()
+        .filter(|&job| state.prepares(job));
+    work::describe_remaining(state, path, active)
+}
+
+/// [`waiting_for`] for queue row `index`.
+pub fn waiting_for_index(state: &State, index: usize) -> Option<String> {
+    let path = state.queue.paths.get(index)?;
+    waiting_for(state, path)
 }
 
 /// The status line shown while a song is waiting for preparation before
 /// playing.
 pub fn line(state: &State) -> Option<String> {
     let pending = state.pending_play.as_ref()?;
-    let left = jobs_left_for_path(state, &pending.path);
-    if left.is_empty() {
-        return None;
-    }
-    Some(waiting_line(state, &pending.path, &left))
+    let what = waiting_for(state, &pending.path)?;
+    Some(waiting_line(state, &pending.path, &what))
 }
 
-fn waiting_line(state: &State, path: &Path, left: &[Job]) -> String {
+fn waiting_line(state: &State, path: &Path, what: &str) -> String {
     let title = shown_title(state, path);
-    let what = describe_left(state, path, left);
     format!("Preparing {title} before playing: {what}")
 }
 
@@ -88,14 +80,16 @@ pub(crate) fn play(state: &mut State, index: usize, fx: &mut Vec<Effect>) -> boo
     if index >= state.queue.paths.len() {
         return false;
     }
-    let left = jobs_left(state, index);
-    if left.is_empty() {
-        cancel(state);
-        start_now(state, index, fx);
-        true
-    } else {
-        hold(state, index, &left);
-        false
+    match waiting_for_index(state, index) {
+        None => {
+            cancel(state);
+            start_now(state, index, fx);
+            true
+        }
+        Some(what) => {
+            hold(state, index, &what);
+            false
+        }
     }
 }
 
@@ -108,12 +102,12 @@ fn start_now(state: &mut State, index: usize, fx: &mut Vec<Effect>) {
     fx.push(Effect::Engine(Command::Play(index)));
 }
 
-/// Holds queue row `index` until its remaining preparation jobs `left` finish.
-pub(crate) fn hold(state: &mut State, index: usize, left: &[Job]) {
+/// Holds queue row `index` until its remaining preparation (`what`) finishes.
+pub(crate) fn hold(state: &mut State, index: usize, what: &str) {
     let Some(path) = state.queue.paths.get(index).cloned() else {
         return;
     };
-    let msg = waiting_line(state, &path, left);
+    let msg = waiting_line(state, &path, what);
     state.pending_play = Some(PendingPlay { index, path });
     state.info(msg);
 }
@@ -130,63 +124,81 @@ pub(crate) fn cancel(state: &mut State) {
     }
 }
 
+#[derive(Clone, Copy)]
+enum StepDir {
+    Next,
+    Previous,
+}
+
+fn step(state: &mut State, fx: &mut Vec<Effect>, dir: StepDir) {
+    let command = match dir {
+        StepDir::Next => Command::Next,
+        StepDir::Previous => Command::Previous,
+    };
+    let len = state.queue.paths.len();
+    if let Some(pending) = &state.pending_play {
+        let target = match dir {
+            StepDir::Next => {
+                let next = pending.index + 1;
+                if next >= len {
+                    return;
+                }
+                next
+            }
+            StepDir::Previous => {
+                let Some(prev) = pending.index.checked_sub(1) else {
+                    return;
+                };
+                prev
+            }
+        };
+        if let Some(what) = waiting_for_index(state, target) {
+            hold(state, target, &what);
+            return;
+        }
+        cancel(state);
+        start_now(state, target, fx);
+        return;
+    }
+    let in_flight = state.hold_for.is_some();
+    let base = state
+        .hold_for
+        .or_else(|| state.playing.track.as_ref().map(|t| t.index))
+        .or(state.queue.current);
+    if let Some(base) = base {
+        let target = match dir {
+            StepDir::Next => base + 1,
+            StepDir::Previous => base.saturating_sub(1),
+        };
+        if target >= len {
+            if in_flight {
+                return;
+            }
+        } else {
+            if let Some(what) = waiting_for_index(state, target) {
+                hold(state, target, &what);
+                return;
+            }
+            if in_flight {
+                start_now(state, target, fx);
+                return;
+            }
+            state.hold_for = Some(target);
+            sync_hold(state, fx);
+        }
+    }
+    fx.push(Effect::Engine(command));
+}
+
 /// Cuts to the next track (`Op::Skip` without a transition), gating it if
 /// unprepared.
 pub(crate) fn next_cut(state: &mut State, fx: &mut Vec<Effect>) {
-    let target = state
-        .pending_play
-        .as_ref()
-        .map(|p| p.index + 1)
-        .or_else(|| state.playing.track.as_ref().map(|t| t.index + 1))
-        .or_else(|| state.queue.current.map(|c| c + 1));
-    if let Some(idx) = target.filter(|&i| i < state.queue.paths.len()) {
-        let left = jobs_left(state, idx);
-        if !left.is_empty() {
-            hold(state, idx, &left);
-            return;
-        }
-        if state.pending_play.is_some() {
-            cancel(state);
-            start_now(state, idx, fx);
-            return;
-        }
-        state.hold_for = Some(idx);
-        sync_hold(state, fx);
-    }
-    cancel(state);
-    fx.push(Effect::Engine(Command::Next));
+    step(state, fx, StepDir::Next);
 }
 
 /// Goes to the previous track (`Op::Previous`), gating it if unprepared.
 pub(crate) fn previous(state: &mut State, fx: &mut Vec<Effect>) {
-    let target = state
-        .pending_play
-        .as_ref()
-        .map(|p| p.index.saturating_sub(1))
-        .or_else(|| {
-            state
-                .playing
-                .track
-                .as_ref()
-                .map(|t| t.index.saturating_sub(1))
-        })
-        .or_else(|| state.queue.current.map(|c| c.saturating_sub(1)));
-    if let Some(idx) = target.filter(|&i| i < state.queue.paths.len()) {
-        let left = jobs_left(state, idx);
-        if !left.is_empty() {
-            hold(state, idx, &left);
-            return;
-        }
-        if state.pending_play.is_some() {
-            cancel(state);
-            start_now(state, idx, fx);
-            return;
-        }
-        state.hold_for = Some(idx);
-        sync_hold(state, fx);
-    }
-    cancel(state);
-    fx.push(Effect::Engine(Command::Previous));
+    step(state, fx, StepDir::Previous);
 }
 
 /// Called when the engine holds at a track's end (`Event::Held`) outside
@@ -199,9 +211,8 @@ pub(crate) fn held_at_end(state: &mut State, index: usize) {
         return;
     };
     state.queue.current = Some(index);
-    let left = jobs_left_for_path(state, &path);
-    if !left.is_empty() {
-        state.info(waiting_line(state, &path, &left));
+    if let Some(what) = waiting_for(state, &path) {
+        state.info(waiting_line(state, &path, &what));
     }
     state.pending_play = Some(PendingPlay { index, path });
 }
@@ -246,7 +257,7 @@ fn hold_wanted(state: &State) -> bool {
     let Some(next) = active.map(|i| i + 1) else {
         return false;
     };
-    next < state.queue.paths.len() && !jobs_left(state, next).is_empty()
+    next < state.queue.paths.len() && !is_ready(state, next)
 }
 
 /// Sends `Command::HoldAtEnd` whenever the desired hold state changed.
@@ -272,7 +283,7 @@ pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
     if let Some(pending) = state.pending_play.clone() {
         if state.queue.paths.get(pending.index) != Some(&pending.path) {
             cancel(state);
-        } else if jobs_left_for_path(state, &pending.path).is_empty() {
+        } else if waiting_for(state, &pending.path).is_none() {
             cancel(state);
             start_now(state, pending.index, fx);
         }

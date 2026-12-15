@@ -300,10 +300,35 @@ pub fn stored(song: &Path, recipe: &RhythmRecipe) -> Option<Analysis> {
     stored_now(song, recipe).ok().flatten()
 }
 
+/// Fixed pre-manifest file names retired when every song folder migrated to
+/// piece manifests. Removed cleanly when a song folder is touched in
+/// preparation so old files do not linger on disk.
+const LEGACY_FILES: &[&str] = &[
+    "stems.bin",
+    "beats.txt",
+    "beats.wave",
+    "loudness.txt",
+    "stems.outlines.txt",
+    "story.txt",
+];
+
+/// Deletes retired pre-manifest files and any leftover `*.moving` temporary
+/// files in `song` in a single directory scan.
+fn cleanup_legacy_files(song: &Path) {
+    for name in crate::store::mover::names(song) {
+        if LEGACY_FILES.contains(&name.as_str()) || name.ends_with(".moving") {
+            let _ = crate::store::mover::remove(&song.join(&name));
+        }
+    }
+}
+
 /// Recovers whole stems in `song` that no manifest names (e.g. after a
-/// crash or a damaged manifest), so they are not separated again.
+/// crash or a damaged manifest), so they are not separated again, and sweeps
+/// any retired pre-manifest or leftover `*.moving` files.
 pub fn adopt(song: &Path) -> io::Result<()> {
-    crate::store::stems::adopt(song)
+    crate::store::stems::adopt(song)?;
+    cleanup_legacy_files(song);
+    Ok(())
 }
 #[cfg(test)]
 #[expect(
@@ -483,5 +508,27 @@ mod tests {
         assert!(from_text(&key, &written).is_some());
         let other = cache_key(&[Method::Flux], true);
         assert!(from_text(&other, &written).is_none());
+    }
+
+    #[test]
+    fn adopt_sweeps_retired_legacy_files_and_moving_temps() {
+        let dir = jodel_testkit::TempDir::new("rhythm-legacy-sweep");
+        let song = dir.join("song");
+        fs::create_dir_all(&song).unwrap();
+        for name in LEGACY_FILES {
+            fs::write(song.join(name), b"old").unwrap();
+        }
+        fs::write(song.join("leftover.moving"), b"tmp").unwrap();
+        fs::write(song.join("beats.deadbeef.txt"), b"keep").unwrap();
+        fs::write(song.join("lyrics.lrc"), b"keep").unwrap();
+
+        adopt(&song).unwrap();
+
+        for name in LEGACY_FILES {
+            assert!(!song.join(name).exists(), "{name} should be removed");
+        }
+        assert!(!song.join("leftover.moving").exists());
+        assert!(song.join("beats.deadbeef.txt").exists());
+        assert!(song.join("lyrics.lrc").exists());
     }
 }

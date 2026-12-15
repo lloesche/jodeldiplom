@@ -4,11 +4,12 @@
 //! without spawning CPU shader-emulation threads or resizing full-res covers on
 //! the UI thread.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
+use std::thread;
 
 use jodel_looks::render::Image;
 use jodel_looks::{Curves, Look};
@@ -16,8 +17,13 @@ use jodel_rhythm::waveform::Waveform;
 use jodel_rhythm::Analysis;
 use xxhash_rust::xxh3::Xxh3;
 
+use crate::core::{Action, LookStrengthAsk};
 use crate::store::mover;
+use crate::store::song::Songs;
 use crate::work::art;
+use crate::work::outbox::Outbox;
+use crate::work::story::worker::LyricsOf;
+use crate::work::Queue;
 
 /// The file in a song's folder holding precomputed look strengths.
 pub const FILE: &str = "look-strengths.txt";
@@ -53,16 +59,6 @@ impl LookStrengths {
     /// The precomputed strength for an exact `(look_hash, picture_hash, curves_hash)` key.
     pub fn get(&self, key: StrengthKey) -> Option<f32> {
         self.entries.get(&key).map(|&(s, _)| s)
-    }
-
-    /// Any precomputed strength for `look_hash` and `curves_hash` (used while a
-    /// song's cover art is still decoding on frame 0 so Karaoke playback does
-    /// not dip or spawn measurement threads).
-    pub fn get_for_look(&self, look: u64, curves: u64) -> Option<f32> {
-        self.entries
-            .iter()
-            .find(|&(&(l, _, c), _)| l == look && c == curves)
-            .map(|(_, &(s, _))| s)
     }
 
     /// Inserts or updates a strength for `key`. Returns `true` if the stored
@@ -129,11 +125,12 @@ impl LookStrengths {
     }
 }
 
-/// Content hash of every field of `look` that affects `Look::check()` and
-/// `guard::strength()`.
+/// Content hash of every field of `look` (and [`jodel_looks::GUARD_VERSION`])
+/// that affects `Look::check()` and `guard::strength()`.
 pub fn look_hash(look: &Look) -> u64 {
     let mut h = Xxh3::new();
     h.update(b"look-v1\0");
+    h.update(&jodel_looks::GUARD_VERSION.to_le_bytes());
     h.update(&(look.id.len() as u64).to_le_bytes());
     h.update(look.id.as_bytes());
     h.update(&(look.layers.len() as u64).to_le_bytes());
@@ -181,11 +178,15 @@ pub fn picture_hash(image: &Image) -> u64 {
     h.digest()
 }
 
-/// Content hash of the analysis and waveform inputs that build a song's
-/// `jodel_looks::Curves`.
-pub fn curves_hash(analysis: Option<&Analysis>, waveform: Option<&Waveform>) -> u64 {
+/// Content hash of the analysis, waveform, and sung-line inputs that build a
+/// song's `jodel_looks::Curves`.
+pub fn curves_hash(
+    analysis: Option<&Analysis>,
+    waveform: Option<&Waveform>,
+    sung_lines: &[(f64, f64)],
+) -> u64 {
     let mut h = Xxh3::new();
-    h.update(b"curves-v1\0");
+    h.update(b"curves-v2\0");
     match analysis {
         None => h.update(&[0]),
         Some(a) => {
@@ -241,6 +242,11 @@ pub fn curves_hash(analysis: Option<&Analysis>, waveform: Option<&Waveform>) -> 
             }
         }
     }
+    h.update(&(sung_lines.len() as u64).to_le_bytes());
+    for &(start, end) in sung_lines {
+        h.update(&start.to_bits().to_le_bytes());
+        h.update(&end.to_bits().to_le_bytes());
+    }
     h.digest()
 }
 
@@ -283,31 +289,56 @@ pub fn save(song: &Path, strengths: &LookStrengths) -> io::Result<()> {
     durable::write_atomic(&path, strengths.to_text().as_bytes())
 }
 
-/// Every distinct look named by any theme (`Theme::look`), resolved from the
-/// user's kept looks in `looks_dir` (if any) over the built-in presets.
-pub fn theme_looks(looks_dir: Option<&Path>) -> Vec<Look> {
-    let ids: Vec<&str> = crate::theme::THEMES.iter().filter_map(|t| t.look).collect();
-    if ids.is_empty() {
-        return Vec::new();
-    }
-    let kept = looks_dir
-        .map(crate::store::looks::load_all)
-        .unwrap_or_default();
-    let presets = jodel_looks::presets::all();
-    let mut out = Vec::new();
-    for id in ids {
-        if out.iter().any(|l: &Look| l.id == id) {
+/// Zero-clone iterator over distinct look ids named by `active` or any built-in
+/// theme (`Theme::look`), resolved from `book`.
+fn theme_look_refs<'a>(
+    active: &'a crate::theme::Theme,
+    book: &'a crate::core::book::LookBook,
+) -> Vec<&'a Look> {
+    let mut out: Vec<&'a Look> = Vec::new();
+    for id in active
+        .look
+        .into_iter()
+        .chain(crate::theme::THEMES.iter().filter_map(|t| t.look))
+    {
+        if out.iter().any(|l| l.id == id) {
             continue;
         }
-        if let Some(look) = kept
-            .iter()
-            .find(|l| l.id == id)
-            .or_else(|| presets.iter().find(|l| l.id == id))
-        {
-            out.push(look.clone());
+        if let Some(look) = book.stored(id) {
+            out.push(look);
         }
     }
     out
+}
+
+/// Every distinct look named by `active` or any built-in theme (`Theme::look`),
+/// resolved from `book` (kept looks over built-in presets, matching `State::look()`).
+pub fn theme_looks_of(
+    active: &crate::theme::Theme,
+    book: &crate::core::book::LookBook,
+) -> Vec<Look> {
+    theme_look_refs(active, book).into_iter().cloned().collect()
+}
+
+/// Zero-clone content fingerprint of the resolved theme looks (`None` when no
+/// theme defines a look), including [`jodel_looks::GUARD_VERSION`] via
+/// [`look_hash`].
+pub fn theme_looks_fingerprint(
+    active: &crate::theme::Theme,
+    book: &crate::core::book::LookBook,
+) -> Option<u64> {
+    let looks = theme_look_refs(active, book);
+    if looks.is_empty() {
+        return None;
+    }
+    let mut h = Xxh3::new();
+    h.update(b"looks-set-v1\0");
+    h.update(&jodel_looks::GUARD_VERSION.to_le_bytes());
+    h.update(&(looks.len() as u64).to_le_bytes());
+    for look in looks {
+        h.update(&look_hash(look).to_le_bytes());
+    }
+    Some(h.digest())
 }
 
 /// Probes cover art from `audio_path` on a background thread and returns its
@@ -332,22 +363,48 @@ pub fn small_picture_of(audio_path: &Path) -> (Arc<Image>, u64) {
 }
 
 /// Ensures every look in `looks` has a precomputed strength for the song in
-/// `song` (`audio_path`, `analysis`, `waveform`), measuring only missing
-/// entries on the calling background thread and persisting atomically via
-/// `durable`.
+/// `song` (`audio_path`, `analysis`, `waveform`, `sung_lines`), measuring only
+/// missing entries on the calling background thread and persisting atomically
+/// via `durable`.
 pub fn prepare(
     song: &Path,
     audio_path: &Path,
     analysis: &Analysis,
     waveform: Option<&Waveform>,
+    sung_lines: &[(f64, f64)],
+    looks: &[Look],
+) -> LookStrengths {
+    let (picture, pic_hash) = small_picture_of(audio_path);
+    prepare_with_picture(
+        song,
+        (&picture, pic_hash),
+        analysis,
+        waveform,
+        sung_lines,
+        looks,
+    )
+}
+
+fn prepare_with_picture(
+    song: &Path,
+    (picture, pic_hash): (&Image, u64),
+    analysis: &Analysis,
+    waveform: Option<&Waveform>,
+    sung_lines: &[(f64, f64)],
     looks: &[Look],
 ) -> LookStrengths {
     let mut strengths = load(song);
     if looks.is_empty() {
         return strengths;
     }
-    let (picture, pic_hash) = small_picture_of(audio_path);
-    let cv_hash = curves_hash(Some(analysis), waveform);
+    // Playback builds `Singing::notes` only when `waveform.melody` is present,
+    // so curves without a melody always have empty sung lines.
+    let effective_lines = if waveform.and_then(|w| w.melody.as_ref()).is_some() {
+        sung_lines
+    } else {
+        &[]
+    };
+    let cv_hash = curves_hash(Some(analysis), waveform, effective_lines);
     let missing: Vec<(u64, &Look)> = looks
         .iter()
         .map(|l| (look_hash(l), l))
@@ -364,11 +421,11 @@ pub fn prepare(
     let sections = waveform.map_or_else(Vec::new, |w| {
         crate::gui::backdrop::music::sections(&w.mix, &bars)
     });
-    let curves = Curves::new(analysis, waveform, &sections, &[]);
+    let curves = Curves::new(analysis, waveform, &sections, effective_lines);
     let mut changed = false;
     for (lk, look) in missing {
         let checked = look.check();
-        let s = jodel_looks::guard::strength(&checked, &picture, Some(&curves));
+        let s = jodel_looks::guard::strength(&checked, picture, Some(&curves));
         changed |= strengths.insert((lk, pic_hash, cv_hash), s, look.id.clone());
     }
     if changed {
@@ -380,6 +437,124 @@ pub fn prepare(
         }
     }
     strengths
+}
+
+/// Cap on the in-memory small-picture cache held by [`LookStrengthsWorker`]
+/// so re-measuring after look edits, re-grids, or lyric edits avoids re-probing
+/// audio files on disk/NAS.
+const PIC_CACHE_CAP: usize = 256;
+
+#[derive(Default)]
+struct Wanted {
+    asks: VecDeque<LookStrengthAsk>,
+    looks: Arc<[Look]>,
+}
+
+/// Background CPU worker that precomputes and persists theme look strengths
+/// (`look-strengths.txt`) once a song's analysis and lyrics are ready, and
+/// re-measures automatically whenever looks, beat grids, or lyrics change.
+pub struct LookStrengthsWorker {
+    queue: Arc<Queue<Wanted>>,
+}
+
+impl LookStrengthsWorker {
+    /// Starts the worker thread backed by `songs` and offline settled lyrics
+    /// lookup `lyrics`.
+    pub fn new(songs: Songs, lyrics: LyricsOf, outbox: Outbox) -> LookStrengthsWorker {
+        let queue = Arc::new(Queue::new(Wanted::default()));
+        let worker = Arc::clone(&queue);
+        thread::Builder::new()
+            .name("look-strengths".into())
+            .spawn(move || run(&worker, &songs, &lyrics, &outbox))
+            .expect("a thread for look strengths");
+        LookStrengthsWorker { queue }
+    }
+
+    /// Replaces the pending queue with `asks` measured against `looks`, in
+    /// priority order.
+    pub fn want(&self, asks: Vec<LookStrengthAsk>, looks: Vec<Look>) {
+        let looks: Arc<[Look]> = looks.into();
+        self.queue.change(|w| {
+            w.asks = asks.into();
+            w.looks = looks;
+        });
+    }
+}
+
+impl Drop for LookStrengthsWorker {
+    fn drop(&mut self) {
+        self.queue.stop();
+    }
+}
+
+fn run(queue: &Queue<Wanted>, songs: &Songs, lyrics: &LyricsOf, outbox: &Outbox) {
+    let mut pic_cache: HashMap<PathBuf, (Arc<Image>, u64)> = HashMap::new();
+    while let Some((ask, looks)) = queue.next(|w| {
+        let ask = w.asks.pop_front()?;
+        Some((ask, Arc::clone(&w.looks)))
+    }) {
+        let strengths = compute_one(&ask, &looks, songs, lyrics, &mut pic_cache);
+        if !outbox.send(Action::LookStrengths {
+            path: ask.path,
+            stamp: ask.stamp,
+            strengths: Arc::new(strengths),
+        }) {
+            return;
+        }
+    }
+}
+
+fn compute_one(
+    ask: &LookStrengthAsk,
+    looks: &[Look],
+    songs: &Songs,
+    lyrics: &LyricsOf,
+    pic_cache: &mut HashMap<PathBuf, (Arc<Image>, u64)>,
+) -> LookStrengths {
+    let Some(song) = songs.folder(&ask.path) else {
+        return LookStrengths::default();
+    };
+    let (analysis, waveform) = match (&ask.analysis, &ask.waveform) {
+        (Some(a), w) => (Arc::clone(a), w.clone()),
+        (None, _) => {
+            let Some((a, w)) = crate::work::rhythm::load(&song, &ask.stamp.recipe) else {
+                return load(&song);
+            };
+            let adjusted = crate::store::grids::load(&song).map(|g| g.apply(&a));
+            (Arc::new(adjusted.unwrap_or(a)), Some(Arc::new(w)))
+        }
+    };
+    let has_melody = waveform.as_ref().is_some_and(|w| w.melody.is_some());
+    let sung_lines = if !has_melody {
+        Vec::new()
+    } else if let Some(lines) = &ask.sung_lines {
+        lines.clone()
+    } else {
+        lyrics(&ask.path)
+            .ok()
+            .flatten()
+            .map(|l| crate::core::singing::sung_lines_of(&l))
+            .unwrap_or_default()
+    };
+    let (pic, pic_hash) = match pic_cache.get(&ask.path) {
+        Some((img, h)) => (Arc::clone(img), *h),
+        None => {
+            let pair = small_picture_of(&ask.path);
+            if pic_cache.len() >= PIC_CACHE_CAP {
+                pic_cache.clear();
+            }
+            pic_cache.insert(ask.path.clone(), (Arc::clone(&pair.0), pair.1));
+            pair
+        }
+    };
+    prepare_with_picture(
+        &song,
+        (&pic, pic_hash),
+        &analysis,
+        waveform.as_deref(),
+        &sung_lines,
+        looks,
+    )
 }
 
 #[cfg(test)]
@@ -398,7 +573,6 @@ mod tests {
         let loaded = load(dir.path());
         assert_eq!(loaded.get((0x11, 0x22, 0x33)), Some(0.8));
         assert_eq!(loaded.get((0x44, 0x55, 0x66)), Some(0.45));
-        assert_eq!(loaded.get_for_look(0x11, 0x33), Some(0.8));
         assert_eq!(loaded.get((0x77, 0x88, 0x99)), None);
         assert_eq!(loaded.len(), 2);
     }
@@ -418,8 +592,17 @@ mod tests {
         let song_a = jodel_looks::demo::Song::new(10.0, 120.0);
         let song_b = jodel_looks::demo::Song::new(10.0, 128.0);
         assert_ne!(
-            curves_hash(Some(&song_a.analysis), Some(&song_a.waveform)),
-            curves_hash(Some(&song_b.analysis), Some(&song_b.waveform))
+            curves_hash(Some(&song_a.analysis), Some(&song_a.waveform), &[]),
+            curves_hash(Some(&song_b.analysis), Some(&song_b.waveform), &[])
+        );
+        // Sung lines alter the curves hash so strength measurement matches playback.
+        assert_ne!(
+            curves_hash(Some(&song_a.analysis), Some(&song_a.waveform), &[]),
+            curves_hash(
+                Some(&song_a.analysis),
+                Some(&song_a.waveform),
+                &[(1.0, 3.5)]
+            )
         );
     }
 
@@ -431,20 +614,27 @@ mod tests {
         let audio = dir.join("missing.wav");
         let demo = jodel_looks::demo::Song::new(12.0, 120.0);
         let look = jodel_looks::presets::all()[0].clone();
+        let lines = [(1.0, 4.0), (5.0, 9.0)];
 
         let strengths = prepare(
             &song_dir,
             &audio,
             &demo.analysis,
             Some(&demo.waveform),
+            &lines,
             std::slice::from_ref(&look),
         );
         assert_eq!(strengths.len(), 1);
         let (_, grey_h) = grey_picture();
+        let effective = if demo.waveform.melody.is_some() {
+            &lines[..]
+        } else {
+            &[]
+        };
         let key = (
             look_hash(&look),
             *grey_h,
-            curves_hash(Some(&demo.analysis), Some(&demo.waveform)),
+            curves_hash(Some(&demo.analysis), Some(&demo.waveform), effective),
         );
         let measured = strengths.get(key).expect("strength measured");
         assert!((0.0..=1.0).contains(&measured));

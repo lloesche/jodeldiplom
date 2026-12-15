@@ -169,61 +169,70 @@ case $? in
 *) fail "git grep failed" ;;
 esac
 
-echo "== Architecture doc paths"
+echo "== Doc paths"
 # Every backtick-quoted repository path (player/..., gpu/src/..., docs/...,
-# etc., excluding globs and <placeholders>) and local markdown link in
-# ARCHITECTURE.md must exist on disk.
+# tests/..., etc., excluding globs and <placeholders>) and local markdown link
+# in ARCHITECTURE.md and the workspace READMEs must exist on disk (either from
+# the repo root or relative to the doc's folder).
 if [ ! -f ARCHITECTURE.md ]; then
     fail "ARCHITECTURE.md is missing"
 else
-    if refs=$(awk '
-        {
-            sub(/\r$/, "")
-        }
-        /^[[:space:]]*```/ {
-            fence = !fence
-            next
-        }
-        fence {
-            next
-        }
-        {
-            line = $0
-            while (match(line, /`[^`]+`/)) {
-                tok = substr(line, RSTART + 1, RLENGTH - 2)
-                line = substr(line, RSTART + RLENGTH)
-                if (tok ~ /^(player|playback|gpu|lyrics|rhythm|output|synth|looks|dsp|tensors|durable|testkit|docs|scripts|tests)\// &&
-                    tok !~ /[[:space:]*<>?()]/) {
-                    print NR "\t" tok
+    missing=""
+    for doc in ARCHITECTURE.md README.md */README.md; do
+        [ -f "$doc" ] || continue
+        dir=$(dirname "$doc")
+        if refs=$(awk '
+            {
+                sub(/\r$/, "")
+            }
+            /^[[:space:]]*```/ {
+                fence = !fence
+                next
+            }
+            fence {
+                next
+            }
+            {
+                line = $0
+                while (match(line, /`[^`]+`/)) {
+                    tok = substr(line, RSTART + 1, RLENGTH - 2)
+                    line = substr(line, RSTART + RLENGTH)
+                    if (tok ~ /^(player|playback|gpu|lyrics|rhythm|output|synth|looks|dsp|tensors|durable|testkit|docs|scripts|tests)\// &&
+                        tok !~ /[[:space:]*<>?()]/) {
+                        print NR "\t" tok
+                    }
+                }
+                line = $0
+                while (match(line, /\]\([^)#]+/)) {
+                    link = substr(line, RSTART + 2, RLENGTH - 2)
+                    line = substr(line, RSTART + RLENGTH)
+                    sub(/[[:space:]].*$/, "", link)
+                    if (link != "" &&
+                        link !~ /^(https?:|mailto:|#)/ &&
+                        link !~ /[[:space:]*<>?]/) {
+                        print NR "\t" link
+                    }
                 }
             }
-            line = $0
-            while (match(line, /\]\([^)#]+/)) {
-                link = substr(line, RSTART + 2, RLENGTH - 2)
-                line = substr(line, RSTART + RLENGTH)
-                sub(/[[:space:]].*$/, "", link)
-                if (link != "" &&
-                    link !~ /^(https?:|mailto:|#)/ &&
-                    link !~ /[[:space:]*<>?]/) {
-                    print NR "\t" link
-                }
-            }
-        }
-    ' ARCHITECTURE.md); then
-        missing=""
-        if [ -n "$refs" ]; then
-            missing=$(printf '%s\n' "$refs" | while IFS="$(printf '\t')" read -r ln path; do
-                if [ ! -e "$path" ]; then
-                    printf 'ARCHITECTURE.md:%s: %s\n' "$ln" "$path"
+        ' "$doc"); then
+            if [ -n "$refs" ]; then
+                doc_missing=$(printf '%s\n' "$refs" | while IFS="$(printf '\t')" read -r ln path; do
+                    if [ ! -e "$path" ] && [ ! -e "$dir/$path" ]; then
+                        printf '%s:%s: %s\n' "$doc" "$ln" "$path"
+                    fi
+                done)
+                if [ -n "$doc_missing" ]; then
+                    missing="${missing}${doc_missing}
+"
                 fi
-            done)
+            fi
+        else
+            fail "awk failed while checking $doc paths"
         fi
-        if [ -n "$missing" ]; then
-            printf '%s\n' "$missing"
-            fail "ARCHITECTURE.md cites paths that do not exist"
-        fi
-    else
-        fail "awk failed while checking ARCHITECTURE.md paths"
+    done
+    if [ -n "$missing" ]; then
+        printf '%s' "$missing"
+        fail "docs cite paths that do not exist"
     fi
 fi
 

@@ -359,7 +359,7 @@ pub fn window_player(tag: &str, clock: Option<&jodeldiplom::app::AppClock>) -> A
 /// time).
 pub fn karaoke_without_gpu_work(options: &mut jodeldiplom::app::AppOptions) {
     options.gpu = Some(|| Ok("Test GPU".into()));
-    options.config.stems = false;
+    options.separate_stems = false;
     options.config.beat_voting = false;
     options.config.beat_method = jodel_rhythm::Method::Flux;
 }
@@ -573,7 +573,6 @@ pub fn transition_state(cols: u16, rows: u16) -> State {
     let mut state = playing_state(cols, rows);
     state.side = Side::Transition;
     state.gpu = jodeldiplom::core::Gpu::Present("Test GPU".into());
-    state.config.stems = true;
     state.rhythm_recipe.stems = true;
     state.prepared.recipe = Some(state.rhythm_recipe.clone());
     let now = state.queue.paths[1].clone();

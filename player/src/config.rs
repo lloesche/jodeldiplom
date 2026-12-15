@@ -94,7 +94,6 @@ settings! {
     "beat_voting" => beat_voting as FLAG;
     "beat_methods" => beat_methods as METHODS;
     "beat_method" => beat_method as METHOD;
-    "stems" => stems as FLAG;
     "stem_switch" => stems_on_bar as STEM_SWITCH;
     "skip_mix" => skip_mix as SKIP_MIX;
     "skip_preset" => skip_preset as SKIP_PRESET;
@@ -327,9 +326,6 @@ pub struct Config {
     pub beat_methods: Vec<Method>,
     /// The method that decides without voting.
     pub beat_method: Method,
-    /// Separate the music into stems on the GPU for the beat analysis's
-    /// cues, when there is a GPU (else the fast split of the mix).
-    pub stems: bool,
     /// What the next track key does: cut to it (`false`), or mix into it,
     /// beat-matched, by [`Config::skip_preset`].
     pub skip_mix: bool,
@@ -398,7 +394,6 @@ impl Default for Config {
             beat_voting: true,
             beat_methods: Method::ALL.to_vec(),
             beat_method: Method::Network,
-            stems: true,
             skip_mix: false,
             skip_preset: None,
             transition_preset: Preset::default(),
@@ -455,6 +450,8 @@ impl Config {
             let (key, value) = (key.trim(), value.trim());
             match SETTINGS.iter().find(|s| s.key == key) {
                 Some(setting) => (setting.read)(&mut config, value).map_err(|e| at(&e))?,
+                // Retired setting: stems are always prepared.
+                None if key == "stems" => {}
                 None => warnings.push(at(&format!("unknown setting {key:?}"))),
             }
         }
@@ -598,7 +595,6 @@ mod tests {
             beat_voting: false,
             beat_methods: vec![Method::Network],
             beat_method: Method::Flux,
-            stems: false,
             skip_mix: true,
             skip_preset: Some(crate::core::transition::Preset::DrumsFirst),
             transition_preset: crate::core::transition::Preset::BassSwap,
@@ -786,5 +782,13 @@ mod tests {
     fn a_missing_file_gives_defaults() {
         let path = std::env::temp_dir().join("jodeldiplom-no-such-dir/none.toml");
         assert_eq!(Config::load(&path).unwrap().0, Config::default());
+    }
+
+    #[test]
+    fn retired_stems_setting_is_ignored_without_warnings() {
+        let (cfg, warnings) = Config::parse("stems = false\nbpm = true\n").unwrap();
+        assert!(warnings.is_empty(), "unexpected warnings: {warnings:?}");
+        assert!(cfg.bpm);
+        assert!(!cfg.to_text().contains("\nstems ="));
     }
 }

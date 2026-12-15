@@ -9,7 +9,8 @@
 use std::path::Path;
 
 use super::{in_mode, lyrics_of, lyrics_wanted, song_index, SongLyrics};
-use crate::core::{job_done, job_words, Effect, Gpu, Job, LyricsFacts, State, StoryFact};
+use crate::core::work::describe_remaining;
+use crate::core::{job_words, Effect, Gpu, Job, LyricsFacts, State, StoryFact};
 
 /// Why a song with no story cannot be played in the game.
 pub const NO_STORY: &str = "no story could be made for it (it can be sung with the game off)";
@@ -63,12 +64,8 @@ pub fn not_singable(state: &State, index: usize) -> Option<NotSingable> {
         return Some(none);
     }
     let path = state.queue.paths.get(index)?;
-    let left: Vec<String> = (needed_to_sing(state))
-        .filter(|&job| !job_done(state, path, job))
-        .map(|job| job_words(state, path, job))
-        .collect();
-    if !left.is_empty() {
-        return Some(NotSingable::Preparing(left.join("; ")));
+    if let Some(what) = describe_remaining(state, path, needed_to_sing(state)) {
+        return Some(NotSingable::Preparing(what));
     }
     match words(state, index, path) {
         Words::Coming => Some(NotSingable::Preparing(job_words(state, path, Job::Lyrics))),

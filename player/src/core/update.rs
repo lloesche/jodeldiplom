@@ -227,6 +227,11 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
             karaoke::edit::inspect::prepared(state, &path, outcome, &mut fx)
         }
         Action::ShinePrepared(path) => karaoke::shine_prepared(state, &path),
+        Action::LookStrengths {
+            path,
+            stamp,
+            strengths,
+        } => super::look_strengths::take(state, path, stamp, strengths),
         Action::Heard { path, part } => {
             super::prep::heard(state, &path, &part);
             work::heard(state, path, &part);
@@ -267,6 +272,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
     super::story_tab::settle(state, &mut fx);
     work::prepare(state, &mut fx);
     work::want_stories(state, &mut fx);
+    super::look_strengths::want(state, &mut fx);
     super::play_gate::settle(state, &mut fx);
     karaoke::start_when_ready(state, &mut fx);
     if check_details {
@@ -356,6 +362,7 @@ fn is_input(action: &Action) -> bool {
         | Action::Heard { .. }
         | Action::TracksPrepared(..)
         | Action::ShinePrepared(_)
+        | Action::LookStrengths { .. }
         | Action::Audited { .. }
         | Action::QueueSaved(_)
         | Action::PlaylistRead { .. }
@@ -760,6 +767,9 @@ fn engine_event(state: &mut State, event: Event) {
             error,
             skipped,
         } => {
+            if skipped && index.is_some() && state.hold_for == index {
+                state.hold_for = None;
+            }
             let name = index
                 .and_then(|i| state.queue.paths.get(i))
                 .and_then(|p| p.file_name())

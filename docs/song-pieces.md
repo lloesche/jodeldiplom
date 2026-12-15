@@ -12,7 +12,7 @@ differ then. See `player/src/store/pieces/mod.rs`.
 |---|---|---|---|---|---|---|
 | `stems`: the four stems' audio | derived, GPU | stems 1 | separator 1 | `song` (audio-key/1); `model:separator` (weights/1) | `stems.<hash>.bin` | `stems.bin` |
 | `analysis`: beats, bars, tempo and key | derived, processor | analysis 2 | jodel-rhythm 6 | `song` (audio-key/1); `stems` (stems-bytes/1, optional); `setting:rhythm-recipe` (rhythm-recipe/1) | `beats.<hash>.txt` | `beats.txt` |
-| `waveforms`: the mix's and the stems' lanes and the melody | derived, processor | waveform 2 | waveform 2 | `song` (audio-key/1); `stems` (stems-bytes/1, optional) | `beats.<hash>.wave` | `beats.wave` |
+| `waveforms`: the mix's and the stems' lanes and the melody | derived, processor | waveform 2 | waveform 3 | `song` (audio-key/1); `stems` (stems-bytes/1, optional) | `beats.<hash>.wave` | `beats.wave` |
 | `stem-outlines`: the stems' rough outlines for the queue | derived, cheap | stem-outlines 1 | stem-outlines 1 | `waveforms` (stem-levels/1, optional) | `stems.outlines.<hash>.txt` | `stems.outlines.txt` |
 | `lyrics-text`: the lyrics' text as found (fetched, heard, or the fit's choice) | fetched | lyrics 5 | lrclib 2 | `song` (track-query/1, optional) | `lyrics.<hash>.lrc` | `lyrics.lrc` |
 | `voice-evidence`: the voice's pitch, transcript, glimpses and emissions the words are timed on | derived, GPU | voice-evidence 1 | voice-evidence 1 | `song` (audio-key/1); `stems` (vocal-bytes/1, optional); `model:separator` (weights/1); `model:speech` (weights/1); `model:recogniser` (weights/1) | `voice-evidence.<hash>.bin` | `alignment-evidence-v1.bin`, `alignment-evidence-v2.bin` |

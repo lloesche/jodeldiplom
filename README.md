@@ -71,11 +71,13 @@ analyses, stems and lyrics.
 - **Rust**: 1.100 or newer, one version for every crate (the workspace's
   `rust-version`); `rust-toolchain.toml` pins 1.100.0, which rustup
   fetches on the first build, and the CI builds with it too.
-- **Windows**: the GNU toolchain (`x86_64-pc-windows-gnu`) with MSYS2's
-  UCRT64 environment on `PATH` (`C:\msys64\ucrt64\bin`: the linker, and
+- **Windows**: the GNU toolchain (`x86_64-pc-windows-gnu`, e.g.
+  `RUSTUP_TOOLCHAIN=1.100.0-x86_64-pc-windows-gnu`) with MSYS2's
+  UCRT64 environment first on `PATH` (`C:\msys64\ucrt64\bin`: the linker, and
   `windres`, which builds the player's icon into its executable;
   without it the executable builds without its icon, and the window still
-  sets it at run time).
+  sets it at run time). On Windows without MSYS2 `make`, run the test tiers
+  with `pwsh scripts/test.ps1` (`fast`, `models`, or `bench-checks`).
 - **Linux**: the ALSA headers (`libasound2-dev` or `alsa-lib-devel`) and
   `pkg-config` to build, the ALSA library (`libasound.so.2`) to run.
 

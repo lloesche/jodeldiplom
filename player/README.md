@@ -129,7 +129,7 @@ other (`work/moods/`):
   against its SHA-256, into the models folder where there is a GPU.
 - its audio tower is our own Rust on the GPU (`jodel_gpu::clap`, the
   vision networks' kernels, tensor cores where the card has them), held
-  to OpenCLIP's embeddings in `gpu/tests/clap.rs` (cosine 0.99999998 and
+  to OpenCLIP's embeddings in `gpu/tests/suite/clap.rs` (cosine 0.99999998 and
   better on tensor cores, 1.0000000 in f32). It hears the song's kept stems
   summed (its file where there are none) at 32 kHz, in windows of 10 s
   every 5 s, the last ending where the song does: 8 windows a turn,

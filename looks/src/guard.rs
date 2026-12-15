@@ -33,6 +33,11 @@
 use crate::math::V3;
 use crate::CheckedLayer;
 
+/// Maker version of [`strength`], the guard constants, and the passes' CPU
+/// maths. Bump whenever any of those change so precomputed look strengths are
+/// measured again.
+pub const GUARD_VERSION: u32 = 1;
+
 /// The most a stack may cost.
 pub const BUDGET: f32 = 8.0;
 /// The most passes in a stack.

@@ -519,7 +519,7 @@ its power, a new ramp starts where the last one is, one on nothing
 mixed settles), two inputs sum and are dithered once, a lone fade of a
 full-scale master is never limited, a sum over full scale is turned down
 smoothly ahead of its peak and never clips, a 16-bit device gets 16-bit
-samples dithered without bias, and the tap's frame map. `tests/mixer.rs`
+samples dithered without bias, and the tap's frame map. `tests/suite/mixer.rs`
 runs it in real time on a simulated device: an output's position is what
 the device has played (within a period), a ramp lands on its frame with
 everything before it bit for bit, a crossfade's two sides start on the
@@ -538,7 +538,7 @@ way ending on its target and a change for the last epoch never coming).
 Strips: one at 0 dB keeps its input bit for bit, a level change is a
 20 ms linear ramp, mute and solo silence strips without a click, and the
 meters read each strip and the sum, then nothing once taken.
-`tests/desk.rs`:
+`tests/suite/desk.rs`:
 a group's level and mute act on its child's input and its own, ramped from
 the frame set; a child's solo leaves it alone, a group's solo keeps its
 children and its own input, and solo off brings all back; a mute and a
@@ -561,7 +561,7 @@ line up exactly, the tests run on
 a device that takes what it is given at once, with outputs started short
 of a period, so the mixer waits for all of them; `tests/common` holds the
 simulated device (in any sample format), the microphone fed in real time
-and the helpers the files share. `tests/lanes.rs` writes a lane stream
+and the helpers the files share. `tests/suite/lanes.rs` writes a lane stream
 (main `x`, each of four parts `x/4`, a control word per test): untouched
 with the parts present, the device gets main bit for bit; a part's strip
 muted switches to the parts' sum from that frame (the switch and the
@@ -579,7 +579,7 @@ exactly; and `Fader::at_stream` gives the device frame of a stream frame
 `mixer/parts.rs` run the switch over the control word's frames (and
 `Ending` then `Present` again), hold it until the parts have settled, and
 keep it across a gap in the stream, back at its aim at once; `lanes.rs`
-checks the frame layout and `ending_frames`. Also in `tests/lanes.rs`: a
+checks the frame layout and `ending_frames`. Also in `tests/suite/lanes.rs`: a
 part touched from the first frame, across a pause, a flush and a new output
 (real time) and across an underrun in the middle of the switch, never lets
 a frame of main through; `Ending` then `Present` again switches back in;
@@ -592,7 +592,7 @@ targets refuse lanes they do
 not take; a part's strip must be a child of main's; `at_stream` is `Now`
 after a flush until frames are mixed again; and a level and a fade set
 before the device opens are in force from its first frame.
-`tests/link.rs` checks links sample for sample: a follower's frame 0 on
+`tests/suite/link.rs` checks links sample for sample: a follower's frame 0 on
 its leader's `origin` inside a period (a plain input and a lane input,
 its parts too), a fade for its first audio starting there, one linked
 after it gave frames starting where they are due; a leader short of
@@ -604,7 +604,7 @@ origin holding nothing up; a retract that writes the same frames again
 keeping the link; a flush of either side or a new output on either input
 ending it; links one level deep and only between outputs open; and a
 follower's `at_stream` its leader's before it is mixed.
-`tests/automation.rs` checks curves frame by frame: on a plain input (and
+`tests/suite/automation.rs` checks curves frame by frame: on a plain input (and
 passthrough after a curve ends at 1), across a pause that parts stream
 frames from device frames, on a follower across its leader's underrun
 and pause, replaced and cleared mid-curve (smoothed, no step larger than
@@ -616,7 +616,7 @@ ending with its output and one given before an output opens; and roles
 opening, the only Lead playing refused). `tests/automation_alloc.rs`
 counts what the mixer thread allocates and frees while every curve
 moves: nothing.
-`tests/mic.rs` runs the microphone path on it: a tap (a probe, a microphone
+`tests/suite/mic.rs` runs the microphone path on it: a tap (a probe, a microphone
 tapped and singing, its canceller on or off, or none) never changes a byte,
 in every format; a `MicFeed` tone comes out of the cleaner as it came in,
 in blocks that follow each other 128 frames on; a running device swaps taps

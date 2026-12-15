@@ -672,7 +672,7 @@ fn armed_transition(tag: &str, with_stems: bool) -> (App, jodel_testkit::TempDir
     let mut options = AppOptions::new(dir.to_path_buf());
     options.output = Output::Memory(MemoryOutput::new(caps, SimClock::Paced));
     options.devices = Arc::new(|| Ok(Vec::new()));
-    options.config.stems = false;
+    options.separate_stems = false;
     options.config.beat_voting = false;
     options.config.beat_method = jodel_rhythm::Method::Flux;
     if with_stems {

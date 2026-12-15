@@ -31,6 +31,7 @@ pub mod key;
 pub mod keymap;
 pub mod lag;
 pub mod lanes;
+pub mod look_strengths;
 pub mod lyric_edit;
 pub mod mic;
 pub mod mics;
@@ -77,6 +78,9 @@ pub use action::{
 pub use browse::{browser_rows, list_cursor, list_height, list_len, row_entry, shown_title, Row};
 pub use fit::Fit;
 pub use help::{help_line_count, help_shown, palette_window};
+pub use look_strengths::{
+    pending as look_strengths_pending, LookStrengthAsk, LookStrengthStamp, LookStrengthsState,
+};
 pub use play_gate::PendingPlay;
 pub use settings::{list_window, FolderPick, FolderRow, SettingsList, SettingsState};
 pub use update::update;
@@ -558,8 +562,6 @@ pub enum SettingsRow {
     Voting,
     /// A beat method: a checkbox while voting, else a radio button.
     Method(jodel_rhythm::Method),
-    /// The cues listen to stems separated on the GPU, or to the mix.
-    Stems,
     /// A stem turned on or off is heard from the next bar, or at once.
     StemSwitch,
     /// What the next-track key does: cut, or mix in.
@@ -597,7 +599,6 @@ fn rows() -> Vec<SettingsRow> {
         SettingsRow::Voting,
         SettingsRow::Method(jodel_rhythm::Method::Flux),
         SettingsRow::Method(jodel_rhythm::Method::Network),
-        SettingsRow::Stems,
         SettingsRow::StemSwitch,
         SettingsRow::SkipMix,
         SettingsRow::SkipPreset,
@@ -620,7 +621,6 @@ impl SettingsRow {
             SettingsRow::Voting => "Beat voting",
             SettingsRow::Method(jodel_rhythm::Method::Flux) => "Spectral flux",
             SettingsRow::Method(jodel_rhythm::Method::Network) => "Beat This! network",
-            SettingsRow::Stems => "Stems",
             SettingsRow::StemSwitch => "Stem switching",
             SettingsRow::SkipMix => {
                 return format!(
@@ -895,6 +895,11 @@ pub struct State {
     /// Queue row just started via `Command::Play`, before `Event::TrackStarted`
     /// arrives, so `HoldAtEnd` tracking knows its successor immediately.
     pub(crate) hold_for: Option<usize>,
+    /// Whether background preparation separates stems (always `true` in the
+    /// shipped player; tests without a GPU may set this `false`).
+    pub separate_stems: bool,
+    /// Background theme look-strength preparation state ([`look_strengths`]).
+    pub look_strengths: LookStrengthsState,
     /// What the songs' work found as it went, for the queue's captions
     /// and the preparation view ([`prep`]).
     pub prep: prep::Prep,
@@ -987,6 +992,8 @@ impl State {
             pending_play: None,
             hold_sent: false,
             hold_for: None,
+            separate_stems: true,
+            look_strengths: LookStrengthsState::default(),
             prep: prep::Prep::default(),
         }
     }

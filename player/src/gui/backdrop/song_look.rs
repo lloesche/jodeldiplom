@@ -498,11 +498,51 @@ impl Key {
     }
 }
 
-/// The singing's sung lines in `state`: each one's first note's start and
-/// last note's end.
-fn sung_lines(state: &crate::core::State) -> impl Iterator<Item = (f64, f64)> + '_ {
-    (state.karaoke.singing.notes.lines.iter())
-        .filter_map(|l| Some((l.notes.first()?.start, l.notes.last()?.end)))
+/// Compares `existing` against the active song's sung-line spans without
+/// allocating when they match; returns `Some(new_lines)` when they differ.
+///
+/// Uses live `singing.notes.lines` when `singing` is already prepared for the
+/// active song (preserving live Edit Mode `renote` drags), and otherwise
+/// derives the spans directly from the active song's `shown` lyrics via
+/// [`crate::core::singing::sung_lines_iter`] so count-in frames, song switches
+/// before `VoiceClock` anchors, and the Shader tab match background
+/// preparation bit-for-bit. Always empty when the song has no melody (matching
+/// `Singing::prepare`).
+fn sung_lines_changed(
+    existing: Option<&[(f64, f64)]>,
+    state: &crate::core::State,
+    has_melody: bool,
+) -> Option<Vec<(f64, f64)>> {
+    if !has_melody {
+        return (!existing.is_some_and(<[_]>::is_empty)).then(Vec::new);
+    }
+    let index = crate::core::karaoke::song_index(state);
+    let path = index.and_then(|i| state.queue.paths.get(i));
+    if path.is_some_and(|p| state.karaoke.singing.is_of(p)) {
+        let iter = || {
+            state
+                .karaoke
+                .singing
+                .notes
+                .lines
+                .iter()
+                .filter_map(|l| Some((l.notes.first()?.start, l.notes.last()?.end)))
+        };
+        if existing.is_some_and(|e| e.iter().copied().eq(iter())) {
+            return None;
+        }
+        return Some(iter().collect());
+    }
+    match index.and_then(|i| crate::core::karaoke::lyrics_of(state, i)) {
+        Some(crate::core::karaoke::SongLyrics::Found { shown, .. }) => {
+            let iter = || crate::core::singing::sung_lines_iter(shown);
+            if existing.is_some_and(|e| e.iter().copied().eq(iter())) {
+                return None;
+            }
+            Some(iter().collect())
+        }
+        _ => (!existing.is_some_and(<[_]>::is_empty)).then(Vec::new),
+    }
 }
 
 /// How a made look's strength was determined.
@@ -704,19 +744,25 @@ impl Looks {
             self.curves = None;
             return;
         };
-        let same = |c: &Arc<SongCurves>| {
-            c.of.song == Of::Song(song.id()) && c.of.lines.iter().copied().eq(sung_lines(state))
-        };
-        if !self.curves.as_ref().is_some_and(same) {
+        let has_melody = song.waveform().is_some_and(|w| w.melody.is_some());
+        let same_song = self.curves.as_ref().is_some_and(|c| {
+            c.of.song == Of::Song(song.id()) && Arc::ptr_eq(&c.precomputed, song.look_strengths())
+        });
+        let existing_lines = same_song
+            .then(|| self.curves.as_deref().map(|c| c.of.lines.as_slice()))
+            .flatten();
+        if let Some(lines) = sung_lines_changed(existing_lines, state, has_melody) {
             let of = CurvesOf {
                 song: Of::Song(song.id()),
-                lines: sung_lines(state).collect(),
+                lines,
             };
             let curves = Curves::new(song.analysis(), song.waveform(), &song.sections, &of.lines);
+            let curves_hash =
+                look_strengths::curves_hash(Some(song.analysis()), song.waveform(), &of.lines);
             self.curves = Some(Arc::new(SongCurves {
                 of,
                 curves: Arc::new(curves),
-                curves_hash: song.curves_hash(),
+                curves_hash,
                 precomputed: Arc::clone(song.look_strengths()),
             }));
         }
@@ -848,12 +894,7 @@ impl Looks {
             .measured
             .get(&strength_key)
             .copied()
-            .or_else(|| curves.and_then(|c| c.precomputed.get(strength_key)))
-            .or_else(|| {
-                (!live && key.under == Under::Grey)
-                    .then(|| curves.and_then(|c| c.precomputed.get_for_look(lk_hash, cv_hash)))
-                    .flatten()
-            });
+            .or_else(|| curves.and_then(|c| c.precomputed.get(strength_key)));
         let curves = curves.map(|c| Arc::clone(&c.curves));
         let interim = (was.as_ref())
             .filter(|m| (&m.key.look.id, m.key.under) == (&key.look.id, key.under))

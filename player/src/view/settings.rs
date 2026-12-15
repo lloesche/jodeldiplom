@@ -14,7 +14,7 @@ use jodel_playback::Headroom;
 
 use crate::core::keymap::{self, Context, Op};
 use crate::core::transition::Preset;
-use crate::core::{list_window, FolderPick, FolderRow, Gpu, SettingsList, SettingsRow, State};
+use crate::core::{list_window, FolderPick, FolderRow, SettingsList, SettingsRow, State};
 use crate::view::choices::{self, Entry, List, Mark};
 
 /// The rows a list open on the settings shows at most.
@@ -145,7 +145,7 @@ fn section(row: SettingsRow) -> &'static str {
     match row {
         SettingsRow::Device | SettingsRow::Headroom => "Output",
         SettingsRow::Tempo | SettingsRow::Voting | SettingsRow::Method(_) => "Tempo and beats",
-        SettingsRow::Stems | SettingsRow::StemSwitch => "Stems",
+        SettingsRow::StemSwitch => "Stems",
         SettingsRow::SkipMix | SettingsRow::SkipPreset => "Next track",
         SettingsRow::Theme | SettingsRow::StoryMode => "Karaoke",
         SettingsRow::Aligner(_) => "Lyrics aligners",
@@ -246,7 +246,7 @@ fn set(state: &State, row: SettingsRow) -> (Option<String>, Control) {
         SettingsRow::Tempo => switch(
             c.bpm,
             "tempo, beat pulse and beat analysis",
-            "no tempo, no beat pulse, nothing analysed",
+            "no tempo, no beat pulse, nothing analysed (no stems prepared)",
         ),
         SettingsRow::Voting => switch(
             c.beat_voting,
@@ -270,18 +270,6 @@ fn set(state: &State, row: SettingsRow) -> (Option<String>, Control) {
                     round: !c.beat_voting,
                 },
             )
-        }
-        SettingsRow::Stems => {
-            let (about, on, usable) = match &state.gpu {
-                Gpu::Present(name) if c.stems => (
-                    format!("the cues listen to stems, separated on {name}"),
-                    true,
-                    true,
-                ),
-                Gpu::Present(_) => ("the cues listen to the mix".to_owned(), false, true),
-                Gpu::Looking => ("looking for a GPU…".to_owned(), false, false),
-            };
-            (Some(about), Control::Switch { on, usable })
         }
         SettingsRow::StemSwitch => choice(
             vec!["on the next bar".to_owned(), "instantly".to_owned()],

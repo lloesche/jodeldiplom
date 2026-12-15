@@ -526,7 +526,6 @@ fn gpu_looking_gates_rhythm_until_gpu_known_and_prepared() {
     state.prepared.recipe = None;
     state.prepared.order.clear();
     state.config.bpm = true;
-    state.config.stems = true;
 
     state.queue.cursor = 0;
     let fx = update(&mut state, Action::Op(Op::Open));
@@ -589,5 +588,252 @@ fn skip_with_pending_play_and_held_at_end_preserve_pending_play() {
     assert!(
         engine(&fx).contains(&Command::Play(2)),
         "second skip should advance past held track 1 to ready track 2: {fx:?}"
+    );
+}
+
+#[test]
+fn skip_while_waiting_on_last_track_keeps_waiting_and_never_plays_unchecked_middle() {
+    let (mut state, paths) = gated_state(&[Job::Rhythm, Job::Lyrics], false);
+    mark_ready(&mut state, &paths[0], &[Job::Rhythm, Job::Lyrics]);
+    // Tracks 1 and 2 are NOT ready.
+    let started0 = track_started(&state, 0);
+    update(&mut state, started0);
+    update(&mut state, Action::Engine(Event::State(PlayState::Playing)));
+    state.config.skip_mix = false;
+
+    // Request unprepared track 2 (the last row): it waits in pending_play.
+    state.side = Side::Queue;
+    state.queue.cursor = 2;
+    let fx = update(&mut state, Action::Op(Op::Open));
+    assert_eq!(state.pending_play.as_ref().map(|p| p.index), Some(2));
+    assert!(!engine(&fx)
+        .iter()
+        .any(|c| matches!(c, Command::Play(_) | Command::Next)));
+
+    // Pressing Skip while waiting on the last row must keep waiting on row 2
+    // and must NOT send Command::Next (which would play unchecked row 1).
+    let fx = update(&mut state, Action::Op(Op::Skip));
+    assert_eq!(state.pending_play.as_ref().map(|p| p.index), Some(2));
+    assert!(
+        !engine(&fx)
+            .iter()
+            .any(|c| matches!(c, Command::Play(_) | Command::Next)),
+        "must not leak unchecked Command::Next while waiting on last row: {fx:?}"
+    );
+}
+
+#[test]
+fn rapid_double_skip_gates_second_target_and_track_started_clears_stale_hold() {
+    let (mut state, paths) = gated_state(&[Job::Rhythm, Job::Lyrics], false);
+    mark_ready(&mut state, &paths[0], &[Job::Rhythm, Job::Lyrics]);
+    mark_ready(&mut state, &paths[1], &[Job::Rhythm, Job::Lyrics]);
+    // Track 2 is NOT ready.
+    let started0 = track_started(&state, 0);
+    update(&mut state, started0);
+    update(&mut state, Action::Engine(Event::State(PlayState::Playing)));
+    state.config.skip_mix = false;
+
+    // First Skip checks ready track 1, sets hold_for = Some(1), and sends Command::Next.
+    let fx1 = update(&mut state, Action::Op(Op::Skip));
+    assert!(engine(&fx1).contains(&Command::Next));
+    assert!(state.pending_play.is_none());
+
+    // Second Skip arrives BEFORE TrackStarted(1): must resolve from hold_for(1) -> 2,
+    // see that track 2 is unprepared, and hold track 2 instead of sending Command::Next.
+    let fx2 = update(&mut state, Action::Op(Op::Skip));
+    assert_eq!(state.pending_play.as_ref().map(|p| p.index), Some(2));
+    assert!(
+        !engine(&fx2)
+            .iter()
+            .any(|c| matches!(c, Command::Play(_) | Command::Next)),
+        "second rapid skip must gate unprepared track 2: {fx2:?}"
+    );
+
+    // If track 1 failed to open and engine skipped it, Event::Error { skipped: true }
+    // clears hold_for(1) so hold tracking follows TrackStarted(2) cleanly.
+    mark_ready(&mut state, &paths[2], &[Job::Rhythm, Job::Lyrics]);
+    update(
+        &mut state,
+        Action::Engine(Event::Error {
+            index: Some(1),
+            error: jodel_playback::Error::Source {
+                path: paths[1].clone(),
+                message: "unreadable".into(),
+            },
+            skipped: true,
+        }),
+    );
+    let started2 = track_started(&state, 2);
+    let fx3 = update(&mut state, started2);
+    assert!(!state.hold_sent, "hold should clear at last track: {fx3:?}");
+}
+
+#[test]
+fn rapid_double_skip_keeps_hold_for_second_command_across_intermediate_track_started() {
+    let (mut state, mut paths) = gated_state(&[Job::Rhythm, Job::Lyrics], false);
+    let track3 = PathBuf::from("/music/04 Delta.flac");
+    state.queue.paths.push(track3.clone());
+    paths.push(track3);
+    mark_ready(&mut state, &paths[0], &[Job::Rhythm, Job::Lyrics]);
+    mark_ready(&mut state, &paths[1], &[Job::Rhythm, Job::Lyrics]);
+    mark_ready(&mut state, &paths[2], &[Job::Rhythm, Job::Lyrics]);
+    // Track 3 is NOT ready.
+
+    let started0 = track_started(&state, 0);
+    update(&mut state, started0);
+    update(&mut state, Action::Engine(Event::State(PlayState::Playing)));
+    state.config.skip_mix = false;
+
+    // Skip #1 -> track 1 (ready, successor 2 ready -> HoldAtEnd stays false).
+    let fx1 = update(&mut state, Action::Op(Op::Skip));
+    assert!(engine(&fx1).contains(&Command::Next));
+    assert!(!state.hold_sent);
+
+    // Skip #2 before TrackStarted(1) -> track 2 (ready, successor 3 UNREADY ->
+    // HoldAtEnd(true) precedes Play(2)).
+    let fx2 = update(&mut state, Action::Op(Op::Skip));
+    assert!(engine(&fx2).contains(&Command::HoldAtEnd(true)));
+    assert!(engine(&fx2).contains(&Command::Play(2)));
+    assert!(state.hold_sent);
+
+    // Intermediate TrackStarted(1) from Skip #1 must NOT clear hold_for(2) or
+    // emit HoldAtEnd(false) while Play(2) is still in flight.
+    let started1 = track_started(&state, 1);
+    let fx3 = update(&mut state, started1);
+    assert!(
+        state.hold_sent,
+        "intermediate TrackStarted(1) must keep HoldAtEnd(true): {fx3:?}"
+    );
+    assert!(!engine(&fx3).contains(&Command::HoldAtEnd(false)));
+
+    // Once TrackStarted(2) arrives, hold_for clears and playing.track(2) sustains hold.
+    let started2 = track_started(&state, 2);
+    let fx4 = update(&mut state, started2);
+    assert!(state.hold_sent);
+    assert!(!engine(&fx4).contains(&Command::HoldAtEnd(false)));
+}
+
+#[test]
+fn look_strengths_gate_playback_and_retrigger_on_look_edit_regrid_and_lyrics() {
+    use jodeldiplom::core::{Facts, LookStrengthStamp, LyricsFacts, SettledLyrics};
+    use jodeldiplom::theme::Theme;
+    use jodeldiplom::work::look_strengths::LookStrengths;
+
+    static THEME_WITH_LOOK: Theme = Theme {
+        look: Some("noir"),
+        ..Theme::PLAIN
+    };
+
+    let (mut state, paths) = gated_state(&[Job::Rhythm, Job::Lyrics], false);
+    state.config.karaoke_theme = &THEME_WITH_LOOK;
+    state.look_strengths.enabled = true;
+    mark_ready(&mut state, &paths[0], &[Job::Rhythm, Job::Lyrics]);
+
+    // Opening track 0 when look strengths haven't arrived yet must gate playback
+    // and ask the look-strengths worker for track 0.
+    state.side = Side::Queue;
+    state.queue.cursor = 0;
+    let fx = update(&mut state, Action::Op(Op::Open));
+    assert!(
+        !engine(&fx).iter().any(|c| matches!(c, Command::Play(_))),
+        "must gate playback until look strengths are verified: {fx:?}"
+    );
+    assert_eq!(state.pending_play.as_ref().map(|p| p.index), Some(0));
+    let (asked_stamp, asked_count) = fx
+        .iter()
+        .find_map(|e| match e {
+            Effect::WantLookStrengths(asks, _) => asks
+                .iter()
+                .find(|a| a.path == paths[0])
+                .map(|a| (a.stamp.clone(), asks.len())),
+            _ => None,
+        })
+        .expect("WantLookStrengths emitted for prepared cached track");
+    assert_eq!(asked_count, 1);
+
+    // A stale Action::LookStrengths with a mismatched stamp must be ignored.
+    let mut stale_stamp = asked_stamp.clone();
+    stale_stamp.looks_hash ^= 1;
+    let fx = update(
+        &mut state,
+        Action::LookStrengths {
+            path: paths[0].clone(),
+            stamp: stale_stamp,
+            strengths: std::sync::Arc::new(LookStrengths::default()),
+        },
+    );
+    assert!(
+        state.pending_play.is_some(),
+        "stale LookStrengths must not unlock playback: {fx:?}"
+    );
+
+    // Delivering Action::LookStrengths with the current stamp unlocks playback.
+    let fx = update(
+        &mut state,
+        Action::LookStrengths {
+            path: paths[0].clone(),
+            stamp: asked_stamp.clone(),
+            strengths: std::sync::Arc::new(LookStrengths::default()),
+        },
+    );
+    assert!(state.pending_play.is_none());
+    assert!(engine(&fx).contains(&Command::Play(0)));
+
+    // Editing the theme look changes looks_hash and re-requests WantLookStrengths.
+    let mut edited_look = jodel_looks::presets::named("noir")
+        .expect("noir preset")
+        .clone();
+    edited_look.layers[0].mix = 0.42;
+    let fx = update(
+        &mut state,
+        Action::LooksChanged(Box::new(jodeldiplom::store::looks::LooksRead {
+            kept: vec![edited_look],
+            answered: None,
+        })),
+    );
+    let after_look_edit: LookStrengthStamp = fx
+        .iter()
+        .find_map(|e| match e {
+            Effect::WantLookStrengths(asks, _) => asks
+                .iter()
+                .find(|a| a.path == paths[0])
+                .map(|a| a.stamp.clone()),
+            _ => None,
+        })
+        .expect("look edit must re-trigger WantLookStrengths");
+    assert_ne!(after_look_edit.looks_hash, asked_stamp.looks_hash);
+
+    // Settling updated lyrics changes lyrics_print and re-requests WantLookStrengths.
+    let fx = update(
+        &mut state,
+        Action::Ready {
+            path: paths[0].clone(),
+            job: Job::Lyrics,
+            facts: Some(Facts::Lyrics(SettledLyrics {
+                how: LyricsFacts::Timed,
+                print: 0x1234_5678,
+                said: "timed".into(),
+            })),
+        },
+    );
+    let after_lyrics: LookStrengthStamp = fx
+        .iter()
+        .find_map(|e| match e {
+            Effect::WantLookStrengths(asks, _) => asks
+                .iter()
+                .find(|a| a.path == paths[0])
+                .map(|a| a.stamp.clone()),
+            _ => None,
+        })
+        .expect("lyric change must re-trigger WantLookStrengths");
+    assert_eq!(after_lyrics.lyrics_print, 0x1234_5678);
+    assert_ne!(after_lyrics.lyrics_print, after_look_edit.lyrics_print);
+
+    // Toggling tempo off cancels queued look-strength work cleanly.
+    let fx = update(&mut state, Action::Op(Op::ToggleBpm));
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::WantLookStrengths(asks, _) if asks.is_empty())),
+        "turning bpm off must cancel queued look-strength work: {fx:?}"
     );
 }

@@ -110,10 +110,18 @@ impl SettledLyrics {
         }
     }
 
-    /// The fingerprint of `lyrics`: a hash of them as Enhanced LRC (their
-    /// words and every time).
+    /// The fingerprint of `lyrics`: hashes Enhanced LRC (words and every time)
+    /// together with the sung-line spans (capturing `WordEdit::not_sung` and
+    /// backing/omitted flags that LRC does not serialize).
     pub fn print(lyrics: &jodel_lyrics::Lyrics) -> u64 {
-        jodel_dsp::fnv1a(lyrics.to_lrc().as_bytes())
+        let mut h = xxhash_rust::xxh3::Xxh3::new();
+        h.update(lyrics.to_lrc().as_bytes());
+        h.update(&[0]);
+        for (start, end) in crate::core::singing::sung_lines_iter(lyrics) {
+            h.update(&start.to_bits().to_le_bytes());
+            h.update(&end.to_bits().to_le_bytes());
+        }
+        h.digest()
     }
 }
 
@@ -671,6 +679,16 @@ pub enum Action {
     /// karaoke asked for): the song sung reads them in again
     /// ([`crate::core::karaoke::KaraokeState::shine_kept`]).
     ShinePrepared(PathBuf),
+    /// Theme look strengths verified/measured in background preparation for
+    /// `path` at `stamp`.
+    LookStrengths {
+        /// The track's file path.
+        path: PathBuf,
+        /// Input stamp the strengths were measured for.
+        stamp: super::look_strengths::LookStrengthStamp,
+        /// The loaded/measured strengths table.
+        strengths: Arc<crate::work::look_strengths::LookStrengths>,
+    },
     /// The vocal tracks Inspect asked for (by the song and the read's
     /// number), or why there are none.
     InspectRead(
@@ -824,6 +842,12 @@ pub enum Effect {
     /// ready as [`Job::Story`]); the songs no longer asked for are given
     /// up.
     WantStories(Vec<crate::core::StorySong>),
+    /// Verify or measure theme look strengths in the background for these
+    /// prepared songs against `looks` (answered with [`Action::LookStrengths`]).
+    WantLookStrengths(
+        Vec<super::look_strengths::LookStrengthAsk>,
+        Vec<jodel_looks::Look>,
+    ),
     /// Keep a song's hand work (its lyrics confirmed by hand, its labels)
     /// as its record, or forget its edits (Revert: the song as detected).
     SaveLyricEdits(PathBuf, crate::work::lyrics::edits::EditsWrite),

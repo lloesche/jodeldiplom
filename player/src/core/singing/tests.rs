@@ -246,6 +246,41 @@ fn a_word_without_a_pitch_gets_one_at_the_line_s_middle() {
 }
 
 #[test]
+fn sung_lines_of_matches_notes_new_spans_exactly() {
+    let mut lyrics = jodel_lyrics::Lyrics::parse_text("", jodel_lyrics::Source::Unknown);
+    let mut backing = word("ooh", 0.5, 0.9);
+    backing.backing = true;
+    let mut not_sung = word("hey", 3.0, 3.4);
+    not_sung.edit.not_sung = true;
+    let mut omitted = word("skip", 4.0, 4.4);
+    omitted.omitted = true;
+    lyrics.lines.push(line(vec![
+        backing.clone(),
+        word("one", 1.0, 1.5),
+        word("two", 1.6, 2.2),
+        not_sung.clone(),
+    ]));
+    // Line with no lead words should be excluded.
+    lyrics.lines.push(line(vec![backing, omitted, not_sung]));
+    // Line with manual pitch and silent melody should still match.
+    let mut pitched = word("high", 5.0, 5.8);
+    pitched.edit.pitch = Some((6000.0, 6200.0));
+    lyrics
+        .lines
+        .push(line(vec![pitched, word("end", 6.0, 6.7)]));
+
+    for m in [melody(800, &[(100, 220, 6000)]), melody(800, &[])] {
+        let notes = Notes::new(&lyrics, &m);
+        let from_notes: Vec<(f64, f64)> = notes
+            .lines
+            .iter()
+            .filter_map(|l| Some((l.notes.first()?.start, l.notes.last()?.end)))
+            .collect();
+        assert_eq!(sung_lines_of(&lyrics), from_notes);
+    }
+}
+
+#[test]
 fn consonants_draw_but_do_not_count_as_missed_pitch() {
     let (lyrics, _) = song();
     let m = Arc::new(melody(500, &[(15, 48, 6000), (60, 85, 6100)]));

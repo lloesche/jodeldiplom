@@ -564,19 +564,19 @@ time at 48 kHz in the device's place, so no device is touched.
 `cargo test -p jodel-playback` needs no device. The engine tests play the
 PCM fixtures (`tests/fixtures/pcm`, 44.1 kHz 16-bit and 48 kHz 24-bit
 FLAC, made by `examples/fixtures.rs`) into memory outputs and compare
-the bytes with the files' own samples (`tests/formats.rs` checks those
+the bytes with the files' own samples (`tests/suite/formats.rs` checks those
 against the ramps they were made from): gapless concatenation, a reopen
 when the
 target's format changes between tracks (new settings during its play-out
 reach the next track), seeks, pause and resume, `NoRoute`
 on a 16-bit target, skipped files, settings changes, the spectrum
 tap on a mixer, and event order. A gated test output lets each test place
-its command at an exact output frame. `tests/mixer.rs` plays the same
+its command at an exact output frame. `tests/suite/mixer.rs` plays the same
 routes through a mixer's Lead input, on its one mix path (FLAC, packed
 24-bit, gapless, plain and
 resampled PCM, pause and resume, seeks and a jump), and gets the bytes it
 gets without one, and `PlayAt` starts at the frame a third in.
-`tests/lanes.rs` and `tests/lanes_control.rs` (the control word; helpers in
+`tests/suite/lanes.rs` and `tests/suite/lanes_control.rs` (the control word; helpers in
 `tests/common/lanes.rs`) run those cases (and `PlayAt`) through a mixer's lane
 input with the stems made (offline, so they are there on every frame,
 untouched): the device gets the same bytes. On a memory target that keeps
@@ -599,19 +599,19 @@ says so, a track not kept says nothing; a file of no stated length plays
 to its end offline; mono and six-channel files have the stems in their
 channels; the stems end on the track's last frame; and on the mixer a
 muted drums strip gives three quarters of the file, unmuted the file again
-bit for bit. `tests/lanes_transition.rs` plays a transition on a desk's
+bit for bit. `tests/suite/lanes_transition.rs` plays a transition on a desk's
 two heads with the drums muted on their strip: three quarters of what
 the transition plays on every frame, on both tracks; with a stem soloed a
 quarter; with a stem muted on a bar inside the window, half from that
 bar; and nothing is heard of the next track's move back onto its file.
-`tests/along.rs` reads a head along a map: a click track's clicks land on
+`tests/suite/along.rs` reads a head along a map: a click track's clicks land on
 the frames the map puts them on (varispeed, stretched, resampled to
 48 kHz), the head goes back onto its file bit for bit once the map runs
 straight (stretched too; resampled, to within the dither), the move onto
 the map crossfades once, mono files, no separator (the whole mix as
 "other"), new settings and a transition waiting or refused, a switch back
 that fails asked again, and on a real-time device stems that fall behind
-giving way to the whole mix. `tests/key.rs` shifts a 440 Hz sine: two
+giving way to the whole mix. `tests/suite/key.rs` shifts a 440 Hz sine: two
 semitones up it comes out at 493.9 Hz (the strongest bin), as long as the
 file, with no click at the change; the drums keep their key and the
 other stems are shifted; without stems the whole mix is; back at 0 the
@@ -621,7 +621,7 @@ picked; one asked while nothing plays is the next song's, one asked during
 a count-in is heard from the song's first frame; a seek keeps it; a head
 on a time map takes it on its map; on a paced device a change is heard
 within 0.1 s, and stems that never come give way to the whole mix in the
-key; and no transition in a key (nor a key in a transition). The transition tests (`tests/transition.rs`,
+key; and no transition in a key (nor a key in a transition). The transition tests (`tests/suite/transition.rs`,
 `transition_rules.rs`, `transition_desk.rs`, `transition_stems.rs`;
 helpers in `tests/common/transition.rs`) run on a memory desk: the next
 track's beats on the playing one's (varispeed, stretched, gliding, a glide
@@ -636,13 +636,13 @@ the microphone hearing throughout, a next track whose stems are late
 playing whole, stems muted on the desk at any point of a mix, the rules
 the player's `INTERACTIONS.md` names, a failing separator, and a
 transition at 192 kHz ending on the playing track's last frame; with no
-second head a transition is called off. `tests/switch.rs` switches routes mid-track: a
+second head a transition is called off. `tests/suite/switch.rs` switches routes mid-track: a
 chain of four routes (one made while paused) is one stream equal to each
 route's own output from the frame it took over at; a crossfade is exact
 outside its window; a seek during a switch plays the new route from
 there; and on a device that plays in real time nothing is padded.
 
-`tests/resample.rs` checks the resampler over a matrix of rate pairs (44.1
+`tests/suite/resample.rs` checks the resampler over a matrix of rate pairs (44.1
 to 48 and back, 88.2 to 96 and back, 176.4 to 192, 44.1 to 192, 192 to 96,
 384 to 192, 352.8 to 192, 96 to 44.1, 384 to 48, 44.1 to 32, 48 to 22.05,
 44.1 to 88.2, 48 to 192 kHz): the designed taps' response on a dense FFT
@@ -653,7 +653,7 @@ response at the expected instant, exact lengths for any chunking,
 independent channels, the dither, clip counting, and the speed (release
 builds only; print the numbers with
 `cargo test --release -p jodel-playback --test resample -- --nocapture`).
-`tests/formats.rs` covers the other formats with the small fixtures in
+`tests/suite/formats.rs` covers the other formats with the small fixtures in
 `tests/fixtures/formats` (made by `examples/fixtures.rs` with FFmpeg,
 see its README): AIFF (written by the test, 16 and 24 bits), ALAC in MP4 and CAF
 decode to exactly the PCM of the FLAC fixture and seek exactly; MP3,
@@ -668,6 +668,6 @@ variants, the iTunSMPB tag and the edit-list rules); 32-bit integer and float WA
 where they fit, dithered otherwise, clips counted); lossy tracks play
 gaplessly into one stream, never lossless, and a resampled lossy track
 equals a fresh resample of the unquantized decode.
-`tests/resampled.rs` plays through the engine on a 48 kHz target in packed
+`tests/suite/resampled.rs` plays through the engine on a 48 kHz target in packed
 24 and 16 bit: 44.1 kHz PCM and FLAC at 48 kHz (bytes equal a fresh
 resample), a seek, gapless lengths, and clip events.

@@ -15,8 +15,6 @@
   [row] Beat This! network [x]
     a neural network, our own inference
 [section] Stems
-[row] Stems [switch on]
-  the cues listen to stems, separated on Test GPU
 [row] Stem switching [choice] <on the next bar> | instantly
   stems go on and off on the beat
 [section] Next track

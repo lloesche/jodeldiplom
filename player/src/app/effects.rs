@@ -39,6 +39,11 @@ impl App {
                     stories.want(songs);
                 }
             }
+            Effect::WantLookStrengths(asks, looks) => {
+                if let Some(worker) = &self.look_strengths {
+                    worker.want(asks, looks);
+                }
+            }
             Effect::SaveLyricEdits(path, edits) => self.lyrics.edited(path, edits),
             Effect::ReadTakes(path, id) => {
                 let songs = self.songs.clone();

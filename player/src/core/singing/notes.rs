@@ -186,6 +186,33 @@ struct Placed {
 /// over it, else anywhere in the song, else [`NO_PITCH_MIDDLE`]. None where
 /// it has no lead word.
 ///
+/// Whether `w` is a timed lead word that produces notes in [`notes_of`].
+fn is_lead_word(w: &jodel_lyrics::Word) -> bool {
+    !w.omitted && w.start.zip(w.end).is_some_and(|(a, b)| b > a) && !w.backing && !w.edit.not_sung
+}
+
+/// Zero-allocation iterator over the sung-line spans
+/// `(first_note_start, last_note_end)` of `lyrics`: exact match with
+/// [`Notes::new`] whenever a melody is present (independent of the melody's
+/// pitches, because every lead word gets at least one note spanning its full
+/// `(start, end)`).
+pub fn sung_lines_iter(lyrics: &jodel_lyrics::Lyrics) -> impl Iterator<Item = (f64, f64)> + '_ {
+    lyrics
+        .lines
+        .iter()
+        .filter(|l| !l.words.is_empty())
+        .filter_map(|l| {
+            let first = l.words.iter().find(|w| is_lead_word(w))?;
+            let last = l.words.iter().rev().find(|w| is_lead_word(w))?;
+            Some((first.start?, last.end?))
+        })
+}
+
+/// Owned [`sung_lines_iter`].
+pub fn sung_lines_of(lyrics: &jodel_lyrics::Lyrics) -> Vec<(f64, f64)> {
+    sung_lines_iter(lyrics).collect()
+}
+
 /// [`Melody::notes_between`]: jodel_rhythm::waveform::Melody::notes_between
 pub fn notes_of(line: &jodel_lyrics::Line, melody: &Melody) -> LineNotes {
     let mut at = 0.0f32;
@@ -200,10 +227,7 @@ pub fn notes_of(line: &jodel_lyrics::Line, melody: &Melody) -> LineNotes {
         // the lead's. A lead word heard weakly is timed between its
         // neighbours, close enough for the melody sung there. Not a word
         // marked as not to be sung: the record sings it.
-        let lead = !w.omitted
-            && w.start.zip(w.end).is_some_and(|(a, b)| b > a)
-            && !w.backing
-            && !w.edit.not_sung;
+        let lead = is_lead_word(w);
         let (ws, we) = (w.start.unwrap_or(0.0), w.end.unwrap_or(0.0));
         let mut own: Vec<(Note, f64)> = Vec::new();
         if let (true, Some(pitch)) = (lead, w.edit.pitch) {

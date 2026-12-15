@@ -1747,18 +1747,15 @@ fn the_transition_preset_and_tempo_are_remembered() {
 
 #[test]
 fn stems_need_a_gpu_and_change_the_recipe() {
-    // Still looking: the row cannot be switched yet, and nothing is asked for
-    // while stems are on.
+    // Still looking: nothing is asked for until the GPU is known.
     let mut looking = common::playing_state(120, 36);
     let paths = looking.queue.paths.clone();
     looking.gpu = Gpu::Looking;
     looking.rhythm_wanted.clear();
     looking.rhythm.clear();
-    step_row(&mut looking, SettingsRow::Stems);
-    assert!(looking.config.stems);
     let fx = update(&mut looking, Action::Tick(1));
     assert!(!fx.iter().any(|e| matches!(e, Effect::WantRhythm(..))));
-    // Found: asked for again with stems.
+    // Found: asked for with stems enabled.
     let fx = update(&mut looking, Action::Gpu("GPU".into()));
     assert!(fx.iter().any(|e| *e
         == Effect::WantRhythm(
@@ -1766,18 +1763,6 @@ fn stems_need_a_gpu_and_change_the_recipe() {
             RhythmRecipe {
                 methods: all(),
                 stems: true
-            }
-        )));
-    // Switched off: the mix again, and saved.
-    let fx = step_row(&mut looking, SettingsRow::Stems);
-    assert!(!looking.config.stems);
-    assert!(fx.contains(&Effect::SaveConfig));
-    assert!(fx.iter().any(|e| *e
-        == Effect::WantRhythm(
-            paths[1..4].to_vec(),
-            RhythmRecipe {
-                methods: all(),
-                stems: false
             }
         )));
 }
@@ -2799,6 +2784,9 @@ fn n_mixes_into_the_next_track_by_the_transition_tabs_preset() {
             Command::MakeStems(jodel_playback::MakeStems::Never)
         ]
     );
+    // Fresh state on track 1 (no cut in flight) to test skip_mix with its own preset.
+    let mut state = common::transition_state(120, 40);
+    state.side = Side::Queue;
     let fx = op(&mut state, Op::SkipMix);
     assert!(fx.contains(&Effect::SaveConfig));
     assert!(state.config.skip_mix);
@@ -2806,7 +2794,7 @@ fn n_mixes_into_the_next_track_by_the_transition_tabs_preset() {
     // tab's.
     state.config.skip_preset = Some(Preset::BassSwap);
     let fx = op(&mut state, Op::Skip);
-    let [Effect::Engine(Command::Transition(plan))] = &fx[..] else {
+    let [Effect::Engine(Command::Transition(plan)), ..] = &fx[..] else {
         panic!("{fx:?}");
     };
     assert_eq!(plan.lanes, Preset::BassSwap.lanes(8));

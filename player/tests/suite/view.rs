@@ -264,7 +264,7 @@ fn settings() {
 fn settings_rows_show_their_controls() {
     let mut state = common::playing_state(120, 36);
     state.screen = Screen::Settings;
-    state.settings.row = 7;
+    state.settings.row = 6;
     let text = Settings::of(&state).to_string();
     has(
         &text,
@@ -277,7 +277,6 @@ fn settings_rows_show_their_controls() {
             "[row] Headroom [choice] <none> | 0.5 dB | 1 dB | 2 dB | 3 dB",
             "[row] Tempo and beats [switch on]",
             "  [row] Spectral flux [x]",
-            "[row] Stems [switch on]",
             "[row selected] Stem switching [choice] <on the next bar> | instantly",
             "[row] Next track (N) [choice] <cut> | mix in",
             "  [row] Its transition [choice] <the tab's> | fade | drums first",

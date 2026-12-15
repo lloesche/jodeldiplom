@@ -39,6 +39,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 pub use drive::{Curves, Driver, Feed, Signals};
+pub use guard::GUARD_VERSION;
 pub use pass::{Ctx, Family, Knob, Pass, Values, BAND, KNOBS, MIX, MIX_KNOB, PALETTE};
 
 /// A look: its id (unique: a preset's name, or one of the user's own),

@@ -681,8 +681,8 @@ Against the authors' code on one picture (a check on their arrays dumped
 stage by stage, dropped since), every stage correlated to 0.99999 or
 better. `make test` reads each network's checkpoint from the player's data
 folder and runs it whole on the GPU on the generated scene
-(`vision::check::scene`), on both precisions: `tests/sharp.rs` and
-`tests/infinisplat.rs` make it into Gaussians held to be the picture seen
+(`vision::check::scene`), on both precisions: `tests/suite/sharp.rs` and
+`tests/suite/infinisplat.rs` make it into Gaussians held to be the picture seen
 in 3D (finite, in front of the camera, nearly all inside the picture, its
 colours, its depths in the scene's order: `vision::check::Seen`) and work
 out the networks' footprints from their shapes.
@@ -704,7 +704,7 @@ it is always finite (at most 16.6; with u rounded to 1 it was infinite:
 a stray token in some 60). The head's kernel test
 (`a_sampled_head_draws_as_the_softmax_says_and_stays_finite`) holds a
 small head's draws to the softmax and the hash's extremes finite;
-`tests/sampling.rs` (the model's file from the player's data folder, or
+`tests/suite/sampling.rs` (the model's file from the player's data folder, or
 `JODEL_GEMMA`) holds the coldest
 temperature to the greedy answer, a seed to its own answer, and the
 answers of six seeds at 0.3 free of stray tokens.
@@ -884,7 +884,7 @@ one-row matrix multiplies 4.3 ms: about 2.7 GB of weights a step at 630
 GB/s, two thirds of the card's bandwidth (the f32 path's 5.5 ms, 490
 GB/s). A prompt's time grows with its square, the global layers' flash
 attention taking 12 s of a 12K prompt's 15 s (the story's 9.3K prompts
-take about 6 s; 35K tokens took 116 s, `tests/long_context.rs`).
+take about 6 s; 35K tokens took 116 s, `tests/suite/long_context.rs`).
 
 On the owner's M4 Max (Metal, the f32 path, November 2026), a prompt of
 12 209 tokens took 36.0 s (339 a second) and 512 tokens were written at
@@ -926,7 +926,7 @@ matrix) to a reference on the processor on small shapes (the blocks read as
 llama.cpp's `dequantize_row_*` reads them), the GGUF reader to a small file
 of its own (`jodel_tensors::gguf`), and the tokeniser to its rules; the
 attention in a ring (wrapped many times) and with its splits growing too.
-`tests/long_context.rs` (the model's file as `tests/sampling.rs` finds it)
+`tests/suite/long_context.rs` (the model's file as `tests/suite/sampling.rs` finds it)
 finds a word given 33K tokens before the question, past every sliding
 layer's ring.
 
@@ -1049,7 +1049,7 @@ the RTX 5080 a picture took 4.90 s where it takes 3.62 s whole (and did
 before). The player gives the drawer the stages' room on the card, decided
 once with the story's models (`work::story::worker`). `cargo test -p jodel-gpu image::band_tests`
 holds a small decode in bands of several heights to the decode whole, bit
-for bit, on made-up weights; `tests/klein_bands.rs` (the models from the
+for bit, on made-up weights; `tests/suite/klein_bands.rs` (the models from the
 player's data folder, or the folder `JODEL_KLEIN` names) a whole picture at
 1344 × 768.
 

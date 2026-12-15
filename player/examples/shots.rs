@@ -588,7 +588,6 @@ fn main() {
         settings_rows.screen = Screen::Settings;
         settings_rows.settings.row = 6;
         settings_rows.gpu = jodeldiplom::core::Gpu::Present("a GPU".into());
-        settings_rows.config.stems = true;
         // The data folder's list open on a folder of four.
         let mut settings_folders = state.clone();
         settings_folders.screen = Screen::Settings;

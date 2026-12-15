@@ -204,7 +204,8 @@ pub static PIECES: [Piece; 19] = [
             name: "waveform",
             // 2: the melody's unsure frames a second listener hears too
             // made sure (`Melody::of_voice`).
-            version: 2,
+            // 3: pitch weights f16 (`rhythm/models/pitch.bin`).
+            version: 3,
             params: no_params,
         },
         inputs: &[

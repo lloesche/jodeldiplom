@@ -8,7 +8,7 @@ use jodel_playback::{Command, Headroom};
 
 use crate::core::transition::Preset;
 use crate::core::update::offset;
-use crate::core::{DeviceChoice, Effect, Gpu, Screen, SettingsRow, State, SETTINGS_DELAY_MS};
+use crate::core::{DeviceChoice, Effect, Screen, SettingsRow, State, SETTINGS_DELAY_MS};
 use crate::theme::THEMES;
 use crate::work::lyrics::aligners;
 
@@ -366,16 +366,6 @@ pub(crate) fn step_row(state: &mut State, step: i32, fx: &mut Vec<Effect>) {
         SettingsRow::Theme => {
             config.karaoke_theme = cycle(&THEMES, config.karaoke_theme, step);
             fx.push(Effect::SaveConfig);
-            return;
-        }
-        SettingsRow::Stems => {
-            match state.gpu {
-                Gpu::Present(_) => {
-                    state.config.stems = !state.config.stems;
-                    fx.push(Effect::SaveConfig);
-                }
-                Gpu::Looking => state.info("Still looking for a GPU"),
-            }
             return;
         }
     }

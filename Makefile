@@ -40,6 +40,9 @@
 # player's fonts come from player/fonts. rust-toolchain.toml picks Rust;
 # CARGO picks another cargo, e.g. make CARGO="cargo +1.100.0".
 #
+# On Windows without MSYS2 `make` (`C:\msys64\usr\bin\make.exe`), run
+# `scripts/test.ps1` from PowerShell instead.
+#
 # The jobs print to the terminal make runs in on every system: the
 # release player on Windows has no console of its own and attaches to
 # that one.
@@ -155,6 +158,8 @@ test-models:
 		-- --ignored --skip the_tokens_are_the_references --skip a_full_chunk_is_quick --test-threads=1 || failed=1; } && \
 	{ JODEL_VISION_PRECISION=full $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu \
 		--test main -- vision:: sharp:: infinisplat:: clap::the_audio_embeddings_are_the_references --ignored --test-threads=1 || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom \
+		--test fast -- looks_songs:: --ignored --test-threads=1 || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom \
 		--test gpu -- story:: --ignored --test-threads=1 || failed=1; } && \
 	exit $$failed

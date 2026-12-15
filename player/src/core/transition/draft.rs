@@ -304,10 +304,7 @@ fn cued_plan(state: &State) -> Result<tr::Sent, String> {
     if plan.start < state.heard() + SOONEST {
         return Err("the playing track's cue has passed: set a later one".into());
     }
-    let left = crate::core::play_gate::jobs_left(state, plan.into);
-    if !left.is_empty() {
-        let what =
-            crate::core::play_gate::describe_left(state, &state.queue.paths[plan.into], &left);
+    if let Some(what) = crate::core::play_gate::waiting_for_index(state, plan.into) {
         return Err(format!("the next track is still being prepared: {what}"));
     }
     Ok(tr::Sent::new(
@@ -430,7 +427,7 @@ pub(crate) fn skip(state: &mut State, fx: &mut Vec<Effect>) {
         }
         Status::Armed => {}
         _ => {
-            if state.config.skip_mix && state.pending_play.is_none() {
+            if state.config.skip_mix && state.pending_play.is_none() && state.hold_for.is_none() {
                 let next = state
                     .playing
                     .track

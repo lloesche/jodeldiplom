@@ -225,6 +225,7 @@ fn regrid(state: &mut State, which: Block, path: &Path, r: &Rhythmed, analysis: 
             look_strengths: Arc::clone(&r.look_strengths),
         })),
     );
+    state.look_strengths.bump_grid(path);
     let b = block_mut(state, which);
     b.cursor = same(b.cursor);
     b.cue = b

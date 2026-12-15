@@ -101,7 +101,7 @@ fn playing(tag: &str, frame: u64) -> (App, Window, Captures) {
     options.mics = Arc::new(|| Ok(Vec::new()));
     options.config.beat_voting = false;
     options.config.beat_method = jodel_rhythm::Method::Flux;
-    options.config.stems = false;
+    options.separate_stems = false;
     options.config.karaoke_effects.mute = true;
     options.autoplay = Some(file);
     let mut app = common::fitted_app(options, 120, 36);

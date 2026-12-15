@@ -9,8 +9,8 @@ use std::sync::Arc;
 use crate::browser::EntryKind;
 use crate::core::browse::{browser_rows, list_cursor, list_height, row_entry};
 use crate::core::{
-    karaoke, prep, Effect, Facts, Gpu, Heard, Job, ListKind, QueueFacts, Rhythm, RhythmRecipe,
-    Rhythmed, Screen, Side, State, Took, RHYTHM_AHEAD,
+    karaoke, look_strengths, prep, Effect, Facts, Gpu, Heard, Job, ListKind, QueueFacts, Rhythm,
+    RhythmRecipe, Rhythmed, Screen, Side, State, Took, RHYTHM_AHEAD,
 };
 
 /// The files on screen whose details are not known yet.
@@ -111,7 +111,7 @@ fn rhythm_wanted(state: &State) -> Vec<PathBuf> {
 /// analysed twice.
 pub(crate) fn rhythm_recipe(state: &State) -> Option<RhythmRecipe> {
     let stems = match state.gpu {
-        _ if !state.config.stems => false,
+        _ if !state.separate_stems => false,
         Gpu::Looking => return None,
         Gpu::Present(_) => true,
     };
@@ -160,7 +160,18 @@ pub(crate) fn rhythm(
 ) {
     if state.rhythm_wanted.contains(&path) && recipe == state.rhythm_recipe {
         let rhythm = match result {
-            Ok(analysis) => Rhythm::Ready(analysis),
+            Ok(analysis) => {
+                let analysis = match state.look_strengths.get(&path) {
+                    Some(strengths) if !Arc::ptr_eq(&analysis.look_strengths, &strengths) => {
+                        Arc::new(Rhythmed {
+                            look_strengths: strengths,
+                            ..(*analysis).clone()
+                        })
+                    }
+                    _ => analysis,
+                };
+                Rhythm::Ready(analysis)
+            }
             Err(_) => Rhythm::Failed,
         };
         state.rhythm.insert(path, rhythm);
@@ -326,7 +337,7 @@ pub fn readiness(state: &State, path: &Path) -> Readiness {
     if state.working.contains_key(path) {
         return Readiness::Working;
     }
-    if still_to_do(state, path).is_empty() {
+    if still_to_do(state, path).is_empty() && !look_strengths::pending(state, path) {
         Readiness::Done
     } else {
         Readiness::Waiting
@@ -347,6 +358,24 @@ pub fn still_to_do(state: &State, path: &Path) -> Vec<Job> {
     (state.preparing.iter().copied())
         .filter(|&job| state.prepares(job) && !job_done(state, path, job))
         .collect()
+}
+
+/// Human-readable summary of every unfinished job in `jobs` plus pending theme
+/// look strengths for `path`, or `None` when nothing remains.
+pub(crate) fn describe_remaining(
+    state: &State,
+    path: &Path,
+    jobs: impl IntoIterator<Item = Job>,
+) -> Option<String> {
+    let mut parts: Vec<String> = jobs
+        .into_iter()
+        .filter(|&job| !job_done(state, path, job))
+        .map(|job| job_words(state, path, job))
+        .collect();
+    if look_strengths::pending(state, path) {
+        parts.push("its theme look strengths".to_owned());
+    }
+    (!parts.is_empty()).then(|| parts.join("; "))
 }
 
 /// What `job` gets ready for `path`, in the words the queue's icons are

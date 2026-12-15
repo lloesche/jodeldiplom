@@ -358,7 +358,7 @@ fn a_stem_muted_on_its_frame_is_heard_and_unmuted_the_file_is_again() {
     options.output = Output::Memory(memory.clone());
     options.devices = Arc::new(|| Ok(Vec::new()));
     options.songs = Some(songs);
-    options.config.stems = false;
+    options.separate_stems = false;
     options.config.beat_voting = false;
     options.config.beat_method = jodel_rhythm::Method::Flux;
     options.gpu = Some(|| Ok("the quarter".into()));
@@ -553,7 +553,7 @@ fn the_device_opens_once_for_songs_at_any_rate() {
     let mut options = AppOptions::new(dir.to_path_buf());
     options.output = Output::Memory(memory.clone());
     options.devices = Arc::new(|| Ok(Vec::new()));
-    options.config.stems = false;
+    options.separate_stems = false;
     options.config.beat_voting = false;
     options.config.beat_method = jodel_rhythm::Method::Flux;
     options.autoplay = Some(dir.join("0.wav"));

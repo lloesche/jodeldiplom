@@ -118,6 +118,9 @@ pub struct AppOptions {
     /// [`crate::gui::check_system_gpu`]): when `Some`, `State::gpu` starts as
     /// [`crate::core::Gpu::Present`] and `RhythmWorker` skips re-probing.
     pub gpu_known: Option<String>,
+    /// Whether background preparation separates stems (always `true` in the
+    /// shipped player; tests without a GPU may set this `false`).
+    pub separate_stems: bool,
     /// The story scenes' depth model, as setup found it
     /// ([`crate::setup::Found`]); `None`: no stories are made.
     pub scenes: Option<crate::work::scenes::SceneModels>,
@@ -162,6 +165,7 @@ impl AppOptions {
             mover: None,
             gpu: Some(jodel_gpu::gpu_name),
             gpu_known: None,
+            separate_stems: true,
             scenes: None,
             story: None,
             repair: None,
@@ -198,6 +202,9 @@ pub struct App {
     library: Option<crate::store::library::LibraryStore>,
     /// Keeps the Shader tab's looks, in the data folder.
     looks: Option<crate::store::looks::LookStore>,
+    /// Precomputes and persists theme look strengths in the background once
+    /// songs' analyses and lyrics are ready.
+    look_strengths: Option<crate::work::look_strengths::LookStrengthsWorker>,
     /// When the last position event arrived, for [`App::heard`].
     position_at: Instant,
     /// The track and position the last frame drew, and when
@@ -295,12 +302,7 @@ impl App {
         } else {
             options.gpu
         };
-        let rhythm = RhythmWorker::with_looks(
-            outbox.clone(),
-            options.songs.clone(),
-            gpu_lookup,
-            options.data.as_ref().map(crate::store::dirs::Data::looks),
-        );
+        let rhythm = RhythmWorker::new(outbox.clone(), options.songs.clone(), gpu_lookup);
         // The lyrics' options: their worker's, and what a song's story
         // reads them by (as that worker settled them).
         let story_lyrics =
@@ -399,6 +401,7 @@ impl App {
             .filter(|d| *d != options.dir);
         let dir = remembered.clone().unwrap_or_else(|| options.dir.clone());
         let mut state = State::new(dir.clone(), options.config.clone());
+        state.separate_stems = options.separate_stems;
         if let Some(name) = options.gpu_known.clone() {
             state.gpu = core::Gpu::Present(name);
         }
@@ -435,6 +438,13 @@ impl App {
         // the models, for every song of the queue once its lyrics are
         // settled; the song playing's story told of each one finished.
         let models = (options.story.clone()).zip(options.scenes.clone());
+        let look_lyrics = story_lyrics.clone();
+        let look_strengths = options.songs.clone().map(|songs| {
+            let lyrics: crate::work::story::worker::LyricsOf =
+                Arc::new(move |path| crate::work::lyrics::settled(&look_lyrics, path));
+            crate::work::look_strengths::LookStrengthsWorker::new(songs, lyrics, outbox.clone())
+        });
+        state.look_strengths.enabled = look_strengths.is_some();
         let stories = (options.songs.clone().zip(models))
             .zip(scenes.zip(playing_story.as_ref()))
             .map(|((songs, (files, nets)), (scenes, playing))| {
@@ -502,6 +512,7 @@ impl App {
             grids,
             library,
             looks,
+            look_strengths,
             position_at: options.clock.now(),
             last_drawn: None,
             clicks: None,

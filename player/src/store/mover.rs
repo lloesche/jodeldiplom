@@ -79,9 +79,8 @@ fn moves() -> Vec<(PathBuf, PathBuf)> {
 
 fn register(from: &Path, to: &Path) {
     let mut moves = MOVES.write().unwrap_or_else(|e| e.into_inner());
-    if !moves.iter().any(|(f, t)| f == from && t == to) {
-        moves.push((from.to_path_buf(), to.to_path_buf()));
-    }
+    moves.retain(|(f, t)| !(f == from && t == to));
+    moves.push((from.to_path_buf(), to.to_path_buf()));
 }
 
 /// Follows `moves` chronologically from `path` (`A -> B -> C`), skipping
@@ -1182,5 +1181,22 @@ mod tests {
             resolve_old_places(&a.join("x"), &nested_rev),
             vec![sub.join("x")]
         );
+    }
+
+    /// Re-registering an earlier move (`A -> B`, `B -> A`, `A -> B`) in one
+    /// session promotes `(A, B)` to the end so `current()` resolves to `B`.
+    #[test]
+    fn re_registering_a_move_updates_its_chronological_position() {
+        let dir = jodel_testkit::TempDir::new("mover-re-register");
+        let a = dir.join("a");
+        let b = dir.join("b");
+        register(&a, &b);
+        assert_eq!(current(&a.join("f")), b.join("f"));
+        register(&b, &a);
+        assert_eq!(current(&a.join("f")), a.join("f"));
+        assert_eq!(current(&b.join("f")), a.join("f"));
+        register(&a, &b);
+        assert_eq!(current(&a.join("f")), b.join("f"));
+        assert_eq!(current(&b.join("f")), b.join("f"));
     }
 }

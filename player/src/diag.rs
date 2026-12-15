@@ -65,7 +65,7 @@ pub fn run(args: &Args) -> Result<(), String> {
             ),
         }],
     );
-    section("GPU (wgpu)", gpu(&settings.effective));
+    section("GPU (wgpu)", gpu());
     section(
         "Story scenes taken apart (the game's background)",
         scenes(data),
@@ -405,19 +405,17 @@ fn microphones(chosen: Option<&str>) -> Vec<String> {
     lines
 }
 
-fn gpu(config: &crate::config::Config) -> Vec<String> {
+fn gpu() -> Vec<String> {
     let mut lines = jodel_gpu::report();
     lines.push(match crate::gui::check_system_gpu() {
         Ok(name) => format!("startup check: ok ({name})"),
         Err(why) => format!("startup check: refused ({why})"),
     });
     let separates = lines.iter().any(|l| l.starts_with("separator set up: yes"));
-    lines.push(match (config.stems, separates) {
-        (false, _) => "stems: off in the settings, so the beat analysis listens to the mix".into(),
-        (true, true) => {
-            "stems: on; the beat analysis listens to stems separated on this GPU".into()
-        }
-        (true, false) => "stems: on, but the separator did not set up on this GPU".into(),
+    lines.push(if separates {
+        "stems: on; the beat analysis listens to stems separated on this GPU".into()
+    } else {
+        "stems: on, but the separator did not set up on this GPU".into()
     });
     let network = lines
         .iter()

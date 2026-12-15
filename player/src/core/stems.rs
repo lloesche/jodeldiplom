@@ -124,7 +124,11 @@ pub(crate) fn solo_issue(state: &State) -> Option<&'static str> {
     }
     if let Some(index) = karaoke::song_index(state) {
         if state.desk.parts_failed.contains(&index) || !kept(state, index) {
-            return Some("Vocal stem unavailable");
+            return Some(if !state.config.bpm {
+                "Turn on Tempo and beats in Settings to prepare stems"
+            } else {
+                "Vocal stem unavailable"
+            });
         }
     }
     None

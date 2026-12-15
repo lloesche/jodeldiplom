@@ -605,17 +605,6 @@ impl RhythmWorker {
     /// hand from there; each file whose analysis is in the cache (or
     /// failed) is told with [`Action::Ready`].
     pub fn new(outbox: Outbox, cache: Option<Songs>, gpu: Option<GpuLookup>) -> RhythmWorker {
-        RhythmWorker::with_looks(outbox, cache, gpu, None)
-    }
-
-    /// Like [`RhythmWorker::new`], additionally preparing theme look strengths
-    /// in the background using user-kept looks from `looks_dir`.
-    pub fn with_looks(
-        outbox: Outbox,
-        cache: Option<Songs>,
-        gpu: Option<GpuLookup>,
-        looks_dir: Option<PathBuf>,
-    ) -> RhythmWorker {
         register_networks();
         let queue = Arc::new(Queue::new(Wanted {
             load: Lanes::default(),
@@ -643,7 +632,7 @@ impl RhythmWorker {
                     }
                 }
             }
-            analyse_wanted(&worker, &outbox, cache.as_ref(), looks_dir.as_deref());
+            analyse_wanted(&worker, &outbox, cache.as_ref());
         });
         RhythmWorker { queue }
     }
@@ -718,24 +707,6 @@ fn rhythmed(analysis: Analysis, waveform: Waveform, song: Option<&Path>) -> Arc<
         crate::work::look_strengths::load,
     );
     Arc::new(found.with_look_strengths(Arc::new(strengths)))
-}
-
-/// Ensures precomputed theme look strengths exist for `song`, applying any
-/// hand-fixed grid first so the `curves_hash` matches what playback uses.
-fn prepare_look_strengths(
-    song: &Path,
-    path: &Path,
-    analysis: &Analysis,
-    waveform: Option<&Waveform>,
-    looks_dir: Option<&Path>,
-) {
-    let looks = crate::work::look_strengths::theme_looks(looks_dir);
-    if looks.is_empty() {
-        return;
-    }
-    let adjusted = crate::store::grids::load(song).map(|grid| grid.apply(analysis));
-    let analysis = adjusted.as_ref().unwrap_or(analysis);
-    let _ = crate::work::look_strengths::prepare(song, path, analysis, waveform, &looks);
 }
 
 /// Recovers whole orphaned stems in `song` ([`adopt`]); an error where it
@@ -927,12 +898,7 @@ fn analyse(
 /// The analysing thread's loop: the next file wanted that the cache did
 /// not have (it may have since), else one to get ready ahead (with a
 /// cache only).
-fn analyse_wanted(
-    queue: &Queue<Wanted>,
-    outbox: &Outbox,
-    cache: Option<&Songs>,
-    looks_dir: Option<&Path>,
-) {
+fn analyse_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Songs>) {
     let next = |wanted: &mut Wanted| {
         if let Some(path) = wanted.analyse.lane(Ask::Now).pop_front() {
             return Some((path, wanted.recipe.clone(), Ask::Now));
@@ -963,10 +929,6 @@ fn analyse_wanted(
             match song.and_then(|s| stored(s, &recipe)) {
                 Some(analysis) => {
                     drop(input);
-                    if let Some(s) = song {
-                        let wave = waveform(s).ok().flatten();
-                        prepare_look_strengths(s, &path, &analysis, wave.as_ref(), looks_dir);
-                    }
                     tell_ready(&path, Some(&analysis), song, outbox).then_some(None)
                 }
                 None => match analyse((&path, input), &recipe, outbox, cache, song) {
@@ -975,9 +937,6 @@ fn analyse_wanted(
                         result: res,
                         tell_ready: should_tell,
                     }) => {
-                        if let (Some(s), Ok((a, w))) = (song, &res) {
-                            prepare_look_strengths(s, &path, a, Some(w), looks_dir);
-                        }
                         let analysis = res.as_ref().ok().map(|(a, _)| a);
                         (!should_tell || tell_ready(&path, analysis, song, outbox)).then_some(None)
                     }
@@ -987,9 +946,6 @@ fn analyse_wanted(
             match song.and_then(|s| load(s, &recipe)) {
                 Some(found) => {
                     drop(input);
-                    if let Some(s) = song {
-                        prepare_look_strengths(s, &path, &found.0, Some(&found.1), looks_dir);
-                    }
                     // Ready once its stems and their loudness are kept too
                     // (getting it ready ahead sees to them).
                     let whole = song.is_some_and(|s| ready(s, &recipe).unwrap_or(false));
@@ -1002,9 +958,6 @@ fn analyse_wanted(
                         result: res,
                         tell_ready: should_tell,
                     }) => {
-                        if let (Some(s), Ok((a, w))) = (song, &res) {
-                            prepare_look_strengths(s, &path, a, Some(w), looks_dir);
-                        }
                         let analysis = res.as_ref().ok().map(|(a, _)| a);
                         (!should_tell || tell_ready(&path, analysis, song, outbox))
                             .then_some(Some(res))
