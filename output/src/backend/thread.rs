@@ -24,6 +24,12 @@ pub(crate) struct Request {
 }
 
 impl Request {
+    #[cfg(all(test, windows))]
+    pub(crate) fn pair(command: Command) -> (Request, Receiver<Result<(), Error>>) {
+        let (reply, result) = mpsc::sync_channel(1);
+        (Request { command, reply }, result)
+    }
+
     pub(crate) fn reply(self, result: Result<(), Error>) {
         let _ = self.reply.send(result);
     }

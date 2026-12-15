@@ -403,18 +403,6 @@ const SIDE: f64 = 10.0;
 const CUTOFF: f64 = 8_000.0;
 const BETA: f64 = 5.0;
 
-fn bessel_i0(x: f64) -> f64 {
-    let (mut sum, mut term) = (1.0, 1.0);
-    for k in 1..50 {
-        term *= (x / (2.0 * k as f64)).powi(2);
-        sum += term;
-        if term < 1e-12 * sum {
-            break;
-        }
-    }
-    sum
-}
-
 impl Downsampler {
     /// From `rate` (at least [`RATE`]).
     pub fn new(rate: u32) -> Downsampler {
@@ -423,6 +411,7 @@ impl Downsampler {
         let width = SIDE * step;
         let fc = 2.0 * CUTOFF / rate;
         let beta = BETA;
+        let denom = jodel_dsp::window::bessel_i0(beta);
         let n = (width * PHASES).ceil() as usize + 2;
         let kernel = (0..n)
             .map(|i| {
@@ -433,7 +422,7 @@ impl Downsampler {
                 let x = std::f64::consts::PI * fc * t;
                 let sinc = if x == 0.0 { 1.0 } else { x.sin() / x };
                 let r = t / width;
-                let window = bessel_i0(beta * (1.0 - r * r).sqrt()) / bessel_i0(beta);
+                let window = jodel_dsp::window::bessel_i0(beta * (1.0 - r * r).sqrt()) / denom;
                 fc * sinc * window
             })
             .collect::<Vec<f64>>();

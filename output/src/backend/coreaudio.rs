@@ -44,10 +44,10 @@ use objc2_core_audio::{
     kAudioDevicePropertyBufferFrameSize, kAudioDevicePropertyDeviceIsAlive,
     kAudioDevicePropertyDeviceUID, kAudioDevicePropertyLatency,
     kAudioDevicePropertyNominalSampleRate, kAudioHardwarePropertyDefaultOutputDevice,
-    kAudioObjectPropertyName, kAudioObjectSystemObject, kAudioStreamPropertyLatency,
-    kAudioStreamPropertyVirtualFormat, AudioDeviceCreateIOProcID, AudioDeviceDestroyIOProcID,
-    AudioDeviceIOProcID, AudioDeviceStart, AudioDeviceStop, AudioObjectID,
-    AudioObjectPropertyAddress,
+    kAudioHardwareUnspecifiedError, kAudioObjectPropertyName, kAudioObjectSystemObject,
+    kAudioStreamPropertyLatency, kAudioStreamPropertyVirtualFormat, AudioDeviceCreateIOProcID,
+    AudioDeviceDestroyIOProcID, AudioDeviceIOProcID, AudioDeviceStart, AudioDeviceStop,
+    AudioObjectID,
 };
 use objc2_core_audio_types::{
     kAudioFormatFlagIsAlignedHigh, kAudioFormatFlagIsBigEndian, kAudioFormatFlagIsFloat,
@@ -56,8 +56,9 @@ use objc2_core_audio_types::{
 };
 use std::cell::UnsafeCell;
 use std::ffi::c_void;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -206,6 +207,8 @@ struct IoContext {
     latency: f64,
     /// Device frames delivered since the last restart.
     delivered: AtomicU64,
+    /// Cleared in `HalDriver::close` so a late property callback is a no-op.
+    alive: AtomicBool,
     /// A wider stream's stereo frames before they are spread; only the
     /// IOProc touches it.
     scratch: UnsafeCell<Vec<u8>>,
@@ -266,6 +269,11 @@ impl IoContext {
     }
 }
 
+/// Core Audio IOProc callback.
+///
+/// `objc2-core-audio` types `AudioDeviceIOProc` as `extern "C-unwind"`, so
+/// the body is wrapped in [`catch_unwind`] to ensure no Rust panic can ever
+/// unwind across Core Audio's C/C++ HAL frames.
 unsafe extern "C-unwind" fn io_proc(
     _device: AudioObjectID,
     now: NonNull<AudioTimeStamp>,
@@ -275,45 +283,44 @@ unsafe extern "C-unwind" fn io_proc(
     output_time: NonNull<AudioTimeStamp>,
     client: *mut c_void,
 ) -> i32 {
-    let ctx = &*(client as *const IoContext);
-    let list = output.as_ptr();
-    let count = (*list).mNumberBuffers as usize;
-    let buffers = std::ptr::addr_of_mut!((*list).mBuffers) as *mut AudioBuffer;
-    let mut frames = 0;
-    for i in 0..count {
-        let b = &mut *buffers.add(i);
-        if b.mData.is_null() {
-            continue;
-        }
-        let bytes = std::slice::from_raw_parts_mut(b.mData as *mut u8, b.mDataByteSize as usize);
-        if i == ctx.stream_index {
-            frames = ctx.fill(bytes);
-        } else {
-            bytes.fill(0);
-        }
+    if client.is_null() {
+        return kAudioHardwareUnspecifiedError;
     }
-    let delivered = ctx.delivered.load(Ordering::Relaxed);
-    let ahead = (*output_time.as_ptr()).mSampleTime - (*now.as_ptr()).mSampleTime;
-    // `now` is the time of this call: the clock is read at it.
-    ctx.shared
-        .report(played(delivered, ahead, ctx.latency), Instant::now(), true);
-    ctx.delivered.store(delivered + frames, Ordering::Relaxed);
-    0
-}
-
-/// A property the stream depends on changed: it fails, unless the device
-/// still runs its format.
-unsafe extern "C-unwind" fn changed(
-    _object: AudioObjectID,
-    _count: u32,
-    _addresses: NonNull<AudioObjectPropertyAddress>,
-    client: *mut c_void,
-) -> i32 {
-    let ctx = &*(client as *const IoContext);
-    if !ctx.unchanged() {
-        ctx.shared.fail(Error::DeviceLost);
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: `client` is `Arc::as_ptr(&ctx)` kept alive by `HalDriver`
+        // until after `AudioDeviceDestroyIOProcID`; the HAL provides valid
+        // `now`, `output` and `output_time` pointers for this call.
+        unsafe {
+            let ctx = &*(client as *const IoContext);
+            let list = output.as_ptr();
+            let count = (*list).mNumberBuffers as usize;
+            let buffers = std::ptr::addr_of_mut!((*list).mBuffers) as *mut AudioBuffer;
+            let mut frames = 0;
+            for i in 0..count {
+                let b = &mut *buffers.add(i);
+                if b.mData.is_null() {
+                    continue;
+                }
+                let bytes =
+                    std::slice::from_raw_parts_mut(b.mData as *mut u8, b.mDataByteSize as usize);
+                if i == ctx.stream_index {
+                    frames = ctx.fill(bytes);
+                } else {
+                    bytes.fill(0);
+                }
+            }
+            let delivered = ctx.delivered.load(Ordering::Relaxed);
+            let ahead = (*output_time.as_ptr()).mSampleTime - (*now.as_ptr()).mSampleTime;
+            // `now` is the time of this call: the clock is read at it.
+            ctx.shared
+                .report(played(delivered, ahead, ctx.latency), Instant::now(), true);
+            ctx.delivered.store(delivered + frames, Ordering::Relaxed);
+        }
+    }));
+    match result {
+        Ok(()) => 0,
+        Err(_) => kAudioHardwareUnspecifiedError,
     }
-    0
 }
 
 fn configure(uid: &str, request: &OpenRequest) -> Result<(IoContext, StreamInfo), Error> {
@@ -370,6 +377,7 @@ fn configure(uid: &str, request: &OpenRequest) -> Result<(IoContext, StreamInfo)
         channels,
         latency: f64::from(device_latency) + f64::from(stream_latency),
         delivered: AtomicU64::new(0),
+        alive: AtomicBool::new(true),
         scratch: UnsafeCell::new(if channels == 2 {
             Vec::new()
         } else {
@@ -385,23 +393,19 @@ fn configure(uid: &str, request: &OpenRequest) -> Result<(IoContext, StreamInfo)
 struct HalDriver {
     device: AudioObjectID,
     proc_id: AudioDeviceIOProcID,
-    ctx: *mut IoContext,
-    /// Removed in `close`, before the context is freed.
+    /// Kept alive until after `AudioDeviceDestroyIOProcID` in `close`/`Drop`.
+    ctx: Arc<IoContext>,
+    /// Removed in `close`, before the stream stops.
     listener: Option<Listener>,
     running: bool,
     closed: bool,
 }
 
-// SAFETY: the HAL calls used here are thread-safe; `ctx` is only freed in
-// `close`, after the IOProc and the listener are gone.
+// SAFETY: the HAL calls used here are thread-safe; `ctx` is an `Arc` kept
+// alive until after the IOProc is destroyed in `close`/`Drop`.
 unsafe impl Send for HalDriver {}
 
 impl HalDriver {
-    fn ctx(&self) -> &IoContext {
-        // SAFETY: valid until `close`.
-        unsafe { &*self.ctx }
-    }
-
     fn stop(&mut self) -> Result<(), Error> {
         if self.running {
             // SAFETY: stops our IOProc on our device.
@@ -432,19 +436,17 @@ impl Driver for HalDriver {
         self.stop()?;
         // What the HAL had taken is not played after a stop; the ring keeps
         // the rest, and the delivered count restarts with the timeline.
-        let ctx = self.ctx();
-        ctx.shared.suspend();
-        ctx.shared.skip_device_queue();
-        ctx.delivered.store(0, Ordering::Relaxed);
-        ctx.shared.unsuspend();
+        self.ctx.shared.suspend();
+        self.ctx.shared.skip_device_queue();
+        self.ctx.delivered.store(0, Ordering::Relaxed);
+        self.ctx.shared.unsuspend();
         Ok(())
     }
 
     fn flush(&mut self) -> Result<(), Error> {
         self.stop()?;
-        let ctx = self.ctx();
-        ctx.shared.discard_all();
-        ctx.delivered.store(0, Ordering::Relaxed);
+        self.ctx.shared.discard_all();
+        self.ctx.delivered.store(0, Ordering::Relaxed);
         Ok(())
     }
 
@@ -453,15 +455,14 @@ impl Driver for HalDriver {
             return Ok(());
         }
         self.closed = true;
+        self.ctx.alive.store(false, Ordering::Release);
         self.listener = None;
         let stopped = self.stop();
-        self.ctx().shared.freeze();
-        // SAFETY: destroys our IOProc; after this the HAL no longer calls it
-        // (nor, the listener removed, anything else), so the context can be
-        // freed.
+        self.ctx.shared.freeze();
+        // SAFETY: destroys our IOProc while `self.ctx` is still alive; after
+        // this returns the HAL no longer calls `io_proc`.
         unsafe {
             AudioDeviceDestroyIOProcID(self.device, self.proc_id);
-            drop(Box::from_raw(self.ctx));
         }
         stopped
     }
@@ -479,30 +480,40 @@ pub(crate) fn open(uid: &str, request: &OpenRequest) -> Result<output::Stream, E
     let (ctx, info) = configure(uid, request)?;
     let (device, stream) = (ctx.device, ctx.stream);
     let shared = ctx.shared.clone();
-    let ctx = Box::into_raw(Box::new(ctx));
+    let ctx = Arc::new(ctx);
     let mut proc_id: AudioDeviceIOProcID = None;
-    // SAFETY: registers `io_proc` with a context that lives until close.
+    // SAFETY: registers `io_proc` with `ctx`'s pointer; `HalDriver` owns an
+    // `Arc<IoContext>` and destroys the IOProc in `close`/`Drop` before that
+    // `Arc` is dropped.
     let status = unsafe {
         AudioDeviceCreateIOProcID(
             device,
             Some(io_proc),
-            ctx.cast(),
+            Arc::as_ptr(&ctx).cast_mut().cast(),
             NonNull::from(&mut proc_id),
         )
     };
     if status != 0 || proc_id.is_none() {
-        // SAFETY: the IOProc was not registered, so nothing else holds ctx.
-        unsafe { drop(Box::from_raw(ctx)) };
         return Err(status_error("AudioDeviceCreateIOProcID", status));
     }
+    let listener_ctx = Arc::downgrade(&ctx);
     let listener = Listener::add(
         &[
             (device, addr(kAudioDevicePropertyNominalSampleRate, GLOBAL)),
             (device, addr(kAudioDevicePropertyDeviceIsAlive, GLOBAL)),
             (stream, addr(kAudioStreamPropertyVirtualFormat, GLOBAL)),
         ],
-        Some(changed),
-        ctx.cast(),
+        move || {
+            let Some(ctx) = listener_ctx.upgrade() else {
+                return;
+            };
+            if !ctx.alive.load(Ordering::Acquire) {
+                return;
+            }
+            if !ctx.unchanged() {
+                ctx.shared.fail(Error::DeviceLost);
+            }
+        },
     );
     let driver = HalDriver {
         device,
@@ -632,6 +643,7 @@ mod tests {
             channels: 4,
             latency: 0.0,
             delivered: AtomicU64::new(0),
+            alive: AtomicBool::new(true),
             scratch: UnsafeCell::new(vec![0; SPREAD_FRAMES * format.frame_bytes()]),
             device: 0,
             stream: 0,

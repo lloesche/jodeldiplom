@@ -10,13 +10,13 @@ use objc2_core_audio::{
     kAudioObjectPropertyElementMain, kAudioObjectPropertyScopeGlobal,
     kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject, AudioObjectAddPropertyListenerBlock,
     AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID,
-    AudioObjectPropertyAddress, AudioObjectPropertyListenerProc,
-    AudioObjectRemovePropertyListenerBlock, AudioObjectSetPropertyData,
+    AudioObjectPropertyAddress, AudioObjectRemovePropertyListenerBlock, AudioObjectSetPropertyData,
 };
 use objc2_core_foundation::{CFRetained, CFString};
-use std::ffi::c_void;
 use std::mem::size_of;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr::{null, NonNull};
+use std::sync::Arc;
 
 pub(super) const GLOBAL: u32 = kAudioObjectPropertyScopeGlobal;
 pub(super) const OUTPUT: u32 = kAudioObjectPropertyScopeOutput;
@@ -161,13 +161,13 @@ pub(super) fn hogged(device: AudioObjectID) -> bool {
 /// and they.
 type Notice = dyn Fn(u32, NonNull<AudioObjectPropertyAddress>);
 
-/// A property listener: `proc_` called with `client` whenever one of the
+/// A property listener: `on_change` is called whenever one of the
 /// properties it was added for changes, until it is dropped. The calls
-/// come one at a time on a serial queue of the listener's own, and dropping
-/// it waits for one under way: once it is dropped nothing calls with
-/// `client` any more, and the caller may free it (keeping it alive until
-/// then). It must not be dropped from inside `proc_` (that would wait on
-/// itself).
+/// come one at a time on a serial queue of the listener's own, with panics
+/// caught so nothing unwinds into Core Audio, and dropping it waits for
+/// any call under way: once it is dropped nothing calls `on_change` any
+/// more. It must not be dropped from inside `on_change` (that would wait
+/// on itself).
 pub(super) struct Listener {
     queue: DispatchRetained<DispatchQueue>,
     added: Vec<(AudioObjectID, AudioObjectPropertyAddress, RcBlock<Notice>)>,
@@ -175,28 +175,24 @@ pub(super) struct Listener {
 
 // SAFETY: the blocks are called only by the HAL, on `queue`, and released
 // on drop after the HAL let them go and the queue is drained; the queue is
-// thread-safe. `client` is only handed to `proc_`.
+// thread-safe and the captured closure is `Send + Sync + 'static`.
 unsafe impl Send for Listener {}
 
 impl Listener {
     /// Listens to each `(object, address)` of `on` that the HAL takes.
     pub(super) fn add(
         on: &[(AudioObjectID, AudioObjectPropertyAddress)],
-        proc_: AudioObjectPropertyListenerProc,
-        client: *mut c_void,
+        on_change: impl Fn() + Send + Sync + 'static,
     ) -> Listener {
         let queue = DispatchQueue::new("jodel.coreaudio.listener", DispatchQueueAttr::SERIAL);
+        let on_change = Arc::new(on_change);
         let added = on
             .iter()
             .filter_map(|&(object, address)| {
+                let on_change = Arc::clone(&on_change);
                 let block: RcBlock<Notice> = RcBlock::new(
-                    move |count: u32, addresses: NonNull<AudioObjectPropertyAddress>| {
-                        if let Some(proc_) = proc_ {
-                            // SAFETY: the caller keeps `client` alive while
-                            // the listener lives, and its drop waits for
-                            // this call.
-                            unsafe { proc_(object, count, addresses, client) };
-                        }
+                    move |_count: u32, _addresses: NonNull<AudioObjectPropertyAddress>| {
+                        let _ = catch_unwind(AssertUnwindSafe(|| on_change()));
                     },
                 );
                 // SAFETY: registers the block on our queue; removed on drop.

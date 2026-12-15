@@ -33,10 +33,10 @@ use objc2_core_audio::{
     kAudioDevicePropertyBufferFrameSize, kAudioDevicePropertyDeviceIsAlive,
     kAudioDevicePropertyDeviceUID, kAudioDevicePropertyNominalSampleRate,
     kAudioDevicePropertyStreams, kAudioHardwareBadDeviceError, kAudioHardwareBadObjectError,
-    kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyName,
-    kAudioObjectPropertyScopeInput, kAudioObjectSystemObject, kAudioStreamPropertyVirtualFormat,
-    AudioDeviceCreateIOProcID, AudioDeviceDestroyIOProcID, AudioDeviceIOProcID, AudioDeviceStart,
-    AudioDeviceStop, AudioObjectID, AudioObjectPropertyAddress,
+    kAudioHardwarePropertyDefaultInputDevice, kAudioHardwareUnspecifiedError,
+    kAudioObjectPropertyName, kAudioObjectPropertyScopeInput, kAudioObjectSystemObject,
+    kAudioStreamPropertyVirtualFormat, AudioDeviceCreateIOProcID, AudioDeviceDestroyIOProcID,
+    AudioDeviceIOProcID, AudioDeviceStart, AudioDeviceStop, AudioObjectID,
 };
 use objc2_core_audio_types::{
     kAudioFormatFlagIsAlignedHigh, kAudioFormatFlagIsBigEndian, kAudioFormatFlagIsFloat,
@@ -45,7 +45,9 @@ use objc2_core_audio_types::{
 };
 use std::cell::UnsafeCell;
 use std::ffi::c_void;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr::NonNull;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub(crate) const INPUT_BACKEND: &str = "Core Audio (shared)";
@@ -137,6 +139,8 @@ struct Ctx {
     /// come one after the other, so a rate read earlier is never stored
     /// over one read later.
     following: Mutex<()>,
+    /// Cleared in `Running::drop` so a late property callback is a no-op.
+    alive: AtomicBool,
 }
 
 // SAFETY: see `producer`; everything else is immutable or synchronised.
@@ -210,6 +214,11 @@ impl Ctx {
     }
 }
 
+/// Core Audio input IOProc callback.
+///
+/// `objc2-core-audio` types `AudioDeviceIOProc` as `extern "C-unwind"`, so
+/// the body is wrapped in [`catch_unwind`] to ensure no Rust panic can ever
+/// unwind across Core Audio's C/C++ HAL frames.
 unsafe extern "C-unwind" fn input_proc(
     _device: AudioObjectID,
     _now: NonNull<AudioTimeStamp>,
@@ -219,75 +228,84 @@ unsafe extern "C-unwind" fn input_proc(
     _output_time: NonNull<AudioTimeStamp>,
     client: *mut c_void,
 ) -> i32 {
-    let ctx = &*(client as *const Ctx);
-    if ctx.shared.failed() {
-        return 0;
+    if client.is_null() {
+        return kAudioHardwareUnspecifiedError;
     }
-    let producer = &mut *ctx.producer.get();
-    let list = input.as_ptr();
-    let count = (*list).mNumberBuffers as usize;
-    let buffers = std::ptr::addr_of!((*list).mBuffers) as *const AudioBuffer;
-    let sb = ctx.wire.bytes();
-    if ctx.planar {
-        let n = count.min(MAX_PLANES);
-        let mut planes: [&[u8]; MAX_PLANES] = [&[]; MAX_PLANES];
-        for (i, plane) in planes.iter_mut().enumerate().take(n) {
-            let b = &*buffers.add(i);
-            if !b.mData.is_null() {
-                *plane = std::slice::from_raw_parts(b.mData as *const u8, b.mDataByteSize as usize);
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: `client` is `Arc::as_ptr(&ctx)` kept alive by `Running`
+        // until after `AudioDeviceDestroyIOProcID`; the HAL provides a valid
+        // `input` buffer list for this call and invokes `input_proc` on one
+        // thread at a time.
+        unsafe {
+            let ctx = &*(client as *const Ctx);
+            if ctx.shared.failed() {
+                return;
+            }
+            let producer = &mut *ctx.producer.get();
+            let list = input.as_ptr();
+            let count = (*list).mNumberBuffers as usize;
+            let buffers = std::ptr::addr_of!((*list).mBuffers) as *const AudioBuffer;
+            let sb = ctx.wire.bytes();
+            if ctx.planar {
+                let n = count.min(MAX_PLANES);
+                let mut planes: [&[u8]; MAX_PLANES] = [&[]; MAX_PLANES];
+                for (i, plane) in planes.iter_mut().enumerate().take(n) {
+                    let b = &*buffers.add(i);
+                    if !b.mData.is_null() {
+                        *plane = std::slice::from_raw_parts(
+                            b.mData as *const u8,
+                            b.mDataByteSize as usize,
+                        );
+                    }
+                }
+                if n > 0 {
+                    let frames = planes[0].len() / sb;
+                    producer.push_planar(&planes[..n], ctx.wire, frames);
+                }
+            } else if count > 0 {
+                let b = &*buffers;
+                let channels = (b.mNumberChannels as usize).max(1);
+                let frames = b.mDataByteSize as usize / (sb * channels);
+                if b.mData.is_null() {
+                    producer.push_silence(frames);
+                } else {
+                    let bytes =
+                        std::slice::from_raw_parts(b.mData as *const u8, b.mDataByteSize as usize);
+                    producer.push(bytes, ctx.wire, channels, frames);
+                }
             }
         }
-        if n > 0 {
-            let frames = planes[0].len() / sb;
-            producer.push_planar(&planes[..n], ctx.wire, frames);
-        }
-    } else if count > 0 {
-        let b = &*buffers;
-        let channels = (b.mNumberChannels as usize).max(1);
-        let frames = b.mDataByteSize as usize / (sb * channels);
-        if b.mData.is_null() {
-            producer.push_silence(frames);
-        } else {
-            let bytes = std::slice::from_raw_parts(b.mData as *const u8, b.mDataByteSize as usize);
-            producer.push(bytes, ctx.wire, channels, frames);
-        }
+    }));
+    match result {
+        Ok(()) => 0,
+        Err(_) => kAudioHardwareUnspecifiedError,
     }
-    0
-}
-
-/// A property the capture depends on changed ([`Ctx::follow`]).
-unsafe extern "C-unwind" fn changed(
-    _object: AudioObjectID,
-    _count: u32,
-    _addresses: NonNull<AudioObjectPropertyAddress>,
-    client: *mut c_void,
-) -> i32 {
-    (*(client as *const Ctx)).follow();
-    0
 }
 
 /// The running capture: stopping it is dropping it.
 struct Running {
     device: AudioObjectID,
     proc_id: AudioDeviceIOProcID,
-    ctx: *mut Ctx,
-    /// Removed before the context is freed.
+    /// Kept alive until after `AudioDeviceDestroyIOProcID` in `Drop`.
+    ctx: Arc<Ctx>,
+    /// Removed before the capture stops.
     listener: Option<Listener>,
 }
 
-// SAFETY: the HAL calls used here are thread-safe; `ctx` is freed only in
-// drop, after the IOProc and the listener are gone.
+// SAFETY: the HAL calls used here are thread-safe; `ctx` is an `Arc` kept
+// alive until after the IOProc is destroyed in `Drop`.
 unsafe impl Send for Running {}
 
 impl Drop for Running {
     fn drop(&mut self) {
+        self.ctx.alive.store(false, Ordering::Release);
         self.listener = None;
-        // SAFETY: undoes what `open_input` registered, then frees the
-        // context nothing calls with any more.
+        // SAFETY: undoes what `open_input` registered while `self.ctx` is
+        // still alive; after `AudioDeviceDestroyIOProcID` the HAL no longer
+        // calls `input_proc`.
         unsafe {
             AudioDeviceStop(self.device, self.proc_id);
             AudioDeviceDestroyIOProcID(self.device, self.proc_id);
-            drop(Box::from_raw(self.ctx));
         }
     }
 }
@@ -324,7 +342,7 @@ pub(crate) fn open_input(uid: &str, mono: Mono) -> Result<Input, Error> {
     let _ = set(device, bfs, want, "set buffer frame size");
     let period = get::<u32>(device, bfs, "get buffer frame size").unwrap_or(want);
     let (producer, opened) = Opened::new(rate, period, mono, MicClock::system());
-    let ctx = Box::into_raw(Box::new(Ctx {
+    let ctx = Arc::new(Ctx {
         shared: Arc::clone(producer.shared()),
         producer: UnsafeCell::new(producer),
         device,
@@ -332,31 +350,38 @@ pub(crate) fn open_input(uid: &str, mono: Mono) -> Result<Input, Error> {
         wire,
         planar,
         following: Mutex::new(()),
-    }));
+        alive: AtomicBool::new(true),
+    });
     let mut proc_id: AudioDeviceIOProcID = None;
-    // SAFETY: registers `input_proc` with a context that lives until the
-    // `Running` guard drops.
+    // SAFETY: registers `input_proc` with `ctx`'s pointer; `Running` owns an
+    // `Arc<Ctx>` and destroys the IOProc in `Drop` before that `Arc` is
+    // dropped.
     let status = unsafe {
         AudioDeviceCreateIOProcID(
             device,
             Some(input_proc),
-            ctx.cast(),
+            Arc::as_ptr(&ctx).cast_mut().cast(),
             NonNull::from(&mut proc_id),
         )
     };
     if status != 0 || proc_id.is_none() {
-        // SAFETY: nothing was registered with the context.
-        unsafe { drop(Box::from_raw(ctx)) };
         return Err(status_error("AudioDeviceCreateIOProcID", status));
     }
+    let listener_ctx = Arc::downgrade(&ctx);
     let listener = Listener::add(
         &[
             (device, addr(kAudioDevicePropertyNominalSampleRate, GLOBAL)),
             (device, addr(kAudioDevicePropertyDeviceIsAlive, GLOBAL)),
             (stream, addr(kAudioStreamPropertyVirtualFormat, GLOBAL)),
         ],
-        Some(changed),
-        ctx.cast(),
+        move || {
+            let Some(ctx) = listener_ctx.upgrade() else {
+                return;
+            };
+            if ctx.alive.load(Ordering::Acquire) {
+                ctx.follow();
+            }
+        },
     );
     let running = Running {
         device,
@@ -371,8 +396,7 @@ pub(crate) fn open_input(uid: &str, mono: Mono) -> Result<Input, Error> {
     }
     // What changed before the listener was there: a device lost already
     // is not opened (`running`, dropped, stops it).
-    // SAFETY: the context lives until `running` drops.
-    if unsafe { (*ctx).follow() } == Look::Lost {
+    if running.ctx.follow() == Look::Lost {
         return Err(Error::DeviceLost);
     }
     let info = InputInfo {

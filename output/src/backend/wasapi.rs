@@ -34,7 +34,8 @@ use std::time::{Duration, Instant};
 use windows::core::{HRESULT, HSTRING, PWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_NOT_FOUND, HANDLE, RPC_E_CHANGED_MODE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    CloseHandle, ERROR_NOT_FOUND, HANDLE, RPC_E_CHANGED_MODE, WAIT_EVENT, WAIT_OBJECT_0,
+    WAIT_TIMEOUT,
 };
 use windows::Win32::Media::Audio::{
     eConsole, eRender, EDataFlow, IAudioClient, IAudioClock, IAudioRenderClient, IMMDevice,
@@ -300,17 +301,30 @@ fn hns_to_frames(hns: i64, rate: u32) -> u64 {
     (hns.max(0) as u64 * u64::from(rate)).div_ceil(10_000_000)
 }
 
-/// The performance counter now, in 100 ns units (as `IAudioClock` stamps
-/// its positions).
-fn qpc_now() -> u64 {
-    let (mut count, mut freq) = (0i64, 0i64);
-    // SAFETY: two out parameters on the stack; both calls cannot fail on
-    // Windows XP and later.
+/// The performance-counter frequency in ticks per second, fixed for the OS boot.
+fn qpc_frequency() -> i64 {
+    let mut freq = 0i64;
+    // SAFETY: out parameter on the stack; cannot fail on Windows XP and later.
     unsafe {
-        let _ = QueryPerformanceCounter(&mut count);
         let _ = QueryPerformanceFrequency(&mut freq);
     }
-    (i128::from(count.max(0)) * 10_000_000 / i128::from(freq.max(1))) as u64
+    freq.max(1)
+}
+
+/// Converts a raw performance-counter tick count to 100 ns units.
+fn qpc_ticks_to_hns(count: i64, qpc_freq: i64) -> u64 {
+    (i128::from(count.max(0)) * 10_000_000 / i128::from(qpc_freq.max(1))) as u64
+}
+
+/// The performance counter now, in 100 ns units (as `IAudioClock` stamps
+/// its positions), using the frequency queried at stream init.
+fn qpc_now(qpc_freq: i64) -> u64 {
+    let mut count = 0i64;
+    // SAFETY: out parameter on the stack; cannot fail on Windows XP and later.
+    unsafe {
+        let _ = QueryPerformanceCounter(&mut count);
+    }
+    qpc_ticks_to_hns(count, qpc_freq)
 }
 
 /// Everything the device thread owns.
@@ -319,6 +333,7 @@ struct Stream {
     render: IAudioRenderClient,
     clock: IAudioClock,
     clock_hz: u64,
+    qpc_freq: i64,
     event: Event,
     /// The engine buffer, in frames.
     frames: u32,
@@ -372,6 +387,7 @@ fn open_stream(id: &str, request: &OpenRequest) -> Result<(Stream, u64), Error> 
             let clock_hz = clock
                 .GetFrequency()
                 .map_err(|e| map_error("IAudioClock::GetFrequency", e))?;
+            let qpc_freq = qpc_frequency();
             let period = hns_to_frames(period, format.rate).clamp(1, u64::from(frames));
             Ok((
                 Stream {
@@ -379,6 +395,7 @@ fn open_stream(id: &str, request: &OpenRequest) -> Result<(Stream, u64), Error> 
                     render,
                     clock,
                     clock_hz: clock_hz.max(1),
+                    qpc_freq,
                     event,
                     frames,
                     format,
@@ -422,7 +439,7 @@ impl Stream {
         // SAFETY: a clock read on the thread that owns the clock.
         if unsafe { self.clock.GetPosition(&mut pos, Some(&mut stamped)) }.is_ok() {
             let frames = u128::from(pos) * u128::from(self.format.rate) / u128::from(self.clock_hz);
-            let ago = Duration::from_nanos(qpc_now().saturating_sub(stamped) * 100);
+            let ago = Duration::from_nanos(qpc_now(self.qpc_freq).saturating_sub(stamped) * 100);
             let at = Instant::now().checked_sub(ago).unwrap_or_else(Instant::now);
             shared.report(frames as u64, at, running);
         }
@@ -452,107 +469,191 @@ impl Drop for Mmcss {
     }
 }
 
+/// Outcome of waiting for the audio event or command wake event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Wake {
+    Audio,
+    Command,
+    Timeout,
+    Failed(u32),
+}
+
+fn classify_wait(woke: WAIT_EVENT) -> Wake {
+    if woke == WAIT_OBJECT_0 {
+        Wake::Audio
+    } else if woke.0 == WAIT_OBJECT_0.0 + 1 {
+        Wake::Command
+    } else if woke == WAIT_TIMEOUT {
+        Wake::Timeout
+    } else {
+        Wake::Failed(woke.0)
+    }
+}
+
+/// Device operations driven by [`run_loop`], abstracted so the loop's wait
+/// and failure transitions can be tested without an audio endpoint.
+trait DeviceStream {
+    fn fill(&self, shared: &Shared) -> Result<(), Error>;
+    fn report(&self, shared: &Shared, running: bool);
+    fn start(&self) -> Result<(), Error>;
+    fn stop(&self) -> Result<(), Error>;
+    fn reset(&self) -> Result<(), Error>;
+}
+
+impl DeviceStream for Stream {
+    fn fill(&self, shared: &Shared) -> Result<(), Error> {
+        Stream::fill(self, shared)
+    }
+
+    fn report(&self, shared: &Shared, running: bool) {
+        Stream::report(self, shared, running);
+    }
+
+    fn start(&self) -> Result<(), Error> {
+        // SAFETY: COM call on the stream this thread owns.
+        unsafe { self.client.Start() }.map_err(|e| map_error("IAudioClient::Start", e))
+    }
+
+    fn stop(&self) -> Result<(), Error> {
+        // SAFETY: COM call on the stream this thread owns.
+        unsafe { self.client.Stop() }.map_err(|e| map_error("IAudioClient::Stop", e))
+    }
+
+    fn reset(&self) -> Result<(), Error> {
+        // SAFETY: COM call on the stream this thread owns.
+        unsafe { self.client.Reset() }.map_err(|e| map_error("IAudioClient::Reset", e))
+    }
+}
+
+struct LoopState {
+    running: bool,
+    /// The engine buffer holds a prefill that has not been reset.
+    primed: bool,
+}
+
+impl LoopState {
+    fn apply(
+        &mut self,
+        stream: &impl DeviceStream,
+        shared: &Shared,
+        command: Command,
+    ) -> Result<(), Error> {
+        match command {
+            Command::Start if self.running => Ok(()),
+            Command::Start => (|| {
+                shared.check()?;
+                if !self.primed {
+                    stream.fill(shared)?;
+                    self.primed = true;
+                }
+                stream.start()?;
+                self.running = true;
+                Ok(())
+            })(),
+            Command::Pause => {
+                let r = if self.running { stream.stop() } else { Ok(()) };
+                self.running = false;
+                stream.report(shared, false);
+                r
+            }
+            Command::Flush => {
+                if self.running {
+                    let _ = stream.stop();
+                }
+                self.running = false;
+                shared.discard_all();
+                self.primed = false;
+                stream.reset()
+            }
+            Command::Close => {
+                if self.running {
+                    let _ = stream.stop();
+                }
+                self.running = false;
+                shared.freeze();
+                Ok(())
+            }
+        }
+    }
+}
+
+fn run_loop(
+    stream: &impl DeviceStream,
+    shared: &Shared,
+    commands: &Receiver<Request>,
+    mut wait: impl FnMut(bool) -> Wake,
+) {
+    let mut state = LoopState {
+        running: false,
+        primed: false,
+    };
+    loop {
+        match wait(state.running) {
+            Wake::Audio => {
+                if state.running {
+                    if let Err(e) = stream.fill(shared) {
+                        shared.fail(e);
+                        let _ = stream.stop();
+                        state.running = false;
+                        continue;
+                    }
+                    stream.report(shared, true);
+                }
+            }
+            Wake::Timeout => {
+                // A running stream is signalled every engine period.
+                shared.fail(Error::Timeout("the device stopped asking for data"));
+                let _ = stream.stop();
+                state.running = false;
+            }
+            Wake::Failed(code) => {
+                if state.running {
+                    let _ = stream.stop();
+                    state.running = false;
+                }
+                shared.fail(Error::Backend {
+                    call: "WaitForMultipleObjects",
+                    code: i64::from(code),
+                    message: String::new(),
+                });
+                // Never poll the broken OS handle again: block on commands
+                // until `Close` (or channel disconnect) instead of spinning.
+                while let Ok(request) = commands.recv() {
+                    let command = request.command;
+                    let result = state.apply(stream, shared, command);
+                    request.reply(result);
+                    if command == Command::Close {
+                        return;
+                    }
+                }
+                shared.freeze();
+                return;
+            }
+            Wake::Command => {
+                while let Ok(request) = commands.try_recv() {
+                    let command = request.command;
+                    let result = state.apply(stream, shared, command);
+                    request.reply(result);
+                    if command == Command::Close {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The device thread: owns the stream until `Close`.
 fn run(stream: Stream, shared: Arc<Shared>, commands: Receiver<Request>, wake: &Event) {
     let _mmcss = Mmcss::enter();
     let handles = [stream.event.handle(), wake.handle()];
-    let mut running = false;
-    // The engine buffer holds a prefill that has not been reset.
-    let mut primed = false;
-    loop {
+    run_loop(&stream, &shared, &commands, |running| {
         // SAFETY: both handles stay open while this loop runs.
         let woke = unsafe {
             WaitForMultipleObjects(&handles, false, if running { 2000 } else { INFINITE })
         };
-        if woke == WAIT_OBJECT_0 {
-            if running {
-                if let Err(e) = stream.fill(&shared) {
-                    shared.fail(e);
-                    // SAFETY: stops a stream that can no longer be fed.
-                    let _ = unsafe { stream.client.Stop() };
-                    running = false;
-                    continue;
-                }
-                stream.report(&shared, true);
-            }
-            continue;
-        }
-        if woke == WAIT_TIMEOUT {
-            // A running stream is signalled every engine period.
-            shared.fail(Error::Timeout("the device stopped asking for data"));
-            // SAFETY: as above.
-            let _ = unsafe { stream.client.Stop() };
-            running = false;
-            continue;
-        }
-        if woke.0 != WAIT_OBJECT_0.0 + 1 {
-            shared.fail(Error::Backend {
-                call: "WaitForMultipleObjects",
-                code: i64::from(woke.0),
-                message: String::new(),
-            });
-            running = false;
-        }
-        while let Ok(request) = commands.try_recv() {
-            let command = request.command;
-            // SAFETY: COM calls on the stream this thread owns.
-            let result = unsafe {
-                match command {
-                    Command::Start if running => Ok(()),
-                    Command::Start => (|| {
-                        shared.check()?;
-                        if !primed {
-                            stream.fill(&shared)?;
-                            primed = true;
-                        }
-                        stream
-                            .client
-                            .Start()
-                            .map_err(|e| map_error("IAudioClient::Start", e))?;
-                        running = true;
-                        Ok(())
-                    })(),
-                    Command::Pause => {
-                        let r = if running {
-                            stream
-                                .client
-                                .Stop()
-                                .map_err(|e| map_error("IAudioClient::Stop", e))
-                        } else {
-                            Ok(())
-                        };
-                        running = false;
-                        stream.report(&shared, false);
-                        r
-                    }
-                    Command::Flush => {
-                        if running {
-                            let _ = stream.client.Stop();
-                        }
-                        running = false;
-                        shared.discard_all();
-                        primed = false;
-                        stream
-                            .client
-                            .Reset()
-                            .map_err(|e| map_error("IAudioClient::Reset", e))
-                    }
-                    Command::Close => {
-                        if running {
-                            let _ = stream.client.Stop();
-                        }
-                        running = false;
-                        shared.freeze();
-                        Ok(())
-                    }
-                }
-            };
-            request.reply(result);
-            if command == Command::Close {
-                return;
-            }
-        }
-    }
+        classify_wait(woke)
+    });
 }
 
 /// Opens `id` shared; the stream runs on its own thread.
@@ -637,5 +738,161 @@ mod tests {
         assert_eq!(sample_of(false, 32, 20), None);
         // 10 ms of 100 ns units at 48 kHz.
         assert_eq!(hns_to_frames(100_000, 48_000), 480);
+    }
+
+    #[test]
+    fn qpc_ticks_convert_to_100ns_units() {
+        assert!(qpc_frequency() >= 1);
+        // At 10 MHz (100 ns per tick), ticks equal 100 ns units.
+        assert_eq!(qpc_ticks_to_hns(123_456, 10_000_000), 123_456);
+        // At 2.5 MHz, 1 tick is 400 ns (4 × 100 ns).
+        assert_eq!(qpc_ticks_to_hns(250, 2_500_000), 1_000);
+        // Negative counts or zero frequency clamp safely instead of panicking.
+        assert_eq!(qpc_ticks_to_hns(-10, 10_000_000), 0);
+        assert_eq!(qpc_ticks_to_hns(1, 0), 10_000_000);
+    }
+
+    #[test]
+    fn classify_wait_distinguishes_events_and_errors() {
+        use windows::Win32::Foundation::WAIT_FAILED;
+        assert_eq!(classify_wait(WAIT_OBJECT_0), Wake::Audio);
+        assert_eq!(
+            classify_wait(WAIT_EVENT(WAIT_OBJECT_0.0 + 1)),
+            Wake::Command
+        );
+        assert_eq!(classify_wait(WAIT_TIMEOUT), Wake::Timeout);
+        assert_eq!(classify_wait(WAIT_FAILED), Wake::Failed(WAIT_FAILED.0));
+    }
+
+    struct MockStream {
+        stops: std::sync::atomic::AtomicUsize,
+    }
+
+    impl MockStream {
+        fn new() -> Self {
+            Self {
+                stops: std::sync::atomic::AtomicUsize::new(0),
+            }
+        }
+    }
+
+    impl DeviceStream for MockStream {
+        fn fill(&self, _shared: &Shared) -> Result<(), Error> {
+            Ok(())
+        }
+        fn report(&self, _shared: &Shared, _running: bool) {}
+        fn start(&self) -> Result<(), Error> {
+            Ok(())
+        }
+        fn stop(&self) -> Result<(), Error> {
+            self.stops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        fn reset(&self) -> Result<(), Error> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn wait_failed_blocks_until_close_without_spinning() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::mpsc;
+        use windows::Win32::Foundation::WAIT_FAILED;
+
+        let shared = Arc::new(Shared::new(
+            StreamFormat::new(48_000, 2, SampleFormat::F32),
+            1024,
+        ));
+        let (tx, rx) = mpsc::channel();
+        let wait_calls = Arc::new(AtomicUsize::new(0));
+        let calls = Arc::clone(&wait_calls);
+        let shared_thread = Arc::clone(&shared);
+        let handle = std::thread::spawn(move || {
+            let mock = MockStream::new();
+            run_loop(&mock, &shared_thread, &rx, |_| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Wake::Failed(WAIT_FAILED.0)
+            });
+        });
+
+        // A subsequent Start fails with the recorded WaitForMultipleObjects error.
+        let (req, reply) = Request::pair(Command::Start);
+        tx.send(req).unwrap();
+        let err = reply
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Error::Backend {
+                    call: "WaitForMultipleObjects",
+                    code,
+                    ..
+                } if code == i64::from(WAIT_FAILED.0)
+            ),
+            "unexpected error: {err:?}"
+        );
+        // WaitForMultipleObjects was called exactly once; the thread blocked on
+        // commands.recv() instead of spinning on the broken handle.
+        assert_eq!(wait_calls.load(Ordering::SeqCst), 1);
+
+        let (req, reply) = Request::pair(Command::Close);
+        tx.send(req).unwrap();
+        assert!(reply.recv_timeout(Duration::from_secs(2)).unwrap().is_ok());
+        handle.join().unwrap();
+        assert_eq!(wait_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn wait_failed_stops_running_stream_and_exits_on_disconnect() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::mpsc;
+        use windows::Win32::Foundation::WAIT_FAILED;
+
+        let shared = Arc::new(Shared::new(
+            StreamFormat::new(48_000, 2, SampleFormat::F32),
+            1024,
+        ));
+        let (tx, rx) = mpsc::channel();
+        let wait_calls = Arc::new(AtomicUsize::new(0));
+        let stops = Arc::new(AtomicUsize::new(0));
+        let calls = Arc::clone(&wait_calls);
+        let stops_out = Arc::clone(&stops);
+        let shared_thread = Arc::clone(&shared);
+
+        // Queue Start before the loop wakes for the first time.
+        let (start_req, start_reply) = Request::pair(Command::Start);
+        tx.send(start_req).unwrap();
+
+        let handle = std::thread::spawn(move || {
+            let mock = MockStream::new();
+            run_loop(&mock, &shared_thread, &rx, |_| {
+                let n = calls.fetch_add(1, Ordering::SeqCst);
+                if n == 0 {
+                    Wake::Command
+                } else {
+                    Wake::Failed(WAIT_FAILED.0)
+                }
+            });
+            stops_out.store(mock.stops.load(Ordering::SeqCst), Ordering::SeqCst);
+        });
+
+        assert!(start_reply
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+            .is_ok());
+        // Dropping the sender without Close lets the blocked recv() exit cleanly.
+        drop(tx);
+        handle.join().unwrap();
+        assert_eq!(wait_calls.load(Ordering::SeqCst), 2);
+        assert_eq!(stops.load(Ordering::SeqCst), 1);
+        assert!(matches!(
+            shared.check(),
+            Err(Error::Backend {
+                call: "WaitForMultipleObjects",
+                ..
+            })
+        ));
     }
 }
