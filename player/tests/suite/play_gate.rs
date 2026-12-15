@@ -418,3 +418,176 @@ fn next_previous_gate_unprepared_tracks_and_empty_preparing_starts_immediately()
     assert!(empty_prep.pending_play.is_none());
     assert!(engine(&fx).contains(&Command::Play(2)));
 }
+
+#[test]
+fn hold_for_takes_precedence_over_playing_track_and_survives_stale_track_started() {
+    let (mut state, paths) = gated_state(&[Job::Rhythm, Job::Lyrics], false);
+    mark_ready(&mut state, &paths[0], &[Job::Rhythm, Job::Lyrics]);
+    mark_ready(&mut state, &paths[1], &[Job::Rhythm, Job::Lyrics]);
+    // Track 2 is NOT ready.
+
+    // Start track 0: next track (1) is ready, so no hold is sent.
+    let started0 = track_started(&state, 0);
+    update(&mut state, started0);
+    update(&mut state, Action::Engine(Event::State(PlayState::Playing)));
+    assert!(!state.hold_sent);
+
+    // Cut to ready track 1 while track 0 is still reported as playing:
+    // hold_for(1) must take precedence over playing.track(0) so HoldAtEnd(true)
+    // is sent BEFORE Command::Next (because track 2 is unprepared).
+    state.config.skip_mix = false;
+    let fx = update(&mut state, Action::Op(Op::Skip));
+    let cmds = engine(&fx);
+    let hold_pos = cmds
+        .iter()
+        .position(|c| *c == Command::HoldAtEnd(true))
+        .expect("HoldAtEnd(true) sent before Command::Next");
+    let next_pos = cmds
+        .iter()
+        .position(|c| *c == Command::Next)
+        .expect("Command::Next sent for ready track 1");
+    assert!(
+        hold_pos < next_pos,
+        "HoldAtEnd(true) must precede Command::Next: {cmds:?}"
+    );
+
+    // A stale TrackStarted(0) must NOT clear hold_for = Some(1) or drop the hold.
+    let stale0 = track_started(&state, 0);
+    let fx = update(&mut state, stale0);
+    assert!(
+        state.hold_sent,
+        "stale TrackStarted(0) must keep HoldAtEnd(true): {fx:?}"
+    );
+    assert!(!engine(&fx).contains(&Command::HoldAtEnd(false)));
+
+    // Once TrackStarted(1) arrives, hold_for clears and playing.track(1) sustains the hold.
+    let started1 = track_started(&state, 1);
+    update(&mut state, started1);
+    assert!(state.hold_sent);
+}
+
+#[test]
+fn queue_edit_and_undo_send_hold_at_end_before_engine_queue_command() {
+    let (mut state, paths) = gated_state(&[Job::Rhythm, Job::Lyrics], false);
+    mark_ready(&mut state, &paths[0], &[Job::Rhythm, Job::Lyrics]);
+    mark_ready(&mut state, &paths[1], &[Job::Rhythm, Job::Lyrics]);
+    // Track 2 is NOT ready.
+
+    let started0 = track_started(&state, 0);
+    update(&mut state, started0);
+    update(&mut state, Action::Engine(Event::State(PlayState::Playing)));
+    assert!(!state.hold_sent);
+
+    // Removing ready track 1 exposes unprepared track 2 as next:
+    // HoldAtEnd(true) must precede Command::Remove(1).
+    state.side = Side::Queue;
+    state.queue.cursor = 1;
+    let fx = update(&mut state, Action::Op(Op::QueueRemove));
+    let cmds = engine(&fx);
+    let hold_pos = cmds
+        .iter()
+        .position(|c| *c == Command::HoldAtEnd(true))
+        .expect("HoldAtEnd(true) sent when edit exposes unprepared successor");
+    let remove_pos = cmds
+        .iter()
+        .position(|c| *c == Command::Remove(1))
+        .expect("Command::Remove(1) sent");
+    assert!(
+        hold_pos < remove_pos,
+        "HoldAtEnd(true) must precede Command::Remove(1): {cmds:?}"
+    );
+
+    // Undo restores ready track 1 next (releasing hold); redo re-exposes
+    // unprepared track 2 via put_back -> HoldAtEnd(true) must precede Command::Arrange.
+    let fx = update(&mut state, Action::Op(Op::Undo));
+    assert!(engine(&fx).contains(&Command::HoldAtEnd(false)));
+    assert!(!state.hold_sent);
+
+    let fx = update(&mut state, Action::Op(Op::Redo));
+    let cmds = engine(&fx);
+    let hold_pos = cmds
+        .iter()
+        .position(|c| *c == Command::HoldAtEnd(true))
+        .expect("HoldAtEnd(true) sent on redo");
+    let arrange_pos = cmds
+        .iter()
+        .position(|c| matches!(c, Command::Arrange(_)))
+        .expect("Command::Arrange sent on redo");
+    assert!(
+        hold_pos < arrange_pos,
+        "HoldAtEnd(true) must precede Command::Arrange: {cmds:?}"
+    );
+}
+
+#[test]
+fn gpu_looking_gates_rhythm_until_gpu_known_and_prepared() {
+    let (mut state, paths) = gated_state(&[Job::Rhythm], false);
+    state.gpu = Gpu::Looking;
+    state.prepared.recipe = None;
+    state.prepared.order.clear();
+    state.config.bpm = true;
+    state.config.stems = true;
+
+    state.queue.cursor = 0;
+    let fx = update(&mut state, Action::Op(Op::Open));
+    assert!(
+        !engine(&fx).iter().any(|c| matches!(c, Command::Play(_))),
+        "must not start playback while Gpu::Looking with stems enabled: {fx:?}"
+    );
+    assert_eq!(
+        state.pending_play,
+        Some(PendingPlay {
+            index: 0,
+            path: paths[0].clone(),
+        })
+    );
+
+    // GPU becomes known -> still held until Rhythm finishes.
+    let fx = update(&mut state, Action::Gpu("Test GPU".into()));
+    assert!(!engine(&fx).iter().any(|c| matches!(c, Command::Play(_))));
+    assert!(state.pending_play.is_some());
+
+    // Rhythm finishes -> auto-starts playback.
+    let fx = update(&mut state, ready_action(&paths[0], Job::Rhythm));
+    assert!(state.pending_play.is_none());
+    assert!(engine(&fx).contains(&Command::Play(0)));
+}
+
+#[test]
+fn skip_with_pending_play_and_held_at_end_preserve_pending_play() {
+    let (mut state, paths) = gated_state(&[Job::Rhythm, Job::Lyrics], false);
+    mark_ready(&mut state, &paths[0], &[Job::Rhythm, Job::Lyrics]);
+    mark_ready(&mut state, &paths[2], &[Job::Rhythm, Job::Lyrics]);
+    // Track 1 is NOT ready.
+
+    let started0 = track_started(&state, 0);
+    update(&mut state, started0);
+    update(&mut state, Action::Engine(Event::State(PlayState::Playing)));
+    state.config.skip_mix = true;
+
+    // First skip holds unprepared track 1.
+    let fx = update(&mut state, Action::Op(Op::Skip));
+    assert!(!engine(&fx)
+        .iter()
+        .any(|c| matches!(c, Command::Play(_) | Command::Next)));
+    assert_eq!(state.pending_play.as_ref().map(|p| p.index), Some(1));
+
+    // A late Event::Held for another track must NOT overwrite an existing pending_play.
+    update(&mut state, Action::Engine(Event::Held { index: 0 }));
+    assert_eq!(
+        state.pending_play,
+        Some(PendingPlay {
+            index: 1,
+            path: paths[1].clone(),
+        })
+    );
+
+    // Pressing Skip again while pending_play is set (even with skip_mix = true)
+    // falls through to next_cut, advancing past track 1 directly to ready track 2.
+    let fx = update(&mut state, Action::Op(Op::Skip));
+    assert!(state.pending_play.is_none());
+    assert!(
+        engine(&fx).contains(&Command::Play(2)),
+        "second skip should advance past held track 1 to ready track 2: {fx:?}"
+    );
+}

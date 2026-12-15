@@ -419,13 +419,18 @@ fn resend(state: &mut State, fx: &mut Vec<Effect>, sent: tr::Sent, per: tr::Pair
 pub(crate) fn skip(state: &mut State, fx: &mut Vec<Effect>) {
     match state.transition.draft.status {
         Status::Mixing(_) if transition_into(state).is_some() => {
+            let into = transition_into(state).map(|s| s.plan.into);
             state.info("Cut into the next track where it is");
             crate::core::play_gate::cancel(state);
+            if let Some(idx) = into {
+                state.hold_for = Some(idx);
+                crate::core::play_gate::sync_hold(state, fx);
+            }
             return fx.push(Effect::Engine(Command::Next));
         }
         Status::Armed => {}
         _ => {
-            if state.config.skip_mix {
+            if state.config.skip_mix && state.pending_play.is_none() {
                 let next = state
                     .playing
                     .track

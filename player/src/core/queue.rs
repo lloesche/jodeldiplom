@@ -159,7 +159,9 @@ pub(crate) fn edit(state: &mut State, edit: Edit, fx: &mut Vec<Effect>) {
             track.index = row;
         }
     }
+    state.hold_for = state.hold_for.and_then(|row| edit.row_after(row));
     play_gate::queue_edited(state, &edit);
+    play_gate::sync_hold(state, fx);
     // The row the edit has heard next, whether or not anything plays yet (a
     // queue replaced while stopped is played from its start).
     let after = snapshot(state, edit.heard_after(heard_before, rows));
@@ -191,10 +193,14 @@ pub(crate) fn put_back(
     if let (Some(track), Some(row)) = (state.playing.track.as_mut(), row) {
         track.index = row;
     }
+    if state.hold_for.is_some() {
+        state.hold_for = row;
+    }
     if let Some(first) = first {
         browse::set_cursor(state, Side::Queue, first);
     }
     play_gate::sync_queue(state);
+    play_gate::sync_hold(state, fx);
     fx.push(Effect::Engine(Command::Arrange(list)));
 }
 

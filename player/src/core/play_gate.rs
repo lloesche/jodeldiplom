@@ -26,7 +26,7 @@ use super::browse::shown_title;
 use super::karaoke;
 use super::queue::Edit;
 use super::work;
-use super::{Effect, Job, Rhythm, State};
+use super::{Effect, Job, State};
 
 /// A queued track waiting for its preparation to finish before playback
 /// starts.
@@ -48,52 +48,12 @@ pub fn jobs_left(state: &State, index: usize) -> Vec<Job> {
 
 /// Active preparation jobs not yet finished for `path`.
 pub fn jobs_left_for_path(state: &State, path: &Path) -> Vec<Job> {
-    state
-        .preparing
-        .iter()
-        .copied()
-        .filter(|&job| state.prepares(job) && !job_ready(state, path, job))
-        .collect()
+    work::still_to_do(state, path)
 }
 
 /// Whether queue row `index` is fully prepared and ready to play.
 pub fn is_ready(state: &State, index: usize) -> bool {
     jobs_left(state, index).is_empty()
-}
-
-/// Whether `job` is done for `path` for playback gating.
-///
-/// Mirrors [`work::job_done`], and also accounts for the first action that
-/// queues and plays a song before [`work::prepare`] has populated
-/// `state.prepared.recipe`.
-fn job_ready(state: &State, path: &Path, job: Job) -> bool {
-    if job == Job::Rhythm
-        && state.prepared.recipe.is_none()
-        && state.prepared.order.is_empty()
-        && state.config.bpm
-    {
-        if state
-            .working
-            .get(path)
-            .is_some_and(|jobs| jobs.contains(&Job::Rhythm))
-        {
-            return false;
-        }
-        if let Some(recipe) = work::rhythm_recipe(state) {
-            let told = state
-                .ready
-                .get(path)
-                .is_some_and(|jobs| jobs.contains(&Job::Rhythm));
-            return told
-                || match state.rhythm.get(path) {
-                    Some(Rhythm::Failed) => true,
-                    Some(Rhythm::Ready(_)) => !recipe.stems,
-                    _ => false,
-                };
-        }
-        return true;
-    }
-    work::job_done(state, path, job)
 }
 
 /// Human-readable summary of the jobs in `left` still remaining for `path`.
@@ -190,6 +150,8 @@ pub(crate) fn next_cut(state: &mut State, fx: &mut Vec<Effect>) {
             start_now(state, idx, fx);
             return;
         }
+        state.hold_for = Some(idx);
+        sync_hold(state, fx);
     }
     cancel(state);
     fx.push(Effect::Engine(Command::Next));
@@ -220,6 +182,8 @@ pub(crate) fn previous(state: &mut State, fx: &mut Vec<Effect>) {
             start_now(state, idx, fx);
             return;
         }
+        state.hold_for = Some(idx);
+        sync_hold(state, fx);
     }
     cancel(state);
     fx.push(Effect::Engine(Command::Previous));
@@ -228,6 +192,9 @@ pub(crate) fn previous(state: &mut State, fx: &mut Vec<Effect>) {
 /// Called when the engine holds at a track's end (`Event::Held`) outside
 /// Karaoke mode because the next track was not prepared yet.
 pub(crate) fn held_at_end(state: &mut State, index: usize) {
+    if state.pending_play.is_some() {
+        return;
+    }
     let Some(path) = state.queue.paths.get(index).cloned() else {
         return;
     };
@@ -274,11 +241,8 @@ fn hold_wanted(state: &State) -> bool {
         return true;
     }
     let active = state
-        .playing
-        .track
-        .as_ref()
-        .map(|t| t.index)
-        .or(state.hold_for);
+        .hold_for
+        .or_else(|| state.playing.track.as_ref().map(|t| t.index));
     let Some(next) = active.map(|i| i + 1) else {
         return false;
     };

@@ -10,10 +10,9 @@
 //! The microphone is only listened to: nothing of it is played.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use jodel_output::input::Input;
@@ -24,6 +23,9 @@ use crate::core::{self, Action, State};
 use crate::store::keep::Kept;
 use crate::store::song::Songs;
 use crate::work::outbox::{Notify, Outbox};
+
+mod workers;
+use workers::{KeepSaver, PitchWorker};
 
 /// Opens a microphone: the input with this id, or the system's default.
 pub type MicOpener = Arc<dyn Fn(Option<&str>) -> Result<Input, String> + Send + Sync>;
@@ -84,279 +86,6 @@ pub(crate) struct MicPumped {
     pub(crate) picked: Option<Result<String, String>>,
 }
 
-/// Maximum number of placed voice blocks queued for the background pitch
-/// tracker before dropping excess blocks (keeps memory bounded if the worker
-/// ever stalls; 512 blocks is ~1.3 s at 48 kHz).
-const PITCH_QUEUE: usize = 512;
-
-/// A job sent from the UI thread to the background [`PitchWorker`].
-enum PitchJob {
-    /// A placed block of cleaned voice samples to track pitch on.
-    Block {
-        generation: u64,
-        samples: Vec<f32>,
-        rate: u32,
-        at: f64,
-        continues: bool,
-        late: f64,
-    },
-    /// Reply once all preceding jobs have been processed and sent back.
-    Flush(Sender<()>),
-}
-
-/// One pitch frame produced by [`jodel_rhythm::yin::Yin`] on the background
-/// pitch thread.
-struct PitchFrame {
-    generation: u64,
-    at: f64,
-    late: f64,
-    cents: Option<f32>,
-    voiced: bool,
-}
-
-/// Runs [`jodel_rhythm::yin::Yin`] off the UI thread, lazily spawning one
-/// lightweight worker thread on first singing block and joining cleanly on
-/// shutdown / drop.
-struct PitchWorker {
-    generation: u64,
-    current_gen: Arc<AtomicU64>,
-    in_flight: Arc<AtomicUsize>,
-    tx: Option<SyncSender<PitchJob>>,
-    reply_tx: Sender<PitchFrame>,
-    rx: Receiver<PitchFrame>,
-    gap: bool,
-    thread: Option<JoinHandle<()>>,
-    notify: Notify,
-}
-
-impl PitchWorker {
-    fn new(notify: Notify) -> PitchWorker {
-        let (reply_tx, rx) = mpsc::channel();
-        PitchWorker {
-            generation: 0,
-            current_gen: Arc::new(AtomicU64::new(0)),
-            in_flight: Arc::new(AtomicUsize::new(0)),
-            tx: None,
-            reply_tx,
-            rx,
-            gap: false,
-            thread: None,
-            notify,
-        }
-    }
-
-    fn ensure_started(&mut self) -> &SyncSender<PitchJob> {
-        if self.tx.is_none() {
-            let (tx, job_rx) = mpsc::sync_channel::<PitchJob>(PITCH_QUEUE);
-            let reply_tx = self.reply_tx.clone();
-            let current_gen = Arc::clone(&self.current_gen);
-            let in_flight = Arc::clone(&self.in_flight);
-            let notify = Arc::clone(&self.notify);
-            let handle = thread::Builder::new()
-                .name("jodel-yin".into())
-                .spawn(move || {
-                    let centre = jodel_rhythm::yin::WINDOW / 2.0;
-                    let mut yin: Option<(u32, jodel_rhythm::yin::Yin)> = None;
-                    let mut last_gen = u64::MAX;
-                    for job in job_rx {
-                        match job {
-                            PitchJob::Block {
-                                generation,
-                                samples,
-                                rate,
-                                at,
-                                continues,
-                                late,
-                            } => {
-                                if generation != current_gen.load(Ordering::Acquire) {
-                                    yin = None;
-                                    last_gen = u64::MAX;
-                                    in_flight.fetch_sub(1, Ordering::Release);
-                                    continue;
-                                }
-                                let fresh = last_gen != generation
-                                    || match &yin {
-                                        Some((r, _)) => *r != rate || !continues,
-                                        None => true,
-                                    };
-                                if fresh {
-                                    yin = Some((rate, jodel_rhythm::yin::Yin::new(rate)));
-                                    last_gen = generation;
-                                }
-                                if let Some((_, tracker)) = yin.as_mut() {
-                                    let sr = f64::from(rate.max(1));
-                                    let mut produced = false;
-                                    for (i, &x) in samples.iter().enumerate() {
-                                        tracker.push_voiced(&[x], |cents, voiced| {
-                                            let t = at + i as f64 / sr - centre;
-                                            if reply_tx
-                                                .send(PitchFrame {
-                                                    generation,
-                                                    at: t,
-                                                    late,
-                                                    cents,
-                                                    voiced,
-                                                })
-                                                .is_ok()
-                                            {
-                                                produced = true;
-                                            }
-                                        });
-                                    }
-                                    if produced {
-                                        notify();
-                                    }
-                                }
-                                in_flight.fetch_sub(1, Ordering::Release);
-                            }
-                            PitchJob::Flush(done) => {
-                                let _ = done.send(());
-                            }
-                        }
-                    }
-                })
-                .expect("spawn pitch worker");
-            self.tx = Some(tx);
-            self.thread = Some(handle);
-        }
-        self.tx.as_ref().expect("pitch worker started")
-    }
-
-    /// Starts pitch tracking afresh; any queued or already-produced frames from
-    /// earlier generations are discarded without blocking the UI thread.
-    fn reset(&mut self) {
-        self.generation = self.generation.wrapping_add(1);
-        self.current_gen.store(self.generation, Ordering::Release);
-        self.gap = false;
-        while self.rx.try_recv().is_ok() {}
-    }
-
-    /// Queues a placed voice block for off-thread YIN estimation without
-    /// blocking the UI thread.
-    fn push(&mut self, samples: Vec<f32>, rate: u32, at: f64, continues: bool, late: f64) {
-        let continues = continues && !self.gap;
-        let generation = self.generation;
-        self.in_flight.fetch_add(1, Ordering::Release);
-        let tx = self.ensure_started();
-        match tx.try_send(PitchJob::Block {
-            generation,
-            samples,
-            rate,
-            at,
-            continues,
-            late,
-        }) {
-            Ok(()) => self.gap = false,
-            Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {
-                self.in_flight.fetch_sub(1, Ordering::Release);
-                self.gap = true;
-            }
-        }
-    }
-
-    /// Drains all completed pitch frames belonging to the current generation.
-    fn drain(&mut self, mut on_frame: impl FnMut(PitchFrame)) {
-        let want = self.generation;
-        while let Ok(frame) = self.rx.try_recv() {
-            if frame.generation == want {
-                on_frame(frame);
-            }
-        }
-    }
-
-    /// Number of queued/active pitch blocks not yet finished by the worker.
-    fn in_flight(&self) -> usize {
-        self.in_flight.load(Ordering::Acquire)
-    }
-
-    /// Waits for all queued blocks to finish processing (used only on
-    /// shutdown / drop before saving a take cut short by exit).
-    fn flush(&mut self) {
-        let Some(tx) = &self.tx else {
-            return;
-        };
-        let (done_tx, done_rx) = mpsc::channel();
-        if tx.send(PitchJob::Flush(done_tx)).is_ok() {
-            let _ = done_rx.recv();
-        }
-    }
-
-    /// Stops the worker thread and joins it cleanly.
-    fn finish(&mut self) {
-        self.tx = None;
-        if let Some(handle) = self.thread.take() {
-            let _ = handle.join();
-        }
-    }
-}
-
-impl Drop for PitchWorker {
-    fn drop(&mut self) {
-        self.finish();
-    }
-}
-
-/// Saves completed singing takes ([`Kept::save`]) on a background worker thread
-/// so writing large WAV files and `fsync`ing never stalls the UI thread, and
-/// joins cleanly on shutdown / drop so no saved recording is lost or truncated.
-struct KeepSaver {
-    tx: Option<Sender<(Kept, PathBuf)>>,
-    thread: Option<JoinHandle<()>>,
-    outbox: Outbox,
-}
-
-impl KeepSaver {
-    fn new(outbox: Outbox) -> KeepSaver {
-        KeepSaver {
-            tx: None,
-            thread: None,
-            outbox,
-        }
-    }
-
-    fn save(&mut self, kept: Kept, dir: PathBuf) {
-        if self.tx.is_none() {
-            let (tx, rx) = mpsc::channel::<(Kept, PathBuf)>();
-            let outbox = self.outbox.clone();
-            let handle = thread::Builder::new()
-                .name("jodel-keep-save".into())
-                .spawn(move || {
-                    for (kept, dir) in rx {
-                        let action = match kept.save(&dir) {
-                            Ok(folder) => {
-                                Action::Info(format!("Your singing kept: {}", folder.display()))
-                            }
-                            Err(why) => {
-                                Action::Failed(format!("Your singing could not be kept: {why}"))
-                            }
-                        };
-                        outbox.send(action);
-                    }
-                })
-                .expect("spawn keep saver");
-            self.tx = Some(tx);
-            self.thread = Some(handle);
-        }
-        if let Some(tx) = &self.tx {
-            let _ = tx.send((kept, dir));
-        }
-    }
-
-    /// Closes the queue and waits for all queued takes to finish writing to disk.
-    fn finish(&mut self) {
-        self.tx = None;
-        if let Some(handle) = self.thread.take() {
-            let _ = handle.join();
-        }
-    }
-}
-
-impl Drop for KeepSaver {
-    fn drop(&mut self) {
-        self.finish();
-    }
-}
-
 /// The microphone, open while Karaoke shows, and the singing heard through
 /// it.
 pub(crate) struct MicSession {
@@ -366,6 +95,9 @@ pub(crate) struct MicSession {
     open: MicOpener,
     list: MicLister,
     failed: bool,
+    /// The last active microphone id, preserved while a `MicPick::Next`
+    /// enumeration is in flight so cycling never loses the current index.
+    last_mic_id: Option<String>,
     /// The microphone being opened (its ask), an in-flight `MicPick::Next`
     /// enumeration (its ask), and the count of asks; the channels their
     /// results come back on.
@@ -420,6 +152,7 @@ impl MicSession {
             open,
             list,
             failed: false,
+            last_mic_id: None,
             opening: None,
             picking: None,
             asks: 0,
@@ -494,7 +227,11 @@ impl MicSession {
             if self.input.take().is_some() {
                 state.karaoke.mic = core::karaoke::MicShown::default();
                 self.give(mixer);
-                self.pitch.reset();
+                // Keep pending pitch frames intact until `save_kept` drains
+                // them into the active take and resets `pitch`.
+                if self.kept.is_none() {
+                    self.pitch.reset();
+                }
             }
         }
         if let Some(input) = &self.input {
@@ -577,6 +314,7 @@ impl MicSession {
                     error: None,
                     silent: false,
                 };
+                self.last_mic_id = Some(input.info().id.clone());
                 input.set_echo_cancel(state.config.karaoke_echo);
                 self.input = Some(input);
                 self.give(mixer);
@@ -599,6 +337,7 @@ impl MicSession {
     }
 
     fn apply_choice(&mut self, id: String, state: &mut State, mixer: Option<&Mixer>) {
+        self.last_mic_id = Some(id.clone());
         state.config.karaoke_mic_device = Some(id);
         self.input = None;
         self.failed = false;
@@ -622,11 +361,19 @@ impl MicSession {
     ) -> ChooseOutcome {
         match pick {
             MicPick::Next => {
+                // Coalesce duplicate Next requests while an enumeration is
+                // already in flight so we never lose the active index or spawn
+                // unbounded detached threads.
+                if self.picking.is_some() {
+                    return ChooseOutcome::Pending;
+                }
                 let current = self
                     .input
                     .as_ref()
                     .map(|m| m.info().id.clone())
-                    .or_else(|| state.config.karaoke_mic_device.clone());
+                    .or_else(|| state.config.karaoke_mic_device.clone())
+                    .or_else(|| self.last_mic_id.clone());
+                self.last_mic_id.clone_from(&current);
                 self.asks += 1;
                 let ask = self.asks;
                 self.input = None;
@@ -813,8 +560,14 @@ impl MicSession {
         if game && landed && singing.reference().is_none() {
             self.shine.want(&path, (&lyrics, &waveform), shine_kept);
         }
+        // If a previous song's take is still waiting for its last in-flight
+        // pitch blocks to drain in `save_kept`, don't overwrite it or reset
+        // `pitch` until `save_kept` finishes taking it.
+        if self.kept.as_ref().is_some_and(|k| k.song != path) {
+            return;
+        }
         // Kept as it is heard, where that is on.
-        if state.config.karaoke_keep && self.kept.as_ref().is_none_or(|k| k.song != path) {
+        if state.config.karaoke_keep && self.kept.is_none() {
             self.kept = Some(Kept::new(
                 path.clone(),
                 Arc::clone(&lyrics),
@@ -902,7 +655,7 @@ impl MicSession {
         });
         if let Some(kept) = self.kept.as_mut() {
             kept.voiced(voiced);
-            if !now && !kept.worth_saving() && self.pitch.in_flight() > 0 {
+            if !now && !kept.worth_saving() && self.pitch.in_flight() > 0 && self.pitch.is_alive() {
                 return;
             }
         }
@@ -912,6 +665,10 @@ impl MicSession {
             }
             return;
         };
+        if self.input.is_none() {
+            self.pitch.reset();
+            self.pitch_song = None;
+        }
         if kept.worth_saving() {
             self.keep_saver.save(kept, recordings(state));
         }
@@ -1128,6 +885,56 @@ mod tests {
             "stale MicPick::Next reply must be ignored"
         );
         assert_eq!(state.config.karaoke_mic_device.as_deref(), Some("c"));
+        session.shutdown();
+    }
+
+    #[test]
+    fn duplicate_mic_next_coalesces_while_enumerating() {
+        let (tx, _rx) = mpsc::channel();
+        let outbox = Outbox::new(tx, Arc::new(|| {}));
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (gate_tx, gate_rx) = mpsc::channel::<()>();
+        let gate_rx = Arc::new(std::sync::Mutex::new(gate_rx));
+        let calls_c = Arc::clone(&calls);
+        let list: MicLister = Arc::new(move || {
+            calls_c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = gate_rx.lock().unwrap().recv_timeout(Duration::from_secs(5));
+            Ok(vec![
+                ("a".into(), "Mic A".into()),
+                ("b".into(), "Mic B".into()),
+            ])
+        });
+        let open: MicOpener = Arc::new(|_| Err("unused".into()));
+        let ask_shine: crate::work::shine::Ask = Arc::new(|_, _, _| {});
+        let mut session = MicSession::new(open, list, None, ask_shine, outbox);
+        let mut state = State::new("/music".into(), crate::config::Config::default());
+        state.config.karaoke_mic_device = Some("a".into());
+
+        assert!(matches!(
+            session.choose(&MicPick::Next, &mut state, None),
+            ChooseOutcome::Pending
+        ));
+        // Second Next while first is still in flight must coalesce (no extra thread).
+        assert!(matches!(
+            session.choose(&MicPick::Next, &mut state, None),
+            ChooseOutcome::Pending
+        ));
+        let _ = gate_tx.send(());
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let picked = loop {
+            if let Some(res) = session.pump(&mut state, None).picked {
+                break res;
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(picked, Ok("Mic B".into()));
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "duplicate MicPick::Next must not spawn extra lister threads"
+        );
         session.shutdown();
     }
 }

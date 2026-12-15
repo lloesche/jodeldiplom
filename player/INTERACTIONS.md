@@ -1518,7 +1518,7 @@ really found, as its workers tell it: never a progress they did not tell.
     `the_dataset_holds_every_audit_a_line` (`work::lyrics::edits`)
   - `hand_timed_words_survive_reload_with_a_different_timer_and_no_cache` (`work::lyrics`)
   - `export_writes_every_audit_a_line_and_pairs_runs_by_recording_key` (alignment example)
-  - `lyric_edit_files_are_pinned_and_every_version_is_read` (schemas)
+  - `lyric_edit_files_are_pinned` (schemas)
   - `a_timing_is_named_by_the_words_and_their_times_not_the_marks` (lyrics)
   - `clean_cache_forgets_every_cache_in_both_places` (`store::dirs`)
   - `a_word_set_by_hand_stays_and_its_neighbours_fit_around_it` (lyrics)

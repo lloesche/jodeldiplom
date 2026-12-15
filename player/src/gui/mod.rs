@@ -113,10 +113,12 @@ pub fn check_gpu(adapter: Result<&str, &str>, memory: Option<u64>) -> Result<Str
     let name = adapter.map_err(|e| format!("{NO_GPU}: {e}"))?;
     if let Some(bytes) = memory {
         if bytes < MIN_GPU_MEMORY {
+            // Floor to hundredths of a GB so values just below 8 GB never
+            // round up to "8.00 GB" in the error message.
+            let gb = (bytes / 10_000_000) as f64 / 100.0;
             return Err(format!(
                 "Jodeldiplom needs a graphics card with at least 8 GB of video memory; \
-                 {name} has {}",
-                crate::setup::size(bytes)
+                 {name} has {gb:.2} GB"
             ));
         }
     }
@@ -134,11 +136,13 @@ pub fn check_system_gpu() -> Result<String, String> {
 /// Runs the player in a window until it is closed; without a usable GPU of
 /// at least 8 GB it does not start ([`check_gpu`]).
 pub fn run(args: &Args) -> Result<(), String> {
-    check_system_gpu()?;
+    let gpu_name = check_system_gpu()?;
     // The installed fonts a missing glyph may come from, read before one
     // is drawn.
     fonts::system::start();
     let mut options = crate::cli::app_options(args)?;
+    options.gpu_known = Some(gpu_name);
+    options.gpu = None;
     let (wake, wakes) = wake::Wake::new();
     let notify = wake.clone();
     options.notify = Arc::new(move || notify.notify());
@@ -171,7 +175,7 @@ pub fn run(args: &Args) -> Result<(), String> {
     crate::trace::note("window: starting");
     application
         .run()
-        .map_err(|e| format!("the window failed ({NO_GPU}?): {e}"))?;
+        .map_err(|e| format!("the window failed to start: {e}"))?;
     let error = error.lock().ok().and_then(|mut e| e.take());
     error.map_or(Ok(()), Err)
 }
@@ -193,6 +197,11 @@ mod tests {
 
         let mac_8gb = check_gpu(Ok("Apple M2"), Some(5_726_623_061)).unwrap_err();
         assert!(mac_8gb.contains("at least 8 GB"), "{mac_8gb}");
+
+        // Just under 8 GB must floor to 7.99 GB and never round up to 8.00 GB.
+        let just_under = check_gpu(Ok("Borderline GPU"), Some(7_999_999_999)).unwrap_err();
+        assert!(just_under.contains("7.99 GB"), "{just_under}");
+        assert!(!just_under.contains("8.00 GB"), "{just_under}");
 
         assert_eq!(
             check_gpu(Ok("GeForce RTX 4060"), Some(8_589_934_592)),

@@ -41,6 +41,7 @@
 //! size. The stage's widget ([`super::stage_view`]) draws it as Karaoke
 //! mode's ground, under the stage.
 
+mod framed;
 pub mod glide;
 pub mod gpu;
 pub mod ground;

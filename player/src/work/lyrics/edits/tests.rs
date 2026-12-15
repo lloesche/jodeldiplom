@@ -69,7 +69,7 @@ fn a_record_keeps_the_truth_and_reads_back_as_it_was_written() {
     let song = folder(&dir, "abcd");
     let draft = sample(Hand::Saved);
     let record = keep(&song, &draft, Some(214.5), 1_765_600_000).unwrap();
-    assert_eq!(load(&song), Some(Kept::Record(Box::new(record.clone()))));
+    assert_eq!(load(&song), Some(record.clone()));
     assert_eq!(record.status(), Hand::Saved);
     assert_eq!(
         (&record.saved, &record.audit),
@@ -319,7 +319,7 @@ fn edits_are_kept_and_found_while_the_data_folder_moves() {
     let (song, moved) = (old.join("songs/ab/cd/abcd"), new.join("songs/ab/cd/abcd"));
     assert_eq!(load(&song), None);
     let edits = sample(Hand::Saved);
-    let record = Kept::Record(Box::new(keep(&song, &edits, None, 1).unwrap()));
+    let record = keep(&song, &edits, None, 1).unwrap();
     assert_eq!(load(&song), Some(record.clone()));
     // Another song: none.
     assert_eq!(load(&old.join("songs/ab/cd/abce")), None);
@@ -333,7 +333,7 @@ fn edits_are_kept_and_found_while_the_data_folder_moves() {
     // New edits go where the folder is now; reverted, set aside.
     let mut more = edits.clone();
     more.lines[0].words[0].edit.not_sung = true;
-    let more = Kept::Record(Box::new(keep(&song, &more, None, 2).unwrap()));
+    let more = keep(&song, &more, None, 2).unwrap();
     assert_eq!(load(&moved), Some(more));
     forget(&song, 3).unwrap();
     assert_eq!(load(&song), None);

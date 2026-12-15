@@ -398,16 +398,25 @@ pub fn job_done(state: &State, path: &Path, job: Job) -> bool {
     match job {
         // With stems, only as told: the stems and their loudness kept too
         // (an analysis read in for the track playing may come before them).
-        Job::Rhythm => match &state.prepared.recipe {
-            None => true,
-            Some(recipe) => {
-                told || match state.rhythm.get(path) {
-                    Some(Rhythm::Failed) => true,
-                    Some(Rhythm::Ready(_)) => !recipe.stems,
-                    _ => false,
-                }
+        Job::Rhythm => {
+            if !state.config.bpm {
+                return true;
             }
-        },
+            let Some(recipe) = state
+                .prepared
+                .recipe
+                .as_ref()
+                .cloned()
+                .or_else(|| rhythm_recipe(state))
+            else {
+                return false;
+            };
+            told || match state.rhythm.get(path) {
+                Some(Rhythm::Failed) => true,
+                Some(Rhythm::Ready(_)) => !recipe.stems,
+                _ => false,
+            }
+        }
         // As the worker told it; else as what it delivered shows.
         Job::Lyrics => told || karaoke::lyrics_answered(state, path),
         Job::Story => told,

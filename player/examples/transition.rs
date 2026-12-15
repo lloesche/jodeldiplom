@@ -14,6 +14,8 @@
 //! rendered fall from FROM's beats in the window (from an analysis of the
 //! file).
 
+mod stems_fixture;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -23,18 +25,17 @@ use std::time::{Duration, Instant};
 use jodel_gpu::GpuSeparator;
 use jodel_output::mixer::{Mixer, MixerOptions, Start};
 use jodel_output::{Capabilities, SampleFormat, SimClock, StreamFormat};
-use jodel_playback::source::Source;
 use jodel_playback::stem_file::{StemFile, StemStore};
 use jodel_playback::warp::TimeMap;
 use jodel_playback::{
-    Event, MakeStems, MemoryTarget, Player, PlayerOptions, Settings, StemDesk, StemWriter,
-    StereoFeed, TempoMode, TransitionState,
+    Event, MakeStems, MemoryTarget, Player, PlayerOptions, Settings, StemDesk, TempoMode,
+    TransitionState,
 };
-use jodel_rhythm::stems::{Separator, Splitter, StemBlock};
 use jodel_rhythm::{Analysis, Method};
 use jodeldiplom::core::transition::{self, Preset};
 use jodeldiplom::core::RhythmRecipe;
 use jodeldiplom::work::rhythm::analyze_file;
+use stems_fixture::precompute_stems;
 
 /// Seconds of FROM before the window that the file starts at.
 const BEFORE: f64 = 12.0;
@@ -47,52 +48,6 @@ impl StemStore for MapStore {
     fn open(&self, path: &Path) -> Option<StemFile> {
         StemFile::open(self.0.get(path)?).ok()
     }
-}
-
-fn precompute_stems(path: &Path, sep: &'static GpuSeparator, out: &Path) -> Result<(), String> {
-    let mut source = Source::open(path).map_err(|e| e.to_string())?;
-    let channels = usize::from(source.info().channels).max(1);
-    let mut feed = StereoFeed::new(source.info().rate);
-    let mut writer = StemWriter::create(out, jodel_rhythm::stems::RATE, &sep.name())
-        .map_err(|e| e.to_string())?;
-    let mut splitter = Splitter::new(sep);
-    let mut err: Option<String> = None;
-    let mut sink = |b: &StemBlock| {
-        if err.is_none() {
-            if let Err(e) = writer.push(b.stems) {
-                err = Some(e.to_string());
-            }
-        }
-    };
-    let mut block = Vec::new();
-    let mut split_err: Option<String> = None;
-    let mut put = |left: Vec<f32>, right: Vec<f32>| {
-        if split_err.is_none() {
-            if let Err(e) = splitter.push(&left, &right, &mut sink) {
-                split_err = Some(e);
-            }
-        }
-    };
-    loop {
-        block.clear();
-        if source
-            .read_unquantized(&mut block)
-            .map_err(|e| e.to_string())?
-            == 0
-        {
-            break;
-        }
-        feed.push(&block, channels, &mut put);
-    }
-    feed.finish(&mut put);
-    if let Some(e) = split_err {
-        return Err(e);
-    }
-    splitter.finish(&mut sink)?;
-    if let Some(e) = err {
-        return Err(e);
-    }
-    writer.finish().map_err(|e| e.to_string())
 }
 
 fn main() -> ExitCode {

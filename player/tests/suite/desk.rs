@@ -490,10 +490,11 @@ fn a_stem_muted_on_its_frame_is_heard_and_unmuted_the_file_is_again() {
     }
     // The switch on that very frame: from it, main falls to the parts
     // over the switch as the drums' strip falls over its ramp, and what is
-    // heard is main less a quarter of it by the product of the two. (The
-    // first frame that differs from the file is no measure: the two start
-    // at 0 together, so where the chord is quiet the first steps round to
-    // it.) Started a frame off, it is hundreds of steps off.
+    // heard is main less a quarter of it by the product of the two (within the
+    // 16-bit `StemFile` quantization bound of <= 512 24-bit steps across the
+    // four summed stems). (The first frame that differs from the file is no
+    // measure: the two start at 0 together, so where the chord is quiet the
+    // first steps round to it.) Started a frame off, it is much further off.
     let switch = jodel_output::mixer::SWITCH_FADE.as_secs_f64() * f64::from(RATE);
     let ramp = jodel_output::mixer::STRIP_RAMP.as_secs_f64() * f64::from(RATE);
     let model_off = |start: usize| {

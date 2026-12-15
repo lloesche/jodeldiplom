@@ -37,6 +37,8 @@ const LISTED: (u16, u16) = (100, 30);
 /// three files.
 fn listed() -> State {
     let mut state = State::new("/m/Album".into(), Config::default());
+    // Pure browser/queue/playback-command tests without preparation workers.
+    state.preparing.clear();
     common::fit(&mut state, LISTED.0, LISTED.1);
     let fx = update(
         &mut state,
@@ -2785,12 +2787,14 @@ fn n_mixes_into_the_next_track_by_the_transition_tabs_preset() {
         keymap::lookup(&state, Key::ch('X')),
         Some(Meaning::Op(Op::SkipMix))
     );
-    // By default the next track key cuts, as ever.
+    // By default the next track key cuts, as ever (holding at track 2's end
+    // because track 3 is unprepared; away from the Transition tab now: no stems
+    // made).
     let next = engine(&op(&mut state, Op::Skip));
-    // (Away from the Transition tab now: no stems made.)
     assert_eq!(
         next,
         vec![
+            Command::HoldAtEnd(true),
             Command::Next,
             Command::MakeStems(jodel_playback::MakeStems::Never)
         ]
@@ -2828,8 +2832,12 @@ fn n_mixes_into_the_next_track_by_the_transition_tabs_preset() {
         state.transition.draft.sent.as_ref().unwrap().preset,
         Preset::DrumsFirst
     );
-    // Again while it waits: cut at once.
-    assert_eq!(engine(&op(&mut state, Op::Skip)), vec![Command::Next]);
+    // Again while it waits: cut at once (holding at track 2's end because
+    // track 3 is unprepared).
+    assert_eq!(
+        engine(&op(&mut state, Op::Skip)),
+        vec![Command::HoldAtEnd(true), Command::Next]
+    );
     // While it mixes, the key cuts into the next track (the engine plays
     // it on alone from where it is heard).
     update(

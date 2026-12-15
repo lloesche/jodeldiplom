@@ -319,6 +319,10 @@ impl LookPass {
 /// per session.
 const MEASURED_CACHE_CAP: usize = 256;
 
+/// Non-zero domain hash for the Shader tab's made-up demo song curves so they
+/// cannot collide with `curves = None` (`0`) in [`Looks::measured`].
+const MADE_UP_CURVES_HASH: u64 = 0x9e37_79b9_7f4a_7c15;
+
 /// The cover's colours as a look takes them (encoded, 0 to 1): its most
 /// vivid, its next most vivid, and its largest; [`jodel_looks::PALETTE`]'s
 /// for each it does not have.
@@ -501,6 +505,36 @@ fn sung_lines(state: &crate::core::State) -> impl Iterator<Item = (f64, f64)> + 
         .filter_map(|l| Some((l.notes.first()?.start, l.notes.last()?.end)))
 }
 
+/// How a made look's strength was determined.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Strength {
+    /// Measured by the guard (precomputed or measured on the Shader tab).
+    Measured(f32),
+    /// Unmeasured fallback in Karaoke playback (`!live`): fails closed so we
+    /// never draw an unguarded look or spawn runtime CPU measurement threads;
+    /// never reused on the Shader tab (`live == true`) and never preserved
+    /// across [`Looks::left`].
+    Fallback(f32),
+    /// Guard measurement is currently in flight on [`Finding`] (Shader tab).
+    Pending,
+}
+
+impl Strength {
+    fn value(self) -> Option<f32> {
+        match self {
+            Strength::Measured(s) | Strength::Fallback(s) => Some(s),
+            Strength::Pending => None,
+        }
+    }
+
+    fn measured(self) -> Option<f32> {
+        match self {
+            Strength::Measured(s) => Some(s),
+            Strength::Fallback(_) | Strength::Pending => None,
+        }
+    }
+}
+
 /// A look made for a song: what for, its stamp (which finding is its),
 /// the look made safe, the song's curves, its strength once it is found,
 /// and what it aims at until then: the strength last found for the same
@@ -512,14 +546,14 @@ struct Made {
     stamp: u64,
     look: Arc<jodel_looks::Checked>,
     curves: Option<Arc<Curves>>,
-    strength: Option<f32>,
+    strength: Strength,
     interim: Option<f32>,
 }
 
 impl Made {
     /// The strength it aims at: its own, else its interim, else none.
     fn aim(&self) -> f32 {
-        self.strength.or(self.interim).unwrap_or(0.0)
+        self.strength.value().or(self.interim).unwrap_or(0.0)
     }
 }
 
@@ -639,7 +673,7 @@ impl Looks {
                     lines: Vec::new(),
                 },
                 curves: Arc::clone(jodel_looks::demo::curves()),
-                curves_hash: 0,
+                curves_hash: MADE_UP_CURVES_HASH,
                 precomputed: Arc::default(),
             }));
         }
@@ -715,7 +749,12 @@ impl Looks {
         let live = crate::core::shader_tab::shows(state);
         let of = song.curves.as_ref().map(|c| &c.of);
         let made = match self.made.take() {
-            Some(m) if m.key.is(look, of, under) => m,
+            Some(m)
+                if m.key.is(look, of, under)
+                    && (!live || !matches!(m.strength, Strength::Fallback(_))) =>
+            {
+                m
+            }
             was => {
                 let key = Key {
                     look: look.clone(),
@@ -748,7 +787,7 @@ impl Looks {
     /// made again on coming back); the frame before forgotten.
     pub fn left(&mut self) {
         self.curves = None;
-        match self.made.as_ref().and_then(|m| m.strength) {
+        match self.made.as_ref().and_then(|m| m.strength.measured()) {
             Some(s) => self.drawn = s,
             None => {
                 self.made = None;
@@ -769,7 +808,7 @@ impl Looks {
             }
             self.measured.insert(key, found);
             if let Some(m) = self.made.as_mut().filter(|m| m.stamp == stamp) {
-                m.strength = Some(found);
+                m.strength = Strength::Measured(found);
             }
         }
     }
@@ -780,16 +819,16 @@ impl Looks {
     pub fn settling(&self) -> bool {
         self.made
             .as_ref()
-            .is_some_and(|m| m.strength != Some(self.drawn))
+            .is_some_and(|m| m.strength.value() != Some(self.drawn))
     }
 
     /// The look of `key` made over the song's `curves` (none: no song) and
     /// its picture `art`, in place of `was` (none: none): made safe (kept
     /// from `was` where it is the same look), using any precomputed or cached
     /// strength first. In Karaoke playback (`!live`), never spawns runtime CPU
-    /// guard measurement threads (falls back to `interim` or `1.0`). On the
-    /// interactive Shader tab (`live`), measures uncached edits off the UI
-    /// thread via [`Finding`].
+    /// guard measurement threads and fails closed to `Fallback(0.0)` when
+    /// unmeasured. On the interactive Shader tab (`live`), measures uncached
+    /// edits off the UI thread via [`Finding`].
     fn make(
         &mut self,
         was: Option<Made>,
@@ -818,22 +857,22 @@ impl Looks {
         let curves = curves.map(|c| Arc::clone(&c.curves));
         let interim = (was.as_ref())
             .filter(|m| (&m.key.look.id, m.key.under) == (&key.look.id, key.under))
-            .and_then(|m| m.strength.or(m.interim));
+            .and_then(|m| m.strength.measured().or(m.interim));
         self.makes += 1;
 
         let strength = match precomputed {
             Some(s) => {
                 self.finding.next = None;
-                Some(s)
+                Strength::Measured(s)
             }
             None if !live => {
                 self.finding.next = None;
-                Some(interim.unwrap_or(1.0))
+                Strength::Fallback(0.0)
             }
             None => {
                 let job = (Arc::clone(&look), picture, curves.clone());
                 self.finding.ask(self.makes, strength_key, job);
-                None
+                Strength::Pending
             }
         };
         Made {
@@ -903,7 +942,7 @@ mod tests {
             },
             stamp,
             curves: None,
-            strength: None,
+            strength: Strength::Pending,
             interim: None,
         }
     }
@@ -925,7 +964,7 @@ mod tests {
             ..Looks::default()
         };
         let found = Made {
-            strength: Some(0.6),
+            strength: Strength::Measured(0.6),
             ..made(1)
         };
         let key = |song: Option<u64>, under: Under| Key {
@@ -937,7 +976,10 @@ mod tests {
             ..made(0).key
         };
         let remade = looks.make(Some(found), key(Some(7), Under::Grey), (None, None), true);
-        assert_eq!((remade.strength, remade.interim), (None, Some(0.6)));
+        assert_eq!(
+            (remade.strength, remade.interim),
+            (Strength::Pending, Some(0.6))
+        );
         looks.made = Some(remade);
         for _ in 0..10 {
             ease(&mut looks, 0.05);
@@ -959,7 +1001,7 @@ mod tests {
             None
         );
         let found = Made {
-            strength: Some(0.6),
+            strength: Strength::Measured(0.6),
             ..made(2)
         };
         let other = looks.make(
@@ -1005,13 +1047,16 @@ mod tests {
         looks.found();
         assert_eq!(
             looks.made.as_ref().unwrap().strength,
-            None,
+            Strength::Pending,
             "the gone look's"
         );
         assert!(looks.settling());
         done(&looks);
         looks.found();
-        assert!(looks.made.as_ref().unwrap().strength.is_some(), "its own");
+        assert!(
+            looks.made.as_ref().unwrap().strength.measured().is_some(),
+            "its own"
+        );
     }
 
     /// The strength drawn: none while the look is not measured, rising to
@@ -1029,7 +1074,7 @@ mod tests {
         ease(&mut looks, FALL);
         assert_eq!(looks.drawn, 0.0, "none while not measured");
         assert!(looks.settling());
-        looks.made.as_mut().unwrap().strength = Some(0.8);
+        looks.made.as_mut().unwrap().strength = Strength::Measured(0.8);
         ease(&mut looks, 0.05);
         assert!((looks.drawn - 0.05 / RISE).abs() < 1e-4, "{}", looks.drawn);
         for _ in 0..20 {
@@ -1041,12 +1086,13 @@ mod tests {
 
     /// Leaving the mode or the tab keeps a look whose strength is found
     /// (back again, it is not found again), at that strength and still
-    /// (nothing drawn meanwhile); one not measured yet is let go.
+    /// (nothing drawn meanwhile); one not measured yet or using a fallback is
+    /// let go.
     #[test]
     fn a_look_measured_is_kept_across_leaving_and_coming_back() {
         let mut looks = Looks {
             made: Some(Made {
-                strength: Some(0.7),
+                strength: Strength::Measured(0.7),
                 ..made(1)
             }),
             drawn: 0.3,
@@ -1054,7 +1100,7 @@ mod tests {
         };
         looks.left();
         let kept = looks.made.as_ref().expect("kept");
-        assert_eq!((kept.stamp, kept.strength), (1, Some(0.7)));
+        assert_eq!((kept.stamp, kept.strength), (1, Strength::Measured(0.7)));
         assert_eq!(looks.drawn, 0.7);
         assert!(!looks.settling(), "still while away");
         looks.made = Some(made(2));
@@ -1063,11 +1109,20 @@ mod tests {
             looks.made.is_none() && !looks.settling(),
             "not measured: let go"
         );
+        looks.made = Some(Made {
+            strength: Strength::Fallback(0.0),
+            ..made(3)
+        });
+        looks.left();
+        assert!(
+            looks.made.is_none() && !looks.settling(),
+            "fallback is never preserved across left()"
+        );
     }
 
     /// In Karaoke playback (`live = false`), precomputed strengths are used
-    /// immediately and unmeasured looks fall back to `1.0` without ever
-    /// spawning a runtime CPU measurement thread.
+    /// immediately and unmeasured looks fail closed to `Fallback(0.0)` without
+    /// ever spawning a runtime CPU measurement thread.
     #[test]
     fn karaoke_playback_uses_precomputed_strength_and_never_spawns_measurement() {
         let mut looks = Looks::default();
@@ -1092,10 +1147,11 @@ mod tests {
             under: Under::Grey,
         };
         let m = looks.make(None, key, (Some(&song_curves), None), false);
-        assert_eq!(m.strength, Some(0.45));
+        assert_eq!(m.strength, Strength::Measured(0.45));
         assert!(looks.finding.running.is_none() && looks.finding.next.is_none());
 
-        // Even without a precomputed entry, Karaoke mode never spawns a worker.
+        // Without a precomputed entry, Karaoke mode fails closed to Fallback(0.0)
+        // and never spawns a worker.
         let mut unmeasured_look = look;
         unmeasured_look.id = "unmeasured".into();
         let key = Key {
@@ -1104,7 +1160,7 @@ mod tests {
             under: Under::Grey,
         };
         let m = looks.make(None, key, (Some(&song_curves), None), false);
-        assert_eq!(m.strength, Some(1.0));
+        assert_eq!(m.strength, Strength::Fallback(0.0));
         assert!(looks.finding.running.is_none() && looks.finding.next.is_none());
     }
 
@@ -1134,7 +1190,7 @@ mod tests {
             under: Under::Grey,
         };
         let m = looks.make(None, key, (Some(&song_curves), None), true);
-        assert_eq!(m.strength, Some(0.6));
+        assert_eq!(m.strength, Strength::Measured(0.6));
         assert!(looks.finding.running.is_none() && looks.finding.next.is_none());
     }
 }

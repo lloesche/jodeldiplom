@@ -107,15 +107,14 @@ impl Finder {
         }
     }
 
-    /// The lyrics of a song edited by hand as `kept` says: its record as
+    /// The lyrics of a song edited by hand as `record` says: its record as
     /// it is (never timed again), with the text as found where it is found
     /// here (none where it is not: never a guess). Nothing is written.
-    fn edited(&self, track: &Track, song: Option<&Path>, kept: edits::Kept) -> Answer {
+    fn edited(&self, track: &Track, song: Option<&Path>, record: edits::Record) -> Answer {
         let found = match local_text(track, song) {
             Kept::Current(l) => Some(Box::new(l)),
             _ => None,
         };
-        let edits::Kept::Record(record) = kept;
         let lyrics = record.lyrics();
         Answer::Found {
             lyrics: lyrics.clone(),

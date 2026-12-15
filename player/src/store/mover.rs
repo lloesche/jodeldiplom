@@ -46,7 +46,7 @@
 //! A file removed goes from both places ([`remove`]): left where it was, it
 //! would come over again.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -84,58 +84,41 @@ fn register(from: &Path, to: &Path) {
     }
 }
 
-/// Follows `moves` iteratively from `path` (`A -> B -> C`), guarding against
-/// cycles and repeated edge applications.
+/// Follows `moves` chronologically from `path` (`A -> B -> C`), skipping
+/// self-nested prefixes when `cur` is already inside the destination.
 fn resolve_current(path: &Path, moves: &[(PathBuf, PathBuf)]) -> PathBuf {
     let mut cur = path.to_path_buf();
-    let mut seen = HashSet::new();
-    seen.insert(cur.clone());
-    let mut used = vec![false; moves.len()];
-    for _ in 0..moves.len() {
-        let next = moves.iter().enumerate().rev().find_map(|(i, (from, to))| {
-            if used[i] || (to.starts_with(from) && cur.starts_with(to)) {
-                return None;
-            }
-            let rest = cur.strip_prefix(from).ok()?;
-            Some((i, to.join(rest)))
-        });
-        let Some((i, candidate)) = next else {
-            break;
-        };
-        used[i] = true;
-        if !seen.insert(candidate.clone()) {
-            break;
+    for (from, to) in moves {
+        if to.starts_with(from) && cur.starts_with(to) {
+            continue;
         }
-        cur = candidate;
+        if let Ok(rest) = cur.strip_prefix(from) {
+            cur = to.join(rest);
+        }
     }
     cur
 }
 
-/// Walks `moves` backwards from `resolve_current(path, moves)` in
-/// breadth-first order (most recent predecessor first), guarding against
-/// cycles and repeated edge applications.
+/// Walks `moves` in reverse chronological order from `resolve_current(path, moves)`,
+/// collecting unseen predecessors from the active frontier (newest first).
 fn resolve_old_places(path: &Path, moves: &[(PathBuf, PathBuf)]) -> Vec<PathBuf> {
     let now = resolve_current(path, moves);
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     seen.insert(now.clone());
-    let mut queue = VecDeque::new();
-    queue.push_back(now);
-    let mut used = vec![false; moves.len()];
-    while let Some(cur) = queue.pop_front() {
-        for (i, (from, to)) in moves.iter().enumerate().rev() {
-            if used[i] {
-                continue;
-            }
+    let mut frontier = vec![now];
+    for (from, to) in moves.iter().rev() {
+        let mut added = Vec::new();
+        for cur in &frontier {
             if let Ok(rest) = cur.strip_prefix(to) {
-                used[i] = true;
                 let prev = from.join(rest);
                 if seen.insert(prev.clone()) {
                     out.push(prev.clone());
-                    queue.push_back(prev);
+                    added.push(prev);
                 }
             }
         }
+        frontier.extend(added);
     }
     out
 }
@@ -389,7 +372,7 @@ impl Mover {
         let worker = Arc::clone(&job);
         std::thread::Builder::new()
             .name("mover".into())
-            .spawn(move || run(&settings, &worker, true))
+            .spawn(move || run(&settings, &worker))
             .expect("a thread for the mover");
         Some(Mover { job })
     }
@@ -403,37 +386,6 @@ impl Mover {
     pub fn retry(&self) {
         self.job.retry();
     }
-}
-
-/// The moves in `settings`'s journal carried out on this thread, as far as
-/// they go without waiting long (a full disk, or a file held open past a
-/// few passes, leaves the rest to the mover started later: [`Mover`]),
-/// telling `progress` the bytes moved and in all as it goes: whether none
-/// is left.
-pub fn finish_here(settings: &Path, progress: &mut dyn FnMut(u64, u64)) -> bool {
-    let moves = journal(settings);
-    for (from, to) in &moves {
-        register(from, to);
-    }
-    if !moves.is_empty() {
-        let (told, telling) = std::sync::mpsc::channel();
-        let job = Job::new(
-            Status::default(),
-            Arc::new(move || {
-                let _ = told.send(());
-            }),
-        );
-        std::thread::scope(|threads| {
-            let moving = threads.spawn(|| run(settings, &job, false));
-            while !moving.is_finished() {
-                if telling.recv_timeout(Duration::from_millis(100)).is_ok() {
-                    let s = job.status();
-                    progress(s.done, s.total);
-                }
-            }
-        });
-    }
-    journal(settings).is_empty()
 }
 
 /// A move of the data folder as the settings page shows it
@@ -801,10 +753,9 @@ fn move_one(item: &Item, settings: &Path, progress: &mut dyn FnMut(u64)) -> Move
     }
 }
 
-/// The moves of the journal in `settings` carried out, told through `job`;
-/// `patient`, it waits out a full disk (for [`Mover::retry`]) and files
-/// held open, else it returns.
-fn run(settings: &Path, job: &Job<Status>, patient: bool) {
+/// The moves of the journal in `settings` carried out, told through `job`,
+/// waiting out a full disk (for [`Mover::retry`]) and files held open.
+fn run(settings: &Path, job: &Job<Status>) {
     // Tells the settings page, at most every 100 ms between files' ends.
     let mut teller = job.teller(Duration::from_millis(100));
     loop {
@@ -852,9 +803,6 @@ fn run(settings: &Path, job: &Job<Status>, patient: bool) {
             all = later;
             if !all.is_empty() && stopped.is_none() {
                 passes += 1;
-                if !patient && passes > 5 {
-                    return;
-                }
                 let waiting = all.len() as u64;
                 teller.set(true, |s| s.waiting = waiting);
                 // Files held open: a while, then again.
@@ -872,9 +820,6 @@ fn run(settings: &Path, job: &Job<Status>, patient: bool) {
                 left.div_ceil(1_000_000)
             );
             teller.set(true, |s| s.failure = Some(failure));
-            if !patient {
-                return;
-            }
             job.wait_for_retry();
             continue;
         }
@@ -886,9 +831,6 @@ fn run(settings: &Path, job: &Job<Status>, patient: bool) {
         if !settle(settings).is_empty() && done_bytes == 0 {
             // A round that moved nothing, with folders still to go (what is
             // in them cannot be listed now): a while before the next.
-            if !patient {
-                return;
-            }
             std::thread::sleep(Duration::from_secs(5));
         }
     }
@@ -1174,16 +1116,23 @@ mod tests {
         assert!(!b.join("a_and_b.txt").exists());
         assert!(!c.join("a_and_b.txt").exists());
 
-        // Also check reverse registration order (`B -> C` registered before `A -> B`).
-        let rev_moves = vec![(b.clone(), c.clone()), (a.clone(), b.clone())];
-        assert_eq!(resolve_current(&a.join("f"), &rev_moves), c.join("f"));
+        // Chronological order: if `B -> C` happened BEFORE `A -> B`, then
+        // `A/f` moved into `B/f` (now live there), while `B/f` moved to `C/f`.
+        let chronological = vec![(b.clone(), c.clone()), (a.clone(), b.clone())];
+        assert_eq!(resolve_current(&a.join("f"), &chronological), b.join("f"));
+        assert_eq!(resolve_current(&b.join("f"), &chronological), c.join("f"));
         assert_eq!(
-            resolve_old_places(&a.join("f"), &rev_moves),
-            vec![b.join("f"), a.join("f")]
+            resolve_old_places(&a.join("f"), &chronological),
+            vec![a.join("f")]
+        );
+        assert_eq!(
+            resolve_old_places(&c.join("f"), &chronological),
+            vec![b.join("f")]
         );
     }
 
-    /// Cyclic or prefix-nested move graphs always terminate cleanly in both
+    /// Cyclic or prefix-nested move histories always terminate cleanly and
+    /// resolve chronologically to the live destination in both
     /// `resolve_current` and `resolve_old_places`.
     #[test]
     fn move_resolution_guards_against_cycles_and_self_prefixes() {
@@ -1191,28 +1140,30 @@ mod tests {
         let b = PathBuf::from("/root/b");
         let c = PathBuf::from("/root/c");
 
-        // 2-cycle: A <-> B
+        // Round-trip: A -> B -> A; BOTH A/x and B/x resolve to live destination A/x.
         let two_cycle = vec![(a.clone(), b.clone()), (b.clone(), a.clone())];
-        assert_eq!(resolve_current(&a.join("x"), &two_cycle), b.join("x"));
+        assert_eq!(resolve_current(&a.join("x"), &two_cycle), a.join("x"));
         assert_eq!(resolve_current(&b.join("x"), &two_cycle), a.join("x"));
         assert_eq!(
             resolve_old_places(&a.join("x"), &two_cycle),
-            vec![a.join("x")]
+            vec![b.join("x")]
         );
         assert_eq!(
             resolve_old_places(&b.join("x"), &two_cycle),
             vec![b.join("x")]
         );
 
-        // 3-cycle: A -> B -> C -> A
+        // 3-cycle: A -> B -> C -> A; live destination is A/x, predecessors C/x then B/x.
         let three_cycle = vec![
             (a.clone(), b.clone()),
             (b.clone(), c.clone()),
             (c.clone(), a.clone()),
         ];
-        assert_eq!(resolve_current(&a.join("x"), &three_cycle), c.join("x"));
+        assert_eq!(resolve_current(&a.join("x"), &three_cycle), a.join("x"));
+        assert_eq!(resolve_current(&b.join("x"), &three_cycle), a.join("x"));
+        assert_eq!(resolve_current(&c.join("x"), &three_cycle), a.join("x"));
         let olds = resolve_old_places(&a.join("x"), &three_cycle);
-        assert_eq!(olds, vec![b.join("x"), a.join("x")]);
+        assert_eq!(olds, vec![c.join("x"), b.join("x")]);
 
         // Self-nested prefix: A -> A/sub (would grow forever without per-edge guard,
         // and paths already under A/sub must stay under A/sub).

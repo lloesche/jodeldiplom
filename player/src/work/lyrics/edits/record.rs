@@ -454,6 +454,11 @@ impl Record {
         self.audit.as_ref().map_or(&self.lines, |a| &a.lines)
     }
 
+    /// Whether the record's lines are audited.
+    pub fn is_audited(&self) -> bool {
+        self.status() == Hand::Audited
+    }
+
     /// Whether it holds what a record of the song `key` may ([`Record::valid_under`]
     /// the conventions this player knows: [`KNOWN`]).
     pub fn valid(&self, key: &str) -> bool {

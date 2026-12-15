@@ -382,15 +382,6 @@ pub fn prepare(
     strengths
 }
 
-/// Records one measured strength into `song`'s persisted table atomically via
-/// `durable`.
-pub fn record(song: &Path, key: StrengthKey, strength: f32, look_id: &str) {
-    let mut strengths = load(song);
-    if strengths.insert(key, strength, look_id.to_owned()) {
-        let _ = save(song, &strengths);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

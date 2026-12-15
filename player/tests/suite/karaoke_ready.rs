@@ -260,6 +260,7 @@ fn what_cannot_be_done_here_holds_no_song_up() {
     assert_eq!(karaoke::not_singable(&state, song), None);
     // The tempo off: no analysis to wait for.
     state.ready.insert(path.clone(), Vec::new());
+    state.config.bpm = false;
     state.prepared.recipe = None;
     assert_eq!(karaoke::not_singable(&state, song), None);
     // An instrumental: nothing to sing, said at once, never waited for.

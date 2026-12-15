@@ -688,7 +688,9 @@ fn engine_event(state: &mut State, event: Event) {
             // Its row here (the engine's index may be from before changes
             // made here and not yet answered).
             let row = queue::started_row(state, start.index, &start.info.path);
-            state.hold_for = None;
+            if state.hold_for == Some(row) {
+                state.hold_for = None;
+            }
             if state.pending_play.as_ref().is_some_and(|p| p.index == row) {
                 super::play_gate::cancel(state);
             }

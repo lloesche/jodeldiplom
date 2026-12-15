@@ -319,10 +319,9 @@ fn edits() -> Lyrics {
 /// a word moved and sliding in pitch, one not to be sung and untimed, one
 /// with the voice set over it, a break, the letters of a word, a label,
 /// what was heard, the aligner's proposal paired with the audit: pinned,
-/// read back the same. The user's work: every older version's sample is
-/// still read (versions 1 to 3 the edits of an older player, taken over).
+/// read back the same.
 #[test]
-fn lyric_edit_files_are_pinned_and_every_version_is_read() {
+fn lyric_edit_files_are_pinned() {
     use jodel_lyrics::Hand;
     use record::{Audio, Audit, Conventions, Label, LabelKind, Proposal, Proposed, Stems, When};
     let mut timed = edits();
@@ -390,10 +389,7 @@ fn lyric_edit_files_are_pinned_and_every_version_is_read() {
         player: "jodeldiplom x".into(),
         ..record
     };
-    assert_eq!(
-        edits::from_text(&kept, key),
-        Ok(edits::Kept::Record(Box::new(back)))
-    );
+    assert_eq!(edits::from_text(&kept, key), Ok(back));
 }
 #[test]
 fn edited_lyrics_timed_are_pinned() {

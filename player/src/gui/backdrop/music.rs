@@ -123,6 +123,7 @@ impl Song {
                     (Some(a), Some(b)) => Arc::ptr_eq(a, b),
                     (a, b) => a.is_none() && b.is_none(),
                 }
+                && Arc::ptr_eq(&s.look_strengths, &r.look_strengths)
         };
         if !kept.as_deref().is_some_and(same) {
             *kept = Some(Arc::new(Song::of(r)));

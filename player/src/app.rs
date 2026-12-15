@@ -114,6 +114,10 @@ pub struct AppOptions {
     /// real one: [`jodel_gpu::gpu_name`]); `None`: not looked for, the
     /// state's GPU left as it is (tests that set it, on any machine).
     pub gpu: Option<GpuLookup>,
+    /// The GPU already verified at startup (e.g. by
+    /// [`crate::gui::check_system_gpu`]): when `Some`, `State::gpu` starts as
+    /// [`crate::core::Gpu::Present`] and `RhythmWorker` skips re-probing.
+    pub gpu_known: Option<String>,
     /// The story scenes' depth model, as setup found it
     /// ([`crate::setup::Found`]); `None`: no stories are made.
     pub scenes: Option<crate::work::scenes::SceneModels>,
@@ -157,6 +161,7 @@ impl AppOptions {
             data: None,
             mover: None,
             gpu: Some(jodel_gpu::gpu_name),
+            gpu_known: None,
             scenes: None,
             story: None,
             repair: None,
@@ -285,10 +290,15 @@ impl App {
         let (tx, rx) = mpsc::channel();
         let outbox = Outbox::new(tx, options.notify.clone());
         let details = DetailsWorker::new(16, outbox.clone());
+        let gpu_lookup = if options.gpu_known.is_some() {
+            None
+        } else {
+            options.gpu
+        };
         let rhythm = RhythmWorker::with_looks(
             outbox.clone(),
             options.songs.clone(),
-            options.gpu,
+            gpu_lookup,
             options.data.as_ref().map(crate::store::dirs::Data::looks),
         );
         // The lyrics' options: their worker's, and what a song's story
@@ -389,6 +399,9 @@ impl App {
             .filter(|d| *d != options.dir);
         let dir = remembered.clone().unwrap_or_else(|| options.dir.clone());
         let mut state = State::new(dir.clone(), options.config.clone());
+        if let Some(name) = options.gpu_known.clone() {
+            state.gpu = core::Gpu::Present(name);
+        }
         state.browser.fallback = remembered.map(|_| options.dir.clone());
         if let Some(selected) = restored.as_ref().and_then(|s| s.selected.clone()) {
             state.browser.last_child.insert(dir.clone(), selected);

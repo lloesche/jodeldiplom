@@ -110,27 +110,6 @@ fn aside(song: &Path, kind: &str, at: u64, bytes: &[u8]) -> io::Result<PathBuf> 
     }
 }
 
-/// What a song's edits file keeps.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Kept {
-    /// A record: the user's timing, shown as it is, never timed again.
-    Record(Box<Record>),
-}
-
-impl Kept {
-    /// Its lyrics as the player holds them: confirmed by hand ([`Origin::Hand`]).
-    pub fn lyrics(&self) -> Lyrics {
-        let Kept::Record(r) = self;
-        r.lyrics()
-    }
-
-    /// Whether it is a record whose lines are audited.
-    pub fn is_audited(&self) -> bool {
-        let Kept::Record(r) = self;
-        r.status() == Hand::Audited
-    }
-}
-
 /// Why a song's edits file is not read (it is left as it is, never written
 /// over).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,7 +142,7 @@ pub fn to_text(record: &Record) -> String {
 /// What a file's `text` keeps, of the song `key` (its folder's name), in
 /// [`record::VERSION`] of [`cache::LYRIC_EDITS`]; why not where it is not
 /// read.
-pub fn from_text(text: &str, key: &str) -> Result<Kept, Unread> {
+pub fn from_text(text: &str, key: &str) -> Result<Record, Unread> {
     let (version, body) = cache::LYRIC_EDITS.open(text).ok_or(Unread::Damaged)?;
     if version > record::VERSION {
         return Err(Unread::Newer);
@@ -176,7 +155,7 @@ pub fn from_text(text: &str, key: &str) -> Result<Kept, Unread> {
         return Err(Unread::OtherSong);
     }
     if record.valid(key) {
-        Ok(Kept::Record(Box::new(record)))
+        Ok(record)
     } else {
         Err(Unread::Damaged)
     }
@@ -193,7 +172,7 @@ fn key_of(song: &Path) -> String {
 /// The bytes of the song's edits file and what they keep, if it has one
 /// (where it is now: while the data folder moves, not yet moved is where it
 /// was); an error where it cannot be read now, or is not read ([`Unread`]).
-fn read(song: &Path) -> io::Result<Option<(Vec<u8>, Kept)>> {
+fn read(song: &Path) -> io::Result<Option<(Vec<u8>, Record)>> {
     match mover::read(&song.join(LYRIC_EDITS)) {
         Ok(bytes) => {
             let text = std::str::from_utf8(&bytes).map_err(|_| Unread::Damaged);
@@ -208,12 +187,12 @@ fn read(song: &Path) -> io::Result<Option<(Vec<u8>, Kept)>> {
 
 /// What the song's folder `song` keeps, if it has edits; an error where
 /// they cannot be read now, or are not read (the file left as it is).
-pub fn checked(song: &Path) -> io::Result<Option<Kept>> {
+pub fn checked(song: &Path) -> io::Result<Option<Record>> {
     read(song).map(|r| r.map(|(_, kept)| kept))
 }
 
 /// What the song's folder `song` keeps, if it has edits it can read now.
-pub fn load(song: &Path) -> Option<Kept> {
+pub fn load(song: &Path) -> Option<Record> {
     checked(song).ok().flatten()
 }
 
@@ -222,8 +201,8 @@ pub fn load(song: &Path) -> Option<Kept> {
 /// edits cannot be read now (a save then keeps the record's as they are).
 pub fn labels(song: &Path) -> Option<Vec<Label>> {
     match checked(song) {
-        Ok(Some(Kept::Record(r))) => Some(r.labels),
-        Ok(_) => Some(Vec::new()),
+        Ok(Some(r)) => Some(r.labels),
+        Ok(None) => Some(Vec::new()),
         Err(_) => None,
     }
 }
@@ -277,7 +256,7 @@ pub fn keep_work(
     };
     let kept = read(song);
     let before = match &kept {
-        Ok(Some((_, Kept::Record(r)))) => Some(&**r),
+        Ok(Some((_, r))) => Some(r),
         _ => None,
     };
     let mut record = record_of(
@@ -453,7 +432,7 @@ pub fn audits(songs: &Path) -> io::Result<Vec<Record>> {
                     let at = song.join(LYRIC_EDITS);
                     io::Error::other(format!("{}: {e}", at.display()))
                 };
-                let Some(Kept::Record(mut r)) = checked(&song).map_err(named)? else {
+                let Some(mut r) = checked(&song).map_err(named)? else {
                     continue;
                 };
                 let Some(audit) = &r.audit else {
@@ -463,7 +442,7 @@ pub fn audits(songs: &Path) -> io::Result<Vec<Record>> {
                     let truth = audit.lines.clone();
                     r.proposal = proposal_of(&song, None, r.proposal.as_ref(), &truth);
                 }
-                out.push(*r);
+                out.push(r);
             }
         }
     }

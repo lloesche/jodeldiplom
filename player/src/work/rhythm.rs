@@ -625,9 +625,9 @@ impl RhythmWorker {
         }));
         {
             let (queue, outbox) = (Arc::clone(&queue), outbox.clone());
-            let (cache, looks_dir) = (cache.clone(), looks_dir.clone());
+            let cache = cache.clone();
             thread::spawn(move || {
-                load_wanted(&queue, &outbox, cache.as_ref(), looks_dir.as_deref());
+                load_wanted(&queue, &outbox, cache.as_ref());
             });
         }
         let worker = Arc::clone(&queue);
@@ -703,35 +703,39 @@ fn tell_ready(
 }
 
 /// A track's analysis as the app takes it: with its grid fixed by hand
-/// (in its folder `song`) where there is one, and its precomputed look
-/// strengths loaded/prepared on the worker thread.
-fn rhythmed(
-    analysis: Analysis,
-    waveform: Waveform,
-    song: Option<&Path>,
-    path: &Path,
-    looks_dir: Option<&Path>,
-) -> Arc<Rhythmed> {
+/// (in its folder `song`) where there is one, and any precomputed look
+/// strengths cheaply loaded from disk (never probing audio or running
+/// shaders on the fast cache-loading thread).
+fn rhythmed(analysis: Analysis, waveform: Waveform, song: Option<&Path>) -> Arc<Rhythmed> {
     let found = Rhythmed::new(analysis, Some(waveform));
     let fixed = song.and_then(crate::store::grids::load);
     let found = match fixed {
         Some(grid) => found.with_grid(&grid),
         None => found,
     };
-    let strengths = match song {
-        Some(dir) => {
-            let looks = crate::work::look_strengths::theme_looks(looks_dir);
-            crate::work::look_strengths::prepare(
-                dir,
-                path,
-                &found.analysis,
-                found.waveform.as_deref(),
-                &looks,
-            )
-        }
-        None => crate::work::look_strengths::LookStrengths::default(),
-    };
+    let strengths = song.map_or_else(
+        crate::work::look_strengths::LookStrengths::default,
+        crate::work::look_strengths::load,
+    );
     Arc::new(found.with_look_strengths(Arc::new(strengths)))
+}
+
+/// Ensures precomputed theme look strengths exist for `song`, applying any
+/// hand-fixed grid first so the `curves_hash` matches what playback uses.
+fn prepare_look_strengths(
+    song: &Path,
+    path: &Path,
+    analysis: &Analysis,
+    waveform: Option<&Waveform>,
+    looks_dir: Option<&Path>,
+) {
+    let looks = crate::work::look_strengths::theme_looks(looks_dir);
+    if looks.is_empty() {
+        return;
+    }
+    let adjusted = crate::store::grids::load(song).map(|grid| grid.apply(analysis));
+    let analysis = adjusted.as_ref().unwrap_or(analysis);
+    let _ = crate::work::look_strengths::prepare(song, path, analysis, waveform, &looks);
 }
 
 /// Recovers whole orphaned stems in `song` ([`adopt`]); an error where it
@@ -748,12 +752,7 @@ fn take_over(song: &Path) -> std::io::Result<()> {
 /// The loading thread's loop: each file wanted from the cache, at once
 /// (one not there goes to be analysed), and each file to get ready looked
 /// for there (one not there goes to be analysed ahead).
-fn load_wanted(
-    queue: &Queue<Wanted>,
-    outbox: &Outbox,
-    cache: Option<&Songs>,
-    looks_dir: Option<&Path>,
-) {
+fn load_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Songs>) {
     let next = |wanted: &mut Wanted| {
         let (path, lane) = wanted.load.pop()?;
         Some((path, lane, wanted.recipe(lane), wanted.load.asked(lane)))
@@ -792,7 +791,7 @@ fn load_wanted(
                 // the loudness of those kept).
                 let whole = song.map_or(!recipe.stems, |s| ready(s, &recipe).unwrap_or(false));
                 let facts = analysis.clone();
-                let found = rhythmed(analysis, waveform, song, &path, looks_dir);
+                let found = rhythmed(analysis, waveform, song);
                 if !outbox.send(Action::Rhythm(path.clone(), recipe, Ok(found)))
                     || (whole && !tell_ready(&path, Some(&facts), song, outbox))
                 {
@@ -812,18 +811,24 @@ fn load_wanted(
     }
 }
 
+/// Outcome of [`analyse`]: the analysis result and whether the caller should
+/// emit [`Action::Ready`] after preparing look strengths.
+struct Analysed {
+    result: Result<(Analysis, Waveform), String>,
+    tell_ready: bool,
+}
+
 /// Analyses `path` by `recipe`, read from `input`, and keeps it in its
 /// folder `song` (if any) of the songs' folders `cache`, saying on
-/// `outbox` that it is at work on it meanwhile. `None` when the app is
-/// gone.
+/// `outbox` that it is at work on it meanwhile. Returns `None` when the app
+/// is gone.
 fn analyse(
     (path, input): (&Path, Input),
     recipe: &RhythmRecipe,
     outbox: &Outbox,
     cache: Option<&Songs>,
     song: Option<&Path>,
-    looks_dir: Option<&Path>,
-) -> Option<Result<(Analysis, Waveform), String>> {
+) -> Option<Analysed> {
     let working = |on: bool| {
         outbox.send(Action::Working {
             path: path.to_owned(),
@@ -841,7 +846,10 @@ fn analyse(
     let stems = song.filter(|_| recipe.stems);
     if let Some(Err(e)) = stems.map(crate::store::stems::standing) {
         let why = format!("its stems could not be read now: {e}");
-        return working(false).then_some(Err(why));
+        return working(false).then_some(Analysed {
+            result: Err(why),
+            tell_ready: false,
+        });
     }
     let keep = stems.map(|s| crate::store::mover::current(&crate::store::stems::writing(s)));
     let report: Report = {
@@ -859,9 +867,10 @@ fn analyse(
     if let Some((song, found)) = stems.and_then(|s| Some((s, owed::only_loudness(s, recipe)?))) {
         drop(input);
         let measured = owed::measure(song, &report);
-        let told =
-            working(false) && (!measured || tell_ready(path, Some(&found.0), Some(song), outbox));
-        return told.then_some(Ok(found));
+        return working(false).then_some(Analysed {
+            result: Ok(found),
+            tell_ready: measured,
+        });
     }
     let result = match listen_reporting(path, recipe, keep, Some(report), input) {
         Ok(listened) => {
@@ -890,14 +899,6 @@ fn analyse(
             crate::trace::note(format_args!("beats: {}", entry.replace('\n', "; ")));
             if let Some(song) = song {
                 let _ = store(song, &analysis, &listened.waveform);
-                let looks = crate::work::look_strengths::theme_looks(looks_dir);
-                let _ = crate::work::look_strengths::prepare(
-                    song,
-                    path,
-                    &analysis,
-                    Some(&listened.waveform),
-                    &looks,
-                );
             }
             if let Some(songs) = cache {
                 let _ = remember(songs.dir(), &entry);
@@ -917,8 +918,10 @@ fn analyse(
         Err(e) => Err(e),
     };
     // In the cache now (or it failed): ready, as far as it goes.
-    let analysis = result.as_ref().ok().map(|(a, _)| a);
-    (working(false) && tell_ready(path, analysis, song, outbox)).then_some(result)
+    working(false).then_some(Analysed {
+        result,
+        tell_ready: true,
+    })
 }
 
 /// The analysing thread's loop: the next file wanted that the cache did
@@ -961,35 +964,52 @@ fn analyse_wanted(
                 Some(analysis) => {
                     drop(input);
                     if let Some(s) = song {
-                        let looks = crate::work::look_strengths::theme_looks(looks_dir);
-                        if !looks.is_empty() {
-                            let wave = waveform(s).ok().flatten();
-                            let _ = crate::work::look_strengths::prepare(
-                                s,
-                                &path,
-                                &analysis,
-                                wave.as_ref(),
-                                &looks,
-                            );
-                        }
+                        let wave = waveform(s).ok().flatten();
+                        prepare_look_strengths(s, &path, &analysis, wave.as_ref(), looks_dir);
                     }
                     tell_ready(&path, Some(&analysis), song, outbox).then_some(None)
                 }
-                None => {
-                    analyse((&path, input), &recipe, outbox, cache, song, looks_dir).map(|_| None)
-                }
+                None => match analyse((&path, input), &recipe, outbox, cache, song) {
+                    None => None,
+                    Some(Analysed {
+                        result: res,
+                        tell_ready: should_tell,
+                    }) => {
+                        if let (Some(s), Ok((a, w))) = (song, &res) {
+                            prepare_look_strengths(s, &path, a, Some(w), looks_dir);
+                        }
+                        let analysis = res.as_ref().ok().map(|(a, _)| a);
+                        (!should_tell || tell_ready(&path, analysis, song, outbox)).then_some(None)
+                    }
+                },
             }
         } else {
             match song.and_then(|s| load(s, &recipe)) {
                 Some(found) => {
                     drop(input);
+                    if let Some(s) = song {
+                        prepare_look_strengths(s, &path, &found.0, Some(&found.1), looks_dir);
+                    }
                     // Ready once its stems and their loudness are kept too
                     // (getting it ready ahead sees to them).
                     let whole = song.is_some_and(|s| ready(s, &recipe).unwrap_or(false));
                     (!whole || tell_ready(&path, Some(&found.0), song, outbox))
                         .then_some(Some(Ok(found)))
                 }
-                None => analyse((&path, input), &recipe, outbox, cache, song, looks_dir).map(Some),
+                None => match analyse((&path, input), &recipe, outbox, cache, song) {
+                    None => None,
+                    Some(Analysed {
+                        result: res,
+                        tell_ready: should_tell,
+                    }) => {
+                        if let (Some(s), Ok((a, w))) = (song, &res) {
+                            prepare_look_strengths(s, &path, a, Some(w), looks_dir);
+                        }
+                        let analysis = res.as_ref().ok().map(|(a, _)| a);
+                        (!should_tell || tell_ready(&path, analysis, song, outbox))
+                            .then_some(Some(res))
+                    }
+                },
             }
         };
         let result = match outcome {
@@ -998,8 +1018,7 @@ fn analyse_wanted(
             Some(None) => continue,
             Some(Some(result)) => result,
         };
-        let result =
-            result.map(|(analysis, waveform)| rhythmed(analysis, waveform, song, &path, looks_dir));
+        let result = result.map(|(analysis, waveform)| rhythmed(analysis, waveform, song));
         if !outbox.send(Action::Rhythm(path, recipe, result)) {
             return;
         }
