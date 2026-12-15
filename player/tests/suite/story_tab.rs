@@ -1,5 +1,5 @@
 //! The Story tab through the core: it is last in the tab cycle; its views
-//! are the picture, its depth and each maker's Gaussians; its keys step
+//! are the picture, its depth, each maker's Gaussians and moods; its keys step
 //! the scenes, the views and the songs whose story is made, and set the
 //! viewer's camera; the pointer's drags turn it and move it across, the
 //! wheel moves it in, never held to the game's turn; the song's story is

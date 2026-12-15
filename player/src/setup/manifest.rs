@@ -266,9 +266,8 @@ fn download(url: &str, bytes: u64, sha256: &str) -> Source {
     })
 }
 
-/// A camera model (SHARP: research use only; InfiniSplat: its authors'
-/// registration licence): every story scene's Gaussians made by it, for the
-/// backdrop to show them in turn.
+/// A camera model (SHARP: research use only; InfiniSplat: Apache License 2.0):
+/// every story scene's Gaussians made by it, for the backdrop to show them in turn.
 fn camera_need(model: &crate::work::scenes::camera::CameraModel) -> Need {
     Need {
         file: model.file.to_owned(),

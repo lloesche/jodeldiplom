@@ -20,8 +20,9 @@ Its features: the `wgpu` renderer without `wgpu`'s own backends (ours pick
 them: Vulkan on Windows and Linux, Metal on the Mac, the backends the
 models run on too), `canvas`, images without codecs (ours decode),
 `advanced` for our own widgets; no CPU renderer: the player needs a GPU
-(the menus' felt and clay, the lanes and Karaoke mode are drawn there)
-and says so and does not start without one. `iced_wgpu` is taken at the
+with at least 8 GB of video memory (the menus' felt and clay, the lanes,
+Karaoke mode and the preparation models run there) and says so and does
+not start without one (`gui::check_gpu`). `iced_wgpu` is taken at the
 same commit too, to hand iced's GPU renderer the menus' plates.
 
 ## The pieces
@@ -123,11 +124,11 @@ message:
   set up at the same time, the window's own waited for it.
 - **Whole screens** in iced's widgets: Now Playing, Settings and Help (the
   last two over the bottom bar), with the command palette over them.
-- **The main screen:** the list pane with its tabs (the browser, the
-  queue, the Transition tab, the Karaoke tab, the Mixer tab), the right
-  column (the cover, the track's links, the signal path) or the summary
-  under the list, the bottom bar (transport, seek bar, spectrum), the
-  Karaoke tab's sync panel, and the command palette over all of it. They
+- **The main screen:** the list pane with its tabs (Browser, Queue,
+  Transition, Karaoke, Mixer, Synth, Sequencer, Themes, Shader, Story),
+  the right column (the cover, the track's links, the signal path) or the
+  summary under the list, the bottom bar (transport, seek bar, spectrum),
+  the Karaoke tab's sync panel, and the command palette over all of it. They
   sit in one `stack!` in a fixed order, each slot an element or nothing,
   so each widget keeps its place in iced's tree (the tabs' pill slides
   from one tab to the next).
@@ -161,7 +162,7 @@ Nunito, Fredoka, M PLUS Rounded 1c).
 
 ## Karaoke mode on the GPU
 
-With a GPU, Karaoke mode is one surface drawn in iced's render pass, in
+Karaoke mode is one surface drawn in iced's render pass, in
 this order (`gui::present::Painter::PARTS`):
 
 1. **ground:** the backdrop (`gui::backdrop`): the song's cover blurred,
@@ -191,9 +192,6 @@ comes up only with the pointer near the bottom and fades
 while, as in a video player (`core::karaoke::pointer`). Karaoke mode makes
 the window fullscreen; on macOS the window covers the screen itself
 ("On macOS", below).
-
-Karaoke needs a GPU: without one the core refuses it
-(`core::karaoke::not_singable`).
 
 ## On macOS
 
@@ -289,9 +287,9 @@ window has opened. The app bundle (`player/macos/make-app.sh`) carries
   `Info.plist`, macOS never asks and the microphone gives only exact
   zeros. A microphone that gives nothing but zeros for a while is said on
   the Karaoke tab, with where to allow it.
-- **The volume keys:** the system's volume keys do not reach the device
-  while the player plays on it, so the player has its own (`alt+up`,
-  `alt+down`, the device's volume a step).
+- **The volume keys:** in shared mode the system's volume keys control the
+  output device as usual, and the player also has its own master volume
+  (`alt+up`, `alt+down`, a 1 dB step up to 0 dB).
 - **The app is not notarised:** after the first attempt to open it, allow
   it under System Settings, Privacy & Security (Open Anyway).
 
@@ -329,8 +327,8 @@ Learnt on the same Macs, and kept in the code:
 ## Checking a change to the window
 
 - `cargo test -p jodeldiplom`: the core's rules, the models' text, the
-  simulator's tests of the screens (`player/tests/screens.rs`), and
-  `player/tests/interactions.rs`, which checks every test
+  simulator's tests of the screens (`player/tests/suite/screens.rs`), and
+  `player/tests/suite/interactions.rs`, which checks every test
   `INTERACTIONS.md` names exists.
 - `examples/shots.rs`: the screens as the window draws them, headless,
   with a fixture track playing, each with its model's text. Look at them

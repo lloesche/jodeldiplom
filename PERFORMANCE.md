@@ -9,13 +9,16 @@ streams.
 ## What is done once, and what is kept cheap
 
 - **Stems kept on disk** (`jodel_playback::stem_file`,
-  `player/src/store/stems.rs`): the analysis separates every track and
-  writes its stems in a compact file (16 bits with a scale per block and
-  channel, lossless prediction and Rice coding; silence is nearly free),
-  26–28 MB a minute, read back about 155 times faster than they play, at
-  most −90 dBFS from separating again live. The engine's stem runs read
-  the file and separate only a track that has none; the lyrics timing
-  reads the voice from it. The folder is kept under a size (oldest first).
+  `player/src/store/stems.rs`): background preparation separates every
+  track on the GPU and writes its stems in a compact file (16 bits with a
+  scale per block and channel, lossless prediction and Rice coding;
+  silence is nearly free), 26–28 MB a minute, read back about 155 times
+  faster than they play, at most −90 dBFS from separating again. At
+  runtime the engine only reads kept `StemFile`s (live separation does not
+  exist; a prepare-before-play gate in `player/src/core/play_gate.rs`
+  holds playback until preparation finishes, while browser preview is
+  ungated); the lyrics timing reads the voice from it. The folder is kept
+  under a size (oldest first).
 - **The spectrum only where it shows**, 30 times a second at most, its
   buffers kept.
 - **Buffers trimmed in steps** of a quarter of what they keep (a second
@@ -36,7 +39,7 @@ builds.
 **Resampling the parts.** Four stereo stems, 8 channels, from the
 separator's 44.1 kHz to the output's rate with the track's own filter
 (224 taps a phase, 160 dB stopband), in the engine's pieces of 4096
-frames (`cargo test --release -p jodel-playback --test resample --
+frames (`cargo test --release -p jodel-playback --test main --
 lane_resampling --nocapture`):
 
 | Output | Frames made a second | Real time | One core |
@@ -61,7 +64,7 @@ same 8 channels, read along the map at the separator's 44.1 kHz before the resam
 eight_channels -- --ignored --nocapture`): varispeed 1.6 M frames a
 second, 37× real time (2.7 % of a core); stretched (a phase vocoder a
 channel) 1.0 M, 23× (4.3 %). Main is their sum, so nothing else is read
-or resampled while a head follows a map. Without a separator only the
+or resampled while a head follows a map. Without stems only the
 other instruments' pair is read along it (the whole mix), a quarter of
 that.
 
@@ -74,7 +77,7 @@ faster through the map's reader, at 44.1 kHz (a measurement: `cargo test
 (7.0 %), +6 12× (8.6 %: the stretchers make r times as many frames as
 they take). The parts' resampling to the output's rate comes on top,
 unchanged, so a shifted head at 192 kHz is at most 8.6 % + 5.1 %, some
-14 % of a core (about 21 % at 384 kHz). Without a separator only the
+14 % of a core (about 21 % at 384 kHz). Without stems only the
 whole mix's pair is shifted, a third of the stretch.
 
 **A transition's two heads.** Through a mix two stem runs go at once,
@@ -85,12 +88,8 @@ only when the plan glides (else resampled as any parts, no warp). So a
 mix costs at most two reads along a map and two resamplings of 8
 channels: at 192 kHz about 2 × (2.7 % + 5.1 %), some 16 % of a core,
 and about 32 % at 384 kHz, for the window and B's settling after it.
-From kept stems neither head touches the GPU; otherwise both are
-separated at once, B's first chunk before its window (a 6 s chunk is
-about 0.12 s of the RTX 5080). On a device, B's stems not separated in
-time give way to its whole mix (a quarter of the read), and the desk
-drops B's frames that come late rather than wait; A is never held up.
-The desk's own share (two lane inputs, their automation curves
+Both heads read from kept stems, so neither head touches the GPU during
+playback. The desk's own share (two lane inputs, their automation curves
 evaluated per frame, the sum and the look-ahead limiter) is small beside
 the resampling, and its mixer thread allocates nothing for the curves.
 
@@ -108,8 +107,7 @@ what the output gives back (`engine/jump.rs` `window_frames`).
 frame heard; once they are made a little past the write head, the output
 gives back what it has not played and the engine writes it again with
 them (`engine/lanes/catch_up.rs`). Kept stems are there 11–17 ms after
-they are asked for (`playback/tests/lanes_catch_up.rs`); separated ones
-once the first 6 s chunk is, 0.2–0.5 s after the touch on the RTX 5080.
+they are asked for (`playback/tests/suite/lanes_catch_up.rs`).
 Every frame the output still gives back once the parts are made is
 written again with them, so a change landing after that is heard on its
 frame. While a jump's crossfade is held, a route switch or a transition
@@ -154,9 +152,16 @@ it).
   window once a pass, after the backdrop: a stack may cost 8 (a
   whole-window pass reading the picture once costs 1) in at most six
   passes; over it, its dearest pass not kept goes. Their pipelines are
-  made as a look first draws. The strength a look is drawn at
-  (`jodel_looks::guard::strength`) is found on a thread of its own, never
-  the window's.
+  made as a look first draws. The strength a theme look is drawn at
+  (`jodel_looks::guard::strength`) is precomputed in background
+  preparation (`player/src/work/look_strengths.rs`, kept in
+  `look-strengths.txt`), so Karaoke playback only loads and draws;
+  interactive edits on the Shader tab measure on a background thread,
+  never the window's.
+- **Framed waiting cover** (`gui::backdrop::gpu` `FramedPass`): the
+  blurred, shaded backdrop, drop shadow and sharp rounded cover shown
+  while waiting are composited on the GPU in one pass from the raw cover
+  texture (zero CPU Gaussian blur or resize jank).
 - **Story scenes** (`gui::backdrop::scenes`) are one full-screen pass
   into the backdrop's texture at the scene's share of the window, sent
   over ahead of their cut a texture a frame, so no frame sends a whole
@@ -218,7 +223,7 @@ tests that need no GPU (`gui::stage::gpu::groups`, `gui::particles`):
   over:
 
   ```text
-  P=$(ls "$HOME/Library/Application Support/Jodeldiplom Data/scenes/"*/scene-*.png | head -1)
+  P=$(ls "$HOME/Library/Application Support/Jodeldiplom Data/songs/"*/*/*/scenes/*.png | head -1)
   cargo +1.100.0 run --release -p jodeldiplom --example frame_cost -- "$P" --budget 4 --step-budget 2.5
   ```
 

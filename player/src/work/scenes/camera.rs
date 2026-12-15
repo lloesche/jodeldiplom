@@ -5,7 +5,7 @@
 //! layout, so that karaoke's backdrop can show either.
 //!
 //! Their checkpoints are under licences of their own ([`CameraModel::licence`]:
-//! research use only, SHARP's; registration with its authors, InfiniSplat's),
+//! research use only, SHARP's; Apache License 2.0, InfiniSplat's),
 //! got by setup from their authors as published and run always.
 //!
 //! Each one's Gaussians are made once the story's scenes are taken apart,

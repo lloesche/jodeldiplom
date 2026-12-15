@@ -6,7 +6,7 @@
 //! jingles and the instruments the conductor plays: [`Conductor::set_stage`]).
 //!
 //! The conductor plans on the thread that reads the game (where the
-//! game's moments are, [`super::moments`]), in the frames its sounds are cued on:
+//! game's happenings are, [`super::happenings`]), in the frames its sounds are cued on:
 //! the song's stream frames while it is sung, the desk's own after it (the
 //! diploma). It is told the game's events with their frames
 //! ([`Conductor::event`], which says where its hit lands, so a look can

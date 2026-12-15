@@ -1049,7 +1049,7 @@ fn press_text(state: &mut State, text: &str) -> Vec<Effect> {
         .collect()
 }
 
-/// On the help, `/` searches it: "volume" leaves the device volume's keys
+/// On the help, `/` searches it: "volume" leaves the player volume's keys
 /// under their section's title and drops the rest; the letters typed are
 /// only typed; esc clears the search, and a second esc leaves the help.
 #[test]

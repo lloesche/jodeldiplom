@@ -2,8 +2,8 @@
 [search] / volume▏  3 shown
 [hints] ↑↓ scroll   / search   esc back
 [section] Anywhere
-[keys] alt+↑  device volume a step up (macOS: the system's keys do not reach it while played)
-[keys] alt+↓  device volume a step down
+[keys] alt+↑  player volume a step up (the master fader, never above 0 dB)
+[keys] alt+↓  player volume a step down
 [gap]
 [section] Mixer tab
 [keys] ↑  the fader 1 dB up (the master: the player's volume, up to 0 dB)

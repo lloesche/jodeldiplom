@@ -27,7 +27,7 @@ Work agreed on but not started, roughly in the order it was raised.
 - **The text the lyrics edits were made from, in the edits file**
   (undo stage 4's re-review, 2026-12-04): whether a song's lyrics are as
   found (no edits written on Save in Edit Mode) needs the text as found,
-  which the worker takes from the cache (`lyrics.txt`, tags, a sidecar).
+  which the worker takes from the cache (`lyrics.<hash>.lrc`, tags, a sidecar).
   Where it is outdated or missing Edit Mode treats the song as
   edited and keeps writing its edits, so nothing is lost, but it cannot
   tell. Keep the base text inside `lyric-edits.txt` (a version bump of
@@ -113,11 +113,11 @@ Work agreed on but not started, roughly in the order it was raised.
   at the Story tab.
 - **SHARP on the Mac.** `make test` on the M4 Max runs the vision tests
   (the shared `fold256` reduction changed for every kernel set) and
-  `gpu/tests/sharp.rs`, SHARP whole on the generated scene (a 1.2 GB
+  `gpu/tests/suite/sharp.rs`, SHARP whole on the generated scene (a 1.2 GB
   binding, a 1.4 GB weight network in one binding, conv row tiles up to
   36,864 workgroups along y); then make a story's scenes there.
 - **InfiniSplat on the Mac.** `make test` on the M4 Max runs
-  `gpu/tests/infinisplat.rs` (the generated scene made into Gaussians and
+  `gpu/tests/suite/infinisplat.rs` (the generated scene made into Gaussians and
   seen in 3D) and the vision tests: the new `gather` and `blend`
   kernels, the sigmoid flag of the convolution, the rope table with prefix
   tokens, Depth Pro's head made in bands; then
@@ -129,7 +129,7 @@ Work agreed on but not started, roughly in the order it was raised.
   heads has never run on real 8 × 8 tiles), and new since then the
   weights in f16 (`unpack2x16float`), the sums stored transposed
   (`coopStoreT`) and `gemm_coop_rows`' overridable constant; and
-  klein's picture whole and in bands (`tests/klein_bands.rs`: its
+  klein's picture whole and in bands (`gpu/tests/suite/klein_bands.rs`: its
   attention kernels now take their layout as numbers).
 - **InfiniSplat's look.** On a real scene (2026-12-08) its turn shows a
   faint copy of a near figure on the background just behind it, and the
@@ -150,10 +150,6 @@ Work agreed on but not started, roughly in the order it was raised.
   a scene whose still camera already needs more is zoomed in further (up
   to `COVER_MOST`, 4). A wider SHARP input or a ring (the picture's edge
   repeated) would leave more room for the move.
-- **The framed cover still builds on the window thread:**
-  `ground::framed` takes 65 ms at 1440p and 148 ms at 4K (RTX 5080,
-  2026-12-08) on plain Start's wait and a song's end. Make it on a
-  thread like the stage's painter, or on the GPU.
 - **SHARP's principal point** (its camera's) is moved to the picture's
   middle by sliding each Gaussian's centre; its spread is not
   sheared with it (a fraction of a pixel near the edges). Shear the
@@ -338,35 +334,29 @@ s whole (39 TFLOP more: each stage made again for every norm).
 
 Refactors, roughly in the order they unblock each other.
 
-- **Settings as one table** (parse, print and merge from it), embedded
-  covers keyed by all their bytes, folder listing out of `app.rs`.
-- **One atomic writer** for downloads, the mover and setup; the mover's
-  "still to move" figure.
+- **Embedded covers keyed by all their bytes**, folder listing out of
+  `app.rs`.
+- **The mover's "still to move" figure** (the mover itself writes through
+  `durable`).
 - **Output structure:** the mixer's run split, inputs publishing their
   own clock, one backend bootstrap.
 - **Targets offer a format, not a set**, then float audio end to end
   (dither and the pack modes gone).
 - **The player crate split**, starting with a pure `jodel-karaoke`
-  (singing, shine, bubbles, the tier data); pitch tracking off the UI
-  thread.
+  (singing, shine, bubbles, the tier data).
 - **Layout, view and the iced port's last items (W-L):** `Pane`, the
   view's module split, module grouping; after the Karaoke clean-up.
 - **A nightly GPU run** (`shader_check`, `frame_cost` budgets) on the
   owner's machine.
 - **The rest of the tests on the wall clock** onto the test's time
   (`SimClock::Manual`, `AppClock::stepped`): the sync's measured delay
-  (`player/tests/sync.rs`, a microphone in real time too), the transition
-  and stem mutes through the whole player (`app.rs`, `desk.rs`), the
-  mixer's own tests in real time (`output/tests/mixer.rs`, `lanes.rs`,
-  `link.rs`). A seek's flush first: it waits for the device to take what
-  is mixed, which a device on the test's time does only as the test moves.
-
-## Tests on CI
-
-- **The GPU gate can still be gone round:** `common::simulator(&Gui)`
-  and about 11 `Simulator::with_size` calls in `player/tests/screens.rs`
-  take any window, one made without its turn at the GPU too; let them
-  take a `&Window` (and a sized variant for `screens.rs`).
+  (`player/tests/suite/sync.rs`, a microphone in real time too), the
+  transition and stem mutes through the whole player
+  (`player/tests/suite/app.rs`, `player/tests/suite/desk.rs`), the mixer's
+  own tests in real time (`output/tests/suite/mixer.rs`,
+  `output/tests/suite/lanes.rs`, `output/tests/suite/link.rs`). A seek's
+  flush first: it waits for the device to take what is mixed, which a
+  device on the test's time does only as the test moves.
 
 ## Queue
 
@@ -400,8 +390,7 @@ Refactors, roughly in the order they unblock each other.
 - **`first_wait` has no test:** a mixer busy from its first turn until a
   first idle wait mid-run, its allocations counted.
 - **Risks to keep in mind:** a plug-in system is the temptation to resist
-  (few node types, no decoding in the desk); with several decks and
-  stems, GPU separation of uncached files is the bottleneck, not the desk.
+  (few node types, no decoding in the desk).
 
 ## Playback engine
 

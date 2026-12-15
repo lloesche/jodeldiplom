@@ -25,6 +25,8 @@
 #   platform), not the primitives' own, which the system's maths library
 #   rounds differently on Windows, Linux and macOS (the synth itself is
 #   held to it by its clippy.toml);
+# - every workspace path cited in ARCHITECTURE.md (backtick-quoted crate/doc
+#   paths and local markdown links) exists in the repository;
 # - big source files are reported, not failed: over 1000 lines of code is
 #   a question for review (split by concern where that helps), not a limit.
 #
@@ -166,6 +168,45 @@ case $? in
 1) ;;
 *) fail "git grep failed" ;;
 esac
+
+echo "== Architecture doc paths"
+# Every backtick-quoted repository path (player/..., gpu/src/..., docs/...,
+# etc., excluding globs and <placeholders>) and local markdown link in
+# ARCHITECTURE.md must exist on disk.
+if [ ! -f ARCHITECTURE.md ]; then
+    fail "ARCHITECTURE.md is missing"
+else
+    missing=$(awk '
+        {
+            line = $0
+            while (match(line, /`[^`]+`/)) {
+                tok = substr(line, RSTART + 1, RLENGTH - 2)
+                line = substr(line, RSTART + RLENGTH)
+                if (tok ~ /^(player|playback|gpu|lyrics|rhythm|output|synth|looks|dsp|tensors|durable|testkit|docs|scripts|tests)\// &&
+                    tok !~ /[[:space:]\*<>\?\(\)]/) {
+                    print NR "\t" tok
+                }
+            }
+            line = $0
+            while (match(line, /\]\([^)#]+/)) {
+                link = substr(line, RSTART + 2, RLENGTH - 2)
+                line = substr(line, RSTART + RLENGTH)
+                if (link !~ /^(https?:|mailto:|#)/ &&
+                    link !~ /[[:space:]\*<>\?]/) {
+                    print NR "\t" link
+                }
+            }
+        }
+    ' ARCHITECTURE.md | while IFS="$(printf '\t')" read -r ln path; do
+        if [ ! -e "$path" ]; then
+            printf 'ARCHITECTURE.md:%s: %s\n' "$ln" "$path"
+        fi
+    done)
+    if [ -n "$missing" ]; then
+        printf '%s\n' "$missing"
+        fail "ARCHITECTURE.md cites paths that do not exist"
+    fi
+fi
 
 echo "== Big files (a question for review, not a failure)"
 # Lines of code of each tracked source file: tests (a tests folder, a

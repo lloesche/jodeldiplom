@@ -15,7 +15,7 @@ the contract.
 - **Felt and clay, as the story's pictures are.** The music and the
   covers are the colour. Everything the menus are made of is felt or
   clay drawn on the GPU (wool fibres, stitches, clay prints), never a flat
-  fill: the player needs a GPU. Two materials, never mixed in one piece: felt
+  fill: the player needs a GPU (at least 8 GB of video memory). Two materials, never mixed in one piece: felt
   for everything that holds things and everything that is only words
   (the ground, the panels, the rows and the selected row with its bead,
   the tabs, the shown one a patch stitched in the accent, a ghost button,
@@ -25,7 +25,7 @@ the contract.
   active and what to take. What is raised is lit from
   above (matte: no gloss) and casts a soft shade; clay is domed and stands
   higher than felt. Each karaoke
-  theme dresses it in its own colours (Classic: navy felt, a cream selected row and yellow clay;
+  theme dresses it in its own colours (Classic: deep warm burgundy felt, a cream selected row and yellow clay;
   Halloween: purple-black felt, a green selected row and pumpkin clay).
 - **Proportional type**, with figures all one width where numbers change
   (times, rates, counts). Monospace only where alignment is the point.
@@ -65,12 +65,12 @@ dress of the state's theme as `Lanes::show` is handed it:
 
 | Colour | Classic | Use |
 |---|---|---|
-| `ground()` | #24273d | the window's felt ground |
-| `panel()` | #383c58 | panels, the list pane, the bottom bar |
-| `raised()` | #464b6c | cards, menus, the palette overlay, hovered rows, the shown tab's patch |
+| `ground()` | #2a1219 | the window's felt ground |
+| `panel()` | #4a2030 | panels, the list pane, the bottom bar |
+| `raised()` | #5c2a3c | cards, menus, the palette overlay, hovered rows, the shown tab's patch |
 | `selection()` | #f1e2c2 | the selected row: cream felt (with the accent's bead at its left) |
 | `selection_ink()` | #2a253a | text on the selected row (a row draws what it shows in `look::on_selection`, the selection's share eased in: the inks and every `look::Tone` read meanwhile are the cream's, its dim and faint inks towards it and the status colours darkened) |
-| `thread()` | #1c1e30 | the 1-point edges that remain, the groove of a track |
+| `thread()` | #1a0a10 | the 1-point edges that remain, the groove of a track |
 | `stitch()` | #d9cfb6 | the running stitches round the panels and cards |
 | `accent_thread()` | #ffe78a | the focus ring |
 | `ink()` | #f4ecdc | primary text |
@@ -160,8 +160,8 @@ sans-serif.
   clips them only to their own bounds: a widget hands its plates over cut
   to its viewport (so a scrolled list's stay in the list), and draws what
   lies on them (text, icons, a key's cap, the focus ring) in a layer of
-  its own over them (`plate::over`). The player needs a GPU and does not
-  start without one. Clay lifts under the pointer and gives to a press;
+  its own over them (`plate::over`). The player needs a GPU (at least 8 GB)
+  and does not start without one. Clay lifts under the pointer and gives to a press;
   felt does not move (a row, a tab eases its colour). Every surface of
   every screen is a plate: the buttons, the tabs, the rows, the tracks,
   the tags, the keys' caps, the switches, the wells, the Mixer's strips.

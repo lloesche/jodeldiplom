@@ -363,9 +363,9 @@ fn help_searched() {
             "shown",
             "Anywhere",
             "alt+↑",
-            "device volume a step up",
+            "player volume a step up",
             "alt+↓",
-            "device volume a step down",
+            "player volume a step down",
             "/ search",
         ],
     );
@@ -376,7 +376,7 @@ fn help_searched() {
     // Enter keeps it (no caret); nothing matching says so.
     update(&mut state, Action::Op(Op::Accept));
     let text = HelpPage::of(&state).to_string();
-    has(&text, &["/ volume", "device volume a step up"]);
+    has(&text, &["/ volume", "player volume a step up"]);
     assert!(!text.contains("/ volume▏"));
     update(&mut state, Action::Op(Op::Filter));
     update(&mut state, Action::Type('#'));

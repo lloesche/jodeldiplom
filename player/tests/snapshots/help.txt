@@ -20,8 +20,8 @@
 [keys] alt+3  stems: vocals on / off
 [keys] alt+4  stems: other on / off
 [keys] alt+0  stems: all on, the file as it is
-[keys] alt+↑  device volume a step up (macOS: the system's keys do not reach it while played)
-[keys] alt+↓  device volume a step down
+[keys] alt+↑  player volume a step up (the master fader, never above 0 dB)
+[keys] alt+↓  player volume a step down
 [keys] ,  settings
 [keys] /  filter this folder
 [keys] :  command palette

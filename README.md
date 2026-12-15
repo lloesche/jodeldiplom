@@ -1,7 +1,8 @@
 # Jodeldiplom
 
 A music player with a plain file browser instead of a library database, in
-a window: `jodeldiplom` (iced on wgpu: it needs a GPU);
+a window: `jodeldiplom` (iced on wgpu: it needs a GPU with at least 8 GB of
+video memory);
 on macOS the app `Jodeldiplom.app`. Its command-line jobs (`--help`, `--diag`,
 `--list-devices`, `--clean-cache`, `--clean-diag`, `--data-folder`) print to the terminal
 it is started from.
@@ -27,10 +28,12 @@ What it does:
 - **A mixer in front of the device**: several players on one device; the
   browser's preview of a song is a second player on it. Alone at gain 1 the
   main player reaches the device bit for bit.
-- **Stems**: with a GPU, drums, bass, vocals and other are separated as the
-  track plays (our own inference of Mini-BS-RoFormer through `wgpu`), and
-  each can be switched off; the stems of a track are kept on disk once
-  separated.
+- **Stems**: drums, bass, vocals and other are separated in background
+  preparation (our own inference of Mini-BS-RoFormer through `wgpu`), kept
+  on disk, and read back during playback (never separated live at runtime);
+  each can be switched off. A single prepare-before-play gate holds
+  playback until a song's preparation finishes (browser preview is
+  ungated).
 - **Beat-matched transitions**: crossfades from one track into the next
   with the beats paired, each stem on its own envelope, by varispeed or a
   time-stretch, on the Transition tab or on the next-track key.
@@ -105,27 +108,35 @@ make test
 bash scripts/check-rules.sh
 ```
 
-`make test` runs every crate's tests in release, one at a time (the GPU's
-tests may not share it), then the vision networks' again in full precision.
-The tests on the models and on songs the player has prepared read them from
-the player's data folder (`make test` asks the player for it,
-`jodeldiplom --data-folder`; `JODEL_DATA` names another), and only read
-there. A missing GPU is a failure (`JODEL_REQUIRE_GPU=0` lets those skip).
-A test whose model or song is not there skips, and `make test` lists the
-skips at the end, each test with the file it wanted: the player's setup
-fetches the models, and the player prepares a song's analyses, lyrics,
-story and scenes as it is queued. `make test JODEL_REQUIRE_MODELS=1` makes
-those skips failures, for a run that must cover everything. Plain
-`cargo test` (CI) skips those tests too, each with a note. Each test's variable (`JODEL_GEMMA`,
-`JODEL_STORY_SONG` and the like, in its doc) names another file instead.
+`make test` runs the fast everyday test suite in release: pure-CPU crates
+in parallel, GPU-touching targets one test at a time so GPU devices never
+overlap. `make test-models` runs the slow real-checkpoint tests (including
+a `JODEL_VISION_PRECISION=full` pass over `vision::`, `sharp::`,
+`infinisplat::`, and `clap::`), failing if required models are missing.
+`make bench-checks` runs the timing measurements one test at a time on an
+idle machine. The tests on the models and on songs the player has prepared
+read them from the player's data folder (`make test` asks the player for
+it, `jodeldiplom --data-folder`; `JODEL_DATA` names another), and only
+read there. A missing GPU is a failure (`JODEL_REQUIRE_GPU=0` lets those
+skip). A test whose model or song is not there skips, and `make test`
+lists the skips at the end, each test with the file it wanted: the
+player's setup fetches the models, and the player prepares a song's
+analyses, lyrics, story and scenes as it is queued. `make test
+JODEL_REQUIRE_MODELS=1` makes those skips failures, for a run that must
+cover everything. Plain `cargo test` (CI) skips those tests too, each with
+a note. Each test's variable (`JODEL_GEMMA`, `JODEL_STORY_SONG` and the
+like, in its doc) names another file instead.
 
 `scripts/check-rules.sh` checks the project's rules over the tracked
-files: a word that stays out of the project, and LF line endings. It also
-lists the source files over 1000 lines of code: a big file is a question
-for review, split by concern where that helps, not to hit a number. That
-every file is written through `durable` is clippy's to check
-(`clippy.toml`): a call that writes a file any other way fails, unless an
-`#[expect(clippy::disallowed_methods, reason = "…")]` on it says why.
+files: no external process launches in runtime sources, a word that stays
+out of the project, LF line endings, no Python files, shader lane writes,
+deterministic conductor maths, smoothstep edges, and that every path cited
+in `ARCHITECTURE.md` exists. It also lists the source files over 1000
+lines of code: a big file is a question for review, split by concern where
+that helps, not to hit a number. That every file is written through
+`durable` is clippy's to check (`clippy.toml`): a call that writes a file
+any other way fails, unless an `#[expect(clippy::disallowed_methods,
+reason = "…")]` on it says why.
 
 No test needs an audio device. The shared fixtures are in
 [tests/fixtures](tests/fixtures): small format files (`formats`) and two
@@ -139,12 +150,13 @@ with FFmpeg.
 | `durable` | [durable](durable) | every file the workspace writes: whole or not at all, made durable (temporary file, fsync, rename, directory fsync), and journals for changes of several files |
 | `jodel-output` | [output](output) | shared PCM output through the system's mixer (WASAPI, Core Audio HAL, ALSA default), the mixer, microphone input with echo cancellation and singer isolation |
 | `jodel-playback` | [playback](playback) | the playback engine: files to the device, the rate policy, the resampler, gapless track changes, seeks, jumps, stems, transitions, events timed to what is heard |
-| `jodel-rhythm` | [rhythm](rhythm) | beat, downbeat, tempo, key and pitch analysis, and the stem separator on the CPU, in plain Rust |
+| `jodel-rhythm` | [rhythm](rhythm) | beat, downbeat, tempo, key and pitch analysis (`f16` FCPE in preparation, YIN live), stem STFT/chunking and built-in weights (Beat This! and stem inference run on `jodel-gpu`) |
+| `jodel-looks` | [looks](looks) | Karaoke mode's looks: shader passes as data (WGSL and processor reference), presets, catalogue, music-driven curves and safety guards |
 | `jodel-tensors` | [tensors](tensors) | the networks' numeric base: a `.safetensors` checkpoint's tensors as f32 or as stored (for the speech, depth and picture models), a PyTorch checkpoint's and an ONNX model's, a GGUF file's metadata and tensors (for the story's language model), half floats, a small JSON reader, and what the CPU kernels share (threads, the AVX2 builds) |
 | `jodel-dsp` | [dsp](dsp) | the signal tools the audio crates share: the FFTs, the windows, the mel scale, xorshift, FNV-1a, WAV files and the 24-bit full scale |
 | `jodel-testkit` | [testkit](testkit) | what the tests share (a dev-dependency only): one real-time test at a time, the PCM fixtures, a temporary folder that goes, an allocator that counts, what a test needs of the machine (a GPU, the player's models and songs) |
-| `jodel-gpu` | [gpu](gpu) | the stem separator, the beat network, the speech recogniser, the story scenes' depth model, the story's language model (Gemma 4 E4B) and its picture model (FLUX.2 klein) on the GPU, through `wgpu` |
-| `jodel-lyrics` | [lyrics](lyrics) | lyrics for karaoke: LRC in and out, tokens for a speech model, forced alignment of words, the speech recogniser and its 4-bit packing |
+| `jodel-gpu` | [gpu](gpu) | the stem separator, the beat network, the speech recogniser, the mood model (CLAP2-S), the story scenes' depth and 3D Gaussian models (SHARP, InfiniSplat), the story's language model (Gemma 4 E4B) and its picture model (FLUX.2 klein) on the GPU, through `wgpu` |
+| `jodel-lyrics` | [lyrics](lyrics) | lyrics for karaoke: LRC in and out, tokens for a speech model, forced alignment of words, and the speech recogniser's 5-bit packing (head at 4 bits) and fit checks |
 | `jodel-synth` | [synth](synth) | a small real-time synthesizer for the karaoke game's sound effects: engines of our own, a voice host, a bus of chorus, delay, hall and dynamics |
 | `jodeldiplom` | [player](player) | the player: the window on its UI core and widgets, the browser, queue, Transition tab, karaoke, setup |
 
@@ -168,7 +180,7 @@ Built-in models and fonts keep their own licences, kept beside them:
   Mono's, [player/assets/CascadiaMono-OFL.txt](player/assets/CascadiaMono-OFL.txt).
 
 The singer-isolation network (`output/models/voice-v6.bin`) and the
-recogniser's calibration statistics (`lyrics/models/asr-calibration.stats`)
+recogniser's calibration statistics (`lyrics/models/asr-calibration-1.7b.stats`)
 are our own.
 
 Two speech models are not in the repository; the player's setup downloads
@@ -190,13 +202,12 @@ the models that draw its pictures (`jodel_gpu::image`), FLUX.2 [klein] 4B
 `black-forest-labs/FLUX.2-klein-4b-fp8` and the VAE and settings from
 `black-forest-labs/FLUX.2-klein-4B`; and the image model's text encoder
 Qwen3-4B (Apache 2.0) at 8 bits with its tokenizer, `Qwen/Qwen3-4B-FP8`.
-The story's models and its scenes' are got only where there is a usable
-GPU; the story's folders and files are listed in
+The story's folders and files are listed in
 [player/src/work/story_models.rs](player/src/work/story_models.rs).
 
 ### The 3D scene makers
 
-Where there is a GPU, setup also downloads the two models that rebuild each
+Setup also downloads the two models that rebuild each
 scene in 3D for the game's background: Apple's SHARP (`apple/Sharp`'s
 `sharp_2572gikvuh.pt`, at a fixed revision, as `sharp.pt`), whose licence,
 the Apple ML Research Model licence, allows research use only: it is got

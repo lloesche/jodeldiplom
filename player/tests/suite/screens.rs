@@ -954,7 +954,7 @@ fn the_window_searches_the_help() {
     let state = gui.state().unwrap();
     assert_eq!(state.screen, Screen::Help);
     assert!(!state.quit);
-    for part in ["Volume", "alt+↑", "alt+↓", "device volume a step down"] {
+    for part in ["Volume", "alt+↑", "alt+↓", "player volume a step down"] {
         assert!(shows(&gui, part), "missing {part:?}");
     }
     for gone in ["play / pause", "Browser and queue"] {

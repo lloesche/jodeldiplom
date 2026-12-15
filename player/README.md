@@ -176,22 +176,28 @@ The player keeps two folders (`store/dirs.rs`):
 whole file's bytes, split as git splits its objects. A song moved or
 renamed, or its disk under another letter, keeps its folder; a song whose
 bytes change (its tags saved again) is another song, with another folder,
-and is made again. In it: `beats.txt` and `beats.wave` (the beat analysis
-and waveforms), `stems.bin` (the stems kept), `lyrics.lrc`, `lyrics.none`,
-`lyrics.timed.lrc`, `lyrics.edited.lrc` (the words found, none found, our
-timings of them and of an older player's edits), `lyric-edits.txt` (the
+and is made again. Derived files are content-addressed and tracked by
+piece manifests (`store/pieces/`, listed in `docs/song-pieces.md`):
+`beats.<hash>.txt` and `beats.<hash>.wave` (the beat analysis and
+waveforms), `stems.<hash>.bin` (the stems kept) and
+`stems.outlines.<hash>.txt`, `lyrics.<hash>.lrc`, `lyrics.none`,
+`lyrics.timed.<hash>.lrc`, `lyrics.edited.<hash>.lrc` (the words found,
+none found, our timings of them and of edits), `lyric-edits.txt` (the
 lyrics confirmed by hand, saved or audited: every word's text and times,
 words moved, words not to be sung, the voice's level over them, what was
 heard and the aligner's timing apart; the user's own; copies set aside as
-`lyric-edits.<aside>.txt`), `voice-evidence.bin` (what the speech models
-heard in its voice, and the voice itself, its words timed on it),
-`vocal-tracks.bin` (the Edit Mode
-inspector's tracks, made from it), `alignments/v<version>.lrc` (the
-aligners compared, each one's timing of the words found), `grid.txt` (the beat grid fixed by hand on the
-Transition tab; the user's own), `loudness.txt`, `shine.txt` (the original singer's
-phrases), `story.txt` with its model log `story.model.txt` (and the one
-before), `scenes/` (the scenes drawn, each picture's depth and layers
-beside it as `<picture>.parts`), and `info.txt`: the song's title,
+`lyric-edits.<aside>.txt`), `voice-evidence.<hash>.bin` (what the speech
+models heard in its voice, and the voice itself, its words timed on it),
+`vocal-tracks.<hash>.bin` (the Edit Mode inspector's tracks, made from
+it), `alignments/*.lrc` (the aligners compared, each one's timing of the
+words found), `grid.txt` (the beat grid fixed by hand on the Transition
+tab; the user's own), `loudness.<hash>.txt`, `shine.<hash>.txt` (the
+original singer's phrases), `look-strengths.txt` (precomputed theme look
+strengths), `moods.<hash>.txt` (CLAP2-S moods), `story.<hash>.txt` with
+its model log `story.model.txt` (and the one before), `scenes/` (the
+scenes drawn, `scenes/scenes.<hash>.txt`, each picture's depth and heads
+beside it as `<picture>.parts`, and its 3D Gaussians as `<picture>.sharp`
+and `<picture>.infinisplat`), and `info.txt`: the song's title,
 artist, album and year from its tags, written once when the song is first
 prepared, so a person browsing the folders knows whose folder it is (the
 player never reads it). A song is checked against its key by its
@@ -214,47 +220,12 @@ at most every 10 s, and on quitting), used for a song only where its
 fingerprint is what it says, and read as empty when it cannot be read
 (or is of another version, or has a line amiss or cut off: said in the
 trace); deleting it costs only reading songs again (`--clean-cache`
-forgets it too; `--diag` shows how many songs it knows).A song not known is read once and hashed as its bytes come in; only where
+forgets it too; `--diag` shows how many songs it knows). A song not known is read once and hashed as its bytes come in; only where
 its preparation's work (its analysis) runs on it are the
 bytes kept, up to 512 MB, and decoded from (a larger song is hashed as it
 streams by, and decoded from the disk), going with the work and dropped
 when it no longer needs them: none are ever kept for a song in the queue
 or between songs.
-
-A data folder of an older player (a folder a kind: `analyses`, `stems`,
-`lyrics`, `lyric-edits`, `loudness`, `shine`, `stories`, `scenes`,
-`scene-parts`) is taken over once, as the player starts and before any
-part of it reads or writes the data folder (a step of its own on the
-setup screen, with how far it is; any move of the data folder written
-down is finished first): the songs its files name (the analyses, the
-lyric edits, the session and the queues) are read once for their keys and
-their files moved into their folders. Only caches made of a file that has
-changed since (its size or time another) are dropped. A song whose disk
-is not there now (its drive, or where its disk is mounted, missing) is
-waited for, five starts or thirty days at most: its files, and everything
-no song was found for, stay where they are meanwhile. A song gone from a
-disk that is there is not waited for. Only the usual places a disk is mounted are known (a drive letter or share, `/Volumes`, `/mnt`, `/media`, `/run/media`): a song on a disk mounted elsewhere (`/srv/nas`, say) is not waited for, and its files go to `unmatched` like the rest (nothing is lost). Then what no song was found for is
-kept, as it was, in `unmatched`. Interrupted, it goes on from its plan (`rekey-plan.txt`) at
-the next start.
-
-The user's own records an older player kept by a song's path are taken
-over with it, by the same rules: each line of a `scores.txt` of version 1
-or 2 is written under its song's key (two paths of one file keep the
-higher score), and each beat grid fixed by hand (`grids/` in the settings
-folder) moves into its song's folder as `grid.txt` (where one is there
-already, it wins and the old one is kept in `unmatched/grids`, numbered
-where that name is taken). The old `scores.txt` itself is first moved,
-whole and as it was, to `scores-v2.txt` in the data folder; while a disk
-is waited for it stays there and is read again at each start, the grids
-of that disk's songs where they were: those songs cannot be played
-meanwhile, and are taken over at the start that finds the disk (a best
-sung meanwhile is kept where it is higher). Once nothing waits, the old
-scores' file goes to `unmatched/scores-v2.txt`, a grid no song was found
-for to `unmatched/grids`; nothing is rewritten or deleted. Files move
-across drives too (the settings and data folders may be on two): copied
-whole, then the old one removed. A `scores.txt` of another version than
-this player's (an older one not taken over yet, or a newer player's) is
-never written over.
 
 Both are decided once, when the player starts, and every part of it is
 given them: a player started with `--config FILE` keeps its session,
@@ -295,13 +266,15 @@ everything in the old one moves there (`store/mover.rs`), with a bar on the row:
   was, so a best sung mid-move keeps all the earlier ones. A file the
   player removes goes from both folders, so an old copy never comes over.
 
-**Setup.** Most of what the player needs is inside it; some models are too
-big for that: the speech model that times karaoke's words
-(`wav2vec2-base-960h`, 378 MB) and the speech recogniser that checks
-fetched lyrics belong to the song (Qwen3-ASR-1.7B, packed at 5 bits, its head at 4, to
-1.49 GB); and where the machine has a usable GPU (they run nowhere else)
-karaoke story mode's depth model for its scenes (137 MB) and its
-models (14.4 GB): its language model, Gemma 4 E4B-it at 4 bits (Unsloth's
+**Setup.** The player requires a graphics card with at least 8 GB of
+video memory (checked at startup before opening the window,
+`gui::check_gpu`). Most of what the player needs is inside it; some models
+are too big for that: the speech model that times karaoke's words
+(`wav2vec2-base-960h`, 378 MB), the speech recogniser that checks fetched
+lyrics belong to the song (Qwen3-ASR-1.7B, packed at 5 bits, its head at
+4, to 1.49 GB), karaoke story mode's depth model for its scenes (137 MB),
+the mood model (CLAP2-S), the 3D scene makers (SHARP and InfiniSplat),
+and the story's models (14.4 GB): its language model, Gemma 4 E4B-it at 4 bits (Unsloth's
 Q4_K_M GGUF, 4.98 GB), and its image model, FLUX.2 [klein] 4B at 8 bits
 (4.07 GB) with its house style (Jodeldiplom's felt-and-clay LoRA, 46 MB),
 its VAE and settings (168 MB) and its text encoder Qwen3-4B
@@ -353,21 +326,18 @@ graphics card is chosen and the files looked for, then the session read and
 the sound device opened, it says so, step by step; the player shows once it
 has started. When files are missing, getting them comes first on that
 screen, and cannot be skipped: each step says what it does and why
-(downloading the word-timing model; downloading the recogniser's 1.9 GB
-checkpoint with its vocabulary and tokenizer; packing it at 4 bits with the
-calibration built in, then reading the packed file back to check it is
-whole (one of an older player's format, or not whole, is packed again from
-a fresh download); removing the download; with
-a GPU, downloading the depth model, the story's language
+(downloading the word-timing model; downloading the recogniser's
+checkpoint with its vocabulary and tokenizer; packing it at 5 bits, its
+head at 4, with the calibration built in, then reading the packed file
+back to check it is whole (one of an older player's format, or not whole,
+is packed again from a fresh download); removing the download; downloading
+the depth model, the 3D scene makers, the mood model, the story's language
 model, each of the image model's folders and its house style in a step
-of its own; of a
-folder only the files not there and right yet), with a bar for the step
-(its MB and speed, the time left) and one for the whole. A list of more
-than eight steps shows the last one done, the one under way and the next
-four, those before and after folded into a line each, so that the buttons
-stay in sight.
-A file an earlier player got and this one no longer reads (the story's
-vision tower, `story/mmproj-BF16.gguf`) is removed from the store.
+of its own; of a folder only the files not there and right yet), with a
+bar for the step (its MB and speed, the time left) and one for the whole.
+A list of more than eight steps shows the last one done, the one under way
+and the next four, those before and after folded into a line each, so that
+the buttons stay in sight.
 Before downloading it checks the disk has room, before packing that the
 computer has the memory (about 7.5 GB). A failure says what went wrong and
 what to do, with **Try again** (`enter`) and **Quit** (`q`): a part
@@ -424,7 +394,7 @@ the preview and its fades too, at the DAC's clock), a curve over a faint
 grid with the level in dB on the left and the frequency under it; the
 seek bar between the time heard and the length (press it and drag: the
 pointer moves it from anywhere, and it seeks where it is let go of); the
-transport buttons, the stems' switches (with a GPU), the message, and
+transport buttons, the stems' switches, the message, and
 the settings and the help. The wheel over it scrolls the list.
 Clicking the cover (or `f`) opens Now playing: the cover as large as the
 window holds it, with the title, artist and album (links, as in the right
@@ -462,7 +432,7 @@ and sliders.
 
 The stems of the track playing can be switched on and off: `alt+1`
 drums, `alt+2` bass, `alt+3` vocals, `alt+4` other, `alt+0` all on (`option` on a Mac; also the palette's "Stems: …"
-commands, and, with a GPU, the `drums` `bass` `vocals` `other` buttons
+commands, and the `drums` `bass` `vocals` `other` buttons
 after the transport buttons, `D B V O` where the row is short; a stem
 that is off is crossed out). Each stem is a strip of the Mixer tab inside
 the player's (below), and these keys mute its strip or unmute it; `alt+0`
@@ -470,16 +440,17 @@ puts every stem's strip back as it starts (unmuted, 0 dB, not soloed).
 With every stem's strip as it starts the file plays as it is; with
 one touched the desk plays the stems in place of the file (a 10 ms
 crossfade, the stems being the same music). A stem switched is heard within the
-device's buffer: the stems are made beside the file as it plays, from the
-stems kept (the queue keeps them as it gets tracks ready) or else
-separated on the GPU, while a stem's strip is touched or the Mixer, Karaoke
-or Transition tab shows (elsewhere none are made, so the GPU and the
-processor rest). Without a GPU only the stems kept play. With the Stem
+device's buffer: the stems are read beside the file from the kept
+`StemFile` on disk (separated ahead of playback in background preparation;
+never separated live at runtime) while a stem's strip is touched or the
+Mixer, Karaoke or Transition tab shows (elsewhere none are read, so the
+processor rests). A single prepare-before-play gate (`core::play_gate`)
+holds playback until a song's active preparation finishes, moving it to
+the front of preparation with a status line saying what is left (browser
+preview bypasses the gate so browsing stays instant). With the Stem
 switching setting at **on the next bar** (the default) a key's change
 lands on the first beat of a bar of the playing track, to the frame: the
-first bar at least 0.1 s ahead (0.75 s while the stems are not there yet
-and the GPU must separate them first, none being kept, so they are there
-for it), during a transition too, and the message
+first bar at least 0.1 s ahead, during a transition too, and the message
 says which bar; pressed
 again before that bar, the change is taken back. The bar is held to when
 it is heard: looping a bar, the change comes at the loop's end. Where the
@@ -522,7 +493,7 @@ track playing to the end and then from the start: each track analysed
 looked up and, with the speech model there, timed word by word, all into
 the caches, so the Transition and Karaoke tabs have them at once when it comes
 up, and playing it on stems separates nothing. In the queue, left of
-each track's format, six icons are grey until the track has that thing
+each track's format, seven icons are grey until the track has that thing
 and light up once it has, in the order the work finds them, so they
 light one after the other as the queue is got ready: `♯` its key (found
 as soon as the file is decoded), `▥` its stems (separated alongside, on
@@ -584,8 +555,8 @@ The settings (`,`) choose how beats are found, below the engine's rows:
 | Tempo and beats | the same switch as `M` |
 | Beat voting | on: the checked methods vote on one beat grid; off: one method decides |
 | Spectral flux | onsets through two trackers; `[x]` / `[ ]` while voting, `(●)` / `( )` without |
-| Beat This! network | our own inference of a neural network that knows tempo levels, on the GPU where there is one (else on half the processors); the same marks |
-| Stems | on: the meter's cues listen to stems (bass, drums, other, vocals) separated on the GPU, and the drum stem's flux votes where the drums play; off: the cues listen to the mix. Without a GPU it shows `unavailable` |
+| Beat This! network | our own inference of a neural network that knows tempo levels, on the GPU (no CPU fallback); the same marks |
+| Stems | on: the meter's cues listen to stems (bass, drums, other, vocals) separated on the GPU, and the drum stem's flux votes where the drums play; off: the cues listen to the mix |
 | Stem switching | on the next bar: `alt+1` to `alt+4` (and the stem buttons) are heard from a bar's first beat; instantly: as the key is pressed (above) |
 | Next track (N) | what `N` does: cut, the next track starting at once, or mix into it, beat-matched; `X` switches it too |
 | Its transition | the preset `N` mixes by: the Transition tab's as it is set (the default), or one of its own (fade, drums first, bass swap, vocals last) |
@@ -905,7 +876,7 @@ song's key like the rest: a song moved or renamed keeps its grid. They
 are the user's own, never forgotten with the caches (`--clean-cache`),
 so a new analysis never throws them away. The tempo, the beat pulse and the
 Transition tab all use the fixed grid. The waveforms are cached with the
-analysis (`beats.wave` beside it).
+analysis (`beats.<hash>.wave` beside it).
 
 ### Karaoke
 
@@ -919,9 +890,7 @@ On the tab, as in the mode, the voice plays at its
 level (a gain on the vocals' lane on the desk, over the VOCALS strip,
 which stays as you set it; heard at once), so what you hear, the meter
 and a recording there are as in the mode; on other tabs that lane is at
-full again. Without a GPU only songs whose stems are kept have their
-voice turned down on the tab (and there is no Karaoke mode: it needs a
-GPU, below).
+full again.
 `esc` on the tab does nothing. The tab also shows the microphone, first
 on the card of what it knows, with a meter of the singer and its name
 taking the rest of the row (what was found of a song's lyrics is said
@@ -995,9 +964,7 @@ by us, against the voice: with the speech model
 (`facebook/wav2vec2-base-960h`, Apache 2.0, 378 MB, got by setup with the
 speech recogniser, `qwen3-asr-1.7b.jdlasr`, `jodel_gpu::GpuAsr`), the song's voice is
 separated on the GPU and the whole text aligned to it at once
-(`jodel_gpu::GpuSpeech`, about a second a song; without a GPU
-`jodel_lyrics::speech` on half the processor's threads, about half a
-minute). Before that a text from LRCLIB is checked against what the
+(`jodel_gpu::GpuSpeech`, about a second a song). Before that a text from LRCLIB is checked against what the
 speech recogniser hears in the voice (on the GPU, about 4 s a song; in
 parts of 30 s): when under 35 % of its words were heard, in order, LRCLIB's
 other texts of the song are compared too, and the best that fits is the
@@ -1251,6 +1218,8 @@ the text as found, which timed again would put it back.
 | drag a word's end | across: shorter or longer; up or down: that end's pitch (a slide) |
 | a click on a word | select it |
 | `del` / `backspace` | take the word or the label selected out |
+| `z` | restore the default Karaoke zoom |
+| `.` | follow the playhead again |
 | right-click a word or a label | hear it (while playing: seek there); `shift` held, the voice alone (paused or stopped) |
 | drag a kind's chip from the labels' palette onto the pill box | a label of it there, as long as the chip is wide |
 | drag a label's edge, its body | longer or shorter, earlier or later (as a word's pill, by the pointer's move) |
@@ -1276,8 +1245,7 @@ the text as found, which timed again would put it back.
 The **key** (the tab's Key row, −6 to +6 semitones, `0` the song's own)
 plays the song higher or lower, its tempo kept, to sing it where it suits
 your voice: every stem but the drums is shifted (pitch-shifting drums
-smears their hits), the whole mix where there are no stems (no GPU and
-none kept). A change is heard within about a tenth of a second, without a
+smears their hits), or the whole mix when playing without stems. A change is heard within about a tenth of a second, without a
 click; back at 0 the file plays bit for bit again. The song's notes and
 the scoring move with the key heard, so singing in the new key scores as
 singing in the song's own did. The key stays for the songs the queue runs
@@ -1860,7 +1828,7 @@ analysis and its lyrics, wherever the player is (`work::story::worker`):
 each once its lyrics are settled, in the queue's order from the song
 playing, on a thread of its own in rounds by model, each turn a job of
 the GPU's stages (`work::stages`, where the story's models take turns
-with the others): Gemma plans every song wanted (`story.txt` in its folder, a plan kept
+with the others): Gemma plans every song wanted (`story.<hash>.txt` in its folder, a plan kept
 is not asked again), then Qwen3-4B encodes their pictures' prompts, then
 FLUX.2 [klein] draws them (`work::story::draw`) in the house style (the
 felt-and-clay LoRA, merged into its transformer as it loads), then Depth
@@ -1982,6 +1950,7 @@ playback where it is (a count-in under way is called off).
 | hold `←` / `→` (`shift` too) | scrub: the song backwards / forward at twice the speed, heard as a record spun by hand (the speed eased over 0.3 s from where it was, through zero, and back when let go); let go, it plays on from where it got to, or stays paused there. Not while a song is held for Next or counts in (as the seek bar), nor for a song whose stems are not kept; the singing is scored as across a seek from where the scrub started to where it ended. In Edit Mode too (it stays on, the song paused where the scrub leaves it) |
 | `i` / `r` | the next microphone / record 30 s for the echo canceller |
 | hold `p` | the demo sings: a perfect singer in place of the microphone, to show the game off ("AUTO" in the corner); that song's score is no best and its singing is not kept |
+| `b` | switch the story scenes between SHARP's and InfiniSplat's 3D Gaussians |
 | `home` | Edit Mode: the song paused, its lyrics fixed with the mouse (above) |
 | `esc` | back to the tab |
 
@@ -2142,7 +2111,7 @@ are buttons.
 
 | Key | Mixer tab |
 |---|---|
-| `←` `→` | the strip to the left, to the right (player, its stems, preview, microphone, master) |
+| `←` `→` | the strip to the left, to the right (player, its stems, preview, effects, microphone, master) |
 | `↑` `↓` | the fader 1 dB up, down (at −45 dB or below: off; from off: −45 dB; on the master, the player's volume, never above 0 dB) |
 | `pgup` `pgdn` | the fader 6 dB up, down |
 | `home` | the fader to 0 dB: nothing added |
@@ -2489,7 +2458,7 @@ story is not made shows its moods alone.
 
 | Module | |
 |---|---|
-| `core` | state, `Action`, `update(state, action) -> effects` (its concerns in `core::browse`, `core::queue`, `core::settings`, `core::work` and `core::help`), keymap; no geometry: what the window's size does to the keys and the pointer comes in as `core::Fit`; the Transition tab (`core::transition::tab`, the lanes it shares with Karaoke in `core::lanes`, the view of a stretch of time in `core::timeview`), the grid fixes (`core::grid`), the transitions' presets and plans (`core::transition`), the Karaoke tab and mode (`core::karaoke`, its sliders in `core::sliders`), the key the song plays in (`core::key`), the Mixer tab's desk (`core::desk`: its strips, settings, the fader's taper, the meters' ballistics, the actions its widgets send) and the stems on it (`core::stems`: the stem keys as strip mutes on a bar of the head on air, when the engine makes stems, the Karaoke voice's lanes on both heads), a song's preparation as its workers tell it (`core::prep`: the key, the stems so far, the beat, the words, the story as it is planned, written and drawn: `Heard::Story`; the step each job is at, one source for every screen: `core::prep::doing`, `core::job_words`), the songs whose stories are made (`core::stories_wanted`: the queue's, once their lyrics are settled). Pure. |
+| `core` | state, `Action`, `update(state, action) -> effects` (its concerns in `core::browse`, `core::queue`, `core::settings`, `core::work` and `core::help`), keymap; no geometry: what the window's size does to the keys and the pointer comes in as `core::Fit`; the Transition tab (`core::transition::tab`, the lanes it shares with Karaoke in `core::lanes`, the view of a stretch of time in `core::timeview`), the grid fixes (`core::grid`), the transitions' presets and plans (`core::transition`), the Karaoke tab and mode (`core::karaoke`, its sliders in `core::sliders`), the key the song plays in (`core::key`), the single prepare-before-play gate (`core::play_gate`), the Mixer tab's desk (`core::desk`: its strips, settings, the fader's taper, the meters' ballistics, the actions its widgets send) and the stems on it (`core::stems`: the stem keys as strip mutes on a bar of the head on air, when the engine reads kept stems, the Karaoke voice's lanes on both heads), a song's preparation as its workers tell it (`core::prep`: the key, the stems so far, the beat, the words, the story as it is planned, written and drawn: `Heard::Story`; the step each job is at, one source for every screen: `core::prep::doing`, `core::job_words`), the songs whose stories are made (`core::stories_wanted`: the queue's, once their lyrics are settled). Pure. |
 | `view` | the presentation models the window draws (the list, the info, a song's preparation (`view::prep`: the queue's captions, the right column's view, its story slot), the bottom bar with the spectrum's plot, the Transition tab with `view::lanes`, which the Karaoke tab shares, the Karaoke tab and Karaoke mode's picture, the settings, the help, Now playing) |
 | `app` | the running player: the engine and its desk, background workers, the spectrum (the mixer's monitor), cover; carries out the effects (`app::effects`), answers the window's frames (`app::frame`); the microphone and the singing heard through it (`app::mic`) |
 | `desk_wiring` | the desk the engine plays on: a mixer that holds the device (`jodel_output::mixer`), the player's strip with its stems' strips inside it, the preview's, the engine on two lane inputs of them (its two heads: a transition's next track plays on the other); the Mixer tab's settings made on it, its look for a frame |
@@ -2501,21 +2470,22 @@ story is not made shows its moods alone.
 | `work::rhythm` | the beat analysis in the background (decode, mono, resample to 22.05 kHz, [`jodel-rhythm`](../rhythm)), the waveforms, and their cache |
 | `work::lyrics` | the tracks' lyrics in the background: from the file's tag, an `.lrc` beside it, the cache or LRCLIB, timed word by word, and kept (`lyrics.*` in the song's folder; the edits by hand in `lyric-edits.txt` beside them) |
 | `work::scenes` | a song's story scenes, the game's backdrop: found where the drawing step leaves them (`scenes/` in the song's folder), each picture's depth on the GPU (`work::scenes::GpuNets`, Depth Anything 3 Small, the story's last step in the song's preparation), its heads held flat by the faces found (YuNet, built in), its nearness derived once and kept (`<picture>.parts` beside each picture; those an older player kept with layers read as they are); the song playing's made ready from what is kept on a thread of its own (`work::scenes::PlayingStory`); `gui::backdrop::scenes` draws them |
-| `work::moods` | a song's moods over time by CLAP2-S's audio tower on the GPU (`jodel_gpu::clap`), the first step of the story's rounds: windows of 10 s every 5 s scored against the mood words' table (`words.txt`, made by `examples/clap_words.rs`), kept in the song's folder (`moods.txt`); `work::moods::panel` for the Story tab |
+| `work::moods` | a song's moods over time by CLAP2-S's audio tower on the GPU (`jodel_gpu::clap`), the first step of the story's rounds: windows of 10 s every 5 s scored against the mood words' table (`words.txt`, made by `examples/clap_words.rs`), kept in the song's folder (`moods.<hash>.txt`); `work::moods::panel` for the Story tab |
+| `work::look_strengths` | precomputed theme look strengths (`jodel_looks::guard::strength`) measured in background preparation and kept in `look-strengths.txt` in the song's folder so Karaoke playback only loads and draws |
 | `work::picture` | the picture tools the story scenes are taken apart with: float planes, masks, depth as nearness, the palette, and their codecs |
 | `work::art` | cover decoding and fitting |
-| `work::loudness` | each song's loudness as the karaoke plays it (ITU-R BS.1770, `jodel_rhythm::loudness`): measured from its stems as they are separated (or the stems kept read through, where only it is owed), kept (`loudness.txt` in the song's folder), and read in as the song is sung, for the game's sounds to follow (`sfx::conductor::calibration`) |
-| `work::shine` | the original singer's phrases (the shine's yardstick): measured from the kept stems' vocals and kept as a song is prepared (`prepare`, on the lyrics' worker's thread for them: `work::lyrics::shining`), only read in as it is sung in Karaoke mode (`reader`); `shine.txt` in the song's folder |
+| `work::loudness` | each song's loudness as the karaoke plays it (ITU-R BS.1770, `jodel_rhythm::loudness`): measured from its stems as they are separated (or the stems kept read through, where only it is owed), kept (`loudness.<hash>.txt` in the song's folder), and read in as the song is sung, for the game's sounds to follow (`sfx::conductor::calibration`) |
+| `work::shine` | the original singer's phrases (the shine's yardstick): measured from the kept stems' vocals and kept as a song is prepared (`prepare`, on the lyrics' worker's thread for them: `work::lyrics::shining`), only read in as it is sung in Karaoke mode (`reader`); `shine.<hash>.txt` in the song's folder |
 | `work::download` | the files the setup fetches, checked against their length and SHA-256 before they are put in place |
-| `work::story` | the karaoke story's plan: a unit of work for the language model (Gemma 4 E4B, its thinking on, each token drawn with a seed at a temperature of 0.6) from a song's timed lyrics in two steps, each a chat of its own (`core::story::ask`: the lines split into scenes, then a picture's prompt a scene), each answer read forgivingly (`core::story::repair`) and checked (`core::story::read_split`, `read_board`), a failed try asked again with another seed, three tries in all, else no story; every try kept in the song's model log beside its plan (`work::story::log`), the plan kept (`story.txt` in the song's folder), the model behind a `Writer` (`StoryModel` in `work::story::talk`, or a fake in the tests); `core::story` the plan's types, the two steps' words and JSON, the answers' checks and the scenes' times; `work::story::draw` the image model's two units of work (the prompts encoded, then the pictures painted, each kept by what made it, and the scenes described), `work::story::worker` the story's step of every queued song's preparation: the thread that runs the four in rounds by model over the songs wanted (the plan, the prompts, the pictures, the scenes taken apart), each turn a job of the GPU's stages (`Stage::StoryPlan`, `Stage::StoryEncode`, `Stage::StoryDraw`, `Stage::Scenes`) told to the app as `Job::Story`, the models held in `Kept`s registered there |
-| `store` | what is kept on disk between runs: the two folders (`store::dirs`), a song's folder named by its bytes' hash and the index of the songs known (`store::song`), a move of the data folder (`store::mover`), the old layout taken to a folder a song at the start (`store::rekey`), the session and the queues saved (`store::session`), the singer's delays (`store::delays`), the best scores (`store::scores`), the singing kept (`store::keep`); the thread a store writes its files on, in order (`store::writer`) |
+| `work::story` | the karaoke story's plan: a unit of work for the language model (Gemma 4 E4B, its thinking on, each token drawn with a seed at a temperature of 0.6) from a song's timed lyrics in two steps, each a chat of its own (`core::story::ask`: the lines split into scenes, then a picture's prompt a scene), each answer read forgivingly (`core::story::repair`) and checked (`core::story::read_split`, `read_board`), a failed try asked again with another seed, three tries in all, else no story; every try kept in the song's model log beside its plan (`work::story::log`), the plan kept (`story.<hash>.txt` in the song's folder), the model behind a `Writer` (`StoryModel` in `work::story::talk`, or a fake in the tests); `core::story` the plan's types, the two steps' words and JSON, the answers' checks and the scenes' times; `work::story::draw` the image model's two units of work (the prompts encoded, then the pictures painted, each kept by what made it, and the scenes described), `work::story::worker` the story's step of every queued song's preparation: the thread that runs the four in rounds by model over the songs wanted (the plan, the prompts, the pictures, the scenes taken apart), each turn a job of the GPU's stages (`Stage::StoryPlan`, `Stage::StoryEncode`, `Stage::StoryDraw`, `Stage::Scenes`) told to the app as `Job::Story`, the models held in `Kept`s registered there |
+| `store` | what is kept on disk between runs: the two folders (`store::dirs`), a song's folder named by its bytes' hash and the index of the songs known (`store::song`), content-addressed piece manifests (`store::pieces`, `docs/song-pieces.md`), a move of the data folder (`store::mover`), the session and the queues saved (`store::session`), the singer's delays (`store::delays`), the best scores (`store::scores`), the singing kept (`store::keep`); the thread a store writes its files on, in order (`store::writer`) |
 | `store::cache` | the schemas of what is kept on disk between runs, and their versions |
 | `store::grids` | the beat grids fixed by hand, kept in each song's folder |
 | `themes` | the themes as data (`docs/themes.md`): a folder a theme, the built-in ones embedded from `player/themes/` and the user's in `themes/` in the data folder over them a file at a time, each on its base; its two tables read through the layers (`themes::table`): `themes::events` the jingle each event plays, `themes::swaps` the instruments it swaps; `themes::catalog` every theme with its tables and the libraries' lists as the tabs list them; `themes::migrate` the older layouts taken in once (`core::themes_tab` the Themes tab, `view::themes` its model, `gui::screens::themes` its widgets) |
 | `library` | a library of named things the user makes on top of the built-in ones, one set of rules for both (`library::Collection` read, `library::Library` written whole or not at all, `library::Shelf` as the window lists it): `instruments` (built in from `player/instruments/`, each one to eight layers, every one a patch as the synth writes it as text, in one file) and `jingle` (built in from `player/jingles/`); the writes and the themes' tables on one thread in `store::library`; `core::book` each as edited and kept; `core::header` the Synth and Sequencer tabs' header (New, Save, Save as, As built, Discard edits, Rename, Delete), one flow for both; `core::history` undo and redo, one history with a timeline per tab, each edit noted where the books keep it (the queue's where every change to it passes, `core::queue::edit`, and put back by an arrangement the engine answers, `core::queue::undo`; Karaoke mode's Edit Mode's where every change of a song's lyrics passes, `core::karaoke::edit`, and put back by Edit Mode on that song, a draft) |
 | `store::looks` | the looks kept on the Shader tab (`looks/` in the data folder), a JSON file each (`core::shader_tab` the tab, `gui::screens::shader` its widgets, `gui::backdrop::song_look` the look over the backdrop on the GPU) |
 | `work::story::inspect` | a song's story read whole for the Story tab, only read: each scene's span, lines and prompts, its picture, depth and Gaussians (`core::story_tab` the tab, `gui::screens::story` its widgets, `gui::backdrop::viewer` its viewer, the backdrop's scene drawing with the tab's camera) |
-| `store::stems` | the tracks' stems kept (`stems.bin` in the song's folder): their files, the store the engine reads them from, pruning to 30 GB |
+| `store::stems` | the tracks' stems kept (`stems.<hash>.bin` in the song's folder): their files, the store the engine reads them from, pruning to 30 GB |
 | `gui` | the window, an iced application (`gui::window`); every screen but Karaoke mode in iced's widgets (`gui::screens`, the main screen laid out from the measures in `gui::metrics`; the Mixer tab `gui::mixer`; the covers `gui::widgets::cover`, the lanes `gui::lanes`); Karaoke mode in the window's own widgets too (`gui::screens::karaoke::mode`), its stage a widget of its own on the GPU (`gui::stage_view`, `gui::present`, `gui::stage`, `gui::stage::gpu`, a pipeline a group of shapes, `gui::stage::shapes` the shapes of its shader; what keeps it fast, held by tests, in PERFORMANCE.md) and its effects (`gui::fx`: an effect a module, registered by one line, its strength eased from the singing and moved by the music on a board, drawing at its points of the stage, its shaders held to its maths) |
 | `tiers` | the phrase tiers, one table: a row a tier, all it takes and shows (its bars, colours, glow, sounds, sticker and the effects it lists) |
 | `jingle` | the jingles as data (`docs/jingles.md`): a file a jingle, read through serde into the one model the conductor plays and the Sequencer tab edits (`jingle::edit`, `jingle::cursor`), checked (no two notes of a track on one pitch at once, in time order); `core::sequencer` the Sequencer tab (its grid, its previews: `core::sequencer::preview`), `view::sequencer` its model, `gui::screens::sequencer` and `gui::widgets::sequencer` its widgets; `events` the game's events, one table |
@@ -2584,23 +2554,22 @@ Every screen but Karaoke mode is drawn in iced's own widgets
 (`gui::screens`, what shows chosen there; `gui::pacer` around it all ticks
 at the display's refresh from inside each redraw). The main screen is laid
 out by iced in rows and columns from a few named measures in points
-(`gui::metrics`): the tabs' header, the side pane (the browser or the
-queue, the Transition, Karaoke or Mixer tab) with the right column beside
-it (or the track's summary under it in a narrow window), the Karaoke tab's
-voice lane, and the bottom bar; what the window's size does to the keys
-(the list's page, the help's, the desk's strips, the lanes' letters) is
-reported to the core from the same measures (`core::Fit`). The covers are
-iced's own images in the places the screens make for them
-(`gui::widgets::cover`: the art is scaled to the pixels it shows at once
-for each art and size); the lanes are a widget in their part of the screen
-(`gui::lanes`).
+(`gui::metrics`): the tabs' header, the side pane (Browser, Queue,
+Transition, Karaoke, Mixer, Synth, Sequencer, Themes, Shader, Story) with
+the right column beside it (or the track's summary under it in a narrow
+window), the Karaoke tab's voice lane, and the bottom bar; what the
+window's size does to the keys (the list's page, the help's, the desk's
+strips, the lanes' letters) is reported to the core from the same measures
+(`core::Fit`). The covers are iced's own images in the places the screens
+make for them (`gui::widgets::cover`: the art is scaled to the pixels it
+shows at once for each art and size); the lanes are a widget in their part
+of the screen (`gui::lanes`).
 
 Karaoke mode is the window's own too (`gui::screens::karaoke::mode`): a
 widget of its own fills the window (`gui::stage_view`, iced's shader
 widget: the backdrop as the ground and the stage over it, `gui::stage`:
 the lane, the lyrics, the count-in, the score, Next, the result; Next's
-button takes the press), the controls' bar in iced's widgets over it; drawn
-on the processor (no GPU) the mode only says that karaoke needs one.
+button takes the press), the controls' bar in iced's widgets over it.
 
 The lanes draw on the processor only what they must: their columns sit on
 a grid of whole pixels from the track's start (the view's start snapped to
@@ -2630,8 +2599,8 @@ with a shadow). After changing the drawing, rewrite both files with
 match.
 
 `macos/make-app.sh` builds the app (`Info.plist`, the binary, the icon and
-the fonts' licences) and signs it ad hoc; `ffmpeg/build.sh` calls it for the macOS
-bundle. The app is not notarised: after the first attempt to open it,
+the fonts' licences) and signs it ad hoc; `scripts/bundle.sh` calls it for
+the macOS bundle. The app is not notarised: after the first attempt to open it,
 allow it under System Settings, Privacy & Security (Open Anyway).
 
 ### What is kept on disk
@@ -2641,19 +2610,25 @@ version, in `src/store/cache.rs`; where they are kept in the data folder
 (a folder a song, `src/store/song.rs`) is a schema too, `layout`, and the
 index of the songs another (`song-index`):
 
-- analyses and waveforms (`beats.txt`, `beats.wave` in the song's folder);
-- the tracks' stems (`stems.bin` in the song's folder), written by the analysis
-  so a track is separated once: everything that plays stems (the stems
-  made beside the file for the desk, from any frame: a seek, a jump; a
-  transition; Karaoke) and the lyrics timing reads them back; only a
-  track without them is separated live. About 26–28 MB a minute of music (16 bits with a scale
-  per block, coded losslessly; `jodel_playback::stem_file`), kept under
-  30 GB, the least recently played going first;
+- analyses and waveforms (`beats.<hash>.txt`, `beats.<hash>.wave` in the
+  song's folder; see `docs/song-pieces.md`);
+- the tracks' stems (`stems.<hash>.bin` in the song's folder), written by
+  background preparation so a track is separated once: everything that
+  plays stems (the stems read beside the file for the desk, from any
+  frame: a seek, a jump; a transition; Karaoke) and the lyrics timing
+  reads them back (stems are never separated live during playback). About
+  26–28 MB a minute of music (16 bits with a scale per block, coded
+  losslessly; `jodel_playback::stem_file`), kept under 30 GB, the least
+  recently played going first;
 - lyrics as found, "none found" records, timed lyrics and lyrics as
-  edited, timed (`lyrics.*` in the song's folder);
+  edited, timed (`lyrics.<hash>.lrc`, `lyrics.none`,
+  `lyrics.timed.<hash>.lrc`, `lyrics.edited.<hash>.lrc` in the song's
+  folder);
 - lyrics edited by hand (`lyric-edits.txt`, beside them);
 - grids fixed by hand (`grid.txt` in the song's folder);
-- a song's moods (`moods.txt` in the song's folder).
+- precomputed theme look strengths (`look-strengths.txt` in the song's
+  folder);
+- a song's moods (`moods.<hash>.txt` in the song's folder).
 
 A text file starts with a header naming its schema, its version and the
 player that wrote it (`jodeldiplom-cache analysis 1 by jodeldiplom 0.1.0`).
@@ -2665,7 +2640,7 @@ The contract:
 - A cache file is read only in the schema version this player writes.
   Any other is made again; the player's own version plays no part.
 - A change to what a schema's files hold, or how, raises that version.
-  `tests/schemas.rs` holds every version's sample in `tests/schemas/`,
+  `tests/suite/schemas.rs` holds every version's sample in `tests/schemas/`,
   byte for byte, and fails on any change to what is written. The fix is
   to raise the version, then run the tests with `UPDATE_SCHEMAS=1`; that
   adds the new version's sample and never touches an old one.
@@ -2710,13 +2685,10 @@ Mac's `nextDrawable` waits behind other work) its pieces shrink, down to
 1.5 ms, and only then it rests, to a share of the time no less than half
 (a tenth in the game: Karaoke mode, the Transition tab while music plays,
 a lane following the playhead); five seconds after, a step a second comes
-back. It waits whenever the stems of the tracks playing are on the GPU.
-Those have their own separator and never rest. Karaoke mode takes the
-card: while it shows (but while a song held for Next waits for its
-preparation) no job for another song runs, nor any of the story's (not
-even the song sung's: its story cannot show while it is sung), one running
-stops at its next submission and is queued again in its place, and every
-model the song sung's light jobs do not need is let go (`work::stages`);
+back. Karaoke mode takes the card (`work::stages`): while it holds it, no
+background GPU job starts — not even for the song sung (what it needs was
+prepared before) — any running job stops at its next submission and is
+queued again in its old place, and every model not at work is let go;
 leaving the mode, the work goes on in its order, the models loaded again.
 
 `--diag` prints the build, the system, the settings, the output devices,

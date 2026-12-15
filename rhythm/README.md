@@ -89,7 +89,8 @@ and vocals.
 1. **STFT** (`stems::stft`): 2,048-sample periodic Hann frames every 512
    samples, centred, the signal mirrored at the ends; the inverse adds
    the windowed frames back and divides by the summed squared window.
-2. **The network** (`stems::model`, 17.9 million weights): each frame's
+2. **The network** (17.9 million weights, run on the GPU via `jodel-gpu`'s
+   `GpuSeparator`): each frame's
    1,025 bins (both channels, real and imaginary) cut into 62 bands,
    each through an RMSNorm and a layer to 256; a grid of frames × bands
    with 4 more of each (learned register tokens in the corner); 8 layers
@@ -102,20 +103,17 @@ and vocals.
    over 0.6 s, added and divided by the summed fades. The splitter takes
    the samples as they come and hands on each finished stretch, so a
    track is never held whole; `stems::PartsBuilder` makes the `Parts`
-   from them. `Splitter::overlapped` (the player's analysis) has a thread
-   of its own wait for each chunk's masks (on the GPU) while the next
-   chunk is transformed and the one before turned back: the same stems,
-   bit for bit, about a fifth sooner on an RTX 5080, each stretch handed
-   on once the next chunk is in. Stem playback keeps `Splitter::new`, a
-   chunk at a time, so its stems come no later.
+   from them. `Splitter::overlapped` (the player's background preparation)
+   has a thread of its own wait for each chunk's masks (on the GPU) while
+   the next chunk is transformed and the one before turned back: the same
+   stems, bit for bit, about a fifth sooner on an RTX 5080, each stretch
+   handed on once the next chunk is in.
 
-A `stems::Separator` runs the network on a chunk's STFT. The built-in
-`CpuSeparator` is the reference: within 0.005 % of the authors' PyTorch
-code on each stem's magnitude per frame and per band
-(`tests/fixtures/stems.txt`), and slow (about 3 minutes for a track).
-The GPU crate [`jodel-gpu`](../gpu) gives another, a few seconds per track,
-its weights taken from the CPU model as it holds them
-(`CpuSeparator::built_in`, `visit`).
+A `stems::Separator` runs the network on a chunk's STFT. The GPU crate
+[`jodel-gpu`](../gpu) provides the production separator (`GpuSeparator`,
+a few seconds per track), streaming the built-in weights directly from
+`stems::WEIGHTS` into GPU buffers (`gpu/tests/suite/separator.rs` checks
+it against the reference fixture `tests/fixtures/stems.txt`).
 The weights are built in from [models/mini_bs_roformer.bin](models)
 (`model.safetensors` of the model's page, SHA-256
 `61b54904c702c3a4ff52f761bab8ad364554179f493df468439b4fc3a3930d6e`,
@@ -440,15 +438,17 @@ and the grid of sixteenths often stays.
 ## Testing
 
 `cargo test -p jodel-rhythm` runs:
-- the unit tests;
-- `tests/network.rs`: the network against the authors' output;
+- the unit tests (including the stems' transforms and their inverses,
+  chunks faded back into the track, and kicks going to the drums and a
+  chord to the tonal part);
 - `tests/synthetic.rs`: music generated in code (`synth`: drum kits,
-  chords, clicks, plucked notes) with known beats, analysed with both
-  methods and with each alone;
-- the stems' unit tests: the transforms and their inverses, the
-  separator against the authors' output on a generated clip, chunks
-  faded back into the track, and kicks going to the drums and a chord
-  to the tonal part.
+  chords, clicks, plucked notes) with known beats, analysed with flux and
+  synthetic activations.
+
+The GPU inference tests against the authors' PyTorch references live in
+`jodel-gpu` (`gpu/tests/suite/network.rs` against
+`tests/fixtures/net_logits.txt`, and `gpu/tests/suite/separator.rs`
+against `tests/fixtures/stems.txt`).
 
 `cargo test -p jodel-rhythm-tools` runs the packing's tests: its
 fitting, GPTQ and file writer, read back by the library.

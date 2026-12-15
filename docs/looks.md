@@ -121,16 +121,20 @@ Held whatever a look asks (`Look::check`, `jodel_looks::guard`):
   the window draws it: a look that feeds back drawn for two seconds
   before it, its echoes built up), is drawn less strongly (its passes'
   mixes scaled down in steps to the strongest that keeps within), once
-  for the look, the song and the picture, on a thread of its own: the
-  same strength the whole song. Until it is found the look is not drawn
-  (the picture as it is), or, where it is the same look or an edit of it
-  (its id the same) over the same picture (the song's curves new: its
-  waveform come, its grid fixed by hand, another song without a cover; a
-  knob moved on the Shader tab), drawn at the strength found for it over
-  that picture; then it eases to the one found over half a second (down
-  in a tenth). Leaving the mode or the tab keeps a look whose strength
-  is found, so coming back finds it again only for a new look, song or
-  picture. The feedback cannot run away: what it carries
+  for the look, the song and the picture: the same strength the whole
+  song. For themes' looks, those strengths are precomputed in background
+  song preparation (`player/src/work/look_strengths.rs`, kept in
+  `look-strengths.txt` in the song's folder), so Karaoke playback loads
+  and draws immediately without spawning measurement threads. On the
+  Shader tab, an edited look's strength is found on a background thread;
+  until it is found the look is not drawn (the picture as it is), or,
+  where it is the same look or an edit of it (its id the same) over the
+  same picture (the song's curves new: its waveform come, its grid fixed
+  by hand, another song without a cover; a knob moved on the Shader tab),
+  drawn at the strength found for it over that picture; then it eases to
+  the one found over half a second (down in a tenth). Leaving the mode or
+  the tab keeps a look whose strength is found, so coming back finds it
+  again only for a new look, song or picture. The feedback cannot run away: what it carries
   over loses light every second and passes a soft knee (rising ever more
   slowly toward 0.7, never to white), and the drawn shapes (scope, rings,
   bars, sparks) and the light passes (glow, halation, god rays, dust) add their
@@ -235,7 +239,7 @@ for the music, not for a people's flags or faiths).
 
 ## The Shader tab
 
-The seventh tab: the playing song drawn as Karaoke mode draws it (its
+The ninth tab: the playing song drawn as Karaoke mode draws it (its
 story's scenes wherever it has them, the game on or off; else its cover
 sharp and still; else a built-in picture, never the dark ground), through the tab's
 look, moved by the song as in the game (a song paused: still; nothing
@@ -247,7 +251,8 @@ its defaults, or where those would show next to nothing alone, at knobs
 that show what it does: `presets::pass_families`;
 `/` searches them all, `↑` `↓` steps through them);
 the stack in the middle: its passes (selected by a click or `[` `]`, moved
-by `,` `.`, taken out by `del`, added from the list under them), the
+by `,` `.`, taken out by `backspace`, added from the list under them; `del`
+resets a preset or deletes your own look), the
 selected pass's knobs on sliders with their ranges and meanings, and
 each knob's driver (`‹ ›`) with its amount; under the picture what the
 guards measure: flashes a second, the lyrics' contrast, the stack's cost

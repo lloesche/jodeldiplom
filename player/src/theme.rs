@@ -1,5 +1,5 @@
 //! The karaoke game's themes: a [`Theme`] is one data file
-//! ([`classic`], [`halloween`], [`winter`], [`spring`], [`summer`])
+//! ([`classic`], [`halloween`], [`winter`], [`spring`], [`summer`], [`fall`])
 //! saying how the tiers ([`crate::tiers`]), their effects
 //! ([`crate::gui::fx`]) and their sounds ([`crate::sfx::conductor`]) look
 //! and sound, and how the picture is
@@ -16,7 +16,7 @@
 //! ([`crate::gui::fx::crafts`]). It holds effects throughout (the
 //! fog at the edges: [`Theme::always`]), may draw a shader of its own over
 //! the backdrop ([`Theme::shader`]: Classic's spotlights) and a look over
-//! that ([`Theme::look`]: neither has one), and grades the backdrop
+//! that ([`Theme::look`]: none has one), and grades the backdrop
 //! ([`Grade`]). It dresses the menus too ([`Ui`]: the screens in iced's
 //! widgets, read through [`crate::gui::look`]): felt and clay in its own
 //! colours, or the plain dress.
