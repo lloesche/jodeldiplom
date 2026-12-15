@@ -386,18 +386,18 @@ fn listen_now(
     let mut for_key: Vec<f32> = Vec::new();
     let mut key_out = Vec::new();
     let mut analyzer = Analyzer::with_methods(&recipe.methods);
-    // The beat network on the GPU where there is one (a piece it fails on
-    // runs on the processor), set up only for a recipe that runs it.
-    let network = recipe
-        .methods
-        .contains(&Method::Network)
-        .then(jodel_gpu::GpuNetwork::shared)
-        .flatten();
+    // The beat network on the GPU (required when Method::Network is enabled),
+    // set up only for a recipe that runs it.
+    let network = if recipe.methods.contains(&Method::Network) {
+        let net = jodel_gpu::GpuNetwork::shared()
+            .ok_or_else(|| "the beat network requires a GPU".to_owned())?;
+        // Under the job's cut, on whatever thread the analysis runs it.
+        analyzer.run_network_on(net.for_job());
+        Some(net)
+    } else {
+        None
+    };
     let network_before = network.map(|n| (n, n.tally()));
-    // Under the job's cut, on whatever thread the analysis runs it.
-    if let Some(network) = network {
-        analyzer.run_network_on(network.for_job());
-    }
     let mut mix = LaneBuilder::new(SAMPLE_RATE);
     // The stems kept for the song where they stand (its folder: where they
     // are kept): read, never separated again.
@@ -540,7 +540,7 @@ fn listen_now(
                 None
             }
         }
-    });
+    })?;
     let listen = listening.elapsed();
     let (stems_took, stems_waited) = stems_times.into_inner().unwrap_or_else(|e| e.into_inner());
     Ok(Listened {

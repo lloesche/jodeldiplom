@@ -204,7 +204,7 @@ fn main() {
             "beats",
             || gpu.tally(),
             tally_since,
-            || jodel_rhythm::net::Network::shared().predict_with(&mel, Some(gpu)),
+            || jodel_rhythm::net::predict(&mel, gpu).expect("the beat network"),
         );
     }
     if wanted("asr") {

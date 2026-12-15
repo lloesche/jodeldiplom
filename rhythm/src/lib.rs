@@ -51,11 +51,11 @@
 //! # Use
 //!
 //! ```
-//! use jodel_rhythm::{Analyzer, SAMPLE_RATE};
+//! use jodel_rhythm::{Analyzer, Method, SAMPLE_RATE};
 //!
-//! let mut analyzer = Analyzer::new();
+//! let mut analyzer = Analyzer::with_methods(&[Method::Flux]);
 //! analyzer.push(&vec![0.0; SAMPLE_RATE as usize]);
-//! let analysis = analyzer.finish();
+//! let analysis = analyzer.finish().unwrap();
 //! assert!(analysis.beats.is_empty()); // silence has no beat
 //! ```
 
@@ -87,7 +87,7 @@ pub mod yin;
 use activation::{Curve, Flux};
 use cues::Cues;
 use frontend::{Frontend, FrontendConfig};
-use net::{NetFrontend, Network};
+use net::NetFrontend;
 use parts::Parts;
 pub use summary::Summary;
 use track::{Hmm, Peaks, Plp, Tracker};
@@ -276,7 +276,8 @@ pub struct Analyzer {
     /// it always runs.
     frontend: Frontend,
     network: Option<NetFrontend>,
-    /// Where the network's layers run, if not here ([`net::NetRunner`]).
+    /// Where the network's layers run ([`net::NetRunner`]); required when
+    /// [`Method::Network`] is enabled.
     runner: Option<std::sync::Arc<dyn net::NetRunner>>,
     samples: u64,
 }
@@ -306,9 +307,6 @@ pub struct Evidence {
     pub candidates: Vec<vote::Candidate>,
     /// The network's downbeat probability, when it ran.
     pub downbeat: Option<Curve>,
-    /// The network's pieces that its runner (a GPU) failed on, run on the
-    /// processor instead.
-    pub network_fell_back: Option<net::FellBack>,
 }
 
 /// How far a beat may move onto the onset under it, in seconds.
@@ -429,8 +427,8 @@ impl Analyzer {
         }
     }
 
-    /// Runs the network's layers on `runner` (a GPU) rather than here; a
-    /// piece it fails on still runs here.
+    /// Runs the network's layers on `runner` (a GPU). Required whenever
+    /// [`Method::Network`] is included.
     pub fn run_network_on(&mut self, runner: std::sync::Arc<dyn net::NetRunner>) {
         self.runner = Some(runner);
     }
@@ -446,7 +444,7 @@ impl Analyzer {
 
     /// Everything heard in what was pushed: the cues (from the fast split
     /// into parts) and every method's candidates.
-    pub fn listen(self) -> Evidence {
+    pub fn listen(self) -> Result<Evidence, String> {
         self.listen_with(|| None)
     }
 
@@ -455,7 +453,17 @@ impl Analyzer {
     /// from the fast split. `parts` is called on a thread of its own while
     /// the network and the flux candidates are worked out, so the stems
     /// may still be finishing elsewhere when this is called.
-    pub fn listen_with(self, parts: impl FnOnce() -> Option<Parts> + Send) -> Evidence {
+    ///
+    /// Returns an error if [`Method::Network`] is enabled without a
+    /// [`net::NetRunner`] ([`Analyzer::run_network_on`]) or if the runner
+    /// fails.
+    pub fn listen_with(
+        self,
+        parts: impl FnOnce() -> Option<Parts> + Send,
+    ) -> Result<Evidence, String> {
+        if self.network.is_some() && self.runner.is_none() {
+            return Err("Method::Network requires a NetRunner (GPU)".into());
+        }
         let duration = self.samples as f64 / f64::from(SAMPLE_RATE);
         let mel = self.frontend.finish();
         let flux = self.methods.contains(&Method::Flux);
@@ -463,7 +471,8 @@ impl Analyzer {
             std::thread::scope(|s| {
                 let runner = self.runner.as_deref();
                 let network = self.network.map(|frontend| {
-                    s.spawn(move || Network::shared().predict_with(&frontend.finish(), runner))
+                    let runner = runner.expect("runner verified above");
+                    s.spawn(move || net::predict(&frontend.finish(), runner))
                 });
                 let cues = s.spawn(|| match parts() {
                     Some(parts) => {
@@ -492,9 +501,9 @@ impl Analyzer {
                     flux_candidates,
                 )
             });
+        let logits = logits.transpose()?;
         let mut candidates = Vec::new();
         let mut downbeat = None;
-        let mut network_fell_back = None;
         if let Some(logits) = logits {
             candidates.extend(candidates_of(
                 Method::Network,
@@ -502,11 +511,10 @@ impl Analyzer {
                 &probabilities(&logits.beat),
             ));
             downbeat = Some(probabilities(&logits.downbeat));
-            network_fell_back = logits.fell_back;
         }
         candidates.extend(flux_candidates);
         candidates.extend(stem_candidates);
-        Evidence {
+        Ok(Evidence {
             duration,
             methods: self.methods,
             stems,
@@ -514,13 +522,12 @@ impl Analyzer {
             cues,
             candidates,
             downbeat,
-            network_fell_back,
-        }
+        })
     }
 
     /// Analyses what was pushed.
-    pub fn finish(self) -> Analysis {
-        self.listen().conclude()
+    pub fn finish(self) -> Result<Analysis, String> {
+        self.listen().map(|e| e.conclude())
     }
 }
 
@@ -570,7 +577,7 @@ impl Evidence {
 
 /// Analyses a whole track of mono samples at [`SAMPLE_RATE`] with
 /// `methods`.
-pub fn analyze_with(samples: &[f32], methods: &[Method]) -> Analysis {
+pub fn analyze_with(samples: &[f32], methods: &[Method]) -> Result<Analysis, String> {
     let mut analyzer = Analyzer::with_methods(methods);
     analyzer.push(samples);
     analyzer.finish()
@@ -593,5 +600,30 @@ mod tests {
         assert_eq!(a.phase_at(1.25), Some(0.5));
         assert_eq!(a.phase_at(2.0), Some(0.5));
         assert_eq!(a.phase_at(2.5), None);
+    }
+
+    #[test]
+    fn network_method_requires_a_runner_and_never_falls_back() {
+        let samples = vec![0.0f32; SAMPLE_RATE as usize];
+        let err = analyze_with(&samples, &[Method::Network]).unwrap_err();
+        assert!(err.contains("NetRunner"), "{err}");
+
+        struct Boom;
+        impl net::NetRunner for Boom {
+            fn name(&self) -> String {
+                "boom".into()
+            }
+            fn forward(
+                &self,
+                _spect: &[f32],
+                _frames: usize,
+            ) -> Result<(Vec<f32>, Vec<f32>), String> {
+                Err("gpu unavailable".into())
+            }
+        }
+        let mut analyzer = Analyzer::with_methods(&[Method::Flux, Method::Network]);
+        analyzer.run_network_on(std::sync::Arc::new(Boom));
+        analyzer.push(&samples);
+        assert_eq!(analyzer.finish().unwrap_err(), "gpu unavailable");
     }
 }

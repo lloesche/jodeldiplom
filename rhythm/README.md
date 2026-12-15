@@ -40,8 +40,9 @@ release build, while other builds were running on it.
 use jodel_rhythm::{Analyzer, Method, SAMPLE_RATE};
 
 let mut analyzer = Analyzer::with_methods(&[Method::Flux, Method::Network]);
+analyzer.run_network_on(gpu_network.for_job());
 analyzer.push(&mono_samples_at_22050_hz); // as often as they come
-let analysis = analyzer.finish();
+let analysis = analyzer.finish()?;
 if let Some(summary) = analysis.summary {
     println!("{:.1} BPM, steady: {}", summary.bpm, summary.steady);
 }
@@ -176,7 +177,8 @@ licence ([models/LICENSE-beat-this](models/LICENSE-beat-this)).
    every 441 samples (50 per second), the signal mirrored at both ends;
    magnitudes divided by √1024 through 128 mel bands from 30 Hz to 11 kHz
    on the Slaney scale; `ln(1 + 1000·x)`.
-2. **The network** (`net::model`, about 2.1 million weights):
+2. **The network** (`net`, about 2.1 million weights, run on the GPU via
+   `jodel-gpu`'s `GpuNetwork`):
    - a convolution to 32 channels;
    - three blocks that run attention with rotary positions and a
      feed-forward step across the bands, then across the frames, then
@@ -185,17 +187,10 @@ licence ([models/LICENSE-beat-this](models/LICENSE-beat-this)).
    - per frame, a beat and a downbeat logit.
 
    A track runs in 30-second pieces that overlap by a quarter second.
-   The layers (`nn::layers`, shared with the other networks) are plain
-   loops written so the compiler vectorises them, with an AVX2 build of the
-   hot ones picked at run time. The work is spread over half the
-   processors (`jodel_tensors::kernels::threads`). A four-minute track takes about 6.5 s.
-   A `net::NetRunner` runs the pieces elsewhere (`jodel-gpu`'s `GpuNetwork`,
-   the player's analysis wherever there is a GPU):
-   `Analyzer::run_network_on` hands it each piece's spectrogram and takes
-   its logits, and a piece it fails on runs here instead
-   (`Evidence::network_fell_back` says how many and why). The GPU's takes
-   its weights from the CPU network as it holds them (`Network::built_in`,
-   `visit`).
+   `net::predict` requires a `net::NetRunner` (`jodel-gpu`'s `GpuNetwork`),
+   supplied via `Analyzer::run_network_on`, and propagates any runner error
+   without falling back to the processor. `jodel-gpu` streams the built-in
+   weights (`net::WEIGHTS`) directly into its GPU buffer.
 3. The beat probability goes through `Hmm`, `Plp` and `Peaks` (its own
    peaks above one half): three candidates, each with a larger say in the
    vote than the flux ones, since the network knows tempo levels the flux
@@ -209,9 +204,8 @@ converter reads the checkpoint with `jodel-tensors`' reader, without
 PyTorch, and without running anything in it. It folds each batch
 normalisation into a scale and shift, and keeps single precision: half
 precision moved the logits by up to 0.012.
-`tests/network.rs` checks our output against the authors' PyTorch code on
-a generated track (`tests/fixtures/net_logits.txt`). Ours is within
-0.00004 of it.
+`gpu/tests/suite/network.rs` checks our GPU output against the authors'
+PyTorch code on a generated track (`tests/fixtures/net_logits.txt`).
 
 ## Trackers (`track`)
 

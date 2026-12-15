@@ -155,6 +155,56 @@ impl Weights {
         Ok(Weights { tensors })
     }
 
+    /// Reads a `BTW1` weights file one tensor at a time, reusing one scratch
+    /// buffer so callers can pack tensors straight onto a device without
+    /// holding every tensor in memory at once.
+    pub fn stream(
+        bytes: &[u8],
+        mut take: impl FnMut(&str, &[usize], &[f32]) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut c = Cursor { bytes, at: 0 };
+        match c.take(4)? {
+            b"BTW1" => {}
+            _ => return Err("not a BTW1 weights file".into()),
+        }
+        let width = c.u32()? as usize;
+        if width != 2 && width != 4 {
+            return Err(format!("elements of {width} bytes"));
+        }
+        let count = c.u32()?;
+        let mut buf: Vec<f32> = Vec::new();
+        for _ in 0..count {
+            let (name, shape) = c.head()?;
+            let n: usize = shape
+                .iter()
+                .try_fold(1usize, |acc, &d| acc.checked_mul(d))
+                .ok_or_else(|| format!("{name}: shape overflows"))?;
+            let byte_len = n
+                .checked_mul(width)
+                .ok_or_else(|| format!("{name}: byte length overflows"))?;
+            let raw = c.take(byte_len)?;
+            buf.clear();
+            buf.reserve(n);
+            if width == 2 {
+                buf.extend(
+                    raw.as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|&b| f16_to_f32(u16::from_le_bytes(b))),
+                );
+            } else {
+                buf.extend(
+                    raw.as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|&b| f32::from_le_bytes(b)),
+                );
+            }
+            take(&name, &shape, &buf)?;
+        }
+        c.end()
+    }
+
     fn parse_packed(mut c: Cursor) -> Result<Weights, String> {
         let count = c.u32()?;
         let mut tensors = HashMap::new();
@@ -397,6 +447,26 @@ mod tests {
         };
         assert!(encode(&[short], 4).is_err());
         assert!(encode(&tensors, 8).is_err());
+
+        // Streaming visits the exact same tensors without retaining them.
+        for width in [4u32, 2] {
+            let raw = encode(&tensors, width).unwrap();
+            let parsed = Weights::parse(&raw).unwrap();
+            let mut seen = Vec::new();
+            Weights::stream(&raw, |name, shape, values| {
+                assert_eq!(parsed.get(name).unwrap(), values);
+                seen.push((name.to_owned(), shape.to_vec()));
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(
+                seen,
+                vec![
+                    ("a.weight".to_owned(), vec![2, 2]),
+                    ("b".to_owned(), vec![1]),
+                ]
+            );
+        }
     }
 
     #[test]

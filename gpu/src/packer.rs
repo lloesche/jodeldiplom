@@ -208,14 +208,6 @@ impl Named {
         }
     }
 
-    /// A network's tensors as `visit` gives them (by name, each as the
-    /// kernels read it), packed in that order.
-    pub(crate) fn visited(visit: impl FnOnce(&mut dyn FnMut(&str, &[f32]))) -> Named {
-        let mut named = Named::default();
-        visit(&mut |name, values| named.put(name, values));
-        named
-    }
-
     /// `values` packed under `name`.
     pub(crate) fn put(&mut self, name: &str, values: &[f32]) {
         let at = self.packer.push(values);

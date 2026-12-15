@@ -1,7 +1,8 @@
 //! The beat network of [`jodel_rhythm::net`] (Beat This!, small) on the
-//! GPU, its weights packed as the CPU network holds them
-//! ([`Network::visit`]): [`GpuNetwork`] is a [`NetRunner`], so the analysis
-//! runs a piece's layers here and only the two logits per frame come back.
+//! GPU, its built-in weights ([`jodel_rhythm::net::WEIGHTS`]) streamed
+//! directly into the GPU buffer without building a CPU model:
+//! [`GpuNetwork`] is a [`NetRunner`], so the analysis runs a piece's layers
+//! here and only the two logits per frame come back.
 //!
 //! A piece is one list of dispatches: the spectrogram in, the stem's
 //! convolution (as patches through the tiled matrix multiply), the three
@@ -14,11 +15,13 @@
 //! up when first needed and again when its device is lost
 //! (`engine::KeptNet`).
 
+use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use jodel_rhythm::net::mel::BANDS;
-use jodel_rhythm::net::{NetRunner, Network, BLOCKS, DIM, LAYERS, PIECE_FRAMES, STEM};
+use jodel_rhythm::net::{NetRunner, BLOCKS, DIM, LAYERS, PIECE_FRAMES, STEM, WEIGHTS};
 use jodel_rhythm::nn::layers::HEAD;
+use jodel_rhythm::nn::weights::Weights;
 
 use crate::engine::{
     self, buffers_footprint, params, rotary, shared_source, spread, Access, Angles, Input, KeptNet,
@@ -91,11 +94,300 @@ enum Buf {
     Logits,
 }
 
-/// The weights as one buffer's contents, by name, as the CPU network
-/// holds them.
+/// Number of `f32` values in the packed Beat This! small weights buffer,
+/// computed directly from the architecture constants so [`footprint`] never
+/// needs to unpack [`WEIGHTS`].
+const fn weight_floats() -> usize {
+    const fn attn(c: usize) -> usize {
+        let heads = c / HEAD;
+        // norm + qkv.w + gates.w + gates.b + out.w
+        c + (c * 3 * c) + (c * heads) + heads + (c * c)
+    }
+    const fn ff(c: usize) -> usize {
+        // norm + up.w + up.b + down.w + down.b
+        c + (c * 4 * c) + (4 * c) + (4 * c * c) + c
+    }
+    // in.scale, in.shift + stem.w, stem.scale, stem.shift
+    let mut total = 2 * BANDS + (4 * 3 * STEM) + 2 * STEM;
+    let mut b = 0;
+    let mut c = STEM;
+    while b < BLOCKS {
+        // attn_f + ff_f + attn_t + ff_t + conv.w + conv.scale + conv.shift
+        total += 2 * (attn(c) + ff(c)) + (2 * 3 * c * 2 * c) + 2 * (2 * c);
+        c *= 2;
+        b += 1;
+    }
+    let bands_out = BANDS / 4 / (1 << BLOCKS);
+    // project.w + project.b
+    total += (c * bands_out) * DIM + DIM;
+    // transformer layers
+    total += LAYERS * (attn(DIM) + ff(DIM));
+    // final norm + head.w + head.b
+    total += DIM + (DIM * 2) + 2;
+    total
+}
+
+/// Exact float count of [`WEIGHTS`] once packed into `Buf::Weights`.
+const WEIGHT_FLOATS: usize = weight_floats();
+
+/// How a tensor from [`WEIGHTS`] is laid out in `Buf::Weights`.
+enum Layout {
+    /// Stored as-is (`[len]`).
+    Flat(usize),
+    /// Linear weight `[outs, ins]` transposed to `[ins][outs]`.
+    Linear(usize, usize),
+    /// 2-D convolution weight `[outs, ins, kf, 3]` reordered and transposed
+    /// to `[kf * 3 * ins][outs]` (bands, frames, input channels → outputs).
+    ConvFt(usize, usize, usize),
+}
+
+fn add_affine(spec: &mut HashMap<String, (String, Layout)>, src: &str, dst: &str, dim: usize) {
+    spec.insert(
+        format!("{src}.scale"),
+        (format!("{dst}.scale"), Layout::Flat(dim)),
+    );
+    spec.insert(
+        format!("{src}.shift"),
+        (format!("{dst}.shift"), Layout::Flat(dim)),
+    );
+}
+
+fn add_linear(
+    spec: &mut HashMap<String, (String, Layout)>,
+    src: &str,
+    dst: &str,
+    outs: usize,
+    ins: usize,
+    bias: bool,
+) {
+    spec.insert(
+        format!("{src}.weight"),
+        (format!("{dst}.w"), Layout::Linear(outs, ins)),
+    );
+    if bias {
+        spec.insert(
+            format!("{src}.bias"),
+            (format!("{dst}.b"), Layout::Flat(outs)),
+        );
+    }
+}
+
+fn add_conv(
+    spec: &mut HashMap<String, (String, Layout)>,
+    src: &str,
+    dst: &str,
+    outs: usize,
+    ins: usize,
+    kf: usize,
+) {
+    spec.insert(
+        format!("{src}.weight"),
+        (format!("{dst}.w"), Layout::ConvFt(outs, ins, kf)),
+    );
+}
+
+fn add_attention(spec: &mut HashMap<String, (String, Layout)>, src: &str, dst: &str, dim: usize) {
+    let heads = dim / HEAD;
+    spec.insert(
+        format!("{src}.norm.gamma"),
+        (format!("{dst}.norm"), Layout::Flat(dim)),
+    );
+    add_linear(
+        spec,
+        &format!("{src}.to_qkv"),
+        &format!("{dst}.qkv"),
+        3 * dim,
+        dim,
+        false,
+    );
+    add_linear(
+        spec,
+        &format!("{src}.to_gates"),
+        &format!("{dst}.gates"),
+        heads,
+        dim,
+        true,
+    );
+    add_linear(
+        spec,
+        &format!("{src}.to_out.0"),
+        &format!("{dst}.out"),
+        dim,
+        dim,
+        false,
+    );
+}
+
+fn add_feed_forward(
+    spec: &mut HashMap<String, (String, Layout)>,
+    src: &str,
+    dst: &str,
+    dim: usize,
+) {
+    spec.insert(
+        format!("{src}.net.0.gamma"),
+        (format!("{dst}.norm"), Layout::Flat(dim)),
+    );
+    add_linear(
+        spec,
+        &format!("{src}.net.1"),
+        &format!("{dst}.up"),
+        4 * dim,
+        dim,
+        true,
+    );
+    add_linear(
+        spec,
+        &format!("{src}.net.4"),
+        &format!("{dst}.down"),
+        dim,
+        4 * dim,
+        true,
+    );
+}
+
+/// Every tensor expected in [`WEIGHTS`] mapped to its GPU buffer name and layout.
+fn expected_tensors() -> HashMap<String, (String, Layout)> {
+    let mut spec = HashMap::new();
+    add_affine(&mut spec, "frontend.stem.bn1d", "in", BANDS);
+    add_conv(&mut spec, "frontend.stem.conv2d", "stem", STEM, 1, 4);
+    add_affine(&mut spec, "frontend.stem.bn2d", "stem", STEM);
+    let mut c = STEM;
+    for b in 0..BLOCKS {
+        let n = format!("frontend.blocks.{b}");
+        add_attention(
+            &mut spec,
+            &format!("{n}.partial.attnF"),
+            &format!("{b}.attn_f"),
+            c,
+        );
+        add_feed_forward(
+            &mut spec,
+            &format!("{n}.partial.ffF"),
+            &format!("{b}.ff_f"),
+            c,
+        );
+        add_attention(
+            &mut spec,
+            &format!("{n}.partial.attnT"),
+            &format!("{b}.attn_t"),
+            c,
+        );
+        add_feed_forward(
+            &mut spec,
+            &format!("{n}.partial.ffT"),
+            &format!("{b}.ff_t"),
+            c,
+        );
+        add_conv(
+            &mut spec,
+            &format!("{n}.conv2d"),
+            &format!("{b}.conv"),
+            2 * c,
+            c,
+            2,
+        );
+        add_affine(&mut spec, &format!("{n}.norm"), &format!("{b}.conv"), 2 * c);
+        c *= 2;
+    }
+    let bands_out = BANDS / 4 / (1 << BLOCKS);
+    add_linear(
+        &mut spec,
+        "frontend.linear",
+        "project",
+        DIM,
+        c * bands_out,
+        true,
+    );
+    for l in 0..LAYERS {
+        let n = format!("transformer_blocks.layers.{l}");
+        add_attention(&mut spec, &format!("{n}.0"), &format!("layer{l}.attn"), DIM);
+        add_feed_forward(&mut spec, &format!("{n}.1"), &format!("layer{l}.ff"), DIM);
+    }
+    spec.insert(
+        "transformer_blocks.norm.gamma".into(),
+        ("norm".into(), Layout::Flat(DIM)),
+    );
+    add_linear(
+        &mut spec,
+        "task_heads.beat_downbeat_lin",
+        "head",
+        2,
+        DIM,
+        true,
+    );
+    spec
+}
+
+/// Packs a 2-D convolution weight `[outs][ins][kf][3]` directly into
+/// `[kf * 3 * ins][outs]` (a patch's bands, frames, input channels → outputs).
+fn pack_conv_ft(
+    packer: &mut crate::packer::Packer,
+    raw: &[f32],
+    outs: usize,
+    ins: usize,
+    kf: usize,
+) -> usize {
+    let k = kf * 3 * ins;
+    packer.matrix(
+        || {
+            let mut out = vec![0.0f32; k * outs];
+            for o in 0..outs {
+                for i in 0..ins {
+                    for f in 0..kf {
+                        for t in 0..3 {
+                            let row = (f * 3 + t) * ins + i;
+                            out[row * outs + o] = raw[((o * ins + i) * kf + f) * 3 + t];
+                        }
+                    }
+                }
+            }
+            out
+        },
+        k,
+        outs,
+    )
+}
+
+/// Streams [`WEIGHTS`] directly into one GPU buffer's contents, by name.
 fn pack() -> Result<Named, String> {
-    let cpu = Network::built_in()?;
-    Ok(Named::visited(|f| cpu.visit(f)))
+    let mut spec = expected_tensors();
+    let mut named = Named::default();
+    named.packer.data.reserve(WEIGHT_FLOATS);
+    Weights::stream(WEIGHTS, |name, shape, values| {
+        let (gpu_name, layout) = spec
+            .remove(name)
+            .ok_or_else(|| format!("unexpected tensor {name}"))?;
+        match layout {
+            Layout::Flat(len) => {
+                if shape != [len] {
+                    return Err(format!("{name} is {shape:?}, not [{len}]"));
+                }
+                named.put(&gpu_name, values);
+            }
+            Layout::Linear(outs, ins) => {
+                if shape != [outs, ins] {
+                    return Err(format!("{name} is {shape:?}, not [{outs}, {ins}]"));
+                }
+                let at = named.packer.linear(values, outs, ins);
+                named.name(&gpu_name, at);
+            }
+            Layout::ConvFt(outs, ins, kf) => {
+                if shape != [outs, ins, kf, 3] {
+                    return Err(format!("{name} is {shape:?}, not [{outs}, {ins}, {kf}, 3]"));
+                }
+                let at = pack_conv_ft(&mut named.packer, values, outs, ins, kf);
+                named.name(&gpu_name, at);
+            }
+        }
+        Ok(())
+    })?;
+    if !spec.is_empty() {
+        let mut missing: Vec<&str> = spec.keys().map(String::as_str).collect();
+        missing.sort_unstable();
+        return Err(format!("missing tensors: {missing:?}"));
+    }
+    Ok(named)
 }
 
 /// One dispatch.
@@ -393,12 +685,14 @@ const READ: usize = 2 * PIECE_FRAMES;
 
 /// What the network takes on the GPU, from its shapes: every buffer it
 /// keeps while it is set up and the one it reads back through; and its
-/// weights once more while they go up. Its weights are counted as packed
-/// (built in: packed on the processor for this, once a process, as a
-/// scheduler first asks).
+/// weights once more while they go up. Computed from architecture
+/// constants without unpacking [`WEIGHTS`].
 fn footprint() -> Option<Footprint> {
-    let weights = pack().ok()?.take_values().len();
-    Some(buffers_footprint(&sizes(weights), READ, weights as u64 * 4))
+    Some(buffers_footprint(
+        &sizes(WEIGHT_FLOATS),
+        READ,
+        WEIGHT_FLOATS as u64 * 4,
+    ))
 }
 
 impl GpuNetwork {
@@ -572,6 +866,23 @@ impl Net {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Streaming [`WEIGHTS`] directly into `Named` matches the static
+    /// [`WEIGHT_FLOATS`] count used by [`footprint`] and resolves every
+    /// weight lookup in [`plan`].
+    #[test]
+    fn weights_pack_directly_and_match_static_footprint() {
+        let named = pack().expect("built-in weights pack directly");
+        assert_eq!(named.packer.len(), WEIGHT_FLOATS);
+        assert_eq!(named.packer.data.len(), WEIGHT_FLOATS);
+        let fp = footprint().expect("static footprint");
+        assert_eq!(
+            fp,
+            buffers_footprint(&sizes(named.packer.len()), READ, WEIGHT_FLOATS as u64 * 4)
+        );
+        let ops = plan(&named, 300);
+        assert!(!ops.is_empty());
+    }
 
     /// A network whose device is lost sets up again and gives the same
     /// logits; skipped (with a note) where there is no usable GPU.

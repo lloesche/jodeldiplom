@@ -1,8 +1,14 @@
-//! The whole analysis on generated music with known beats, with both
-//! methods voting and with each alone.
+//! The whole analysis on generated music with known beats: `Method::Flux` on
+//! CPU across tempi, ramps, steps, swing, meters, noise and stems, plus
+//! `Method::Network` through a synthetic [`NetRunner`] (real GPU weights are
+//! verified in `jodel-gpu`).
+
+use std::sync::Arc;
 
 use jodel_rhythm::frontend::{Frontend, FrontendConfig};
 use jodel_rhythm::metrics::f_measure;
+use jodel_rhythm::net::mel::{BANDS, FPS};
+use jodel_rhythm::net::{NetFrontend, NetMel, NetRunner};
 use jodel_rhythm::parts::Parts;
 use jodel_rhythm::presence::Levels;
 use jodel_rhythm::synth::{
@@ -10,34 +16,82 @@ use jodel_rhythm::synth::{
 };
 use jodel_rhythm::{Analysis, Analyzer, Evidence, Method, SAMPLE_RATE};
 
-/// Both methods, then each alone: one network pass shared across `[Flux, Network]`
-/// and `[Network]` so the CPU network does not run twice on the same track.
-fn analyses(samples: &[f32]) -> [Analysis; 3] {
-    let mut analyzer = Analyzer::with_methods(&[Method::Flux, Method::Network]);
+/// Spectral-flux analysis on CPU.
+fn analyses(samples: &[f32]) -> [Analysis; 1] {
+    let mut analyzer = Analyzer::with_methods(&[Method::Flux]);
     analyzer.push(samples);
-    let both = analyzer.listen();
-    let flux = Evidence {
-        methods: vec![Method::Flux],
-        downbeat: None,
-        candidates: both
-            .candidates
-            .iter()
-            .filter(|c| !c.name.starts_with("net/"))
-            .cloned()
-            .collect(),
-        ..both.clone()
-    };
-    let net = Evidence {
-        methods: vec![Method::Network],
-        candidates: both
-            .candidates
-            .iter()
-            .filter(|c| c.name.starts_with("net/"))
-            .cloned()
-            .collect(),
-        ..both.clone()
-    };
-    [both.conclude(), flux.conclude(), net.conclude()]
+    [analyzer.finish().expect("flux analysis")]
+}
+
+/// A synthetic [`NetRunner`] that locates each spectrogram piece inside a
+/// known track and emits beat/downbeat logits from ground-truth times.
+struct OracleRunner {
+    mel: NetMel,
+    beat_logits: Vec<f32>,
+    downbeat_logits: Vec<f32>,
+}
+
+impl OracleRunner {
+    fn new(samples: &[f32], truth: &[f64], meter: usize) -> OracleRunner {
+        let mut fe = NetFrontend::new();
+        fe.push(samples);
+        let mel = fe.finish();
+        let mut beat_logits = vec![-6.0f32; mel.frames];
+        let mut downbeat_logits = vec![-6.0f32; mel.frames];
+        for (i, &t) in truth.iter().enumerate() {
+            let center = (t * FPS).round() as isize;
+            for d in -2..=2isize {
+                let f = center + d;
+                if f >= 0 && (f as usize) < mel.frames {
+                    let peak = 6.0 - (d.abs() as f32) * 2.5;
+                    let idx = f as usize;
+                    beat_logits[idx] = beat_logits[idx].max(peak);
+                    if i % meter == 0 {
+                        downbeat_logits[idx] = downbeat_logits[idx].max(peak);
+                    }
+                }
+            }
+        }
+        OracleRunner {
+            mel,
+            beat_logits,
+            downbeat_logits,
+        }
+    }
+
+    /// Finds the track frame offset `start` corresponding to `spect[0]` by
+    /// matching an interior slice (past the 6-frame left border) against `self.mel`.
+    fn piece_start(&self, spect: &[f32], frames: usize) -> isize {
+        const BORDER: usize = 6;
+        let probe_len = 4.min(frames.saturating_sub(BORDER));
+        let needle = &spect[BORDER * BANDS..(BORDER + probe_len) * BANDS];
+        for t in 0..=self.mel.frames.saturating_sub(probe_len) {
+            if self.mel.data[t * BANDS..(t + probe_len) * BANDS] == *needle {
+                return t as isize - BORDER as isize;
+            }
+        }
+        panic!("oracle could not locate piece of {frames} frames");
+    }
+}
+
+impl NetRunner for OracleRunner {
+    fn name(&self) -> String {
+        "synthetic-oracle".into()
+    }
+
+    fn forward(&self, spect: &[f32], frames: usize) -> Result<(Vec<f32>, Vec<f32>), String> {
+        let start = self.piece_start(spect, frames);
+        let mut beat = vec![-6.0f32; frames];
+        let mut downbeat = vec![-6.0f32; frames];
+        for i in 0..frames {
+            let at = start + i as isize;
+            if at >= 0 && (at as usize) < self.mel.frames {
+                beat[i] = self.beat_logits[at as usize];
+                downbeat[i] = self.downbeat_logits[at as usize];
+            }
+        }
+        Ok((beat, downbeat))
+    }
 }
 
 fn report(a: &Analysis) -> String {
@@ -334,7 +388,9 @@ fn with_stems(drums: &Track, bass: &Track, tonal: &Track) -> Evidence {
     let parts = stem_parts(&drums.samples, &bass.samples, &tonal.samples);
     let mut analyzer = Analyzer::with_methods(&[Method::Flux]);
     analyzer.push(&mix);
-    analyzer.listen_with(|| Some(parts))
+    analyzer
+        .listen_with(|| Some(parts))
+        .expect("flux with stems")
 }
 
 /// Sustained chords over the whole of `seconds`, with a soft attack on
@@ -438,4 +494,46 @@ fn without_drums_the_stems_change_nothing() {
     assert_eq!(a.beats, b.beats);
     assert_eq!(a.chosen, b.chosen);
     assert_eq!(a.confidence, b.confidence);
+}
+
+#[test]
+fn network_method_votes_and_finds_bars_with_a_runner() {
+    for (bpm, meter) in [(120.0, 4usize), (140.0, 3)] {
+        let truth = beat_times(0.5, 47.5, |_| bpm);
+        let samples = band(48.0, &truth, meter, 0.5).samples;
+        let runner = Arc::new(OracleRunner::new(&samples, &truth, meter));
+
+        let mut both_analyzer = Analyzer::with_methods(&[Method::Flux, Method::Network]);
+        both_analyzer.run_network_on(Arc::clone(&runner) as Arc<dyn NetRunner>);
+        both_analyzer.push(&samples);
+        let both = both_analyzer.listen().expect("flux + network");
+
+        let net_only = Evidence {
+            methods: vec![Method::Network],
+            candidates: both
+                .candidates
+                .iter()
+                .filter(|c| c.name.starts_with("net/"))
+                .cloned()
+                .collect(),
+            ..both.clone()
+        };
+
+        for a in [both.conclude(), net_only.conclude()] {
+            check_beats(&a, &truth, 0.95);
+            check_steady(&a, bpm);
+            assert!(a.confidence > 0.8, "{}", report(&a));
+            let f = downbeat_hits(&a, &truth, meter);
+            assert!(f > 0.9, "{meter}/4 downbeats F {f:.2}\n{}", report(&a));
+        }
+    }
+
+    // Silence with a runner that predicts no beats produces no beats.
+    let silence = Track::new(10.0).samples;
+    let runner = Arc::new(OracleRunner::new(&silence, &[], 4));
+    let mut analyzer = Analyzer::with_methods(&[Method::Network]);
+    analyzer.run_network_on(runner);
+    analyzer.push(&silence);
+    let a = analyzer.finish().expect("silence network analysis");
+    assert!(a.beats.is_empty() && a.summary.is_none(), "{}", report(&a));
 }

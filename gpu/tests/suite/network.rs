@@ -1,12 +1,11 @@
 //! The beat network on the GPU against the authors' PyTorch output for a
-//! generated track (`rhythm/tests/fixtures/net_logits.txt`, as the CPU
-//! network is tested) and against the CPU network; skipped (with a note)
-//! where there is no usable GPU.
+//! generated track (`rhythm/tests/fixtures/net_logits.txt`); skipped (with a
+//! note) where there is no usable GPU.
 
 use std::time::Instant;
 
 use jodel_gpu::GpuNetwork;
-use jodel_rhythm::net::{NetFrontend, NetRunner, Network};
+use jodel_rhythm::net::{predict, NetFrontend, NetRunner};
 use jodel_rhythm::synth::{band, beat_times};
 
 fn reference() -> (Vec<f32>, Vec<f32>) {
@@ -65,10 +64,10 @@ fn the_gpu_network_gives_the_reference_logits() {
     frontend.push(&samples);
     let mel = frontend.finish();
     let started = Instant::now();
-    let ours = Network::shared().predict_with(&mel, Some(gpu));
+    let ours = predict(&mel, gpu).expect("GPU beat network inference");
     let gpu_time = started.elapsed();
     let started = Instant::now();
-    let again = Network::shared().predict_with(&mel, Some(gpu));
+    let again = predict(&mel, gpu).expect("second GPU beat network inference");
     eprintln!(
         "{}: the network on {} frames in {:.3} s (then {:.3} s)",
         gpu.name(),

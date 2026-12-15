@@ -321,7 +321,7 @@ mod tests {
     fn an_analysis_round_trips_through_its_text_under_its_key_only() {
         let truth = jodel_rhythm::synth::beat_times(0.5, 19.5, |_| 120.0);
         let samples = jodel_rhythm::synth::band(20.0, &truth, 4, 0.5).samples;
-        let mut a = jodel_rhythm::analyze_with(&samples, &[Method::Flux]);
+        let mut a = jodel_rhythm::analyze_with(&samples, &[Method::Flux]).unwrap();
         assert!(a.beats.len() > 30);
         a.key = Some(jodel_rhythm::key::Key {
             class: 7,

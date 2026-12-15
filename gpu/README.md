@@ -494,13 +494,12 @@ GPU (the median of a kernel's dispatches of the same size).
 
 ## The beat network
 
-`GpuNetwork` runs the Beat This! network of `jodel_rhythm::net` with the
-same built-in weights, packed from the CPU network as it holds them
-(`Network::visit`); it is a `jodel_rhythm::net::NetRunner`, so
-`Analyzer::run_network_on(GpuNetwork::shared()?)` has the analysis run
-each 30 s piece's layers here, and only the two logits per frame come
-back (a piece it fails on runs on the processor, and the analysis says
-how many did and why: `Evidence::network_fell_back`). A piece is one list of
+`GpuNetwork` runs the Beat This! network of `jodel_rhythm::net` by
+streaming the built-in weights (`jodel_rhythm::net::WEIGHTS`) directly into
+its GPU buffer; it is a `jodel_rhythm::net::NetRunner`, so
+`Analyzer::run_network_on(GpuNetwork::shared()?.for_job())` has the analysis
+run each 30 s piece's layers here, and only the two logits per frame come
+back (any GPU error is returned directly, with no processor fallback). A piece is one list of
 dispatches: the spectrogram in, the stem's convolution as patches
 through `matmul`, the three front-end blocks (attention and feed-forward
 across the bands of each frame, then across the frames of each band, a
