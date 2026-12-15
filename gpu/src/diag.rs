@@ -18,7 +18,7 @@ use crate::{device, net, profile, setting_up, GpuSeparator};
 /// how that time splits (its profile: the upload and the readback, whole
 /// chunks in a row, and each kernel's GPU time, by its workgroups too:
 /// [`crate::profile`]); then the beat network's. Sets up a separator of
-/// its own (not [`GpuSeparator::shared`]'s), its program labelled
+/// its own (not [`GpuSeparator::background`]'s), its program labelled
 /// [`DIAG`]. Lists the adapters again, on demand only. For a process of
 /// its own (the player's `--diag`): while it profiles, every network's
 /// submissions in the process are stamped and waited for at once.

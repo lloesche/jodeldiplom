@@ -44,12 +44,7 @@
 //!
 //! Each missed refresh past the [`STARVING`]th of a second takes the next
 //! step down; once [`HOLD`] has gone by since the last, each second of
-//! ticks on time gives one back (the share first, then the piece). The
-//! stems of the track playing ([`crate::GpuSeparator::shared`]), which
-//! have to keep up with it, never give way, and background work does not
-//! run beside them: while they have work on the GPU, it waits (at most
-//! [`LONGEST_WAIT`] at a time), so the GPU has one network on it at once,
-//! as when they shared a separator.
+//! ticks on time gives one back (the share first, then the piece).
 //!
 //! A background job can be stopped between two submissions ([`Cut`]): its
 //! next submission is refused ([`INTERRUPTED`]) and every one after, so
@@ -57,10 +52,9 @@
 //! ([`Cut::refused`]). A model's weights going up are never refused: a
 //! model is not left half loaded.
 //!
-//! [`background`] marks a thread whose work is background work, and
-//! [`crate::GpuSeparator::for_this_thread`] picks the background separator
-//! there. Each network keeps a [`Tally`] of what its GPU work cost so far:
-//! its submissions, the times it waited for the GPU, and how long it gave
+//! [`background`] marks a thread whose work is background work. Each
+//! network keeps a [`Tally`] of what its GPU work cost so far: its
+//! submissions, the times it waited for the GPU, and how long it gave
 //! way. All of this is the process's one pace, which every network's work
 //! keeps to ([`working`] tells the window whether background work runs).
 //! The submissions themselves are made in [`submit`].
@@ -130,8 +124,6 @@ const WORKING: Duration = Duration::from_millis(250);
 const BUSY: Duration = Duration::from_secs(1);
 /// The longest rest after one.
 const LONGEST_REST: Duration = Duration::from_millis(60);
-/// The longest background work waits for other work at a time.
-pub const LONGEST_WAIT: Duration = Duration::from_secs(1);
 /// Why a submission of a job that was cut was refused ([`Cut`]).
 pub const INTERRUPTED: &str = "background GPU work interrupted";
 
@@ -150,8 +142,6 @@ pub struct Tally {
     /// Rests taken to give way to the window, and their total.
     pub rests: u64,
     pub rested: Duration,
-    /// How long it waited for the work that does not rest.
-    pub held: Duration,
 }
 
 impl Tally {
@@ -165,7 +155,6 @@ impl Tally {
             recorded: self.recorded.saturating_sub(earlier.recorded),
             rests: self.rests.saturating_sub(earlier.rests),
             rested: self.rested.saturating_sub(earlier.rested),
-            held: self.held.saturating_sub(earlier.held),
         }
     }
 
@@ -178,7 +167,6 @@ impl Tally {
             recorded: self.recorded + other.recorded,
             rests: self.rests + other.rests,
             rested: self.rested + other.rested,
-            held: self.held + other.held,
         }
     }
 }
@@ -187,14 +175,13 @@ impl std::fmt::Display for Tally {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "{} submissions ({:.3} s recording them), {} waits for the GPU ({:.3} s), {} rests ({:.1} s), {:.1} s behind the track playing",
+            "{} submissions ({:.3} s recording them), {} waits for the GPU ({:.3} s), {} rests ({:.1} s)",
             self.submissions,
             self.recorded.as_secs_f64(),
             self.waits,
             self.waited.as_secs_f64(),
             self.rests,
             self.rested.as_secs_f64(),
-            self.held.as_secs_f64()
         )
     }
 }
@@ -202,16 +189,15 @@ impl std::fmt::Display for Tally {
 /// A network's [`Tally`] as it grows: shared with whoever asks for it
 /// ([`Counts::tally`] never waits for the network's work), its times in µs.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Counts(Arc<[AtomicU64; 7]>);
+pub(crate) struct Counts(Arc<[AtomicU64; 6]>);
 
 impl Counts {
     const SUBMISSIONS: usize = 0;
     const WAITS: usize = 1;
     const RESTS: usize = 2;
     const RESTED: usize = 3;
-    const HELD: usize = 4;
-    const WAITED: usize = 5;
-    const RECORDED: usize = 6;
+    const WAITED: usize = 4;
+    const RECORDED: usize = 5;
 
     fn add(&self, which: usize, n: u64) {
         self.0[which].fetch_add(n, Ordering::Relaxed);
@@ -231,7 +217,6 @@ impl Counts {
             recorded: Duration::from_micros(n(Counts::RECORDED)),
             rests: n(Counts::RESTS),
             rested: Duration::from_micros(n(Counts::RESTED)),
-            held: Duration::from_micros(n(Counts::HELD)),
         }
     }
 }
@@ -368,17 +353,13 @@ pub(crate) struct Pace {
     /// its pieces' share of a [`PIECE`], as `f32` bits.
     share: AtomicU32,
     piece: AtomicU32,
-    /// Runs of work that does not rest under way now.
-    live: AtomicU32,
     /// For the trace: missed refreshes while background work was on the
     /// GPU, those that found the window starved (each a step down), rests
-    /// taken and their total (µs), and the time background work waited
-    /// for other work (µs).
+    /// taken and their total (µs).
     late: AtomicU64,
     starved: AtomicU64,
     rests: AtomicU64,
     rested: AtomicU64,
-    waited: AtomicU64,
     /// And the misses behind a submission far longer than its piece, the
     /// submissions made, their GPU time (µs) and the longest (µs).
     overlong: AtomicU64,
@@ -402,12 +383,10 @@ impl Pace {
             climbed_at: AtomicU64::new(0),
             share: AtomicU32::new(1.0f32.to_bits()),
             piece: AtomicU32::new(1.0f32.to_bits()),
-            live: AtomicU32::new(0),
             late: AtomicU64::new(0),
             starved: AtomicU64::new(0),
             rests: AtomicU64::new(0),
             rested: AtomicU64::new(0),
-            waited: AtomicU64::new(0),
             overlong: AtomicU64::new(0),
             submissions: AtomicU64::new(0),
             busy: AtomicU64::new(0),
@@ -572,7 +551,6 @@ impl Pace {
             starved: self.starved.swap(0, Ordering::Relaxed),
             rests: self.rests.swap(0, Ordering::Relaxed),
             rested: us(&self.rested),
-            waited: us(&self.waited),
             duty: self.duty(),
             piece: PIECE.mul_f32(self.piece()),
             overlong: self.overlong.swap(0, Ordering::Relaxed),
@@ -624,25 +602,8 @@ impl Drop for OnGpu {
     }
 }
 
-/// Counts a run of work that does not rest while it lives.
-struct Live(&'static Pace);
-
-impl Live {
-    fn start(pace: &'static Pace) -> Live {
-        pace.live.fetch_add(1, Ordering::AcqRel);
-        Live(pace)
-    }
-}
-
-impl Drop for Live {
-    fn drop(&mut self) {
-        self.0.live.fetch_sub(1, Ordering::AcqRel);
-    }
-}
-
 /// Background work, before a submission: the rest it owes for the one
-/// before (while it keeps to a share), then waits while other work is on
-/// the GPU (at most [`LONGEST_WAIT`]); both counted.
+/// before (while it keeps to a share), counted.
 fn give_way(pieces: &mut Pieces) {
     let p = pieces.pace;
     let owed = std::mem::take(&mut pieces.owed);
@@ -653,16 +614,6 @@ fn give_way(pieces: &mut Pieces) {
         pieces.counts.add(Counts::RESTS, 1);
         pieces.counts.add_time(Counts::RESTED, owed);
         std::thread::sleep(owed);
-    }
-    let started = Instant::now();
-    while p.live.load(Ordering::Acquire) > 0 && started.elapsed() < LONGEST_WAIT {
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    let waited = started.elapsed();
-    if waited > Duration::from_micros(500) {
-        p.waited
-            .fetch_add(waited.as_micros() as u64, Ordering::Relaxed);
-        pieces.counts.add_time(Counts::HELD, waited);
     }
 }
 
@@ -706,8 +657,6 @@ pub struct Report {
     /// Rests it took, and their total.
     pub rests: u64,
     pub rested: Duration,
-    /// How long it waited for the work that does not rest.
-    pub waited: Duration,
     /// Its share of the time now, and the GPU time its submissions fill.
     pub duty: f32,
     pub piece: Duration,

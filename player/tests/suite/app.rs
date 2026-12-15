@@ -650,48 +650,19 @@ fn an_enqueue_before_the_session_is_loaded_starts_from_it() {
     app.shutdown();
 }
 
-/// No separator: the stems are never made (a transition fades its tracks
-/// whole), and no GPU is set up for a test.
-fn no_separator() -> Option<&'static dyn jodel_playback::stems::Separator> {
-    None
-}
-
-/// Each stem a quarter of the mix.
-struct Quarter;
-
-impl jodel_playback::stems::Separator for Quarter {
-    fn name(&self) -> String {
-        "quarter".into()
-    }
-
-    fn masks(&self, _frames: usize, stft: &[f32]) -> Result<Vec<f32>, String> {
-        Ok((0..4 * stft.len())
-            .map(|i| if i % 2 == 0 { 0.25 } else { 0.0 })
-            .collect())
-    }
-}
-
-static QUARTER: Quarter = Quarter;
-
-fn quarter() -> Option<&'static dyn jodel_playback::stems::Separator> {
-    Some(&QUARTER)
-}
-
 const MIX_RATE: u32 = 44_100;
 
 /// The app on a memory desk with two tracks (8 s and 12 s), the first
-/// playing, stems by `separator` (on a "GPU" when there is one), and a
+/// playing, precomputed quarter stems when `with_stems` is true, and a
 /// transition sent to the engine and armed: from 4 s of the first, over
 /// two seconds, into the second's first second, a fade with the beats at
 /// one tempo. Its folder goes with it.
-fn armed_transition(
-    tag: &str,
-    separator: fn() -> Option<&'static dyn jodel_playback::stems::Separator>,
-) -> (App, jodel_testkit::TempDir) {
+fn armed_transition(tag: &str, with_stems: bool) -> (App, jodel_testkit::TempDir) {
     use jodel_output::{Capabilities, SampleFormat, StreamFormat};
     use jodel_playback::{Command, Envelope, TempoMode, TransitionPlan};
     use jodeldiplom::app::MemoryOutput;
     use jodeldiplom::core::transition::Status;
+    use jodeldiplom::store::song::Songs;
     let dir = jodel_testkit::TempDir::new(tag);
     let (a, b) = (dir.join("a.wav"), dir.join("b.wav"));
     common::write_wav(&a, MIX_RATE, 8.0);
@@ -701,8 +672,18 @@ fn armed_transition(
     let mut options = AppOptions::new(dir.to_path_buf());
     options.output = Output::Memory(MemoryOutput::new(caps, SimClock::Paced));
     options.devices = Arc::new(|| Ok(Vec::new()));
-    options.separator = separator;
-    options.gpu = separator().is_some().then_some(|| Ok("the quarter".into()));
+    options.config.stems = false;
+    options.config.beat_voting = false;
+    options.config.beat_method = jodel_rhythm::Method::Flux;
+    if with_stems {
+        let songs = Songs::open(dir.join("songs"));
+        common::write_quarter_stems(&songs, &a);
+        common::write_quarter_stems(&songs, &b);
+        options.songs = Some(songs);
+        options.gpu = Some(|| Ok("the quarter".into()));
+    } else {
+        options.gpu = None;
+    }
     let mut app = common::fitted_app(options, 120, 40);
     app.run(Effect::Engine(Command::Load(vec![a, b])));
     app.run(Effect::Engine(Command::Play(0)));
@@ -760,7 +741,7 @@ fn on_b(app: &App) -> bool {
 fn a_transition_plays_on_the_desk_and_a_mute_after_it_lands_on_the_new_heads_frame() {
     let _guard = jodel_testkit::real_time();
     use jodeldiplom::core::desk::{DeskChange, StripKind};
-    let (mut app, _dir) = armed_transition("app-transition", no_separator);
+    let (mut app, _dir) = armed_transition("app-transition", false);
     assert!(
         common::wait_for(&mut app, WAIT, on_b),
         "{:?}",
@@ -847,7 +828,7 @@ fn the_voice_and_the_mixer_tab_follow_a_transition_on_the_desk() {
     let _guard = jodel_testkit::real_time();
     use jodeldiplom::core::desk::{DeskChange, StripKind};
     use jodeldiplom::core::transition::Status;
-    let (mut app, _dir) = armed_transition("app-transition-voice", quarter);
+    let (mut app, _dir) = armed_transition("app-transition-voice", true);
     app.run(Effect::Desk(DeskChange::Lane(StripKind::Vocals, 0.25)));
     // Both heads open: the next track's beside the playing one.
     assert!(common::wait_for(&mut app, WAIT, |a| heads_and_voice(a).0 == 2));

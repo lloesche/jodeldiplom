@@ -243,7 +243,6 @@ fn add(part: &mut Part, report: jodel_gpu::pace::Report, wall: Duration) {
             starved: p.starved + report.starved,
             rests: p.rests + report.rests,
             rested: p.rested + report.rested,
-            waited: p.waited + report.waited,
             overlong: p.overlong + report.overlong,
             submissions: p.submissions + report.submissions,
             busy: p.busy + report.busy,
@@ -353,9 +352,9 @@ fn summary(part: &Part, every: Duration) -> String {
         let wall = part.wall.as_secs_f64().max(1e-9);
         line += &format!(
             "\n    in {:.2} s: {} background submissions, {:.2} ms each on the GPU, the \
-             longest {:.1} ms; on the GPU {:.0} % of the time; {} rests ({:.0} ms), {:.0} ms \
-             behind the stems playing; {} missed while it ran ({} behind one far longer \
-             than its piece), {} starved; share {:.0} %, piece {:.2} ms at the end",
+             longest {:.1} ms; on the GPU {:.0} % of the time; {} rests ({:.0} ms); \
+             {} missed while it ran ({} behind one far longer than its piece), {} starved; \
+             share {:.0} %, piece {:.2} ms at the end",
             wall,
             p.submissions,
             ms(p.busy) / p.submissions as f64,
@@ -363,7 +362,6 @@ fn summary(part: &Part, every: Duration) -> String {
             100.0 * p.busy.as_secs_f64() / wall,
             p.rests,
             ms(p.rested),
-            ms(p.waited),
             p.late,
             p.overlong,
             p.starved,

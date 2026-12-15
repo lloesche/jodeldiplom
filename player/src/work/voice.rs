@@ -78,7 +78,7 @@ pub fn separate_16k(path: &Path, mix: bool) -> Result<(Vec<f32>, Vec<f32>), Stri
 fn separate_now(path: &Path, mix: bool) -> Result<(Vec<f32>, Vec<f32>), String> {
     use jodel_playback::stems::{Stem, StereoFeed};
     use jodel_rhythm::stems::{Splitter, StemBlock};
-    let gpu = jodel_gpu::GpuSeparator::for_this_thread().ok_or("no GPU for the stems")?;
+    let gpu = jodel_gpu::GpuSeparator::background().ok_or("no GPU for the stems")?;
     let mut source = jodel_playback::Source::open(path).map_err(|e| e.to_string())?;
     let (rate, channels) = (
         source.info().rate,

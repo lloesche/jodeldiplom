@@ -267,6 +267,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
     super::story_tab::settle(state, &mut fx);
     work::prepare(state, &mut fx);
     work::want_stories(state, &mut fx);
+    super::play_gate::settle(state, &mut fx);
     karaoke::start_when_ready(state, &mut fx);
     if check_details {
         work::want_details(state, &mut fx);
@@ -447,8 +448,14 @@ pub(crate) fn apply_op(state: &mut State, op: Op, fx: &mut Vec<Effect>) {
     }
     match op {
         Op::PlayPause => match state.playing.state {
-            PlayState::Playing => fx.push(Effect::Engine(Command::Pause)),
-            PlayState::Paused => fx.push(Effect::Engine(Command::Resume)),
+            PlayState::Playing => {
+                super::play_gate::cancel(state);
+                fx.push(Effect::Engine(Command::Pause));
+            }
+            PlayState::Paused => {
+                super::play_gate::cancel(state);
+                fx.push(Effect::Engine(Command::Resume));
+            }
             PlayState::Stopped => queue::play_stopped(state, fx),
         },
         Op::SeekBack | Op::SeekForward => {
@@ -468,8 +475,12 @@ pub(crate) fn apply_op(state: &mut State, op: Op, fx: &mut Vec<Effect>) {
         }
         Op::Skip => draft::skip(state, fx),
         Op::SkipMix => settings::cycle_skip_mix(state, fx),
-        Op::Previous => fx.push(Effect::Engine(Command::Previous)),
-        Op::Stop => fx.push(Effect::Engine(Command::Stop)),
+        Op::Previous => super::play_gate::previous(state, fx),
+        Op::Stop => {
+            super::play_gate::cancel(state);
+            state.hold_for = None;
+            fx.push(Effect::Engine(Command::Stop));
+        }
         Op::ToggleSide | Op::PreviousSide => {
             // Typing a filter ends; the filter itself stays.
             if let Some(filter) = state.browser.filter.as_mut() {
@@ -663,6 +674,7 @@ fn engine_event(state: &mut State, event: Event) {
                 playing.pace = 1.0;
             }
             if new == PlayState::Stopped {
+                state.hold_for = None;
                 karaoke::scrub::ended(state);
                 let playing = &mut state.playing;
                 playing.track = None;
@@ -676,6 +688,10 @@ fn engine_event(state: &mut State, event: Event) {
             // Its row here (the engine's index may be from before changes
             // made here and not yet answered).
             let row = queue::started_row(state, start.index, &start.info.path);
+            state.hold_for = None;
+            if state.pending_play.as_ref().is_some_and(|p| p.index == row) {
+                super::play_gate::cancel(state);
+            }
             draft::track_started(state, row);
             karaoke::scrub::ended(state);
             karaoke::track_started(state, row);
@@ -759,7 +775,13 @@ fn engine_event(state: &mut State, event: Event) {
         // The stems as parts of the output stopped: the file plays on.
         Event::PartsStopped { index, reason } => super::stems::stopped(state, index, &reason),
         Event::QueueEnded => state.info("End of the queue"),
-        Event::Held { index } => karaoke::held(state, index),
+        Event::Held { index } => {
+            if karaoke::in_mode(state) {
+                karaoke::held(state, index);
+            } else {
+                super::play_gate::held_at_end(state, index);
+            }
+        }
         Event::Key { semitones } => super::key::told(state, semitones),
     }
 }

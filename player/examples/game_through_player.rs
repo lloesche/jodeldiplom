@@ -292,7 +292,6 @@ fn main() {
     options.devices = Arc::new(|| Ok(Vec::new()));
     options.mic = Arc::new(|_| Err("no microphone".into()));
     options.mics = Arc::new(|| Ok(Vec::new()));
-    options.separator = || None;
     options.autoplay = Some(path.clone());
     let mut app = App::new(options);
     // As a window of 960 × 684 points (the old 120 × 36 cells) reports.

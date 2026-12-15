@@ -173,7 +173,7 @@ struct Engine {
 
 impl Engine {
     fn new(target: Box<dyn OutputTarget>, options: PlayerOptions, events: Sender<Event>) -> Engine {
-        let lanes = lanes::StemLanes::new(options.separator, options.stem_store, options.offline);
+        let lanes = lanes::StemLanes::new(options.stem_store, options.offline);
         Engine {
             head: heads::HeadState::new(0, target, lanes),
             desk: None,

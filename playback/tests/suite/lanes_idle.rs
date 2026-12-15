@@ -158,7 +158,7 @@ fn calls_in_a_second(make: MakeStems, present: bool) -> u64 {
         inner: head.target,
         calls: calls.clone(),
     };
-    let (player, events) = Player::new(Box::new(target), options(false, quarter));
+    let (player, events) = Player::new(Box::new(target), options(false, quarter_store()));
     player.make_stems(make).unwrap();
     player.load(vec![file]).unwrap();
     player.play(0).unwrap();
@@ -205,7 +205,7 @@ fn a_full_lane_input_with_no_stems_asked_for_is_waited_on() {
 #[test]
 fn a_full_lane_input_with_its_stems_there_is_waited_on() {
     let _guard = real_time();
-    let n = calls_in_a_second(MakeStems::Separate, true);
+    let n = calls_in_a_second(MakeStems::Kept, true);
     println!("stems separated and there: {n} calls of the output a second");
     assert!(
         n < CALLS,

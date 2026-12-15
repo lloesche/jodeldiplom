@@ -105,7 +105,7 @@ pub use source::{
     probe, probe_header, Codec, Container, Cover, CoverOrigin, Source, Tags, TrackInfo,
 };
 pub use stem_file::{StemFile, StemStore, StemWriter};
-pub use stems::{SeparatorSource, Stem, StereoFeed};
+pub use stems::{Stem, StereoFeed};
 pub use tap::{SpectrumTap, TapCursor, TapFrame, TapMiss, TapWindow};
 pub use target::{
     any_capabilities, Capture, Captures, DeviceTarget, MemoryTarget, NullTarget, OutputTarget,

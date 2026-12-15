@@ -304,6 +304,12 @@ fn cued_plan(state: &State) -> Result<tr::Sent, String> {
     if plan.start < state.heard() + SOONEST {
         return Err("the playing track's cue has passed: set a later one".into());
     }
+    let left = crate::core::play_gate::jobs_left(state, plan.into);
+    if !left.is_empty() {
+        let what =
+            crate::core::play_gate::describe_left(state, &state.queue.paths[plan.into], &left);
+        return Err(format!("the next track is still being prepared: {what}"));
+    }
     Ok(tr::Sent::new(
         plan,
         bars,
@@ -414,10 +420,24 @@ pub(crate) fn skip(state: &mut State, fx: &mut Vec<Effect>) {
     match state.transition.draft.status {
         Status::Mixing(_) if transition_into(state).is_some() => {
             state.info("Cut into the next track where it is");
+            crate::core::play_gate::cancel(state);
+            return fx.push(Effect::Engine(Command::Next));
         }
         Status::Armed => {}
         _ => {
             if state.config.skip_mix {
+                let next = state
+                    .playing
+                    .track
+                    .as_ref()
+                    .map(|t| t.index + 1)
+                    .or_else(|| state.queue.current.map(|c| c + 1));
+                if let Some(idx) = next.filter(|&i| i < state.queue.paths.len()) {
+                    if !crate::core::play_gate::is_ready(state, idx) {
+                        crate::core::play_gate::play(state, idx, fx);
+                        return;
+                    }
+                }
                 match skip_plan(state, state.config.skip_preset) {
                     Ok(sent) => {
                         let at = sent.plan.start - state.heard();
@@ -426,6 +446,7 @@ pub(crate) fn skip(state: &mut State, fx: &mut Vec<Effect>) {
                         state.info(format!(
                             "Mixing into the next track in {at:.0} s ({name}); {next} again cuts"
                         ));
+                        crate::core::play_gate::cancel(state);
                         return send(state, fx, sent);
                     }
                     Err(why) => {
@@ -435,7 +456,7 @@ pub(crate) fn skip(state: &mut State, fx: &mut Vec<Effect>) {
             }
         }
     }
-    fx.push(Effect::Engine(Command::Next));
+    crate::core::play_gate::next_cut(state, fx);
 }
 
 /// The transition a skip starts: from the first bar at least [`GO_AFTER`]

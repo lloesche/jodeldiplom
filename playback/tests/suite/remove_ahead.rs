@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use common::lanes::{options, quarter, Wide};
+use common::lanes::{options, quarter_store, Wide};
 use common::*;
 use jodel_output::{SampleFormat, SimClock};
 use jodel_playback::{Captures, Command, Event, MakeStems, MemoryTarget, Player, PlayerOptions};
@@ -84,7 +84,7 @@ fn run(name: &str, names: &[&str], b_rate: u32, lanes: bool, options: PlayerOpti
     let (target, hold) = HoldingTarget::around(Box::new(device), ROOM);
     let (player, events) = Player::new(Box::new(target), options);
     if lanes {
-        player.make_stems(MakeStems::Separate).unwrap();
+        player.make_stems(MakeStems::Kept).unwrap();
     }
     player.load(paths.clone()).unwrap();
     player.play(0).unwrap();
@@ -239,7 +239,7 @@ fn held_at_the_end_the_track_after_the_removed_one_waits() {
 /// (and waited for), removing the second during the first's run-in when
 /// `remove`; returns the lane stream.
 fn wide(name: &str, names: &[&str], remove: bool) -> Wide {
-    let r = run(name, names, RATE, true, options(true, quarter));
+    let r = run(name, names, RATE, true, options(true, quarter_store()));
     wait_held(&r.hold, PLAYED, ROOM);
     if remove {
         remove_second(&r);

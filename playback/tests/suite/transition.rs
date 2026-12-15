@@ -288,7 +288,7 @@ fn glide_meets(tempo: TempoMode, within: f64, mask: [f64; STEMS], replan: bool) 
     let (b_path, _) = wav(&dir, "b.wav", 14.0, clicks(b_period, 0.0, 5_000.0));
     let desk = Desk::new(caps(&[RATE], &[S24In32Low]), options());
     if mask != ALL {
-        desk.player.make_stems(MakeStems::Separate).unwrap();
+        desk.player.make_stems(MakeStems::Kept).unwrap();
         desk.mask(mask);
     }
     desk.play(vec![a_path, b_path]);
@@ -507,7 +507,7 @@ fn without_a_separator_the_tracks_fade_whole() {
     let (a_path, a) = wav(&dir, "a.wav", 10.0, tone([1_000.0, 5_000.0]));
     let (b_path, b) = wav(&dir, "b.wav", 10.0, tone([2_000.0, 3_000.0]));
     let options = jodel_playback::PlayerOptions {
-        separator: None,
+        stem_store: None,
         ..options()
     };
     let desk = Desk::new(caps(&[RATE], &[S24In32Low]), options);
@@ -782,7 +782,7 @@ fn in_real_time_a_stem_muted_on_its_bar_and_a_pause_keep_the_mix_in_place() {
         ..options()
     };
     let desk = Desk::paced(caps(&[RATE], &[S24In32Low]), options);
-    desk.player.make_stems(MakeStems::Separate).unwrap();
+    desk.player.make_stems(MakeStems::Kept).unwrap();
     desk.play(vec![a_path, b_path]);
     let plan = fade_plan(fades(), 1.0);
     desk.player.transition(plan.clone()).unwrap();

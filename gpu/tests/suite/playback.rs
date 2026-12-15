@@ -10,35 +10,81 @@
 use std::f64::consts::PI;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use jodel_gpu::GpuSeparator;
 use jodel_output::{Capabilities, SampleFormat, SimClock, StreamFormat};
-use jodel_playback::stems::{lane, Separator, Stem, STEMS};
-use jodel_playback::{Event, MakeStems, MemoryTarget, Player, PlayerOptions};
+use jodel_playback::stems::{lane, Stem, StereoFeed, STEMS};
+use jodel_playback::{
+    Event, MakeStems, MemoryTarget, Player, PlayerOptions, Source, StemFile, StemStore, StemWriter,
+};
+use jodel_rhythm::stems::{Separator, Splitter, StemBlock};
 
 const RATE: u32 = 44_100;
 const SECONDS: usize = 8;
 
-fn gpu() -> Option<&'static dyn Separator> {
-    GpuSeparator::shared().map(|g| g as &dyn Separator)
+/// A WAV file and its precomputed stems file, gone with the test.
+struct Track {
+    wav: PathBuf,
+    stems: PathBuf,
 }
-
-/// A WAV file the test plays, under the build's own temporary folder
-/// (never the system's), gone with the test.
-struct Track(PathBuf);
 
 impl Drop for Track {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        let _ = std::fs::remove_file(&self.wav);
+        let _ = std::fs::remove_file(&self.stems);
     }
+}
+
+struct OneStore {
+    track: PathBuf,
+    stems: PathBuf,
+}
+
+impl StemStore for OneStore {
+    fn open(&self, path: &Path) -> Option<StemFile> {
+        (path == self.track)
+            .then(|| StemFile::open(&self.stems).ok())
+            .flatten()
+    }
+}
+
+/// Precomputes `wav`'s stems into `stems` using `gpu` (the same offline
+/// separation path the player's background preparation runs).
+fn precompute_stems(gpu: &'static GpuSeparator, wav: &Path, stems: &Path) {
+    let mut source = Source::open(wav).unwrap();
+    let channels = usize::from(source.info().channels).max(1);
+    let source_rate = source.info().rate;
+    let mut feed = StereoFeed::new(source_rate);
+    let mut writer = StemWriter::create(stems, source_rate, &gpu.name()).unwrap();
+    let mut splitter = Splitter::new(gpu);
+    let mut sink = |b: &StemBlock| {
+        writer.push(b.stems).unwrap();
+    };
+    let mut block = Vec::new();
+    let mut put = |left: Vec<f32>, right: Vec<f32>| {
+        splitter.push(&left, &right, &mut sink).unwrap();
+    };
+    loop {
+        block.clear();
+        if source.read_unquantized(&mut block).unwrap() == 0 {
+            break;
+        }
+        feed.push(&block, channels, &mut put);
+    }
+    feed.finish(&mut put);
+    splitter.finish(&mut sink).unwrap();
+    writer.finish().unwrap();
 }
 
 /// A kick every half second over a held A major chord, 24-bit stereo:
 /// made in memory, then written whole.
 fn kicks_and_chord() -> Track {
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("jodel-gpu-playback-{}.wav", std::process::id()));
+    let base = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let pid = std::process::id();
+    let wav_path = base.join(format!("jodel-gpu-playback-{pid}.wav"));
+    let stems_path = base.join(format!("jodel-gpu-playback-{pid}.stems"));
     let spec = hound::WavSpec {
         channels: 2,
         sample_rate: RATE,
@@ -60,26 +106,32 @@ fn kicks_and_chord() -> Track {
         writer.write_sample(v).unwrap();
     }
     writer.finalize().unwrap();
-    durable::write_atomic(&path, wav.get_ref()).unwrap();
-    Track(path)
+    durable::write_atomic(&wav_path, wav.get_ref()).unwrap();
+    Track {
+        wav: wav_path,
+        stems: stems_path,
+    }
 }
 
 /// The left channel of each stem's part as played beside the file, full
 /// scale ±1, in [`jodel_playback::stems::LANES`]' order.
-fn played(path: &Path) -> Vec<Vec<f64>> {
+fn played(track: &Track) -> Vec<Vec<f64>> {
     let mut caps = Capabilities::new();
     caps.insert(StreamFormat::new(RATE, 2, SampleFormat::S24In32Low));
     let target = MemoryTarget::with_lanes(caps, SimClock::Instant, 1 + STEMS as u16);
     let captures = target.captures();
+    let store: Arc<dyn StemStore> = Arc::new(OneStore {
+        track: track.wav.clone(),
+        stems: track.stems.clone(),
+    });
     let options = PlayerOptions {
-        separator: Some(gpu),
-        // The parts waited for, however long the GPU takes.
+        stem_store: Some(store),
         offline: true,
         ..PlayerOptions::default()
     };
     let (player, events) = Player::new(Box::new(target), options);
-    player.make_stems(MakeStems::Separate).unwrap();
-    player.load(vec![path.to_path_buf()]).unwrap();
+    player.make_stems(MakeStems::Kept).unwrap();
+    player.load(vec![track.wav.clone()]).unwrap();
     player.play(0).unwrap();
     loop {
         match events.recv_timeout(Duration::from_secs(60)).unwrap() {
@@ -128,13 +180,14 @@ fn on_kicks_over_between(left: &[f64]) -> f64 {
 
 #[test]
 fn the_drums_keep_the_kicks_and_the_other_stem_the_chord() {
-    if gpu().is_none() {
+    let Some(gpu) = GpuSeparator::background() else {
         jodel_testkit::needs::no_gpu("no separator set up");
         return;
-    }
+    };
     let track = kicks_and_chord();
     let started = Instant::now();
-    let parts = played(&track.0);
+    precompute_stems(gpu, &track.wav, &track.stems);
+    let parts = played(&track);
     let took = started.elapsed();
     let part = |stem: Stem| &parts[lane(stem)];
     let (drums, other) = (part(Stem::Drums), part(Stem::Other));

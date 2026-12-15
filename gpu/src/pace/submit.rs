@@ -9,7 +9,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::cost::{toward, Spent};
-use super::{Counts, Live, OnGpu, Pieces, PIECE};
+use super::{Counts, OnGpu, Pieces, PIECE};
 use crate::engine::{Kernels, Program, Recorded};
 use crate::profile::Stamps;
 
@@ -564,7 +564,6 @@ fn submissions<K: Kernels, B>(
     let (device, queue, label) = (&program.device, &program.queue, program.label());
     let (groups, ops, costs) = (recorded.groups(), recorded.dispatches(), recorded.costs());
     let all = Spent::of(costs);
-    let _live = (!pieces.rests).then(|| Live::start(pieces.pace));
     let (mut prelude, mut finish) = (Some(prelude), Some(finish));
     let mut start = 0;
     let mut timing = Timing {
@@ -822,7 +821,6 @@ mod tests {
             assert_eq!(read, [0.0; 4], "the prelude, then the finish");
             assert_eq!(pieces.tally().submissions, 1);
             assert_eq!(pieces.sizing, Default::default(), "nothing learned");
-            assert_eq!(pieces.pace.live.load(Ordering::Acquire), 0);
         }
     }
 }

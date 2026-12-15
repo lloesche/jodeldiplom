@@ -1,146 +1,173 @@
-//! Test support for the stem lanes ([`jodel_playback::MakeStems`]): the
-//! separators, a lane stream captured and read back ([`Wide`]), pacing a
+//! Test support for the stem lanes ([`jodel_playback::MakeStems`]): precomputed
+//! stem stores, a lane stream captured and read back ([`Wide`]), pacing a
 //! device, and stores of kept stems.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use jodel_output::lanes::ending_frames;
 use jodel_output::{Capabilities, SampleFormat, SimClock, StreamFormat};
-use jodel_playback::stems::Separator;
+use jodel_playback::stems::{PerStem, StereoFeed};
 use jodel_playback::{
-    Captures, Event, MakeStems, MemoryTarget, Player, PlayerOptions, SeparatorSource, StemFile,
-    StemStore, StemWriter,
+    Captures, Event, MakeStems, MemoryTarget, Player, PlayerOptions, Source, StemFile, StemStore,
+    StemWriter,
 };
 
 use super::*;
 
 pub const RATE: u32 = 44_100;
 
-/// Each stem a quarter of the mix, so the four add up to it.
-pub struct Quarter;
-
-impl Separator for Quarter {
-    fn name(&self) -> String {
-        "quarter".into()
-    }
-
-    fn masks(&self, frames: usize, stft: &[f32]) -> Result<Vec<f32>, String> {
-        assert_eq!(stft.len() % frames, 0);
-        Ok((0..4 * stft.len())
-            .map(|i| if i % 2 == 0 { 0.25 } else { 0.0 })
-            .collect())
-    }
-}
-
-/// A separator that always fails.
-pub struct Broken;
-
-impl Separator for Broken {
-    fn name(&self) -> String {
-        "broken".into()
-    }
-
-    fn masks(&self, _: usize, _: &[f32]) -> Result<Vec<f32>, String> {
-        Err("out of memory".into())
-    }
-}
-
-/// The quarter, failing on silence (a second track of nothing).
-pub struct FailsOnSilence;
-
-impl Separator for FailsOnSilence {
-    fn name(&self) -> String {
-        "fails on silence".into()
-    }
-
-    fn masks(&self, frames: usize, stft: &[f32]) -> Result<Vec<f32>, String> {
-        if stft.iter().all(|&x| x == 0.0) {
-            return Err("nothing to separate".into());
+/// Writes a precomputed `StemFile` at `stems` for audio file `track`,
+/// giving each of the four stems a quarter of the decoded stereo mix.
+pub fn write_quarter_stems(track: &Path, stems: &Path) {
+    let mut source = Source::open(track).unwrap();
+    let channels = usize::from(source.info().channels).max(1);
+    let source_rate = source.info().rate;
+    let mut feed = StereoFeed::new(source_rate);
+    let mut writer = StemWriter::create(stems, source_rate, "quarter").unwrap();
+    let mut block = Vec::new();
+    let mut put = |left: Vec<f32>, right: Vec<f32>| {
+        let l: Vec<f32> = left.into_iter().map(|x| x * 0.25).collect();
+        let r: Vec<f32> = right.into_iter().map(|x| x * 0.25).collect();
+        writer.push(PerStem::from_fn(|_| [&l[..], &r[..]])).unwrap();
+    };
+    loop {
+        block.clear();
+        if source.read_unquantized(&mut block).unwrap() == 0 {
+            break;
         }
-        Quarter.masks(frames, stft)
+        feed.push(&block, channels, &mut put);
+    }
+    feed.finish(&mut put);
+    writer.finish().unwrap();
+}
+
+/// Writes a `StemFile` whose header and index are valid (so `StemFile::open`
+/// succeeds) but whose first block header is corrupt (so `StemFile::read`
+/// fails with an error).
+pub fn write_corrupt_stems(stems: &Path) {
+    let mut writer = StemWriter::create(stems, RATE, "corrupt").unwrap();
+    let zeros = vec![0.0f32; 4_096];
+    writer
+        .push(PerStem::from_fn(|_| [&zeros[..], &zeros[..]]))
+        .unwrap();
+    writer.finish().unwrap();
+    let mut bytes = std::fs::read(stems).unwrap();
+    // Header: 8 magic + 4 version + 4 rate + 4 source_rate + 8 frames + 1 name_len + 7 "corrupt" = 36 bytes.
+    let header_end = 8 + 4 + 4 + 4 + 8 + 1 + "corrupt".len();
+    bytes[header_end..header_end + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    durable::write_atomic(stems, &bytes).unwrap();
+}
+
+/// A [`StemStore`] that precomputes (once per track, in its own temporary
+/// folder) a [`StemFile`] where every stem is a quarter of the mix.
+pub struct QuarterStore {
+    dir: jodel_testkit::TempDir,
+    written: Mutex<HashMap<PathBuf, PathBuf>>,
+    next: AtomicUsize,
+}
+
+impl QuarterStore {
+    pub fn shared() -> Arc<dyn StemStore> {
+        Arc::new(QuarterStore {
+            dir: jodel_testkit::TempDir::new("quarter-stems"),
+            written: Mutex::new(HashMap::new()),
+            next: AtomicUsize::new(0),
+        })
     }
 }
 
-/// The quarter, separating no more chunks than it is let (one for each
-/// test that uses it, as they run side by side).
-pub struct Gated {
-    allowed: AtomicUsize,
-    separated: AtomicUsize,
+impl StemStore for QuarterStore {
+    fn open(&self, path: &Path) -> Option<StemFile> {
+        let stems = {
+            let mut map = self.written.lock().unwrap();
+            if let Some(existing) = map.get(path) {
+                existing.clone()
+            } else {
+                let id = self.next.fetch_add(1, Ordering::Relaxed);
+                let out = self.dir.path().join(format!("track-{id}.stems"));
+                write_quarter_stems(path, &out);
+                map.insert(path.to_path_buf(), out.clone());
+                out
+            }
+        };
+        StemFile::open(&stems).ok()
+    }
 }
 
-impl Gated {
-    pub const fn new() -> Gated {
-        Gated {
-            allowed: AtomicUsize::new(0),
-            separated: AtomicUsize::new(0),
+/// A [`StemStore`] whose `StemFile`s always fail when read.
+pub struct CorruptStore {
+    _dir: jodel_testkit::TempDir,
+    stems: PathBuf,
+}
+
+impl CorruptStore {
+    pub fn shared() -> Arc<dyn StemStore> {
+        let dir = jodel_testkit::TempDir::new("corrupt-stems");
+        let stems = dir.path().join("corrupt.stems");
+        write_corrupt_stems(&stems);
+        Arc::new(CorruptStore { _dir: dir, stems })
+    }
+}
+
+impl StemStore for CorruptStore {
+    fn open(&self, _path: &Path) -> Option<StemFile> {
+        StemFile::open(&self.stems).ok()
+    }
+}
+
+/// A [`StemStore`] that serves quarter stems for normal tracks and corrupt
+/// stems for tracks matching `bad` (so reading them emits `PartsStopped`).
+pub struct FailingStore {
+    good: Arc<dyn StemStore>,
+    bad: Arc<dyn StemStore>,
+    fails: Vec<PathBuf>,
+}
+
+impl FailingStore {
+    pub fn for_tracks(fails: Vec<PathBuf>) -> Arc<dyn StemStore> {
+        Arc::new(FailingStore {
+            good: QuarterStore::shared(),
+            bad: CorruptStore::shared(),
+            fails,
+        })
+    }
+}
+
+impl StemStore for FailingStore {
+    fn open(&self, path: &Path) -> Option<StemFile> {
+        if self.fails.iter().any(|p| p == path) {
+            self.bad.open(path)
+        } else {
+            self.good.open(path)
         }
     }
-
-    pub fn allow(&self, chunks: usize) {
-        self.allowed.store(chunks, Ordering::SeqCst);
-    }
 }
 
-impl Separator for Gated {
-    fn name(&self) -> String {
-        "gated".into()
-    }
-
-    fn masks(&self, frames: usize, stft: &[f32]) -> Result<Vec<f32>, String> {
-        while self.separated.load(Ordering::SeqCst) >= self.allowed.load(Ordering::SeqCst) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        self.separated.fetch_add(1, Ordering::SeqCst);
-        Quarter.masks(frames, stft)
-    }
+pub fn quarter_store() -> Arc<dyn StemStore> {
+    QuarterStore::shared()
 }
 
-pub static QUARTER: Quarter = Quarter;
-pub static BROKEN: Broken = Broken;
-pub static FAILS_ON_SILENCE: FailsOnSilence = FailsOnSilence;
-pub static RUN_OUT: Gated = Gated::new();
-pub static TAKEN_BACK: Gated = Gated::new();
-pub static FIRST_CHUNK: Gated = Gated::new();
-
-pub fn fails_on_silence() -> Option<&'static dyn Separator> {
-    Some(&FAILS_ON_SILENCE)
+pub fn corrupt_store() -> Arc<dyn StemStore> {
+    CorruptStore::shared()
 }
 
-pub fn run_out() -> Option<&'static dyn Separator> {
-    Some(&RUN_OUT)
-}
-
-pub fn taken_back() -> Option<&'static dyn Separator> {
-    Some(&TAKEN_BACK)
-}
-
-pub fn first_chunk() -> Option<&'static dyn Separator> {
-    Some(&FIRST_CHUNK)
-}
-
-pub fn quarter() -> Option<&'static dyn Separator> {
-    Some(&QUARTER)
-}
-
-pub fn broken() -> Option<&'static dyn Separator> {
-    Some(&BROKEN)
-}
-
-pub fn options(offline: bool, separator: SeparatorSource) -> PlayerOptions {
+pub fn options(offline: bool, store: Arc<dyn StemStore>) -> PlayerOptions {
     PlayerOptions {
         position_interval: Duration::from_millis(1),
-        separator: Some(separator),
+        stem_store: Some(store),
         offline,
         ..PlayerOptions::default()
     }
 }
 
-/// Within this many 24-bit steps the parts add up to main: the
-/// separator's transforms, four requantizations against main's one.
-pub const CLOSE: i64 = 64;
+/// Within this many 24-bit steps the parts add up to main: kept at 16 bits
+/// per block, four stems and four requantizations against main's one.
+pub const CLOSE: i64 = 4 * 256;
 
 /// A device's 24-bit samples (`S24In32Low`).
 pub fn device_samples(bytes: &[u8]) -> Vec<i32> {
@@ -273,7 +300,7 @@ pub fn play_wide(
 ) -> (Wide, Vec<Event>) {
     let (target, captures, gate) = wide_target(caps);
     let (player, events) = Player::new(Box::new(target), options);
-    player.make_stems(MakeStems::Separate).unwrap();
+    player.make_stems(MakeStems::Kept).unwrap();
     gate.allow_all();
     player.load(files).unwrap();
     player.play(0).unwrap();

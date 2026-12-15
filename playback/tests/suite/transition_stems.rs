@@ -5,7 +5,7 @@
 
 use crate::common;
 
-use common::lanes::fails_on_silence;
+use common::lanes::FailingStore;
 use common::transition::*;
 use common::*;
 use jodel_dsp::FULL_SCALE;
@@ -81,12 +81,13 @@ fn a_separator_that_fails_leaves_the_transitions_as_planned() {
     );
     let (b, _) = wav(&dir, "b.wav", 12.0, sine);
     let (c, _) = wav(&dir, "c.wav", 12.0, |_, _| 0.0);
+    let store = FailingStore::for_tracks(vec![a.clone(), c.clone()]);
     let options = PlayerOptions {
-        separator: Some(fails_on_silence),
+        stem_store: Some(store),
         ..options()
     };
     let desk = Desk::new(caps(&[RATE], &[S24In32Low]), options);
-    desk.player.make_stems(MakeStems::Separate).unwrap();
+    desk.player.make_stems(MakeStems::Kept).unwrap();
     desk.play(vec![a, b, c]);
     let finished = |e: &Event| matches!(e, Event::Transition(TransitionState::Finished));
     // A's drums fade out, its other stems stay; B is not heard.

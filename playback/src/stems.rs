@@ -1,22 +1,20 @@
-//! A track's stems: drums, bass, vocals and other, separated as it plays
-//! or read from where they are kept.
+//! A track's stems: drums, bass, vocals and other, read from where they
+//! are kept ([`StemStore`]).
 //!
-//! A stem run separates one track in a thread of its own, ahead of the
-//! playhead: it decodes the file as it is stored, makes it stereo at the
-//! separator's rate ([`StereoFeed`]), runs [`Splitter`] and hands the
-//! finished stems to the engine. The engine hands them on beside the file
-//! as parts of its output (in [`LANES`]' order, for a mixer to play on its
-//! strips), read along a time map for a head that is ([`crate::warp`]).
+//! A stem run reads one track in a thread of its own, ahead of the
+//! playhead, and hands the stems to the engine. The engine hands them on
+//! beside the file as parts of its output (in [`LANES`]' order, for a
+//! mixer to play on its strips), read along a time map for a head that is
+//! ([`crate::warp`]).
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
-pub use jodel_rhythm::stems::{PerStem, Separator, Stem, RATE, STEMS};
-use jodel_rhythm::stems::{Splitter, StemBlock};
+pub use jodel_rhythm::stems::{PerStem, Stem, RATE, STEMS};
 
 use crate::resample::Resampler;
 use crate::source::Source;
@@ -28,26 +26,14 @@ use jodel_dsp::FULL_SCALE;
 /// vocals, other.
 pub const LANES: [Stem; STEMS] = [Stem::Drums, Stem::Bass, Stem::Vocals, Stem::Other];
 
-/// Where a stem run gets its separator: called in the run's thread, so
-/// setting a GPU up never holds up playback. `None`: there is none.
-pub type SeparatorSource = fn() -> Option<&'static dyn Separator>;
-
 /// Where a stem run gets the stems of a track that are not kept.
 #[derive(Clone, Copy)]
 pub(crate) enum Unkept {
     /// Nowhere: the run has none ([`Pull::Missing`]).
     Missing,
-    /// Separated by this separator.
-    Separate(SeparatorSource),
     /// The whole mix as the other instruments' stem, the rest silent: the
     /// file as it is, in a stem (no transform, so nothing of it changes).
     Whole,
-}
-
-impl From<Option<SeparatorSource>> for Unkept {
-    fn from(separator: Option<SeparatorSource>) -> Unkept {
-        separator.map_or(Unkept::Missing, Unkept::Separate)
-    }
 }
 
 /// `stem`'s place in [`LANES`] (its part's lane is one more: main is lane
@@ -155,26 +141,15 @@ struct Separated {
 pub(crate) enum Served {
     /// Read where they are kept.
     Kept,
-    /// Made by the separator.
-    Separated,
     /// The whole mix as the other instruments' stem ([`Unkept::Whole`]).
     Whole,
-}
-
-impl Separated {
-    fn of(block: &StemBlock) -> Separated {
-        Separated {
-            stems: block.stems.map(|[l, r]| [l.to_vec(), r.to_vec()]),
-            served: Served::Separated,
-        }
-    }
 }
 
 enum Message {
     Stems(Separated),
     End,
     Failed(String),
-    /// The stems are not kept, and the run has no separator.
+    /// The stems are not kept.
     Missing,
 }
 
@@ -247,9 +222,6 @@ impl StemRun {
                 let kept = store.as_ref().and_then(|s| s.open(&path));
                 let done = match (kept, unkept) {
                     (Some(file), _) => read_kept(file, start, &tx, &read, &cancel),
-                    (None, Unkept::Separate(separator)) => {
-                        separate(&path, start, separator, &tx, &read, &cancel)
-                    }
                     (None, Unkept::Whole) => whole(&path, start, &tx, &read, &cancel),
                     (None, Unkept::Missing) => {
                         let _ = tx.send(Message::Missing);
@@ -334,7 +306,6 @@ impl StemRun {
     fn source(&self) -> Option<Served> {
         self.served.or(match self.unkept {
             Unkept::Missing => None,
-            Unkept::Separate(_) => Some(Served::Separated),
             Unkept::Whole => Some(Served::Whole),
         })
     }
@@ -344,13 +315,7 @@ impl StemRun {
         self.source() == Some(Served::Whole)
     }
 
-    /// Whether its stems are separated as it goes (so they may fall
-    /// behind what is played).
-    pub(crate) fn separating(&self) -> bool {
-        self.source() == Some(Served::Separated)
-    }
-
-    /// Whether the separation failed (what it kept still plays).
+    /// Whether reading the stems failed (what it kept still plays).
     pub(crate) fn failed(&self) -> bool {
         self.failed.is_some()
     }
@@ -600,44 +565,6 @@ fn whole(
         }
     };
     decode(path, start, read, &stopped, &mut put).map(|_| ())
-}
-
-/// The run's thread: decodes, separates and sends the stems on until the
-/// file ends or the run is dropped (`cancel`).
-fn separate(
-    path: &std::path::Path,
-    start: u64,
-    separator: SeparatorSource,
-    tx: &SyncSender<Message>,
-    read: &AtomicBool,
-    cancel: &AtomicBool,
-) -> Result<(), String> {
-    let separator = separator().ok_or("no GPU for the stems")?;
-    let mut splitter = Splitter::new(separator);
-    // The run was dropped (stop), or the separator failed.
-    let gone = Cell::new(false);
-    let failed = RefCell::new(None);
-    let stopped = || gone.get() || cancel.load(Ordering::Relaxed) || failed.borrow().is_some();
-    let mut sink = |b: &StemBlock| {
-        if !gone.get() && tx.send(Message::Stems(Separated::of(b))).is_err() {
-            gone.set(true);
-        }
-    };
-    let mut put = |left: Vec<f32>, right: Vec<f32>| {
-        if !stopped() {
-            if let Err(e) = splitter.push(&left, &right, &mut sink) {
-                *failed.borrow_mut() = Some(e);
-            }
-        }
-    };
-    let ended = decode(path, start, read, &stopped, &mut put)?;
-    if let Some(e) = failed.take() {
-        return Err(e);
-    }
-    if !ended {
-        return Ok(());
-    }
-    splitter.finish(&mut sink)
 }
 
 #[cfg(test)]

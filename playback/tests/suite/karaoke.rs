@@ -7,7 +7,7 @@ use crate::common;
 
 use std::path::PathBuf;
 
-use common::lanes::quarter;
+use common::lanes::{quarter_store, CLOSE};
 use common::*;
 use jodel_output::mixer::{Mixer, MixerOptions, Role};
 use jodel_output::{SampleFormat, SimClock};
@@ -91,13 +91,13 @@ fn a_count_in_into_the_voice_muted_on_the_desk_plays_the_band_after_it() {
     let (target, captures, gate, lanes) =
         gated_mixer_lanes(caps(&[RATE], &[SampleFormat::S24In32Low]));
     let options = PlayerOptions {
-        separator: Some(quarter),
+        stem_store: Some(quarter_store()),
         // The parts waited for: there from the track's first frame.
         offline: true,
         ..player_options()
     };
     let (player, events) = Player::new(Box::new(target), options);
-    player.make_stems(MakeStems::Separate).unwrap();
+    player.make_stems(MakeStems::Kept).unwrap();
     // The vocals' strip (drums, bass, vocals, other).
     lanes.parts[2].set_mute(true);
     player.load(vec![path]).unwrap();
@@ -120,7 +120,7 @@ fn a_count_in_into_the_voice_muted_on_the_desk_plays_the_band_after_it() {
     let worst = (2 * switched..file.len())
         .map(|i| (f64::from(got[2 * lead + i]) - 0.75 * f64::from(file[i])).abs())
         .fold(0.0, f64::max);
-    assert!(worst <= 64.0, "{worst} steps off");
+    assert!(worst <= CLOSE as f64, "{worst} steps off");
 }
 
 /// The same on a device playing in real time: the voice's strip muted, the
@@ -160,11 +160,11 @@ fn in_real_time_a_count_in_has_the_band_ready_at_its_end() {
     let (desk, head) = StemDesk::new(&mixer, "Player", Role::Lead, 1.0);
     desk.stem(Stem::Vocals).set_mute(true);
     let options = PlayerOptions {
-        separator: Some(quarter),
+        stem_store: Some(quarter_store()),
         ..player_options()
     };
     let (player, events) = Player::new(head.target, options);
-    player.make_stems(MakeStems::Separate).unwrap();
+    player.make_stems(MakeStems::Kept).unwrap();
     player.load(vec![path]).unwrap();
     player.play_in(0, 2.0).unwrap();
     let seen = until_queue_end(&events);
@@ -214,7 +214,7 @@ fn in_real_time_a_count_in_has_the_band_ready_at_its_end() {
     let worst = (sound.saturating_sub(2)..sound + 3)
         .map(off)
         .fold(f64::INFINITY, f64::min);
-    assert!(worst <= 64.0, "{worst} steps off the band");
+    assert!(worst <= CLOSE as f64, "{worst} steps off the band");
 }
 
 #[test]

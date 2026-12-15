@@ -27,7 +27,7 @@ fn rules_setup(name: &str, mask: [f64; STEMS]) -> (TempDir, Vec<i32>, Desk) {
     let (a_path, _) = wav(&dir, "a.wav", 10.0, tone([1_000.0, 5_000.0]));
     let (b_path, b) = wav(&dir, "b.wav", 10.0, tone([2_000.0, 3_000.0]));
     let desk = Desk::new(caps(&[RATE], &[S24In32Low]), options());
-    desk.player.make_stems(MakeStems::Separate).unwrap();
+    desk.player.make_stems(MakeStems::Kept).unwrap();
     desk.mask(mask);
     desk.play(vec![a_path, b_path]);
     (dir, b, desk)

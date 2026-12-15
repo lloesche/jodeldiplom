@@ -239,11 +239,15 @@ fn stems(state: &State, room: f32) -> Vec<Press> {
 }
 
 /// The message line: what was said last (an error in its tone), else a
-/// preview's line while it lasts, else the play state with the hints on
-/// the main screen.
+/// preview's line while it lasts, else a pending prepare-before-play wait
+/// line, else the play state with the hints on the main screen.
 fn message(state: &State) -> (String, Tone) {
-    match (&state.message, crate::core::preview::line(state)) {
-        (Some(m), _) => (
+    match (
+        &state.message,
+        crate::core::preview::line(state),
+        crate::core::play_gate::line(state),
+    ) {
+        (Some(m), _, _) => (
             m.text.clone(),
             if m.level == Level::Error {
                 Tone::Fail
@@ -251,8 +255,8 @@ fn message(state: &State) -> (String, Tone) {
                 Tone::Text
             },
         ),
-        (None, Some(line)) => (line, Tone::Text),
-        (None, None) => {
+        (None, Some(line), _) | (None, None, Some(line)) => (line, Tone::Text),
+        (None, None, None) => {
             let mut text = match state.playing.state {
                 PlayState::Playing => "playing",
                 PlayState::Paused => "paused",

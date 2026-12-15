@@ -89,7 +89,7 @@ fn summary(frames: usize, packed: &[f32], masks: &[f32]) -> Vec<(Vec<f64>, Vec<f
 /// stem's largest value).
 #[test]
 fn the_stems_match_the_reference() {
-    let Some(gpu) = GpuSeparator::shared() else {
+    let Some(gpu) = GpuSeparator::background() else {
         jodel_testkit::needs::no_gpu("no separator set up");
         return;
     };
@@ -137,7 +137,7 @@ fn the_stems_match_the_reference() {
 
 #[test]
 fn kicks_go_to_the_drums_and_a_chord_to_the_tonal_part() {
-    let Some(gpu) = GpuSeparator::shared() else {
+    let Some(gpu) = GpuSeparator::background() else {
         jodel_testkit::needs::no_gpu("no separator set up");
         return;
     };
@@ -187,40 +187,30 @@ fn kicks_go_to_the_drums_and_a_chord_to_the_tonal_part() {
     );
 }
 
-/// A thread marked as doing background work gets the background
-/// separator, any other the shared one; and the background one separates
-/// as the shared one does.
+/// The process keeps one background separator shared across threads.
 #[test]
-fn each_thread_gets_its_kind_of_separator() {
-    let Some(shared) = GpuSeparator::shared() else {
+fn background_separator_is_shared_across_threads() {
+    let Some(gpu) = GpuSeparator::background() else {
         jodel_testkit::needs::no_gpu("no separator set up");
         return;
     };
     let address = |s: Option<&'static GpuSeparator>| s.map(|s| s as *const GpuSeparator as usize);
-    assert_eq!(
-        address(GpuSeparator::for_this_thread()),
-        address(Some(shared))
-    );
     let on_background = std::thread::spawn(move || {
         jodel_gpu::pace::background();
-        address(GpuSeparator::for_this_thread())
+        address(GpuSeparator::background())
     })
     .join()
     .unwrap();
-    let background = GpuSeparator::background();
-    assert_eq!(on_background, address(background));
+    assert_eq!(on_background, address(Some(gpu)));
     let (left, right) = clip(1.0);
     let (frames, packed) = stems::packed_stft(&left, &right);
-    assert_eq!(
-        background.unwrap().masks(frames, &packed).unwrap(),
-        shared.masks(frames, &packed).unwrap()
-    );
+    assert!(!gpu.masks(frames, &packed).unwrap().is_empty());
 }
 
 #[test]
 #[ignore = "timing measurement; run via make bench-checks"]
 fn a_full_chunk_is_quick() {
-    let Some(gpu) = GpuSeparator::shared() else {
+    let Some(gpu) = GpuSeparator::background() else {
         jodel_testkit::needs::no_gpu("no separator set up");
         return;
     };

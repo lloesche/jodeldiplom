@@ -113,7 +113,7 @@ fn the_stems_are_made_while_a_transition_is_armed_or_mixed() {
         // faded by their lanes stem by stem.
         state.side = Side::Browser;
         assert!(!state.desk.stems_touched());
-        assert_eq!(make_wanted(&state), MakeStems::Separate, "mixing {mixing}");
+        assert_eq!(make_wanted(&state), MakeStems::Kept, "mixing {mixing}");
         // Done: none.
         update(
             &mut state,

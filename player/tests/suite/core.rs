@@ -1641,6 +1641,7 @@ fn the_data_folder_is_chosen_in_a_folder_list() {
     let root = if cfg!(windows) { r"D:\" } else { "/srv/" };
     let at = |p: &str| PathBuf::from(format!("{root}{p}"));
     let mut state = common::playing_state(120, 40);
+    state.preparing.clear();
     state.screen = jodeldiplom::core::Screen::Settings;
     state.data_dir = Some(at("old/Jodeldiplom Data"));
     let row = SettingsRow::all()
@@ -1889,12 +1890,6 @@ fn stems_switch_from_keys_and_buttons_with_a_gpu() {
         // A stem touched: the kept ones made.
         [Command::MakeStems(jodel_playback::MakeStems::Kept)]
     );
-    assert!(state
-        .message
-        .as_ref()
-        .unwrap()
-        .text
-        .contains("still looking for a GPU"));
     op(&mut state, Op::ToggleDrums);
     // The bottom bar's switches, at a width in points.
     let stem_buttons =
@@ -1903,13 +1898,13 @@ fn stems_switch_from_keys_and_buttons_with_a_gpu() {
 
     state.gpu = Gpu::Present("a GPU".into());
     // The vocals off: their strip muted at once, nothing sent to the engine
-    // but to make the stems (no settings, no route).
+    // but to make the kept stems (no settings, no route).
     let fx = op(&mut state, Op::ToggleVocals);
     assert!(state.desk.setting(StripKind::Vocals).mute);
     assert_eq!(desk(&fx), [DeskChange::Mute(StripKind::Vocals, true)]);
     assert_eq!(
         engine(&fx),
-        [Command::MakeStems(jodel_playback::MakeStems::Separate)]
+        [Command::MakeStems(jodel_playback::MakeStems::Kept)]
     );
     assert!(state
         .message
@@ -3049,19 +3044,18 @@ fn a_first_touch_lands_on_a_bar_its_stems_will_meet() {
     use jodel_playback::MakeStems;
     use jodeldiplom::core::desk::{DeskChange, StripKind};
     use jodeldiplom::core::lanes::Block;
-    use jodeldiplom::core::stems::{bar, DESK_SOON, SEPARATE_SOON};
-    use jodeldiplom::core::{Heard, Rhythmed};
+    use jodeldiplom::core::stems::{bar, DESK_SOON};
+    use jodeldiplom::core::Heard;
     let mut state = common::transition_state(120, 40);
     state.side = Side::Browser;
     let track = state.playing.track.clone().unwrap();
     let rate = f64::from(track.output.format.rate);
-    // Heard a little before a bar: DESK_SOON lands on it, SEPARATE_SOON on
-    // the next.
+    // Heard a little before a bar: DESK_SOON lands on it.
     let a = block_analysis(&state, Block::Now);
     let bars: Vec<f64> = a.downbeats.iter().map(|&d| a.beats[d]).collect();
     let k = bars.iter().position(|&b| b > 10.0).unwrap();
     let heard = bars[k] - 0.3;
-    assert!(bars[k + 1] >= heard + SEPARATE_SOON && bars[k] < heard + SEPARATE_SOON);
+    assert!(bars[k] >= heard + DESK_SOON);
     state.drawn_heard = Some(heard);
     state.playing.anchor = Some(jodeldiplom::core::Anchor {
         index: track.index,
@@ -3072,48 +3066,25 @@ fn a_first_touch_lands_on_a_bar_its_stems_will_meet() {
         seconds: heard,
     });
     state.playing.speed = Some(rate);
-    // The playing track analysed without its stems kept, none made.
     let path = track.info.path.clone();
-    let Some(Rhythm::Ready(r)) = state.rhythm.get(&path).cloned() else {
-        panic!("the playing track is analysed");
-    };
-    let mut unkept = (*r.analysis).clone();
-    unkept.stems = false;
-    let waveform = r.waveform.as_deref().cloned();
-    state.rhythm.insert(
-        path.clone(),
-        Rhythm::Ready(std::sync::Arc::new(Rhythmed::new(unkept, waveform))),
-    );
     state.stems_sent.make = MakeStems::Never;
     let soon = bar(&state).unwrap();
-    assert_eq!(
-        soon.seconds,
-        bars[k + 1],
-        "past the separator's first chunk"
-    );
-    let frame = (1_000_000.0 + (bars[k + 1] - heard) * rate).round() as u64;
+    assert_eq!(soon.seconds, bars[k], "next bar at least DESK_SOON ahead");
+    let frame = (1_000_000.0 + (bars[k] - heard) * rate).round() as u64;
     assert_eq!(soon.at.frame, frame);
-    // The key itself mutes on that bar's frame.
+    // The key itself mutes on that bar's frame and asks for kept stems.
     let fx = op(&mut state, Op::ToggleDrums);
     assert!(fx.contains(&Effect::Desk(DeskChange::MuteAt(
         StripKind::Drums,
         true,
         jodeldiplom::core::HeadFrame { head: 0, frame }
     ))));
-    assert!(engine(&fx).contains(&Command::MakeStems(MakeStems::Separate)));
+    assert!(engine(&fx).contains(&Command::MakeStems(MakeStems::Kept)));
     op(&mut state, Op::ToggleDrums);
-    // Separated, but not on the desk yet (the first chunk under way): still
-    // past it.
-    state.stems_sent.make = MakeStems::Separate;
-    assert_eq!(bar(&state).unwrap().seconds, bars[k + 1]);
     // There on the desk: the next bar 0.1 s ahead.
     common::fill_desk(&mut state, track.output.format.rate);
     state.drawn_heard = Some(heard);
     assert_eq!(bar(&state).unwrap().seconds, bars[k]);
-    assert!(bars[k] >= heard + DESK_SOON);
-    // None made again (the desk still shows its last): past the first chunk.
-    state.stems_sent.make = MakeStems::Never;
-    assert_eq!(bar(&state).unwrap().seconds, bars[k + 1]);
     // Kept, as the work on the file told: 0.1 s ahead.
     update(
         &mut state,
@@ -3122,30 +3093,12 @@ fn a_first_touch_lands_on_a_bar_its_stems_will_meet() {
             part: Heard::Stems,
         },
     );
-    // (The update told the engine to make them for the change still to
-    // come; none made yet.)
     state.stems_sent.make = MakeStems::Never;
     assert_eq!(bar(&state).unwrap().seconds, bars[k]);
-    // Not kept, and the stems of the track failed: none come.
-    state.facts.get_mut(&path).unwrap().stems = Some(false);
-    state.desk.parts_failed = vec![track.index];
-    assert_eq!(bar(&state).unwrap().seconds, bars[k]);
-    state.desk.parts_failed.clear();
-    assert_eq!(bar(&state).unwrap().seconds, bars[k + 1]);
-    // Not kept and GPU still looked for: they wait, and the key says so.
-    state.gpu = Gpu::Looking;
-    assert_eq!(bar(&state).unwrap().seconds, bars[k]);
-    op(&mut state, Op::ToggleBass);
-    let said = &state.message.as_ref().unwrap().text;
-    assert!(
-        said.contains("still looking for a GPU: kept stems only"),
-        "{said}"
-    );
 }
 
-/// D7: the engine makes the stems while a stem's strip is touched or the
-/// Mixer, Karaoke or Transition tab (or the mode) shows, from the stems kept
-/// while the GPU is still looked for; elsewhere none.
+/// D7: the engine makes the kept stems while a stem's strip is touched or the
+/// Mixer, Karaoke or Transition tab (or the mode) shows; elsewhere none.
 #[test]
 fn the_stems_are_made_while_touched_or_a_tab_shows_them() {
     use jodel_playback::MakeStems;
@@ -3157,11 +3110,11 @@ fn the_stems_are_made_while_touched_or_a_tab_shows_them() {
     assert_eq!(make_wanted(&state), MakeStems::Never);
     for side in [Side::Mixer, Side::Karaoke, Side::Transition] {
         state.side = side;
-        assert_eq!(make_wanted(&state), MakeStems::Separate, "{side:?}");
+        assert_eq!(make_wanted(&state), MakeStems::Kept, "{side:?}");
     }
     state.side = Side::Browser;
     state.desk.strips[StripKind::Vocals.index()].db = -3.0;
-    assert_eq!(make_wanted(&state), MakeStems::Separate);
+    assert_eq!(make_wanted(&state), MakeStems::Kept);
     state.gpu = Gpu::Looking;
     assert_eq!(make_wanted(&state), MakeStems::Kept);
     state.desk.strips[StripKind::Vocals.index()].db = 0.0;
@@ -3181,7 +3134,7 @@ fn the_stems_are_made_while_touched_or_a_tab_shows_them() {
     };
     state.gpu = Gpu::Present("a GPU".into());
     let fx = update(&mut state, Action::ShowSide(Side::Mixer));
-    assert_eq!(makes(&fx), [MakeStems::Separate]);
+    assert_eq!(makes(&fx), [MakeStems::Kept]);
     let fx = update(&mut state, Action::ShowSide(Side::Transition));
     assert!(makes(&fx).is_empty());
     let fx = update(&mut state, Action::ShowSide(Side::Queue));
@@ -3190,7 +3143,7 @@ fn the_stems_are_made_while_touched_or_a_tab_shows_them() {
     state.side = Side::Mixer;
     let mut fx = Vec::new();
     jodeldiplom::core::stems::engine_started(&mut state, &mut fx);
-    assert_eq!(makes(&fx), [MakeStems::Separate]);
+    assert_eq!(makes(&fx), [MakeStems::Kept]);
 }
 
 /// alt+↑ and alt+↓ step the player's own volume (the desk's master gain,

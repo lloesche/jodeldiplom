@@ -117,8 +117,7 @@ impl Frames {
              drawing {:.1} ms on average, {:.1} at most; showing {:.1} ms on average, {:.1} at most; \
              background GPU work: {} submissions, {:.0} ms on the GPU, the longest {:.1} ms; {} \
              refreshes missed while it ran ({} behind one far longer than its piece), {} of \
-             them starved, {} rests, {:.0} ms in all, {:.0} ms waiting for the stems playing, its \
-             share now {:.0} %, its pieces {:.1} ms",
+             them starved, {} rests, {:.0} ms in all, its share now {:.0} %, its pieces {:.1} ms",
             self.count,
             span.as_secs_f64(),
             n / span.as_secs_f64(),
@@ -136,7 +135,6 @@ impl Frames {
             gpu.starved,
             gpu.rests,
             ms(gpu.rested),
-            ms(gpu.waited),
             gpu.duty * 100.0,
             ms(gpu.piece),
         ));

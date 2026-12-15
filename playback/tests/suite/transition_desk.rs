@@ -11,17 +11,14 @@ use crate::common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::lanes::Gated;
 use common::transition::*;
 use common::*;
 use jodel_dsp::FULL_SCALE;
 use jodel_output::mixer::{MicPort, Role};
 use jodel_output::{Input, SampleFormat};
-use jodel_playback::stems::{Separator, STEMS};
 use jodel_playback::warp::TimeMap;
 use jodel_playback::{
-    Command, Envelope, Event, MakeStems, PlayState, PlayerOptions, TempoMode, TransitionPlan,
-    TransitionState,
+    Command, Envelope, Event, PlayState, PlayerOptions, TempoMode, TransitionPlan, TransitionState,
 };
 use jodel_testkit::{real_time, TempDir};
 use SampleFormat::*;
@@ -528,71 +525,6 @@ fn a_head_read_along_a_map_refuses_a_transition() {
     let seen = collect_until(&desk.events, |e| matches!(e, Event::Transition(_)));
     drop(desk);
     assert_eq!(cancelled(&seen), Some("a track is read along a time map"));
-}
-
-/// The separator for [`a_next_track_whose_stems_are_late_waits_then_plays_whole`]:
-/// separating nothing until let.
-static LATE: Gated = Gated::new();
-
-fn late() -> Option<&'static dyn Separator> {
-    Some(&LATE)
-}
-
-/// On a device in real time, a next track whose stems are not separated in
-/// time: it waits for them while what it would play is silent (before the
-/// window), then plays its whole mix as one part, heard in the window.
-#[test]
-fn a_next_track_whose_stems_are_late_waits_then_plays_whole() {
-    let _real_time = real_time();
-    let dir = TempDir::new("desk-late-stems");
-    let (a, _) = wav(&dir, "a.wav", 9.0, tone([1_000.0, 5_000.0]));
-    let (b, b_samples) = wav(&dir, "b.wav", 9.0, tone([2_000.0, 3_000.0]));
-    let options = PlayerOptions {
-        separator: Some(late),
-        offline: false,
-        position_interval: Duration::from_millis(10),
-        ..options()
-    };
-    let desk = Desk::real_time(caps(&[RATE], &[S24In32Low]), options);
-    desk.player.make_stems(MakeStems::Separate).unwrap();
-    desk.play(vec![a, b]);
-    // Only B from the window on.
-    let mut cut = plan(0, 4.0, 0.0);
-    cut.lanes = lanes(Envelope::cut(1.0, 0.0, 0.0), Envelope::cut(0.0, 1.0, 0.0));
-    desk.player.transition(cut).unwrap();
-    let seen = collect_until(&desk.events, |e| {
-        matches!(e, Event::PartsStopped { index: 1, .. }) || matches!(e, Event::QueueEnded)
-    });
-    let rest = until_queue_end(&desk.events);
-    LATE.allow(usize::MAX);
-    let streams = desk.close();
-    // It gave way to the whole mix only once its window was near: A heard
-    // past its 3.7 s then.
-    let heard = seen
-        .iter()
-        .filter_map(|e| match e {
-            Event::Position(p) if p.index == 0 => Some(p.seconds),
-            _ => None,
-        })
-        .fold(0.0, f64::max);
-    assert!(
-        matches!(seen.last(), Some(Event::PartsStopped { index: 1, .. })),
-        "{seen:?}"
-    );
-    assert!(heard > 3.5, "gave way with A heard at {heard}");
-    assert!(transitions(&rest).contains(&&TransitionState::Finished));
-    // B, whole, in the window.
-    let got = samples_of(&streams);
-    let rate = RATE as usize;
-    let offset = 3 * rate;
-    let off = (4 * rate + rate / 2..6 * rate)
-        .flat_map(|f| (0..2).map(move |c| (f, c)))
-        .map(|(f, c)| {
-            (f64::from(got[2 * f + c]) - f64::from(b_samples[2 * (f - offset) + c])).abs()
-        })
-        .fold(0.0, f64::max);
-    assert!(off < 0.01 * FULL_SCALE, "B off its whole mix by {off}");
-    let _ = STEMS;
 }
 
 /// On a device in real time, next in the window: the playing track fades

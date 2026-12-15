@@ -25,7 +25,7 @@ fn main() -> Result<(), String> {
         .next()
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join("jodel-stems-kept.stems"));
-    let gpu = jodel_gpu::GpuSeparator::shared().ok_or("no GPU for the stems")?;
+    let gpu = jodel_gpu::GpuSeparator::background().ok_or("no GPU for the stems")?;
     let recipe = jodeldiplom::core::RhythmRecipe {
         methods: jodel_rhythm::Method::ALL.to_vec(),
         stems: true,

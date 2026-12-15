@@ -181,7 +181,9 @@ pub(crate) fn listed(
     set_cursor(state, Side::Browser, row);
     if let Some(path) = state.autoplay.take() {
         match row_of(state, &path) {
-            Some(row) => queue::play_browser_from(state, row, fx),
+            Some(row) => {
+                queue::play_browser_from(state, row, fx);
+            }
             None => state.error(format!("Cannot play {}", path.display())),
         }
     }

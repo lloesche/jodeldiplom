@@ -14,6 +14,7 @@ use crate::browser::{self, EntryKind};
 use crate::core::browse::{self, browser_rows, row_entry, Row};
 use crate::core::history::Snapshot;
 use crate::core::keymap::{self, Context, Op};
+use crate::core::play_gate;
 use crate::core::{Effect, ListKind, Placing, Screen, Side, State, WalkPurpose};
 
 mod edit;
@@ -31,11 +32,12 @@ fn tracks(n: usize) -> &'static str {
 }
 
 /// Plays the browser's file at row `row` with its whole folder (or all
-/// search results) queued around it.
-pub(crate) fn play_browser_from(state: &mut State, row: usize, fx: &mut Vec<Effect>) {
+/// search results) queued around it. Returns `true` when playback started
+/// immediately (not held waiting for preparation).
+pub(crate) fn play_browser_from(state: &mut State, row: usize, fx: &mut Vec<Effect>) -> bool {
     let rows = browser_rows(state);
     let Some(first) = rows.get(row).and_then(|&r| row_entry(state, r)) else {
-        return;
+        return false;
     };
     let first = first.path.clone();
     // The whole folder (or all search results), unfiltered, so a filter
@@ -61,15 +63,20 @@ pub(crate) fn play_browser_from(state: &mut State, row: usize, fx: &mut Vec<Effe
         None => (vec![first], 0),
     };
     edit(state, Edit::Load { paths, start: at }, fx);
-    fx.push(Effect::Engine(Command::Play(at)));
+    play_gate::play(state, at, fx)
 }
 
 /// Play with nothing playing or paused: the queue from its current track,
 /// else the browser's file selected with its folder.
 pub(crate) fn play_stopped(state: &mut State, fx: &mut Vec<Effect>) {
     if !state.queue.paths.is_empty() {
-        let index = state.queue.current.unwrap_or(0);
-        fx.push(Effect::Engine(Command::Play(index)));
+        let index = state
+            .pending_play
+            .as_ref()
+            .map(|p| p.index)
+            .or(state.queue.current)
+            .unwrap_or(0);
+        play_gate::play(state, index, fx);
     } else if browse::selected_entry(state).is_some_and(|e| e.kind == EntryKind::File) {
         play_browser_from(state, state.browser.cursor, fx);
     } else {
@@ -98,17 +105,19 @@ fn place(
         Placing::AppendPlay => {
             let at = state.queue.paths.len();
             edit(state, Edit::Enqueue(paths), fx);
-            fx.push(Effect::Engine(Command::Play(at)));
-            state.info(format!("Queued and playing {name}"));
+            if play_gate::play(state, at, fx) {
+                state.info(format!("Queued and playing {name}"));
+            }
         }
         Placing::Replace => {
             edit(state, Edit::Load { paths, start }, fx);
-            fx.push(Effect::Engine(Command::Play(start)));
             state.queue.cursor = start;
-            state.info(format!(
-                "Playing {name} ({n} {}, in place of the queue)",
-                tracks(n)
-            ));
+            if play_gate::play(state, start, fx) {
+                state.info(format!(
+                    "Playing {name} ({n} {}, in place of the queue)",
+                    tracks(n)
+                ));
+            }
         }
     }
 }
@@ -150,6 +159,7 @@ pub(crate) fn edit(state: &mut State, edit: Edit, fx: &mut Vec<Effect>) {
             track.index = row;
         }
     }
+    play_gate::queue_edited(state, &edit);
     // The row the edit has heard next, whether or not anything plays yet (a
     // queue replaced while stopped is played from its start).
     let after = snapshot(state, edit.heard_after(heard_before, rows));
@@ -184,6 +194,7 @@ pub(crate) fn put_back(
     if let Some(first) = first {
         browse::set_cursor(state, Side::Queue, first);
     }
+    play_gate::sync_queue(state);
     fx.push(Effect::Engine(Command::Arrange(list)));
 }
 
@@ -277,6 +288,7 @@ pub(crate) fn engine_changed(state: &mut State, queue: Vec<PathBuf>, current: Op
     state.queue.current = current;
     let cursor = state.queue.cursor;
     browse::set_cursor(state, Side::Queue, cursor);
+    play_gate::sync_queue(state);
 }
 
 /// `enter` (`how`: [`Placing::Append`]), `shift+enter`
@@ -291,7 +303,7 @@ pub(crate) fn activate(state: &mut State, how: Placing, fx: &mut Vec<Effect>) {
         None => {}
         Some(ListKind::Queue) => {
             if state.queue.cursor < state.queue.paths.len() {
-                fx.push(Effect::Engine(Command::Play(state.queue.cursor)));
+                play_gate::play(state, state.queue.cursor, fx);
             }
         }
         Some(ListKind::Browser) => {
@@ -311,11 +323,12 @@ pub(crate) fn activate(state: &mut State, how: Placing, fx: &mut Vec<Effect>) {
                 (EntryKind::Parent, _) => browse::go_parent(state, fx),
                 (EntryKind::Dir, Placing::Append) => browse::enter_dir(state, entry.path, fx),
                 (EntryKind::File, Placing::Replace) => {
-                    play_browser_from(state, state.browser.cursor, fx);
-                    state.info(format!(
-                        "Playing {} with its folder, in place of the queue",
-                        entry.name
-                    ));
+                    if play_browser_from(state, state.browser.cursor, fx) {
+                        state.info(format!(
+                            "Playing {} with its folder, in place of the queue",
+                            entry.name
+                        ));
+                    }
                 }
                 _ => queue_entry(state, entry, how, fx),
             }

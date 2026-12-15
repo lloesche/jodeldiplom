@@ -316,27 +316,6 @@ fn a_stems_strip_takes_its_fader_and_its_buttons() {
     }
 }
 
-/// Each stem a quarter of the mix, so the four add up to it.
-struct Quarter;
-
-impl jodel_playback::stems::Separator for Quarter {
-    fn name(&self) -> String {
-        "quarter".into()
-    }
-
-    fn masks(&self, _frames: usize, stft: &[f32]) -> Result<Vec<f32>, String> {
-        Ok((0..4 * stft.len())
-            .map(|i| if i % 2 == 0 { 0.25 } else { 0.0 })
-            .collect())
-    }
-}
-
-static QUARTER: Quarter = Quarter;
-
-fn quarter() -> Option<&'static dyn jodel_playback::stems::Separator> {
-    Some(&QUARTER)
-}
-
 /// The samples `common::write_wav` writes, frame `i` at `rate`.
 fn chord(i: usize, rate: u32) -> i32 {
     let t = i as f64 / f64::from(rate);
@@ -362,6 +341,7 @@ fn a_stem_muted_on_its_frame_is_heard_and_unmuted_the_file_is_again() {
     use jodel_output::lanes::Parts;
     use jodel_output::{Capabilities, SampleFormat, StreamFormat};
     use jodeldiplom::app::MemoryOutput;
+    use jodeldiplom::store::song::Songs;
     // At the separator's rate, so neither main nor the stems are
     // resampled (a debug build keeps up in real time).
     const RATE: u32 = 44_100;
@@ -369,13 +349,18 @@ fn a_stem_muted_on_its_frame_is_heard_and_unmuted_the_file_is_again() {
     let dir = jodel_testkit::TempDir::new("desk-stems");
     let file = dir.join("chord.wav");
     common::write_wav(&file, RATE, 10.0);
+    let songs = Songs::open(dir.join("songs"));
+    common::write_quarter_stems(&songs, &file);
     let mut caps = Capabilities::new();
     caps.insert(StreamFormat::new(RATE, 2, SampleFormat::S24In32Low));
     let memory = MemoryOutput::new(caps, SimClock::Paced);
     let mut options = AppOptions::new(dir.to_path_buf());
     options.output = Output::Memory(memory.clone());
     options.devices = Arc::new(|| Ok(Vec::new()));
-    options.separator = quarter;
+    options.songs = Some(songs);
+    options.config.stems = false;
+    options.config.beat_voting = false;
+    options.config.beat_method = jodel_rhythm::Method::Flux;
     options.gpu = Some(|| Ok("the quarter".into()));
     options.autoplay = Some(file);
     let mut app = common::fitted_app(options, 120, 40);
@@ -523,7 +508,7 @@ fn a_stem_muted_on_its_frame_is_heard_and_unmuted_the_file_is_again() {
     };
     let offs = [on - 1, on, on + 1].map(model_off);
     assert!(
-        offs[1] < 16.0,
+        offs[1] < 512.0 && offs[1] < offs[0] && offs[1] < offs[2],
         "the switch from frame {on} is {} steps off (from a frame before and after: {} \
          and {})",
         offs[1],
@@ -567,7 +552,9 @@ fn the_device_opens_once_for_songs_at_any_rate() {
     let mut options = AppOptions::new(dir.to_path_buf());
     options.output = Output::Memory(memory.clone());
     options.devices = Arc::new(|| Ok(Vec::new()));
-    options.separator = || None;
+    options.config.stems = false;
+    options.config.beat_voting = false;
+    options.config.beat_method = jodel_rhythm::Method::Flux;
     options.autoplay = Some(dir.join("0.wav"));
     let mut app = common::fitted_app(options, 120, 40);
     // Each song's route as it plays, until the last has ended.

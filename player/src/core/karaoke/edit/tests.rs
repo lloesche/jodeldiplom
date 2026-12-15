@@ -1086,7 +1086,8 @@ fn inspector_restores_the_mix_and_discards_preview_evidence() {
     use crate::core::desk::StripKind;
     act(&mut s, EditAct::Inspect(Solo));
     assert!(!edit(&s).inspector.solo);
-    s.gpu = crate::core::Gpu::Present("test".into());
+    let path = s.queue.paths[0].clone();
+    s.facts.entry(path).or_default().stems = Some(true);
     for k in [StripKind::Vocals, StripKind::Bass] {
         let strip = &mut s.desk.strips[k.index()];
         strip.mute = k == StripKind::Vocals;
@@ -1746,14 +1747,15 @@ fn audition_plays_the_whole_mix_without_stems() {
         (MakeStems::Never, [1.0; 4]),
         "no voice stem: the mix"
     );
-    s.gpu = crate::core::Gpu::Present("test".into());
+    let path = s.queue.paths[0].clone();
+    s.facts.entry(path).or_default().stems = Some(true);
     let (make, gains) = crate::core::stems::excerpt(&s, &mix);
-    assert_eq!(make, MakeStems::Separate);
+    assert_eq!(make, MakeStems::Kept);
     assert_eq!(gains, crate::core::stems::lanes_for(&s, Some(&w)));
     assert_ne!(gains, [1.0; 4]);
     // The voice alone: the vocals' lane only, as Solo vocals plays it.
     let (make, gains) = crate::core::stems::excerpt(&s, &voice);
-    assert_eq!(make, MakeStems::Separate);
+    assert_eq!(make, MakeStems::Kept);
     assert_eq!(gains, [0., 0., 1., 0.]);
 }
 

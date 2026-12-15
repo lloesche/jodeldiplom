@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use jodel_dsp::FULL_SCALE;
 use jodel_output::mixer::Mixer;
 use jodel_output::{Capabilities, SimClock, StreamFormat};
-use jodel_playback::stems::{Separator, STEMS};
+use jodel_playback::stems::STEMS;
 use jodel_playback::{
     Captures, Envelope, Event, HeadFaders, Player, PlayerOptions, StemDesk, TransitionState,
     NEXT_LEAD,
@@ -21,23 +21,6 @@ use jodel_playback::{
 use super::*;
 
 pub const RATE: u32 = 44_100;
-
-/// Each stem a quarter of the mix.
-pub struct Quarter;
-
-impl Separator for Quarter {
-    fn name(&self) -> String {
-        "quarter".into()
-    }
-
-    fn masks(&self, _frames: usize, stft: &[f32]) -> Result<Vec<f32>, String> {
-        Ok((0..4 * stft.len())
-            .map(|i| if i % 2 == 0 { 0.25 } else { 0.0 })
-            .collect())
-    }
-}
-
-pub static QUARTER: Quarter = Quarter;
 
 /// Bounded concurrency for offline transition tests: each runs two tracks'
 /// stems on background threads, so capping concurrent runs keeps CPU load
@@ -78,14 +61,10 @@ pub fn serial() -> TransitionSlot {
     }
 }
 
-pub fn quarter() -> Option<&'static dyn Separator> {
-    Some(&QUARTER)
-}
-
 pub fn options() -> PlayerOptions {
     PlayerOptions {
         position_interval: Duration::from_millis(5),
-        separator: Some(quarter),
+        stem_store: Some(super::lanes::quarter_store()),
         // The gated output runs faster than real time: the stems are
         // waited for, however slow the machine.
         offline: true,

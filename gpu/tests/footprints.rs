@@ -76,15 +76,10 @@ fn each_network_takes_about_what_its_shapes_say() {
         eprintln!("no budget told here: skipped");
         return;
     }
-    // The background separator (the track playing's takes the allocator's
-    // large blocks, and no scheduler plans it).
     holds(
         "separator",
         GpuSeparator::background_resident().footprint(),
-        || {
-            let separator = GpuSeparator::background().filter(|s| !s.plays());
-            separator.ok_or_else(|| "no background separator".to_owned())
-        },
+        || GpuSeparator::background().ok_or_else(|| "no background separator".to_owned()),
     );
     holds(
         "beat network",

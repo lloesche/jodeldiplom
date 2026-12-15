@@ -38,11 +38,8 @@ stem keys are their mutes.
   least 0.1 s ahead, to the frame of the player's output (or at once, per
   the setting, or without bars or a position); pressed again before that
   bar, the change is taken back there. `alt+0` puts every stem's strip
-  back as it starts, its mutes on the bar too. The bar is 0.75 s ahead at
-  least while the playing track's stems are not there yet and must be
-  separated on the GPU first (none kept: past the separator's first
-  chunk); kept stems, or ones there already, need no more than 0.1 s,
-  during a transition too. Its frame comes from the last two positions
+  back as it starts, its mutes on the bar too. Kept stems need no more
+  than 0.1 s, during a transition too. Its frame comes from the last two positions
   told (none after a seek, a jump or another track until two more), so it
   is the frame heard there, on the head on air: through a mix the playing
   track's, after the hand-over the next track's.
@@ -62,11 +59,10 @@ stem keys are their mutes.
   touched, and the file again once none is and the ramps have settled.
   - `a_stem_muted_on_its_frame_is_heard_and_unmuted_the_file_is_again`
   - `main_through_a_lane_input_is_bit_exact_with_stems_made` (engine)
-- **S5.** The stems are made while a stem's strip is touched or the Mixer,
-  Karaoke or Transition tab (or the mode) shows: from the stems kept,
-  else separated on the GPU (only the kept ones while the GPU is still
-  looked for). Otherwise none are made. A track got ready plays its kept
-  stems: nothing is separated while it plays.
+- **S5.** The stems are read from the kept files while a stem's strip is
+  touched or the Mixer, Karaoke or Transition tab (or the mode) shows.
+  Otherwise none are read. A track got ready plays its kept stems: nothing
+  is separated while it plays.
   - `the_stems_are_made_while_touched_or_a_tab_shows_them`
   - `kept_stems_play_without_a_separation` (engine)
 - **S6.** A transition with stems touched never jumps: each track's stems
@@ -382,6 +378,21 @@ really found, as its workers tell it: never a progress they did not tell.
     `a_starved_window_shrinks_the_pieces_before_any_rest`,
     `only_where_a_dropped_frame_hurts_does_the_share_go_under_half`
     (jodel-gpu)
+- **P8.** A queued song starts playing only once every active preparation
+  job in `State::preparing` is done for it (stems and analysis, lyrics and
+  timing, and its story while Story Mode is on). Trying to play, skip to,
+  advance into, or transition into an unprepared track holds it, moves it
+  to the front of preparation priority, and shows one status line saying
+  what preparation is left; as soon as its last job finishes it starts
+  automatically. Stopping, picking another prepared track, or removing it
+  cancels the wait. Browser preview is never gated.
+  - `unprepared_track_is_held_prioritized_and_auto_starts_when_ready`
+  - `story_mode_off_does_not_wait_for_story`
+  - `stop_picking_another_prepared_track_or_removing_cancels_pending_wait`
+  - `browser_preview_plays_immediately_for_unprepared_track`
+  - `transitions_do_not_arm_or_skip_mix_into_unprepared_next_track`
+  - `queue_advance_holds_at_end_for_unprepared_next_track_and_releases_when_ready`
+  - `next_previous_gate_unprepared_tracks_and_empty_preparing_starts_immediately`
 ## Karaoke
 
 - **K1.** Karaoke mode exists only fullscreen. On the Karaoke tab, as in
@@ -409,7 +420,7 @@ really found, as its workers tell it: never a progress they did not tell.
   disabled, with why beside it as its hint (what is still being done for
   the song, job by job in the icons' words), entering the mode by any way
   is refused with the same on the status line, and in the mode Next is
-  greyed out. Plain playback is never held up by any of it. A prepared
+  greyed out. A prepared
   song whose lyrics nothing reads in (further down the queue than the tab
   reads, or no karaoke showing) is as its lyrics were settled, never
   still being prepared.
@@ -853,7 +864,6 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_key_asked_during_a_count_in_is_heard_from_the_songs_first_frame` (engine)
   - `a_seek_keeps_the_key` (engine)
   - `a_head_on_a_time_map_takes_the_key_on_it` (engine)
-  - `on_a_device_stems_that_do_not_come_give_way_to_the_whole_mix_in_the_key` (engine)
   - `on_a_device_a_key_change_is_heard_within_a_tenth_of_a_second` (engine)
   - `no_transition_in_a_key_and_no_key_in_a_transition` (engine)
 - **K10.** A microphone giving only exact zeros for 1.5 s is shown as

@@ -424,7 +424,7 @@ fn over_song(dir: &Path, path: &Path, from: f64) -> Result<(), String> {
         })
         .unzip();
     // The instrumental: every stem but the vocals.
-    let gpu = GpuSeparator::shared().ok_or("stems need a GPU")?;
+    let gpu = GpuSeparator::background().ok_or("stems need a GPU")?;
     if rate != jodel_rhythm::stems::RATE {
         return Err(format!(
             "the separator takes {} Hz",

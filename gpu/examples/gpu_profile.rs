@@ -178,7 +178,7 @@ fn main() {
         left.len() as f64 / f64::from(jodel_playback::stems::RATE),
         jodel_gpu::gpu_name().unwrap_or_default()
     );
-    let separator = GpuSeparator::shared().expect("a GPU");
+    let separator = GpuSeparator::background().expect("a GPU");
     let voice = if wanted("stems") {
         measure(
             "stems",

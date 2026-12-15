@@ -94,7 +94,7 @@ pub fn analyze_file(path: &Path, recipe: &RhythmRecipe) -> Result<Analysis, Stri
 /// and there is one; on a background thread its own, apart from the stems
 /// of the track playing.
 fn separator(recipe: &RhythmRecipe) -> Option<&'static GpuSeparator> {
-    recipe.stems.then(GpuSeparator::for_this_thread).flatten()
+    recipe.stems.then(GpuSeparator::background).flatten()
 }
 
 /// The key the tags name, where one does (`INITIALKEY`, ID3's `TKEY`, or
@@ -409,12 +409,6 @@ fn listen_now(
     let gpu = kept.is_none().then(|| separator(recipe)).flatten();
     let separator_name = gpu.map(|g| g.name());
     let stems_before = gpu.map(|g| (g, g.tally()));
-    if jodel_gpu::pace::is_background() && gpu.is_some_and(GpuSeparator::plays) {
-        crate::trace::note(format_args!(
-            "beats: the background separator does not fit; {}'s stems on the track playing's, beside the GPU's stages",
-            path.display()
-        ));
-    }
     let stems = gpu.map(|gpu| {
         // The stems' audio into their file as they come (a file that cannot
         // be written is left out: they are separated live then); what
@@ -1097,7 +1091,7 @@ mod tests {
     /// (with a note) where there is no usable GPU.
     #[test]
     fn a_cut_analysis_keeps_no_stems_and_tells_none() {
-        if GpuSeparator::for_this_thread().is_none() {
+        if GpuSeparator::background().is_none() {
             jodel_testkit::needs::no_gpu("no separator set up");
             return;
         }

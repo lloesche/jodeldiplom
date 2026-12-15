@@ -54,7 +54,6 @@ impl App {
                 if let Some(engine) = &mut self.engine {
                     let options = jodel_playback::PlayerOptions {
                         settings: self.state.config.settings(),
-                        separator: Some(self.separator),
                         stem_store: self.stem_store.clone(),
                         ..Default::default()
                     };

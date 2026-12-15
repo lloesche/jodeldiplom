@@ -62,7 +62,7 @@ use jodel_output::StreamFormat;
 
 use crate::error::Error;
 use crate::stem_file::StemStore;
-use crate::stems::{SeparatorSource, StemRun, Unkept, RATE as STEM_RATE, STEMS};
+use crate::stems::{StemRun, Unkept, RATE as STEM_RATE, STEMS};
 
 use super::api::Event;
 use super::segment::SegStart;
@@ -79,11 +79,9 @@ pub enum MakeStems {
     /// Never: the output is main alone.
     #[default]
     Never,
-    /// From the stems kept ([`crate::StemStore`]) only: a track whose
-    /// stems are not kept has none, and nothing is separated.
+    /// From the stems kept ([`crate::StemStore`]): a track whose stems are
+    /// not kept has none.
     Kept,
-    /// From the stems kept, else separated as the track plays.
-    Separate,
 }
 
 /// Seconds of parts made ahead before a device is told they are there.
@@ -155,12 +153,10 @@ pub(super) struct Followed {
     failed: Option<String>,
 }
 
-/// What [`StemLanes::make_to`] did: whether it made parts, and whether it
-/// stopped for stems not there yet.
+/// What [`StemLanes::make_to`] did: whether it made parts.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Making {
     pub(super) made: bool,
-    pub(super) waiting: bool,
 }
 
 /// Why a run has no more stems for its track.
@@ -184,7 +180,6 @@ enum Following {
 /// The playing track's stems as parts of the output: see the module.
 pub(super) struct StemLanes {
     make: MakeStems,
-    separator: Option<SeparatorSource>,
     store: Option<Arc<dyn StemStore>>,
     offline: bool,
     /// The run of the track the parts are made of, of the next one, and
@@ -205,14 +200,9 @@ pub(super) struct StemLanes {
 }
 
 impl StemLanes {
-    pub(super) fn new(
-        separator: Option<SeparatorSource>,
-        store: Option<Arc<dyn StemStore>>,
-        offline: bool,
-    ) -> StemLanes {
+    pub(super) fn new(store: Option<Arc<dyn StemStore>>, offline: bool) -> StemLanes {
         StemLanes {
             make: MakeStems::Never,
-            separator,
             store,
             offline,
             run: None,
@@ -228,10 +218,10 @@ impl StemLanes {
         }
     }
 
-    /// Another, for another head of the same player: the same separator,
-    /// store and choice, nothing made yet.
+    /// Another, for another head of the same player: the same store and
+    /// choice, nothing made yet.
     pub(super) fn sibling(&self) -> StemLanes {
-        let mut lanes = StemLanes::new(self.separator, self.store.clone(), self.offline);
+        let mut lanes = StemLanes::new(self.store.clone(), self.offline);
         lanes.make = self.make;
         lanes
     }
@@ -326,31 +316,20 @@ impl StemLanes {
         match self.make {
             MakeStems::Never => None,
             MakeStems::Kept => Some(Unkept::Missing),
-            MakeStems::Separate => Some(self.separator.into()),
         }
     }
 
     /// Where a run for `want` gets the stems not kept: as they are asked
     /// for (`None`: no runs, also while the track may have no parts or
     /// they failed for it). A head read along a map has them whatever was
-    /// asked, as its main is their sum: separated when they are asked for
-    /// and there is a separator, else (and once they failed) the whole mix.
+    /// asked, as its main is their sum: from the store where kept, else
+    /// the whole mix.
     fn unkept_for(&self, want: &Want) -> Option<Unkept> {
         if want.track.along.is_some() {
-            return Some(self.unkept_along(want.track));
+            return Some(Unkept::Whole);
         }
         let off = self.is_off(want.track);
         self.unkept().filter(|_| want.ask.able && !off)
-    }
-
-    /// Where a run for `track` read along a map gets the stems not kept.
-    fn unkept_along(&self, track: &Track) -> Unkept {
-        match (self.make, self.separator) {
-            (MakeStems::Separate, Some(separator)) if !self.is_off(track) => {
-                Unkept::Separate(separator)
-            }
-            _ => Unkept::Whole,
-        }
     }
 
     /// Before a write: the runs started, kept or stopped as the stems are
@@ -581,10 +560,7 @@ impl StemLanes {
             left -= 1;
             match stream.make(run, wait, &mut |frame, parts| buffer.push(frame, parts)) {
                 Made::Frames => (wait, making.made) = (Duration::ZERO, true),
-                Made::Waiting => {
-                    making.waiting = true;
-                    break;
-                }
+                Made::Waiting => break,
                 Made::Done => break,
                 Made::Failed(why) => return Err(Stopped::Failed(why)),
                 Made::Missing => return Err(Stopped::Missing),

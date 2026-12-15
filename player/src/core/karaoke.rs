@@ -671,6 +671,7 @@ pub(crate) fn enter(state: &mut State, fx: &mut Vec<Effect>, here: bool) {
         return;
     }
     state.screen = Screen::Karaoke;
+    super::play_gate::cancel(state);
     state.karaoke.result = None;
     // The voice is the mode's only slider.
     state.karaoke.focus = Slider::Voice;
@@ -698,7 +699,7 @@ pub(crate) fn enter(state: &mut State, fx: &mut Vec<Effect>, here: bool) {
     // Where the song goes on, nothing is held (unless nothing plays).
     state.karaoke.held = if here && !stopped { None } else { song };
     new_run(state);
-    fx.push(Effect::Engine(Command::HoldAtEnd(true)));
+    super::play_gate::sync_hold(state, fx);
 }
 
 /// Out of the mode, back to the tab (the voice still at its level), songs
@@ -720,7 +721,7 @@ pub(crate) fn leave(state: &mut State, fx: &mut Vec<Effect>) {
     state.karaoke.dragging = None;
     state.karaoke.demo.reset();
     state.karaoke.controls = controls::Controls::Hidden;
-    fx.push(Effect::Engine(Command::HoldAtEnd(false)));
+    super::play_gate::sync_hold(state, fx);
 }
 
 /// Next: the song the mode is about ([`song_index`]: the one held, else
@@ -771,6 +772,7 @@ fn start(state: &mut State, fx: &mut Vec<Effect>) {
                 return;
             }
             new_run(state);
+            super::play_gate::cancel(state);
             let countdown = countdown_for(state, index);
             state.karaoke.countdown = Some(countdown);
             state.karaoke.held = None;

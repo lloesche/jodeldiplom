@@ -42,7 +42,6 @@ fn the_story_held_follows_the_track_heard() {
     options.devices = Arc::new(|| Ok(Vec::new()));
     options.mic = Arc::new(|_| Err("no microphone".into()));
     options.mics = Arc::new(|| Ok(Vec::new()));
-    options.separator = || None;
     options.data = Some(data);
     options.songs = Some(store.songs().clone());
     let mut app = App::new(options);

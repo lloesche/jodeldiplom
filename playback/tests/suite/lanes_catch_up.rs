@@ -70,10 +70,7 @@ fn held_player(
 fn kept_options(dir: &std::path::Path, samples: &[i32]) -> (std::path::PathBuf, PlayerOptions) {
     let file = dir.join("tones.wav");
     write_wav(&file, RATE, 2, samples);
-    let options = PlayerOptions {
-        stem_store: Some(kept(dir, &file, samples)),
-        ..options(false, broken)
-    };
+    let options = options(false, kept(dir, &file, samples));
     (file, options)
 }
 
@@ -123,44 +120,6 @@ fn kept_stems_asked_for_mid_track_are_there_from_the_first_frame_given_back() {
         let (worst, _) = wide.worst(first..wide.frames());
         assert!(worst <= 4 * 256, "{keep}: {worst} steps off");
     }
-}
-
-#[test]
-fn separated_stems_are_there_once_the_first_chunk_is() {
-    let _heavy = heavy();
-    let dir = TempDir::new("catch-up-separated");
-    let file = tone_file(&dir, "tones.wav", RATE, 10 * RATE as usize);
-    FIRST_CHUNK.allow(0);
-    let options = options(false, first_chunk);
-    let (player, events, captures, hold) = held_player(&file, options);
-    player.make_stems(MakeStems::Separate).unwrap();
-    // The separation held up: a quarter of a second more plays, and what
-    // is written meanwhile has no parts.
-    let heard = u64::from(RATE) * 5 / 4;
-    hold.play(heard - u64::from(RATE));
-    wait_held(&hold, heard);
-    assert!(hold.held_words().iter().all(|&w| w == 0), "no parts yet");
-    // Once separated, all that is held is written again with them.
-    FIRST_CHUNK.allow(usize::MAX);
-    let took = wait_present(&hold, 0);
-    println!(
-        "separated stems there {:.1} ms after the separator was let go",
-        took.as_secs_f64() * 1e3
-    );
-    assert!(hold.held_words().iter().all(|&w| w == 1));
-    hold.play_all();
-    let seen = until_queue_end(&events);
-    drop(player);
-    assert!(!seen.iter().any(|e| matches!(e, Event::PartsStopped { .. })));
-    let wide = Wide::of(&captures);
-    assert!(wide.main == read_all(&file), "main is the file");
-    wide.keeps_the_promise(&[]).unwrap();
-    let heard = heard as usize;
-    assert!(wide.control[..heard].iter().all(|&c| c == 0));
-    assert_eq!(wide.control[heard], 1, "there from the frame heard next");
-    // (A separation fades in over its first frames.)
-    let (worst, _) = wide.worst(heard + RATE as usize / 100..wide.frames());
-    assert!(worst <= CLOSE, "{worst} steps off");
 }
 
 /// A jump back met from the buffer (its first frames crossfaded), then kept

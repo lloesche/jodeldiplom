@@ -35,6 +35,7 @@ pub mod lyric_edit;
 pub mod mic;
 pub mod mics;
 pub mod pick;
+pub mod play_gate;
 pub mod prep;
 pub mod preview;
 pub(crate) mod queue;
@@ -76,6 +77,7 @@ pub use action::{
 pub use browse::{browser_rows, list_cursor, list_height, list_len, row_entry, shown_title, Row};
 pub use fit::Fit;
 pub use help::{help_line_count, help_shown, palette_window};
+pub use play_gate::PendingPlay;
 pub use settings::{list_window, FolderPick, FolderRow, SettingsList, SettingsState};
 pub use update::update;
 pub use work::{
@@ -885,6 +887,14 @@ pub struct State {
     pub drawn_ms: Option<u64>,
     /// The preview while Ctrl is held in the browser ([`preview`]).
     pub preview: preview::PreviewState,
+    /// A queued track waiting to play until its preparation finishes
+    /// ([`play_gate`]).
+    pub pending_play: Option<PendingPlay>,
+    /// Whether the engine was last told [`jodel_playback::Command::HoldAtEnd`].
+    pub hold_sent: bool,
+    /// Queue row just started via `Command::Play`, before `Event::TrackStarted`
+    /// arrives, so `HoldAtEnd` tracking knows its successor immediately.
+    pub(crate) hold_for: Option<usize>,
     /// What the songs' work found as it went, for the queue's captions
     /// and the preparation view ([`prep`]).
     pub prep: prep::Prep,
@@ -974,6 +984,9 @@ impl State {
             drawn_heard: None,
             drawn_ms: None,
             preview: preview::PreviewState::default(),
+            pending_play: None,
+            hold_sent: false,
+            hold_for: None,
             prep: prep::Prep::default(),
         }
     }

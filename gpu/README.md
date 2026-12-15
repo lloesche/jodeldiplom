@@ -23,8 +23,8 @@ A device can be lost: a driver reset, a GPU unplugged or switched. Every
 network is held as a `Kept`: set up again on its next use, a chunk or
 piece under way when it happened run again on the new one, and a setup
 that failed tried again a while later (30 s, doubled after each failure
-in a row up to half an hour). The process keeps the separators
-(`GpuSeparator::shared()` and `background()`) and the beat network
+in a row up to half an hour). The process keeps the background separator
+(`GpuSeparator::background()`) and the beat network
 (`GpuNetwork::shared()`) so; the player keeps the others (`GpuSpeech`,
 `GpuAsr`, `GpuDepth`, `Gemma`, the picture model's parts), each saying
 when its device is lost (`OnDevice::lost`). The vision network's device
@@ -233,12 +233,12 @@ Its sections:
 use jodel_gpu::GpuSeparator;
 use jodel_rhythm::stems;
 
-if let Some(gpu) = GpuSeparator::shared() {
+if let Some(gpu) = GpuSeparator::background() {
     let parts = stems::parts(gpu, &left, &right)?; // stereo at 44.1 kHz
 }
 ```
 
-`GpuSeparator::shared()` sets the separator up on the best adapter on
+`GpuSeparator::background()` sets the separator up on the best adapter on
 first use (a high-performance one preferred, a software renderer refused)
 and is `None` without one, or while setting it up fails. `report()` says why, as
 lines for a diagnostic (the player's `--diag`): every adapter `wgpu` sees
@@ -468,16 +468,13 @@ corrections size the submissions but not a single dispatch: on a GPU
 slower than the one a path's rates were measured on, its slices are as
 much longer (`docs/todo.md`).
 
-`GpuSeparator::shared()` never rests, and while it has work on the GPU
-background work waits before each submission (a second at most at a
-time), so one network is on the GPU at once.
 `pace::report()` says how it went (refreshes missed while background
-work was on the GPU, those that found the window starved, rests, time
-waited, the share and the pieces' size now); `pace::working()` whether
+work was on the GPU, those that found the window starved, rests, the
+share and the pieces' size now); `pace::working()` whether
 background work runs (the window caps its frames then);
 `GpuSeparator::tally()`, `GpuNetwork::tally()` and `GpuAsr::hearing()`
 what each network's GPU work cost (submissions and the processor's time
-recording them, waits for the GPU and their time, rests, time held back),
+recording them, waits for the GPU and their time, rests),
 for the trace to tell each job's.
 
 `jodel_gpu::profile` times the GPU's work for profiles (timestamp queries,
@@ -488,9 +485,7 @@ timed from where its pass starts to where the next one starts (some
 drivers stamp a pass's end as soon as its work has started), and the
 typical time leaves out dispatches that waited for other work on the
 GPU (the median of a kernel's dispatches of the same size).
-`pace::background()` marks a thread as one doing background work, and
-`GpuSeparator::for_this_thread()` picks the background separator there
-(the shared one elsewhere).
+`pace::background()` marks a thread as one doing background work.
 
 ## The beat network
 

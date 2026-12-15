@@ -716,7 +716,7 @@ fn write_wav(out: &Path, rate: u32, channels: usize, samples: &[f64]) -> Result<
 /// `NAME - STEM.wav`, block by block as they are finished; returns what
 /// was written.
 fn write_stems(file: &Path, dir: &Path) -> Result<String, String> {
-    let gpu = GpuSeparator::shared().ok_or("stems need a GPU")?;
+    let gpu = GpuSeparator::background().ok_or("stems need a GPU")?;
     let mut source = Source::open(file).map_err(|e| e.to_string())?;
     let (rate, channels) = (
         source.info().rate,

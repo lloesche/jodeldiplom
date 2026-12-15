@@ -25,8 +25,8 @@
 //! A device can be lost (a driver reset, a GPU unplugged or switched).
 //! Every network is held as a [`Kept`]: set up again on its next use, and
 //! a setup that failed tried again a while later. The process keeps the
-//! separators ([`GpuSeparator::shared`] and [`GpuSeparator::background`])
-//! and the beat network ([`GpuNetwork::shared`]) so; the caller keeps the
+//! background separator ([`GpuSeparator::background`]) and the beat network
+//! ([`GpuNetwork::shared`]) so; the caller keeps the
 //! others, each saying when its device is lost ([`OnDevice`]:
 //! [`GpuSpeech`], [`GpuAsr`], [`GpuDepth`], [`Gemma`], the picture
 //! model's parts). The vision network's device and the one the picture
@@ -52,7 +52,7 @@
 //! use jodel_gpu::GpuSeparator;
 //! use jodel_rhythm::stems;
 //!
-//! if let Some(gpu) = GpuSeparator::shared() {
+//! if let Some(gpu) = GpuSeparator::background() {
 //!     let (left, right) = (vec![0.0; 44_100], vec![0.0; 44_100]);
 //!     let parts = stems::parts(gpu, &left, &right).unwrap();
 //! }

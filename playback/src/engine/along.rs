@@ -49,11 +49,6 @@ const STRAIGHT: f64 = 0.3;
 /// asked again.
 const RETRY: f64 = 1.0;
 
-/// Seconds of a head's silence still to be heard (a transition's next
-/// track's before its window) under which, on a device, stems not
-/// separated in time give way to the whole mix.
-const SOON: f64 = 0.25;
-
 /// A move onto a map waiting for the playing head to be written up to its
 /// frame.
 pub(super) struct PendingAlong {
@@ -262,17 +257,13 @@ impl Engine {
         let ask = self.lane_ask(track, written, 0);
         let next = next_of(&self.queue, track, self.hold, self.transition.is_none());
         let target = main_end + margin + fade + 1;
-        let making = match self
+        if let Err(reason) = self
             .head
             .lanes
             .make_along(&ask.want(track, next), target, wait)
         {
-            Ok(making) => making,
-            Err(reason) => {
-                self.emit(Event::PartsStopped { index, reason });
-                Default::default()
-            }
-        };
+            self.emit(Event::PartsStopped { index, reason });
+        }
         let (end, done) = self.head.lanes.along_made();
         let to = if done {
             end
@@ -284,32 +275,13 @@ impl Engine {
             along.heard_from.take_if(|h| h.heard_now());
         }
         let heard_from = track.along.as_ref().and_then(|a| a.heard_from.as_ref());
-        let (pending, silent) = (
-            heard_from.is_some(),
-            heard_from.map_or(0, HeardFrom::silent),
-        );
         let unplayed = heard_from.map_or(0, HeardFrom::unplayed);
         let main_end = if !self.offline && to <= main_end && !done {
             self.fill_unheard(track, main_end, unplayed)
         } else {
             main_end
         };
-        // On a device stems that are not separated in time would leave it
-        // with nothing to play: the whole mix from here (unless a while of
-        // its silence is still to be heard first: a transition's next
-        // track's frames late then are dropped on the desk, in time), from
-        // where its main is made to for a next track (the silence above).
         let short = to < main_end + fade.max(1);
-        let soon = (silent as f64) < SOON * f64::from(rate);
-        if !self.offline && short && soon && making.waiting && self.head.lanes.along_separating() {
-            let from = if pending { main_end } else { written };
-            // (What follows the track is the writes' business: `before`.)
-            let want = ask.want(track, super::lanes::Next::Nothing);
-            self.head.lanes.along_whole(&want, from);
-            let reason = "the stems were not separated in time: the whole mix plays".into();
-            self.emit(Event::PartsStopped { index, reason });
-            return Ok(Progress::Busy);
-        }
         if to <= main_end || (short && !done) {
             if done {
                 track.source_done = true;

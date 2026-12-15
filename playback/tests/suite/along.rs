@@ -18,16 +18,15 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use common::lanes::{caps_of, quarter, wide_target, wide_target_on, Gated, Wide, CLOSE};
+use common::lanes::{caps_of, quarter_store, wide_target, wide_target_on, Wide, CLOSE};
 use common::transition::{beats, clicks, lanes};
 use common::*;
 use jodel_dsp::FULL_SCALE;
 use jodel_output::SimClock;
-use jodel_playback::stems::Separator;
 use jodel_playback::warp::TimeMap;
 use jodel_playback::{
-    Command, Envelope, Event, MakeStems, Player, PlayerOptions, SeparatorSource, Settings,
-    TempoMode, TransitionPlan, TransitionState,
+    Command, Envelope, Event, MakeStems, Player, PlayerOptions, Settings, StemStore, TempoMode,
+    TransitionPlan, TransitionState,
 };
 use jodel_testkit::TempDir;
 
@@ -82,7 +81,7 @@ struct Run {
     out: u32,
     channels: u16,
     tempo: TempoMode,
-    separator: Option<SeparatorSource>,
+    kept_stems: bool,
     make: MakeStems,
     /// A device: the stems are not waited for, and it plays no faster than
     /// real time, holding what is written ahead of it (a route switch
@@ -93,14 +92,14 @@ struct Run {
 
 impl Run {
     /// Stereo at the file's rate, varispeed along [`map`], offline, the
-    /// quarter's stems made.
+    /// quarter's stems kept.
     fn new() -> Run {
         Run {
             out: RATE,
             channels: 2,
             tempo: TempoMode::Varispeed,
-            separator: Some(quarter),
-            make: MakeStems::Separate,
+            kept_stems: true,
+            make: MakeStems::Kept,
             device: false,
             map: map(),
         }
@@ -117,9 +116,10 @@ impl Run {
     }
 
     fn options(&self) -> PlayerOptions {
+        let stem_store: Option<Arc<dyn StemStore>> = self.kept_stems.then(quarter_store);
         PlayerOptions {
             position_interval: Duration::from_millis(1),
-            separator: self.separator,
+            stem_store,
             offline: !self.device,
             ..PlayerOptions::default()
         }
@@ -441,7 +441,7 @@ fn with_no_separator_the_whole_mix_is_the_other_part() {
     let dir = TempDir::new("along-whole");
     let path = file(&dir, "clicks.wav", 2, 7.0, click);
     let run = Run {
-        separator: None,
+        kept_stems: false,
         make: MakeStems::Never,
         ..Run::new()
     };
@@ -570,46 +570,6 @@ fn a_switch_back_that_fails_is_asked_again() {
         n > RATE as usize && tail[..n] == file[..n],
         "back on the file"
     );
-}
-
-/// A separator that separates nothing: the stems never come.
-static NEVER: Gated = Gated::new();
-
-fn never() -> Option<&'static dyn Separator> {
-    Some(&NEVER)
-}
-
-/// On a device, stems that are not separated in time give way to the whole
-/// mix: the head plays on along the map with no gap, its main the parts'
-/// sum wherever they are said to be there (from a moment after the move,
-/// a device's half second of them made ahead); and once the map runs
-/// straight it goes back onto its file, its switch decoding ahead while the
-/// device holds enough.
-#[test]
-fn on_a_device_stems_that_fall_behind_give_way_to_the_whole_mix() {
-    let dir = TempDir::new("along-device");
-    let path = file(&dir, "clicks.wav", 2, 7.0, click);
-    let run = Run {
-        separator: Some(never),
-        device: true,
-        ..Run::new()
-    };
-    let (wide, seen) = run.play(vec![path]);
-    NEVER.allow(usize::MAX);
-    let fell_back = seen
-        .iter()
-        .any(|e| matches!(e, Event::PartsStopped { reason, .. } if reason.contains("whole mix")));
-    assert!(fell_back, "the stems gave way to the whole mix");
-    clicks_on_the_map(&wide, 0.001);
-    let (back, _) = back_at(&seen);
-    let warped = (run.from() + run.fade()) as usize..back as usize;
-    let (worst, there) = wide.worst(warped.clone());
-    assert!(
-        there > warped.len() * 9 / 10,
-        "{there} of {} frames",
-        warped.len()
-    );
-    assert!(worst <= 2, "{worst} steps off the parts' sum");
 }
 
 /// A file of more than two channels is not read along a map: a notice

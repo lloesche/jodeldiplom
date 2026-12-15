@@ -99,10 +99,10 @@ fn playing(tag: &str, frame: u64) -> (App, Window, Captures) {
     options.devices = Arc::new(|| Ok(Vec::new()));
     options.mic = Arc::new(|_| Err("no microphone".into()));
     options.mics = Arc::new(|| Ok(Vec::new()));
-    options.separator = || None;
     options.config.beat_voting = false;
     options.config.beat_method = jodel_rhythm::Method::Flux;
     options.config.stems = false;
+    options.config.karaoke_effects.mute = true;
     options.autoplay = Some(file);
     let mut app = common::fitted_app(options, 120, 36);
     let engine = memory.captures().last().expect("an engine").clone();

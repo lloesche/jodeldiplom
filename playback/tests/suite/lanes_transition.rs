@@ -77,7 +77,7 @@ fn run(stems: Stems) -> Ran {
     let (a_path, a) = wav(&dir, "a.wav", 12.0, tone([1_000.0, 5_000.0]));
     let (b_path, b) = wav(&dir, "b.wav", 12.0, tone([2_000.0, 3_000.0]));
     let desk = Desk::new(caps(&[RATE], &[S24In32Low]), options());
-    desk.player.make_stems(MakeStems::Separate).unwrap();
+    desk.player.make_stems(MakeStems::Kept).unwrap();
     let strips = &desk.desk.stems;
     match stems {
         Stems::DrumsMuted | Stems::VocalsOnABar => strips[0].set_mute(true),

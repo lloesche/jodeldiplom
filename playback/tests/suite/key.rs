@@ -17,16 +17,15 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use common::lanes::{caps_of, quarter, wide_target_on, Gated, Wide};
+use common::lanes::{caps_of, quarter_store, wide_target_on, Wide};
 use common::transition::{beats, lanes as plan_lanes, Desk};
 use common::*;
 use jodel_dsp::PEAK;
 use jodel_output::{SampleFormat, SimClock};
-use jodel_playback::stems::Separator;
 use jodel_playback::warp::TimeMap;
 use jodel_playback::{
-    Command, Envelope, Event, MakeStems, Player, PlayerOptions, SeparatorSource, Settings,
-    TempoMode, TransitionPlan, TransitionState,
+    Command, Envelope, Event, MakeStems, Player, PlayerOptions, Settings, StemStore, TempoMode,
+    TransitionPlan, TransitionState,
 };
 use jodel_testkit::{real_time, TempDir};
 
@@ -98,7 +97,7 @@ fn peak_hz(samples: &[i32], channels: usize, from: usize) -> f64 {
 
 /// How a file is played with keys.
 struct Run {
-    separator: Option<SeparatorSource>,
+    kept_stems: bool,
     make: MakeStems,
     /// The commands sent, each once the output second given is heard
     /// (those of the same second together).
@@ -112,9 +111,10 @@ fn key(at: f64, semitones: i8) -> (f64, Command) {
 
 impl Run {
     fn options(&self) -> PlayerOptions {
+        let stem_store: Option<std::sync::Arc<dyn StemStore>> = self.kept_stems.then(quarter_store);
         PlayerOptions {
             position_interval: Duration::from_millis(1),
-            separator: self.separator,
+            stem_store,
             offline: true,
             ..PlayerOptions::default()
         }
@@ -226,7 +226,7 @@ fn a_sine_two_up_comes_out_at_its_new_frequency_as_long_and_without_a_click() {
     let dir = TempDir::new("key-sine");
     let (path, samples) = sine(&dir, "sine.wav", 4.0);
     let run = Run {
-        separator: None,
+        kept_stems: false,
         make: MakeStems::Never,
         sent: vec![key(1.0, 2)],
     };
@@ -261,8 +261,8 @@ fn the_drums_keep_their_key_and_the_other_stems_are_shifted() {
     let dir = TempDir::new("key-stems");
     let (path, _) = sine(&dir, "sine.wav", 4.0);
     let run = Run {
-        separator: Some(quarter),
-        make: MakeStems::Separate,
+        kept_stems: true,
+        make: MakeStems::Kept,
         sent: vec![key(1.0, 2)],
     };
     let (wide, seen) = run.play(vec![path]);
@@ -292,8 +292,8 @@ fn back_at_0_the_file_plays_bit_for_bit() {
     let dir = TempDir::new("key-back");
     let (path, samples) = sine(&dir, "sine.wav", 5.0);
     let run = Run {
-        separator: Some(quarter),
-        make: MakeStems::Separate,
+        kept_stems: true,
+        make: MakeStems::Kept,
         sent: vec![key(1.0, 3), key(2.0, 0)],
     };
     let (wide, seen) = run.play(vec![path]);
@@ -327,7 +327,7 @@ fn the_key_carries_into_the_next_track_and_goes_at_a_track_picked() {
     let (a, a_samples) = sine(&dir, "a.wav", 2.0);
     let (b, b_samples) = sine(&dir, "b.wav", 2.0);
     let run = Run {
-        separator: None,
+        kept_stems: false,
         make: MakeStems::Never,
         sent: vec![key(0.5, 2)],
     };
@@ -376,8 +376,8 @@ fn on_a_device_a_key_change_is_heard_within_a_tenth_of_a_second() {
     let dir = TempDir::new("key-device");
     let (path, _) = sine(&dir, "sine.wav", 6.0);
     let run = Run {
-        separator: Some(quarter),
-        make: MakeStems::Separate,
+        kept_stems: true,
+        make: MakeStems::Kept,
         sent: Vec::new(),
     };
     let options = PlayerOptions {
@@ -475,8 +475,8 @@ fn two_keys_in_a_row_crossfade_as_one_does() {
     let dir = TempDir::new("key-two");
     let (path, _) = sine(&dir, "sine.wav", 3.0);
     let run = Run {
-        separator: Some(quarter),
-        make: MakeStems::Separate,
+        kept_stems: true,
+        make: MakeStems::Kept,
         sent: vec![key(1.0, 2), key(1.0, 3)],
     };
     let (wide, seen) = run.play(vec![path]);
@@ -514,8 +514,8 @@ fn offline_player(
     std::sync::Arc<Gate>,
 ) {
     let run = Run {
-        separator: Some(quarter),
-        make: MakeStems::Separate,
+        kept_stems: true,
+        make: MakeStems::Kept,
         sent: Vec::new(),
     };
     let (target, captures, gate) = wide_target_on(caps_of(&[RATE], 2), SimClock::Instant);
@@ -583,8 +583,8 @@ fn a_seek_keeps_the_key() {
     let dir = TempDir::new("key-seek");
     let (path, _) = sine(&dir, "sine.wav", 5.0);
     let run = Run {
-        separator: Some(quarter),
-        make: MakeStems::Separate,
+        kept_stems: true,
+        make: MakeStems::Kept,
         sent: vec![key(1.0, 2), (2.0, Command::Seek(0.5))],
     };
     let (wide, seen) = run.play(vec![path]);
@@ -624,8 +624,8 @@ fn a_head_on_a_time_map_takes_the_key_on_it() {
         tempo: TempoMode::Varispeed,
     };
     let run = Run {
-        separator: Some(quarter),
-        make: MakeStems::Separate,
+        kept_stems: true,
+        make: MakeStems::Kept,
         sent: vec![(0.5, along), key(2.2, 2)],
     };
     let (wide, seen) = run.play(vec![path]);
@@ -650,60 +650,6 @@ fn a_head_on_a_time_map_takes_the_key_on_it() {
         (hz - want).abs() < 1.5,
         "{hz} Hz, the map's and the key's {want}"
     );
-}
-
-/// A separator that separates nothing: the stems never come.
-static NEVER: Gated = Gated::new();
-
-fn never() -> Option<&'static dyn Separator> {
-    Some(&NEVER)
-}
-
-/// On a device, stems that are never separated give way to the whole mix,
-/// shifted: the song goes on in the key, the drums with the rest.
-#[test]
-fn on_a_device_stems_that_do_not_come_give_way_to_the_whole_mix_in_the_key() {
-    let _real_time = real_time();
-    let dir = TempDir::new("key-whole");
-    let (path, _) = sine(&dir, "sine.wav", 6.0);
-    let run = Run {
-        separator: Some(never),
-        make: MakeStems::Separate,
-        sent: Vec::new(),
-    };
-    let options = PlayerOptions {
-        offline: false,
-        ..run.options()
-    };
-    let (target, captures, gate) = wide_target_on(caps_of(&[RATE], 2), SimClock::Paced);
-    let (player, events) = Player::new(Box::new(target), options);
-    player.make_stems(run.make).unwrap();
-    gate.allow_all();
-    player.load(vec![path]).unwrap();
-    player.play(0).unwrap();
-    collect_until(
-        &events,
-        |e| matches!(e, Event::Position(p) if p.output_frame > u64::from(RATE) / 2),
-    );
-    player.send(Command::Key { semitones: 2 }).unwrap();
-    let mut seen = collect_until(&events, |e| matches!(e, Event::Position(p) if p.key == 2));
-    let Some(Event::Position(heard)) = seen.last() else {
-        unreachable!()
-    };
-    let at = heard.output_frame as usize;
-    seen.extend(collect_until(
-        &events,
-        |e| matches!(e, Event::Position(p) if p.output_frame as usize > at + RATE as usize),
-    ));
-    drop(player);
-    NEVER.allow(usize::MAX);
-    let gave_way = seen
-        .iter()
-        .any(|e| matches!(e, Event::PartsStopped { reason, .. } if reason.contains("whole mix")));
-    assert!(gave_way, "the stems gave way to the whole mix");
-    let wide = Wide::of(&captures);
-    let hz = peak_hz(&wide.main, 2, at + RATE as usize / 4);
-    assert!((hz - UP_TWO).abs() < 1.0, "{hz} Hz");
 }
 
 /// While the key is shifted a jump is refused and new settings wait, each

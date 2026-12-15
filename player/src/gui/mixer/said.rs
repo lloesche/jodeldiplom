@@ -251,21 +251,14 @@ pub(super) fn stems_said(state: &State) -> (bool, &'static str) {
             (false, "ready")
         };
     }
-    let track = state.playing.track.as_ref();
-    if track.is_some_and(|t| state.desk.parts_failed.contains(&t.index)) {
+    let Some(track) = state.playing.track.as_ref() else {
+        return (false, "—");
+    };
+    if state.desk.parts_failed.contains(&track.index) {
         return (false, "no stems");
     }
-    match state.gpu {
-        _ if track.is_none() => (false, "—"),
-        crate::core::Gpu::Present(_) => (false, "separating…"),
-        crate::core::Gpu::Looking => {
-            let kept = track
-                .and_then(|t| state.facts.get(&t.info.path))
-                .and_then(|f| f.stems)
-                .unwrap_or(false);
-            (false, if kept { "loading…" } else { "no stems" })
-        }
-    }
+    let kept = crate::core::stems::kept(state, track.index);
+    (false, if kept { "loading…" } else { "no stems" })
 }
 
 /// A format, short: `96k 24b`.

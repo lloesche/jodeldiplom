@@ -224,16 +224,13 @@ fn pace_until(gate: &Gate, events: &Receiver<Event>, done: impl Fn(&Event) -> bo
 /// never clicks.
 #[test]
 fn on_lanes_the_parts_are_scrubbed_and_end_before_the_hand_back() {
-    use common::lanes::{broken, kept, options, wide_target, Wide};
-    use jodel_playback::{MakeStems, PlayerOptions};
+    use common::lanes::{kept, options, wide_target, Wide};
+    use jodel_playback::MakeStems;
     let dir = TempDir::new("scrub-lanes");
     let path = dir.join("sine.wav");
     let samples = sine(6);
     write_wav(&path, RATE, 2, &samples);
-    let options = PlayerOptions {
-        stem_store: Some(kept(&dir, &path, &samples)),
-        ..options(false, broken)
-    };
+    let options = options(false, kept(&dir, &path, &samples));
     let (target, captures, gate) = wide_target(caps(&[RATE], &[SampleFormat::S24In32Low]));
     let (player, events) = Player::new(Box::new(target), options);
     player.make_stems(MakeStems::Kept).unwrap();
@@ -276,16 +273,13 @@ fn on_lanes_the_parts_are_scrubbed_and_end_before_the_hand_back() {
 /// there they add up to main.
 #[test]
 fn on_lanes_parts_running_out_as_the_scrub_starts_end_as_promised() {
-    use common::lanes::{broken, kept, options, wide_target, Wide};
-    use jodel_playback::{MakeStems, PlayerOptions};
+    use common::lanes::{kept, options, wide_target, Wide};
+    use jodel_playback::MakeStems;
     let dir = TempDir::new("scrub-lanes-run-out");
     let path = dir.join("sine.wav");
     let samples = sine(6);
     write_wav(&path, RATE, 2, &samples);
-    let options = PlayerOptions {
-        stem_store: Some(kept(&dir, &path, &samples)),
-        ..options(false, broken)
-    };
+    let options = options(false, kept(&dir, &path, &samples));
     let (target, captures, gate) = wide_target(caps(&[RATE], &[SampleFormat::S24In32Low]));
     let (player, events) = Player::new(Box::new(target), options);
     player.make_stems(MakeStems::Kept).unwrap();

@@ -14,7 +14,6 @@ use crate::error::Error;
 use crate::rate::{Route, Settings};
 use crate::source::TrackInfo;
 use crate::stem_file::StemStore;
-use crate::stems::SeparatorSource;
 use crate::target::OutputTarget;
 use crate::transition::{TransitionPlan, TransitionState};
 #[cfg(feature = "test-support")]
@@ -165,9 +164,8 @@ pub enum Command {
     /// When the stems of the tracks played are made as parts of the output
     /// (on an output of lanes, [`jodel_output::lanes`]: main, then drums,
     /// bass, vocals and other, and whether they are there): never (the
-    /// default), from the stems kept only, or separated where they are not
-    /// kept. The output is the same either way; a mixer may play the parts
-    /// in place of main.
+    /// default), or from the stems kept. The output is the same either way;
+    /// a mixer may play the parts in place of main.
     MakeStems(MakeStems),
     /// Plays the head on air `semitones` higher (lower when negative),
     /// its tempo kept: −6 to +6 ([`crate::KEY_RANGE`], clamped), 0 its own
@@ -425,13 +423,8 @@ pub struct PlayerOptions {
     /// How often position events are sent while playing: each time the
     /// output has played this much more (its frames, not the wall clock).
     pub position_interval: Duration,
-    /// Where the stems get their separator ([`crate::stems`]): the parts
-    /// of an output of lanes ([`Command::MakeStems`]), a head read along a
-    /// map's too. `None`: only stems kept are parts (a head along a map has
-    /// the whole mix as one, and a transition fades it whole).
-    pub separator: Option<SeparatorSource>,
     /// Where tracks' stems are kept ([`crate::stem_file`]): a track found
-    /// there plays its kept stems, and only one that is not is separated.
+    /// there plays its kept stems.
     pub stem_store: Option<Arc<dyn StemStore>>,
     /// How long a switch of route crossfades; zero: they meet at one
     /// frame.
@@ -450,7 +443,6 @@ impl Default for PlayerOptions {
         PlayerOptions {
             settings: Settings::default(),
             position_interval: Duration::from_millis(100),
-            separator: None,
             stem_store: None,
             switch_fade: Duration::from_millis(20),
             offline: false,

@@ -43,6 +43,8 @@ mod mix;
 mod moments;
 #[path = "suite/pieces.rs"]
 mod pieces;
+#[path = "suite/play_gate.rs"]
+mod play_gate;
 #[path = "suite/prep.rs"]
 mod prep;
 #[path = "suite/preview.rs"]

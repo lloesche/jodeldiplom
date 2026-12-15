@@ -8,9 +8,9 @@
 //! rotary positions and transpose; `separator.wgsl`'s attention with an
 //! online softmax), and the masks come back.
 //!
-//! The process keeps two ([`GpuSeparator::shared`] and
-//! [`GpuSeparator::background`]), each set up when first needed and again
-//! when its device is lost (`engine::KeptNet`).
+//! The process keeps one separator ([`GpuSeparator::background`]) for
+//! background preparation, set up when first needed and again when its
+//! device is lost (`engine::KeptNet`).
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -540,13 +540,6 @@ const LABEL: &str = "jodel-gpu";
 /// The floats a chunk's masks are read back through.
 const READ: usize = STEMS * MAX_FRAMES * FRAME;
 
-/// How the memory of the track playing's separator is taken: in the
-/// allocator's large blocks. Measured on an RTX 5080 against the small
-/// ones every other network takes: set up in 1.0 s rather than 1.65 s, a
-/// chunk in 84 ms rather than 86 to 88 ms, and 0.84 GB on the card rather
-/// than 0.5 GB; no scheduler plans its memory.
-const PLAYING: wgpu::MemoryHints = wgpu::MemoryHints::Performance;
-
 /// What the separator takes on the GPU, from its shapes: every buffer it
 /// keeps while it is set up (its weights and a chunk's room) and the one
 /// it reads back through; and its weights once more while they go up.
@@ -560,41 +553,15 @@ fn footprint() -> Option<Footprint> {
 }
 
 impl GpuSeparator {
-    /// The separator on the best GPU, set up on first use (and again once
-    /// its device is lost); `None` without a usable one (a software
-    /// renderer does not count), or while setting it up fails (it is tried
-    /// again a while later).
-    pub fn shared() -> Option<&'static GpuSeparator> {
-        let gpu = GpuSeparator::shared_kept();
+    /// The process's separator for background work (analyses, getting
+    /// lyrics timed), set up on first use (and again once its device is
+    /// lost); `None` without a usable GPU, or while setting it up fails.
+    pub fn background() -> Option<&'static GpuSeparator> {
+        let gpu = GpuSeparator::background_kept();
         gpu.net.usable().then_some(gpu)
     }
 
-    /// The shared separator, set up or not.
-    fn shared_kept() -> &'static GpuSeparator {
-        static GPU: OnceLock<GpuSeparator> = OnceLock::new();
-        GPU.get_or_init(|| GpuSeparator::kept(Pieces::foreground(), PLAYING))
-    }
-
-    /// Whether it is the shared separator (the track playing's), which no
-    /// scheduler lets go.
-    pub fn plays(&self) -> bool {
-        std::ptr::eq(self, GpuSeparator::shared_kept())
-    }
-
-    /// A separator of its own for background work (analyses, getting
-    /// lyrics timed), so that it never waits for, nor holds up, the stems
-    /// of the track playing ([`GpuSeparator::shared`]'s); that one where a
-    /// second does not fit on the GPU.
-    pub fn background() -> Option<&'static GpuSeparator> {
-        let gpu = GpuSeparator::background_kept();
-        gpu.net
-            .usable()
-            .then_some(gpu)
-            .or_else(GpuSeparator::shared)
-    }
-
-    /// The background separator as a scheduler keeps it (never the track
-    /// playing's), set up or not.
+    /// The background separator as a scheduler keeps it, set up or not.
     pub fn background_resident() -> Arc<dyn Resident> {
         GpuSeparator::background_kept().resident()
     }
@@ -605,30 +572,15 @@ impl GpuSeparator {
         self.net.resident()
     }
 
-    /// What the separators' GPU work cost so far, the background one's and
-    /// the track playing's together (background work goes to the latter
-    /// where the former does not fit: [`GpuSeparator::background`]),
-    /// without setting either up.
+    /// What the separator's GPU work cost so far, without setting it up.
     pub fn tally_all() -> pace::Tally {
-        let (background, shared) = (Self::background_kept(), Self::shared_kept());
-        background.tally().and(&shared.tally())
+        Self::background_kept().tally()
     }
 
     /// The background separator, set up or not.
     fn background_kept() -> &'static GpuSeparator {
         static GPU: OnceLock<GpuSeparator> = OnceLock::new();
         GPU.get_or_init(|| GpuSeparator::kept(Pieces::resting(), wgpu::MemoryHints::MemoryUsage))
-    }
-
-    /// The separator for the calling thread's work: the background one
-    /// ([`GpuSeparator::background`]) on a thread marked as doing
-    /// background work ([`pace::background`]), else the shared one.
-    pub fn for_this_thread() -> Option<&'static GpuSeparator> {
-        if pace::is_background() {
-            GpuSeparator::background()
-        } else {
-            GpuSeparator::shared()
-        }
     }
 
     /// What its GPU work cost so far ([`pace::Tally::since`] an earlier
@@ -638,7 +590,7 @@ impl GpuSeparator {
     }
 
     /// Sets up a separator of its own on the best GPU, its work not
-    /// resting (as [`GpuSeparator::shared`]'s).
+    /// resting (for diagnostics and tests).
     pub fn new() -> Result<GpuSeparator, String> {
         GpuSeparator::labelled(LABEL)
     }
@@ -646,7 +598,11 @@ impl GpuSeparator {
     /// [`GpuSeparator::new`], its program labelled `label` (its kernels
     /// told apart from other separators' in a profile).
     pub(crate) fn labelled(label: &'static str) -> Result<GpuSeparator, String> {
-        let net = KeptNet::set_up_now(Pieces::foreground(), footprint, open(label, PLAYING))?;
+        let net = KeptNet::set_up_now(
+            Pieces::foreground(),
+            footprint,
+            open(label, wgpu::MemoryHints::MemoryUsage),
+        )?;
         Ok(GpuSeparator { net })
     }
 

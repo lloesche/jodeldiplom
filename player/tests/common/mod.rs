@@ -359,10 +359,42 @@ pub fn window_player(tag: &str, clock: Option<&jodeldiplom::app::AppClock>) -> A
 /// time).
 pub fn karaoke_without_gpu_work(options: &mut jodeldiplom::app::AppOptions) {
     options.gpu = Some(|| Ok("Test GPU".into()));
-    options.separator = || None;
     options.config.stems = false;
     options.config.beat_voting = false;
     options.config.beat_method = jodel_rhythm::Method::Flux;
+}
+
+/// Precomputes a quarter-of-mix `.stems` file in `songs` for stereo track `path`.
+pub fn write_quarter_stems(songs: &jodeldiplom::store::song::Songs, path: &std::path::Path) {
+    use jodel_dsp::FULL_SCALE;
+    use jodel_playback::source::Source;
+    use jodel_playback::stems::PerStem;
+    use jodeldiplom::store::stems::{writing, Keeping};
+
+    let song = songs.folder(path).expect("song folder");
+    let mut source = Source::open(path).expect("open wav");
+    let info = source.info().clone();
+    assert_eq!(info.channels, 2, "quarter stems expect stereo");
+    let mut keeping =
+        Keeping::create(&writing(&song), path, info.rate, "quarter").expect("stem writer");
+    let mut raw = Vec::new();
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    loop {
+        raw.clear();
+        if source.read(&mut raw).expect("read wav") == 0 {
+            break;
+        }
+        left.clear();
+        right.clear();
+        for pair in raw.as_chunks::<2>().0 {
+            left.push((0.25 * f64::from(pair[0]) / FULL_SCALE) as f32);
+            right.push((0.25 * f64::from(pair[1]) / FULL_SCALE) as f32);
+        }
+        let stem = [left.as_slice(), right.as_slice()];
+        keeping.push(PerStem([stem; 4])).expect("push stems");
+    }
+    keeping.finish().expect("finish stems");
 }
 
 /// `state` as a window of `cols` × `rows` of the old cells (8 × 19

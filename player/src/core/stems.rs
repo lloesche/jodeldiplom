@@ -5,8 +5,7 @@
 //!
 //! - The stem keys (`alt+1` to `alt+4`, the bottom bar's buttons, the
 //!   palette) mute a stem's strip, or unmute it: on the first beat of the
-//!   next bar at least [`DESK_SOON`] ahead ([`SEPARATE_SOON`] while the
-//!   stems are still to be separated), with Stem switching "on the next
+//!   next bar at least [`DESK_SOON`] ahead, with Stem switching "on the next
 //!   bar" (also with no stems made yet: the engine starts them on the frame
 //!   heard and writes again what it holds); at once without bars, or with
 //!   it "instantly". A key pressed again before that bar takes the change
@@ -40,19 +39,11 @@ use jodel_playback::{Command, MakeStems};
 use super::desk::{taper, DeskChange, StripKind};
 use super::lanes::{self, Block};
 use super::transition::Status;
-use super::{karaoke, Effect, Gpu, HeadFrame, Rhythm, Screen, Side, State};
+use super::{karaoke, Effect, HeadFrame, Rhythm, Screen, Side, State};
 
 /// Seconds ahead of what is heard that a stem's strip can be muted on a bar
 /// at the soonest: the mixer takes a change for a frame it has yet to mix.
 pub const DESK_SOON: f64 = 0.1;
-
-/// The same while the playing track's stems are not there yet and must be
-/// separated on the GPU first (none kept): the separator takes some 0.4 to
-/// 0.5 s for its first chunk, and only then does the engine write again,
-/// with the stems, from the frame heard by then. A change on a frame heard
-/// before that would be heard late, so it lands on a bar past that first
-/// chunk and [`DESK_SOON`] besides, with room to spare.
-pub const SEPARATE_SOON: f64 = 0.75;
 
 /// Seconds after a bar that a change on it still has the stems made: its
 /// ramps there have long settled.
@@ -97,9 +88,8 @@ pub struct Bar {
 /// When the engine should make the playing track's stems: while a stem's
 /// strip is touched (or a change of one waits for its bar), the Mixer,
 /// Karaoke or Transition tab (or the mode) shows, or a transition is armed
-/// or mixed (both its tracks' stems, each on its head, faded by its lanes);
-/// from the stems kept, else on the GPU (only kept ones while the GPU is
-/// still looked for).
+/// or mixed (both its tracks' stems, each on its head, faded by its lanes):
+/// from the precomputed stems kept on disk.
 pub fn make_wanted(state: &State) -> MakeStems {
     let tab = state.screen == Screen::Main
         && matches!(state.side, Side::Mixer | Side::Karaoke | Side::Transition);
@@ -118,10 +108,7 @@ pub fn make_wanted(state: &State) -> MakeStems {
     if !(shown || pending || transition || state.desk.stems_touched()) {
         return MakeStems::Never;
     }
-    match state.gpu {
-        Gpu::Present(_) => MakeStems::Separate,
-        Gpu::Looking => MakeStems::Kept,
-    }
+    MakeStems::Kept
 }
 
 /// The Mixer tab alone polls the desk meters, so check the current song
@@ -136,9 +123,7 @@ pub(crate) fn solo_issue(state: &State) -> Option<&'static str> {
         return Some("Clear other mixer solos");
     }
     if let Some(index) = karaoke::song_index(state) {
-        if state.desk.parts_failed.contains(&index)
-            || (!kept(state, index) && !matches!(state.gpu, Gpu::Present(_)))
-        {
+        if state.desk.parts_failed.contains(&index) || !kept(state, index) {
             return Some("Vocal stem unavailable");
         }
     }
@@ -205,51 +190,6 @@ pub fn is_off(state: &State, stem: Stem) -> bool {
     s.mute || s.db == f64::NEG_INFINITY
 }
 
-/// How far ahead of what is heard a stem's change can land now
-/// ([`DESK_SOON`], [`SEPARATE_SOON`]), on the playing track, with a
-/// transition armed or mixed too (the desk plays both its tracks'
-/// stems on their strips). Stems not there yet start on the frame heard,
-/// and the engine writes what it holds again with them once they are made:
-/// kept ones at once (some 15 ms), so [`DESK_SOON`] is enough; separated
-/// ones once their first chunk is ([`separated_first`]). It cannot while a
-/// jump's crossfade is held, a route switch is under way, a transition is
-/// set up or a jump waits for its time: a first touch then lands up to
-/// about a second late.
-fn lead(state: &State) -> f64 {
-    if separated_first(state) {
-        SEPARATE_SOON
-    } else {
-        DESK_SOON
-    }
-}
-
-/// Whether the stems must be separated before a change of them is heard:
-/// they are not there (none made, or the desk does not play them yet on
-/// every head with an output open), and of the tracks they are for
-/// ([`stem_tracks`]) one has none kept (as the queue's facts or its
-/// analysis know) and none failed, and the GPU separates them. Without
-/// one, stems not kept never come (a stem key says so).
-fn separated_first(state: &State) -> bool {
-    let there = state.stems_sent.make != MakeStems::Never && state.desk.stems_there();
-    let gpu = matches!(state.gpu, Gpu::Present(_));
-    let waiting = stem_tracks(state)
-        .into_iter()
-        .any(|i| !kept(state, i) && !state.desk.parts_failed.contains(&i));
-    !there && waiting && gpu
-}
-
-/// The tracks the desk plays the stems of: the playing one, and while a
-/// transition is armed or mixed its two (each on a head).
-fn stem_tracks(state: &State) -> Vec<usize> {
-    let mut tracks: Vec<usize> = state.playing.track.iter().map(|t| t.index).collect();
-    if let Some(sent) = state.transition.draft.in_force() {
-        tracks.extend([sent.plan.from, sent.plan.into]);
-    }
-    tracks.sort_unstable();
-    tracks.dedup();
-    tracks
-}
-
 /// Whether track `index` has its stems kept, as its analysis or the
 /// queue's facts know.
 pub(crate) fn kept(state: &State, index: usize) -> bool {
@@ -260,8 +200,8 @@ pub(crate) fn kept(state: &State, index: usize) -> bool {
     analysed || state.facts.get(path).is_some_and(|f| f.stems == Some(true))
 }
 
-/// The bar a stem's change lands on now: the first of the playing track far
-/// enough after what is heard ([`lead`]), its frame worked out from the
+/// The bar a stem's change lands on now: the first of the playing track at
+/// least [`DESK_SOON`] after what is heard, its frame worked out from the
 /// last position the engine told and how fast the output went through the
 /// track between the last two, on the head that position was told of;
 /// `None` with the changes at once (the setting, no bars there, fewer than
@@ -275,7 +215,7 @@ pub fn bar(state: &State) -> Option<Bar> {
         return None;
     }
     let a = &lanes::rhythmed(state, Block::Now)?.analysis;
-    let after = state.heard() + lead(state);
+    let after = state.heard() + DESK_SOON;
     let (at, number) = a
         .downbeats
         .iter()
@@ -356,10 +296,6 @@ fn told(state: &mut State, bar: Option<Bar>) {
     if let Some(bar) = bar {
         what.push_str(&format!(", from bar {}", bar.number));
     }
-    match state.gpu {
-        Gpu::Present(_) => {}
-        Gpu::Looking => what.push_str("; still looking for a GPU: kept stems only"),
-    }
     state.info(what);
 }
 
@@ -388,6 +324,7 @@ pub(crate) fn follow(state: &mut State, fx: &mut Vec<Effect>) {
 pub fn engine_started(state: &mut State, fx: &mut Vec<Effect>) {
     state.stems_sent = StemsSent::default();
     follow(state, fx);
+    super::play_gate::engine_started(state, fx);
 }
 
 /// The playing track's stems as parts of the output stopped (`reason`): it

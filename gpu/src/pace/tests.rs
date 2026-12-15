@@ -295,30 +295,3 @@ fn a_cut_job_has_its_next_submission_refused() {
     assert!(!Cut::refused_here(), "the job gone");
     assert_eq!(resting.admit(), Ok(()));
 }
-
-/// Background work waits while work that does not rest is under way, and
-/// goes on once it ends.
-#[test]
-fn background_work_waits_for_the_work_that_does_not_rest() {
-    let (pace, mut pieces) = alone(Pieces::resting());
-    let started = Instant::now();
-    pieces.before();
-    assert!(
-        started.elapsed() < Duration::from_millis(50),
-        "nothing to wait for"
-    );
-    let live = Live::start(pace);
-    let ended = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(80));
-        drop(live);
-    });
-    let started = Instant::now();
-    pieces.before();
-    let waited = started.elapsed();
-    ended.join().unwrap();
-    assert!(waited >= Duration::from_millis(60), "{waited:?}");
-    assert!(waited < LONGEST_WAIT, "{waited:?}");
-    let held = pieces.counts().tally().held;
-    assert!(held >= Duration::from_millis(60), "{held:?}");
-    assert_eq!(pace.live.load(Ordering::Acquire), 0);
-}

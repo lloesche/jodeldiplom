@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use image::RgbImage;
 use jodel_output::mixer::DeskView;
-use jodel_playback::{Command, Event, PlayState, PlayerOptions, SeparatorSource, SpectrumTap};
+use jodel_playback::{Command, Event, PlayState, PlayerOptions, SpectrumTap};
 
 use crate::browser::DetailsWorker;
 pub use crate::clock::AppClock;
@@ -110,8 +110,6 @@ pub struct AppOptions {
     /// A move of the data folder under way ([`crate::store::mover`]), shown on
     /// the settings page.
     pub mover: Option<Arc<crate::store::mover::Mover>>,
-    /// Where the engine separates stems (the real one: the GPU's).
-    pub separator: SeparatorSource,
     /// How the GPU is looked for, the answer told as [`Action::Gpu`] (the
     /// real one: [`jodel_gpu::gpu_name`]); `None`: not looked for, the
     /// state's GPU left as it is (tests that set it, on any machine).
@@ -158,7 +156,6 @@ impl AppOptions {
             mics: Arc::new(mic::list_mics),
             data: None,
             mover: None,
-            separator: gpu_separator,
             gpu: Some(jodel_gpu::gpu_name),
             scenes: None,
             story: None,
@@ -198,8 +195,6 @@ pub struct App {
     looks: Option<crate::store::looks::LookStore>,
     /// When the last position event arrived, for [`App::heard`].
     position_at: Instant,
-    /// Where the engine separates stems.
-    separator: SeparatorSource,
     /// The track and position the last frame drew, and when
     /// ([`App::heard_for_frame`]).
     last_drawn: Option<frame::Drawn>,
@@ -495,7 +490,6 @@ impl App {
             library,
             looks,
             position_at: options.clock.now(),
-            separator: options.separator,
             last_drawn: None,
             clicks: None,
             stem_store: options
@@ -588,7 +582,6 @@ impl App {
         let options = PlayerOptions {
             settings: self.state.config.settings(),
             position_interval: Duration::from_millis(100),
-            separator: Some(self.separator),
             stem_store: self.stem_store.clone(),
             ..PlayerOptions::default()
         };
@@ -1064,9 +1057,4 @@ impl Drop for App {
 fn awaited_path(state: &State) -> Option<&Path> {
     let index = core::karaoke::awaited(state)?;
     state.queue.paths.get(index).map(PathBuf::as_path)
-}
-
-/// The separator stem playback uses: the GPU's, set up on first use.
-fn gpu_separator() -> Option<&'static dyn jodel_playback::stems::Separator> {
-    jodel_gpu::GpuSeparator::shared().map(|g| g as &dyn jodel_playback::stems::Separator)
 }

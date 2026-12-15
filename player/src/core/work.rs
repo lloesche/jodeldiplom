@@ -72,33 +72,44 @@ pub(crate) fn want_details(state: &mut State, fx: &mut Vec<Effect>) {
     }
 }
 
-/// The files whose beats should be known: the playing track and the next
-/// [`RHYTHM_AHEAD`] in the queue; none while the tempo is off.
+/// The files whose beats should be known: the track waiting to play (first,
+/// when one is held), plus the playing track and the next [`RHYTHM_AHEAD`] in
+/// the queue; none while the tempo is off.
 fn rhythm_wanted(state: &State) -> Vec<PathBuf> {
-    match state.queue.current {
-        Some(current) if state.config.bpm => {
-            // The track a transition just left, while its block slides away.
-            let from = match state.transition.slide {
-                Some(_) => current.saturating_sub(1),
-                None => current,
-            };
-            state
-                .queue
-                .paths
-                .iter()
-                .skip(from)
-                .take(1 + RHYTHM_AHEAD + current - from)
-                .cloned()
-                .collect()
-        }
-        _ => Vec::new(),
+    if !state.config.bpm {
+        return Vec::new();
     }
+    let mut out = Vec::new();
+    if let Some(pending) = &state.pending_play {
+        if let Some(path) = state.queue.paths.get(pending.index) {
+            out.push(path.clone());
+        }
+    }
+    if let Some(current) = state.queue.current {
+        // The track a transition just left, while its block slides away.
+        let from = match state.transition.slide {
+            Some(_) => current.saturating_sub(1),
+            None => current,
+        };
+        for path in state
+            .queue
+            .paths
+            .iter()
+            .skip(from)
+            .take(1 + RHYTHM_AHEAD + current - from)
+        {
+            if !out.contains(path) {
+                out.push(path.clone());
+            }
+        }
+    }
+    out
 }
 
 /// The recipe in force: the methods, and stems when they are on; `None`
 /// while stems are on and the GPU is still being looked for, so nothing is
 /// analysed twice.
-fn rhythm_recipe(state: &State) -> Option<RhythmRecipe> {
+pub(crate) fn rhythm_recipe(state: &State) -> Option<RhythmRecipe> {
     let stems = match state.gpu {
         _ if !state.config.stems => false,
         Gpu::Looking => return None,
@@ -172,10 +183,11 @@ pub(crate) fn prepare(state: &mut State, fx: &mut Vec<Effect>) {
     };
     let paths = &state.queue.paths;
     let from = state
-        .playing
-        .track
+        .pending_play
         .as_ref()
-        .map(|t| t.index)
+        .map(|p| p.index)
+        .or(state.karaoke.start_when_ready)
+        .or_else(|| state.playing.track.as_ref().map(|t| t.index))
         .or(state.queue.current)
         .unwrap_or(0)
         .min(paths.len());
@@ -345,7 +357,10 @@ pub fn still_to_do(state: &State, path: &Path) -> Vec<Job> {
 pub fn job_words(state: &State, path: &Path, job: Job) -> String {
     let (what, status) = match job {
         Job::Rhythm => {
-            let stems = state.prepared.recipe.as_ref().is_some_and(|r| r.stems);
+            let stems = state.prepared.recipe.as_ref().map_or_else(
+                || rhythm_recipe(state).is_some_and(|r| r.stems),
+                |r| r.stems,
+            );
             let what = if stems {
                 "its analysis, waveforms, stems and loudness"
             } else {

@@ -437,9 +437,10 @@ fn answer(state: &mut State, queue: &[PathBuf], current: Option<usize>) {
     );
 }
 
-/// The playing state on the Queue tab.
+/// The playing state on the Queue tab (no prep workers running).
 fn on_queue() -> State {
     let mut state = common::playing_state(120, 40);
+    state.preparing.clear();
     update(&mut state, Action::ShowSide(Side::Queue));
     state
 }

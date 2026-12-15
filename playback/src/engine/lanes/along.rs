@@ -12,7 +12,7 @@ use super::super::segment::SegStart;
 use super::super::track::{HeardWarp, Track};
 use super::super::PREROLL_RESAMPLE;
 use super::stream::{Line, Stream};
-use super::{Ask, Making, StemLanes, Stopped, Want};
+use super::{Making, StemLanes, Stopped, Want};
 
 /// Seconds of stems before the map's first read position (the reader's
 /// interpolation reaches back into them).
@@ -94,7 +94,7 @@ impl StemLanes {
             .any(|slot| slot.as_ref().and_then(&usable).is_some());
         if !there {
             let start = (read * rate).floor() as u64;
-            self.ahead = Some(self.run_for(track, start, self.unkept_along(track)));
+            self.ahead = Some(self.run_for(track, start, Unkept::Whole));
         }
     }
 
@@ -117,7 +117,7 @@ impl StemLanes {
     ) -> Result<Making, String> {
         let line = Line::of(want.track);
         if !self.stream.as_ref().is_some_and(|s| s.line.same(&line)) {
-            self.start(line, want, self.unkept_along(want.track));
+            self.start(line, want, Unkept::Whole);
         }
         match self.make_to(want, target, (wait, usize::MAX)) {
             Ok(making) => Ok(making),
@@ -131,43 +131,11 @@ impl StemLanes {
         }
     }
 
-    /// The head's stems are separated too slowly to be heard on time: it
-    /// takes the whole mix from the frame written next (`want.ask.from`; the
-    /// parts made stay as far as they are promised), or from output frame
-    /// `from` when that is later and none are promised (the parts start
-    /// there, none before it).
-    pub(in crate::engine) fn along_whole(&mut self, want: &Want, from: u64) {
-        self.give_up(want.track, want.ask.from);
-        let promised = self.timeline.promised(want.ask.from) > want.ask.from;
-        let from = if promised {
-            want.ask.from
-        } else {
-            from.max(want.ask.from)
-        };
-        if from > want.ask.from {
-            self.buffer.clear(from);
-        }
-        self.start_along(
-            Line::of(want.track),
-            &Want {
-                ask: Ask { from, ..want.ask },
-                ..*want
-            },
-            Unkept::Whole,
-        );
-    }
-
     /// Where the head's parts made end, and whether they are all its own
     /// (its stems have ended).
     pub(in crate::engine) fn along_made(&self) -> (u64, bool) {
         let done = self.stream.as_ref().is_some_and(|s| s.done);
         (self.buffer.end(), done)
-    }
-
-    /// Whether the head's stems are being separated (so they may fall
-    /// behind what is heard).
-    pub(in crate::engine) fn along_separating(&self) -> bool {
-        self.run.as_ref().is_some_and(StemRun::separating)
     }
 
     /// Samples the head's parts clipped so far (from their latest start).
