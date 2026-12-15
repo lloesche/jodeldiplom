@@ -153,6 +153,8 @@ test-models:
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu \
 		--test main --test footprints \
 		-- --ignored --skip the_tokens_are_the_references --skip a_full_chunk_is_quick --test-threads=1 || failed=1; } && \
+	{ JODEL_VISION_PRECISION=full $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu \
+		--test main -- vision:: sharp:: infinisplat:: clap::the_audio_embeddings_are_the_references --ignored --test-threads=1 || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom \
 		--test gpu -- story:: --ignored --test-threads=1 || failed=1; } && \
 	exit $$failed

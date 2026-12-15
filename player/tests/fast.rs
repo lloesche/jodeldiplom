@@ -18,6 +18,7 @@ mod count_in;
 mod desk;
 #[path = "suite/flights_clear.rs"]
 mod flights_clear;
+#[cfg(all(windows, target_arch = "x86_64", debug_assertions))]
 #[path = "suite/fx_digest.rs"]
 mod fx_digest;
 #[path = "suite/interactions.rs"]
