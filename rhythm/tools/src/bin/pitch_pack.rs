@@ -15,17 +15,15 @@
 //! their scales refined.
 //!
 //! The built-in file, from the workspace (`fcpe-f32.bin` the full
-//! precision weights, `gram-120.bin` the grams of the first 120 voices of
-//! the calibration list, both kept out of this repository):
+//! precision weights, kept out of this repository):
 //!
 //! ```text
 //! cargo run --release -p jodel-rhythm-tools --bin pitch_pack -- \
-//!     fcpe-f32.bin rhythm/models/pitch.bin --gptq gram-120.bin \
-//!     '*=q5k' input_stack.0.weight=f16 '*.4.conv.weight=f16'
+//!     fcpe-f32.bin rhythm/models/pitch.bin '*=f16'
 //! ```
 //!
-//! Every matrix whose rows are whole blocks is Q5_K by GPTQ; the first
-//! convolution and the depthwise ones (rows of 384 and 31) are halves.
+//! Every matrix is stored in half precision (`f16`); vectors and tensors
+//! under 4096 values stay `f32`.
 
 use std::path::Path;
 

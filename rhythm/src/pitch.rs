@@ -1,9 +1,8 @@
 //! The pitch of a voice, frame by frame: our own inference of FCPE (Fast
 //! Context-based Pitch Estimation, CNChTu; code and weights under the MIT
 //! licence, see `models/LICENSE-fcpe`), its bundled convolution-only
-//! model, the weights built in at about 6 bits a value (Q5_K, read as
-//! [`crate::nn::quant`] says; fitted by GPTQ in the `pitch_pack` tool of
-//! `jodel-rhythm-tools`, `rhythm/tools/src/pack/gptq.rs`).
+//! model, the weights built in as half precision (`f16`, vectors `f32`,
+//! packed by the `pitch_pack` tool of `jodel-rhythm-tools`).
 //!
 //! The voice, at 16 kHz mono, becomes a log-mel spectrogram as the
 //! authors' extractor makes it: frames of 1024 samples (periodic Hann
@@ -520,5 +519,11 @@ mod tests {
             assert_eq!(frames, len / HOP + 1);
             assert_eq!(mel.len(), frames * BANDS);
         }
+    }
+
+    /// The built-in weights load whole.
+    #[test]
+    fn the_built_in_weights_load() {
+        let _ = PitchNet::built_in();
     }
 }

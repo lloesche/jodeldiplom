@@ -14,7 +14,7 @@ It holds more than the beat:
   instruments and vocals, which the beat analysis listens to and the
   player plays (its weights, 71.6 MB, are built in);
 - **the key** (`key`, 1.9 MB of weights) and **the pitch of a voice**
-  (`pitch`, 8.1 MB), for the player's display and karaoke;
+  (`pitch`, 21.7 MB), for the player's display and karaoke;
 - **the pitch of a voice as it is sung** (`yin`), live from a microphone;
 - **waveforms** (`waveform`): each stem's for display, and the sung
   melody's notes;
@@ -25,7 +25,7 @@ It holds more than the beat:
   the player's.
 
 So a crate that wants only a beat grid compiles all of it and builds in
-about 90 MB of weights. The player uses every part; it shows the tempo,
+about 104 MB of weights. The player uses every part; it shows the tempo,
 the key and a beat pulse, and sings along.
 
 The tools that make the built-in weights from the authors' checkpoints
@@ -389,16 +389,14 @@ of [FCPE](https://github.com/CNChTu/FCPE) (CNChTu, MIT, see
   with 96 frames more each side: the same values as at once, without the
   song's activations in memory, on half the processors (`jodel_tensors::kernels::threads`): a
   2:21 song in about 3.2 s.
-- **The weights** are built in at about 6 bits a weight: Q5_K (`nn::quant`,
-  the block layout of GGML's files: blocks of 256 with eight 6-bit scales
-  and minimums under a half-precision scale and minimum), fitted by GPTQ on
-  the products of the inputs of 120 voice stems, 8.1 MB against 43 MB.
-  `convert fcpe` (`tools/`) reads the checkpoint (weight norm folded); the
-  `pitch_pack` tool (`jodel-rhythm-tools`) packs it into `models/pitch.bin`
-  (`BTQ1`, see `nn::weights`), the first convolution and the depthwise ones
-  as halves (their rows are not whole blocks), the vectors as they are.
-  The fitting and GPTQ are the tools' (`tools/src/pack/`, shared with
-  `pitch_quant`, which measures them); the library only reads the blocks.
+- **The weights** are built in as halves (`f16`, 21.7 MB against 43 MB),
+  the vectors kept at full precision (`f32`). `convert fcpe` (`tools/`)
+  reads the checkpoint (weight norm folded); the `pitch_pack` tool
+  (`jodel-rhythm-tools`) packs it into `models/pitch.bin` (`BTQ1`, see
+  `nn::weights`). The tool and `nn::quant` also support K-block
+  quantisation (Q4_K, Q5_K: GGML's blocks of 256 with eight 6-bit scales
+  and minimums under a half-precision scale and minimum, fitted by input
+  energy or GPTQ in `tools/src/pack/` and measured by `pitch_quant`).
 
 Against the original (PyTorch, a script kept out of this repository), at
 full precision: each layer within about 2e-6, the same pitch on every frame
@@ -407,15 +405,16 @@ frames), against the full precision pitch:
 
 | weights | MB | voiced in one only | median | over 50 cents | over 600 | note changed |
 |---|---|---|---|---|---|---|
-| halves | 21.7 | 0.004 % | 0.01 ¢ | 0.007 % | 0.004 % | 0.012 % |
+| halves (built in) | 21.7 | 0.004 % | 0.01 ¢ | 0.007 % | 0.004 % | 0.012 % |
 | Q4_K, plain | 6.8 | 0.76 % | 1.19 ¢ | 1.34 % | 0.77 % | 2.36 % |
 | Q4_K, rounding weighted by input energy | 6.8 | 0.50 % | 0.84 ¢ | 0.99 % | 0.58 % | 1.64 % |
 | Q4_K, GPTQ | 6.8 | 0.28 % | 0.33 ¢ | 0.48 % | 0.27 % | 0.82 % |
-| Q5_K, GPTQ (built in) | 8.1 | 0.14 % | 0.18 ¢ | 0.25 % | 0.14 % | 0.43 % |
+| Q5_K, GPTQ | 8.1 | 0.14 % | 0.18 ¢ | 0.25 % | 0.14 % | 0.43 % |
 
-The halves are almost exact, so the errors are the rounding's, not frames
-the network can't decide; every layer adds some, the output projection and
-the last input convolution most for their size.
+The halves are almost exact (~35× fewer changed notes than Q5_K by GPTQ),
+so the K-block errors are the rounding's, not frames the network can't
+decide; every layer adds some, the output projection and the last input
+convolution most for their size.
 
 On a whole mix (not a stem) Q5_K by GPTQ puts 1.6 % of frames over
 50 cents, against 4 % for plain Q4_K.
