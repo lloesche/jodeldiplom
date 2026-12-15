@@ -4,7 +4,7 @@ use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use super::{create_dir_all, make_replaceable, parent, rename_durable};
+use super::{create_dir_all, make_replaceable, parent, rename_patiently, sync_both};
 
 /// The suffix of a [`Resumable`]'s name.
 pub const RESUMABLE: &str = ".partial";
@@ -72,12 +72,15 @@ impl Resumable {
     }
 
     /// Done: its bytes made durable, then its name (over a file there,
-    /// made replaceable first), then the folder.
+    /// made replaceable first), then the folder. A rename refused for a
+    /// while (a scanner holding the file) is tried again for a couple of
+    /// seconds before it fails.
     pub fn commit(self) -> io::Result<()> {
         self.file.sync_all()?;
         drop(self.file);
         make_replaceable(&self.path);
-        rename_durable(&self.part, &self.path)
+        rename_patiently(&self.part, &self.path)?;
+        sync_both(&self.part, &self.path)
     }
 
     /// Given up: removed (what it held was not the file).
@@ -136,6 +139,53 @@ mod tests {
         let mut part = Resumable::open(&path).unwrap();
         part.write_all(b"not it").unwrap();
         part.discard().unwrap();
+        assert!(!Resumable::part_of(&path).exists());
+    }
+
+    #[test]
+    fn committing_replaces_a_readonly_file() {
+        let dir = jodel_testkit::TempDir::new("durable-resumable-readonly");
+        let path = dir.join("model.bin");
+        fs::write(&path, b"old readonly bytes").unwrap();
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions).unwrap();
+
+        let mut part = Resumable::open(&path).unwrap();
+        part.write_all(b"fresh bytes").unwrap();
+        part.commit().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"fresh bytes");
+        assert!(!Resumable::part_of(&path).exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_resumable_rename_refused_for_a_while_is_tried_again() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::time::Duration;
+        const FILE_SHARE_READ: u32 = 1;
+        let dir = jodel_testkit::TempDir::new("durable-resumable-refused");
+        let path = dir.join("model.bin");
+        fs::write(&path, b"old").unwrap();
+        let handle = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&path)
+            .unwrap();
+        let mut part = Resumable::open(&path).unwrap();
+        part.write_all(b"new").unwrap();
+        let refused = fs::rename(&part.part, &path).unwrap_err();
+        assert!(
+            refused.kind() == io::ErrorKind::PermissionDenied || refused.raw_os_error() == Some(32),
+            "{refused}"
+        );
+        let letting_go = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            drop(handle);
+        });
+        part.commit().unwrap();
+        letting_go.join().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
         assert!(!Resumable::part_of(&path).exists());
     }
 }

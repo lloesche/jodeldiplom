@@ -36,7 +36,7 @@
 #![allow(clippy::disallowed_methods)]
 
 use std::fs;
-use std::io::{self, BufWriter, Seek, SeekFrom, Write};
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
@@ -251,12 +251,70 @@ pub fn rename_durable(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Moves the file `from` to `to`, durably, across volumes too: renamed
 /// where it can be ([`rename_durable`]); where the rename would cross
-/// volumes, its bytes written whole at `to` ([`write_atomic`]) and then
+/// volumes, its bytes copied whole at `to` ([`AtomicFile`]) and then
 /// `from` removed. Done again after a stop between the two (`to` holding
 /// the same bytes already), only `from` goes; `to` holding other bytes is
 /// an error ([`io::ErrorKind::AlreadyExists`]), and nothing is touched.
 pub fn move_file(from: &Path, to: &Path) -> io::Result<()> {
     move_file_by(from, to, |a: &Path, b: &Path| fs::rename(a, b))
+}
+
+/// Chunk size for streaming file comparisons and cross-volume copies.
+const STREAM_CHUNK: usize = 64 * 1024;
+
+/// Fills `buf` from `reader` until full or EOF, returning bytes read.
+fn read_chunk(reader: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        match reader.read(&mut buf[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(filled)
+}
+
+/// Whether two open files have identical lengths and byte contents,
+/// compared in [`STREAM_CHUNK`]-byte pieces without loading either file
+/// whole into memory. Takes both files by value so their handles are
+/// closed before returning.
+fn files_equal(mut a: fs::File, mut b: fs::File) -> io::Result<bool> {
+    if a.metadata()?.len() != b.metadata()?.len() {
+        return Ok(false);
+    }
+    let mut buf_a = vec![0u8; STREAM_CHUNK];
+    let mut buf_b = vec![0u8; STREAM_CHUNK];
+    loop {
+        let na = read_chunk(&mut a, &mut buf_a)?;
+        let nb = read_chunk(&mut b, &mut buf_b)?;
+        if na != nb || buf_a[..na] != buf_b[..nb] {
+            return Ok(false);
+        }
+        if na == 0 {
+            return Ok(true);
+        }
+    }
+}
+
+/// Copies `from` to `to` whole or not at all, streaming in
+/// [`STREAM_CHUNK`]-byte pieces through an [`AtomicFile`] beside `to`.
+fn copy_atomic(from: &Path, to: &Path) -> io::Result<()> {
+    let mut src = fs::File::open(from)?;
+    let mut dst = AtomicFile::start(to, 0)?;
+    let mut buf = vec![0u8; STREAM_CHUNK];
+    loop {
+        let n = match src.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        dst.write_all(&buf[..n])?;
+    }
+    drop(src);
+    dst.commit()
 }
 
 /// [`move_file`], the rename done by `rename`.
@@ -265,16 +323,17 @@ fn move_file_by(
     to: &Path,
     rename: impl FnOnce(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
-    match fs::read(to) {
-        Ok(there) if there == fs::read(from)? => {
-            fs::remove_file(from)?;
-            return parent(from).map_or(Ok(()), sync_dir);
-        }
-        Ok(_) => {
+    match fs::File::open(to) {
+        Ok(there) => {
+            let here = fs::File::open(from)?;
+            if files_equal(there, here)? {
+                fs::remove_file(from)?;
+                return parent(from).map_or(Ok(()), sync_dir);
+            }
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
                 format!("{} is there already", to.display()),
-            ))
+            ));
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e),
@@ -285,7 +344,7 @@ fn move_file_by(
     match rename(from, to) {
         Ok(()) => sync_both(from, to),
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
-            write_atomic(to, &fs::read(from)?)?;
+            copy_atomic(from, to)?;
             fs::remove_file(from)?;
             parent(from).map_or(Ok(()), sync_dir)
         }
@@ -384,16 +443,19 @@ impl AtomicFile {
             .expect("an AtomicFile is used after commit")
     }
 
-    /// Done: its bytes made durable, then its name (over what was there),
-    /// then the folder. Failed before the name, the temporary goes.
+    /// Done: its bytes made durable, then its name (over a file there, made
+    /// replaceable first), then the folder. A rename refused for a while (a
+    /// scanner holding the file) is tried again for a couple of seconds
+    /// before it fails; failed before the name, the temporary goes.
     pub fn commit(mut self) -> io::Result<()> {
         let file = self.file.take().expect("committed once");
         let file = file.into_inner().map_err(|e| e.into_error())?;
         file.sync_all()?;
         drop(file);
-        rename_durable(&self.part, &self.path)?;
+        make_replaceable(&self.path);
+        rename_patiently(&self.part, &self.path)?;
         self.committed = true;
-        Ok(())
+        sync_both(&self.part, &self.path)
     }
 }
 
@@ -685,5 +747,142 @@ mod tests {
         let refused = |_: &Path, _: &Path| Err(io::Error::from(io::ErrorKind::PermissionDenied));
         assert!(move_file_by(&b, &dir.join("d.txt"), refused).is_err());
         assert!(b.exists() && !dir.join("d.txt").exists());
+    }
+
+    #[test]
+    fn an_atomic_file_replaces_a_readonly_file() {
+        let dir = temp("readonly");
+        let path = dir.join("locked.bin");
+        write_atomic(&path, b"old").unwrap();
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions).unwrap();
+
+        let mut file = AtomicFile::create(&path).unwrap();
+        file.write_all(b"replaced via AtomicFile").unwrap();
+        file.commit().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"replaced via AtomicFile");
+        let left: Vec<_> = fs::read_dir(&dir).unwrap().flatten().collect();
+        assert_eq!(left.len(), 1, "no temporary left: {left:?}");
+
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions).unwrap();
+        write_atomic(&path, b"replaced via write_atomic").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"replaced via write_atomic");
+        let left: Vec<_> = fs::read_dir(&dir).unwrap().flatten().collect();
+        assert_eq!(left.len(), 1, "no temporary left: {left:?}");
+    }
+
+    /// A target file held open without delete-sharing on Windows (as a
+    /// scanner's handle does) refuses replacement until let go: `AtomicFile`
+    /// waits it out.
+    #[cfg(windows)]
+    #[test]
+    fn an_atomic_file_rename_refused_for_a_while_is_tried_again() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let dir = temp("file-refused");
+        let path = dir.join("config.toml");
+        write_atomic(&path, b"old").unwrap();
+        let handle = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&path)
+            .unwrap();
+        let mut file = AtomicFile::create(&path).unwrap();
+        file.write_all(b"new").unwrap();
+        // Flush so the temp file is ready and verify an immediate rename is refused.
+        file.flush().unwrap();
+        let refused = fs::rename(file.temporary_path(), &path).unwrap_err();
+        assert!(
+            refused.kind() == io::ErrorKind::PermissionDenied || refused.raw_os_error() == Some(32),
+            "{refused}"
+        );
+        let letting_go = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            drop(handle);
+        });
+        file.commit().unwrap();
+        letting_go.join().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+    }
+
+    #[test]
+    fn move_file_by_streams_multi_chunk_files() {
+        let dir = temp("move-stream");
+        let payload: Vec<u8> = (0..(STREAM_CHUNK * 2 + 12_345))
+            .map(|i| ((i * 31 + 7) & 0xff) as u8)
+            .collect();
+        let src = dir.join("src/big.bin");
+        let dst = dir.join("dst/big.bin");
+        write_atomic(&src, &payload).unwrap();
+
+        // Cross-device streaming copy via AtomicFile.
+        let across = |_: &Path, _: &Path| Err(io::Error::from(io::ErrorKind::CrossesDevices));
+        move_file_by(&src, &dst, across).unwrap();
+        assert!(!src.exists());
+        assert_eq!(fs::read(&dst).unwrap(), payload);
+        let left: Vec<_> = fs::read_dir(dir.join("dst")).unwrap().flatten().collect();
+        assert_eq!(left.len(), 1, "no temporary left: {left:?}");
+
+        // Identical multi-chunk file already at destination: only source goes.
+        write_atomic(&src, &payload).unwrap();
+        move_file_by(&src, &dst, |_: &Path, _: &Path| panic!("not renamed")).unwrap();
+        assert!(!src.exists());
+        assert_eq!(fs::read(&dst).unwrap(), payload);
+
+        // Same length, differs only in the final chunk past 128 KB: error, both kept.
+        let mut different = payload.clone();
+        *different.last_mut().unwrap() ^= 0xff;
+        write_atomic(&src, &different).unwrap();
+        let err = move_file_by(&src, &dst, |_: &Path, _: &Path| panic!("not renamed")).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&src).unwrap(), different);
+        assert_eq!(fs::read(&dst).unwrap(), payload);
+
+        // Different length: error immediately via metadata length check, both kept.
+        let mut longer = payload.clone();
+        longer.push(42);
+        write_atomic(&src, &longer).unwrap();
+        let err = move_file_by(&src, &dst, |_: &Path, _: &Path| panic!("not renamed")).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&src).unwrap(), longer);
+        assert_eq!(fs::read(&dst).unwrap(), payload);
+
+        // Exact chunk-multiple length and empty files also round-trip cleanly.
+        let exact = vec![0xABu8; STREAM_CHUNK * 2];
+        let src_exact = dir.join("src/exact.bin");
+        let dst_exact = dir.join("dst/exact.bin");
+        write_atomic(&src_exact, &exact).unwrap();
+        move_file_by(&src_exact, &dst_exact, across).unwrap();
+        assert!(!src_exact.exists());
+        assert_eq!(fs::read(&dst_exact).unwrap(), exact);
+
+        let src_empty = dir.join("src/empty.bin");
+        let dst_empty = dir.join("dst/empty.bin");
+        write_atomic(&src_empty, b"").unwrap();
+        move_file_by(&src_empty, &dst_empty, across).unwrap();
+        assert!(!src_empty.exists());
+        assert_eq!(fs::read(&dst_empty).unwrap(), b"");
+        write_atomic(&src_empty, b"").unwrap();
+        move_file_by(&src_empty, &dst_empty, |_: &Path, _: &Path| {
+            panic!("not renamed")
+        })
+        .unwrap();
+        assert!(!src_empty.exists());
+        assert_eq!(fs::read(&dst_empty).unwrap(), b"");
+
+        // Missing source on cross-device path leaves no temporary at destination.
+        let missing = dir.join("src/missing.bin");
+        let dst_missing = dir.join("dst-missing/file.bin");
+        let err = move_file_by(&missing, &dst_missing, across).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+        assert!(!dst_missing.exists());
+        let left: Vec<_> = fs::read_dir(dir.join("dst-missing"))
+            .unwrap()
+            .flatten()
+            .collect();
+        assert!(left.is_empty(), "no temporary left: {left:?}");
     }
 }
