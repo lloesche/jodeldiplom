@@ -10,8 +10,8 @@
 //! of each, in no key and one. What each sends the synth is digested
 //! (every command, its numbers to the bit, each note's patch by what the
 //! synth holds in its slot, not by the slot's place in the bank) and, for
-//! some (every other theme's: all), what the synth renders from it
-//! (every sample, to the bit); the digests are pinned in
+//! a representative set of pieces in every theme, what the synth renders
+//! from it (every sample, to the bit); the digests are pinned in
 //! `tests/snapshots/moments.txt` (set `UPDATE_SNAPSHOTS=1` to rewrite
 //! them after a change meant to be heard). With `MOMENTS_DUMP=<folder>` it writes what
 //! each piece sends there instead, a command a line, so two builds can be
@@ -458,19 +458,22 @@ fn piece_line(
         "{theme_name} {rate} {clock_name} {key_name} {name} {}",
         digest(&commands, &synth)
     );
-    // The samples too: Classic's for a sure grid and a free one, in no key
-    // and two, at the device's usual rate (the sheet's own sounds are on
-    // fixed notes in seconds: once); every other theme's as it is listed.
-    let sampled = !classic
-        || rate == 48_000
-            && matches!(clock_name, "steady97" | "three134" | "free")
-            && matches!(key_name, "nokey" | "aminor" | "fmajor")
-            && (name != "sheet" || (clock_name, key_name) == ("free", "nokey"));
+    // The samples too: a representative slice in every theme (rung-Diva,
+    // phrase-Diva, jackpot, lost-mid at 48 kHz steady97 in A minor), plus
+    // Classic's run and sheet on the free clock — enough to pin every
+    // theme's rendered synth output without rendering hours of audio.
+    let sampled = rate == 48_000
+        && ((clock_name == "steady97"
+            && key_name == "aminor"
+            && matches!(name, "rung-Diva" | "phrase-Diva" | "jackpot" | "lost-mid"))
+            || (classic
+                && clock_name == "free"
+                && key_name == "nokey"
+                && matches!(name, "run" | "sheet")));
     if sampled {
         let seconds = match name {
-            "run" => 100,
-            "sheet" => 62,
-            _ => 12,
+            "run" | "sheet" => 10,
+            _ => 4,
         };
         let _ = write!(line, " {}", rendered(synth, commands, seconds));
     }

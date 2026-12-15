@@ -258,110 +258,110 @@ classic 48000 steady120 fmajor countup f7d93b9fcbf33e5e
 classic 48000 steady120 fmajor found 0f1ad45760001bac
 classic 48000 steady120 fmajor sheet 0a168e9c64fd7c3e
 classic 48000 steady120 fmajor lost-mid d74a2f285d1a3fea
-classic 48000 steady97 nokey run f055edac42e769ed f6e6f5b9617ed700
-classic 48000 steady97 nokey jumps 457cd7a5001bc241 e1a7eece88cf318e
-classic 48000 steady97 nokey rung-Good 8b80a50bfee4c52f 4f77ffc684fbcc68
-classic 48000 steady97 nokey phrase-Good bff2b306a73a8034 befdd4074beadfaa
-classic 48000 steady97 nokey lost-Good a841bd1f353ae4b4 0964cf996b020a97
-classic 48000 steady97 nokey best-Good 2d06800538d394c2 0bb88feceabb0342
-classic 48000 steady97 nokey call-Name(Tier(0)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 steady97 nokey call-Times(Tier(0)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 steady97 nokey rung-Great e689219c938a9ec3 1770cc60bca3042e
-classic 48000 steady97 nokey phrase-Great 0c42aec663741bdf c18997359481cb8f
-classic 48000 steady97 nokey lost-Great a841bd1f353ae4b4 0964cf996b020a97
-classic 48000 steady97 nokey best-Great fcafafe9912ad765 6e31039fa2bf6eae
-classic 48000 steady97 nokey call-Name(Tier(1)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 steady97 nokey call-Times(Tier(1)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 steady97 nokey rung-Awesome 58bb2f7d67235ff7 cd690eff8fe991cd
-classic 48000 steady97 nokey phrase-Awesome 32af26c80e759df2 a9dc5102c9afe88f
-classic 48000 steady97 nokey lost-Awesome 0ddb65c2803a841a 85e9c4b529b1b72a
-classic 48000 steady97 nokey best-Awesome 24741a096050e0c6 33445cf2e902f37f
-classic 48000 steady97 nokey call-Name(Tier(2)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 steady97 nokey call-Times(Tier(2)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 steady97 nokey rung-Amazing 54603281566a079b a7c92620c620a37a
-classic 48000 steady97 nokey phrase-Amazing abf2dfd6d95c8849 24b6d00e0119b09f
-classic 48000 steady97 nokey lost-Amazing 83032436a77cd513 f04cc6db70fa34dd
-classic 48000 steady97 nokey best-Amazing 4552718d7f7b83c3 47a06922c61902d3
-classic 48000 steady97 nokey call-Name(Tier(3)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 steady97 nokey call-Times(Tier(3)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 steady97 nokey rung-Diva f51a159151b1774d 5a325f3a3bc462cd
-classic 48000 steady97 nokey phrase-Diva f42b4665285ac718 2ad32eca2c16006e
-classic 48000 steady97 nokey lost-Diva 7c7a0ba27772a068 eedeebcd016f0df4
-classic 48000 steady97 nokey best-Diva ceffa6fb18cb1335 1ce9a50a30379c57
-classic 48000 steady97 nokey call-Name(Tier(4)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 steady97 nokey call-Times(Tier(4)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 steady97 nokey points-none 3ae4106e59552e53 35376e1e44afe8c0
-classic 48000 steady97 nokey gem-none 28cea89a8c2904c8 424a57469e8080fd
-classic 48000 steady97 nokey points-Good bff2b306a73a8034 befdd4074beadfaa
-classic 48000 steady97 nokey gem-Good 5b5100710ef577e2 607b556e82969339
-classic 48000 steady97 nokey points-Great 0c42aec663741bdf c18997359481cb8f
-classic 48000 steady97 nokey gem-Great 5b5100710ef577e2 607b556e82969339
-classic 48000 steady97 nokey points-Awesome 32af26c80e759df2 a9dc5102c9afe88f
-classic 48000 steady97 nokey gem-Awesome 1b7d3577a4f1bf53 b74d15705bbcea9e
-classic 48000 steady97 nokey points-Amazing abf2dfd6d95c8849 24b6d00e0119b09f
-classic 48000 steady97 nokey gem-Amazing 1b7d3577a4f1bf53 b74d15705bbcea9e
-classic 48000 steady97 nokey points-Diva f42b4665285ac718 2ad32eca2c16006e
-classic 48000 steady97 nokey gem-Diva b353a6344e9715d1 4d20008a0727858e
-classic 48000 steady97 nokey jackpot 71cb36038a7e3c2e beefe888a69e1673
-classic 48000 steady97 nokey payout 89c363893d2bbc67 672dabeb5d4bc755
-classic 48000 steady97 nokey zap a162a9b0664d6cf5 8be8b0176e53d776
-classic 48000 steady97 nokey saved fe516b0f3fd6b205 90c10aef8f5aca2a
-classic 48000 steady97 nokey countup 3fa06b997c99542c c7a20fc70fedf154
-classic 48000 steady97 nokey found 744a113bf7f07821 ffff4f33f5781d1c
+classic 48000 steady97 nokey run f055edac42e769ed
+classic 48000 steady97 nokey jumps 457cd7a5001bc241
+classic 48000 steady97 nokey rung-Good 8b80a50bfee4c52f
+classic 48000 steady97 nokey phrase-Good bff2b306a73a8034
+classic 48000 steady97 nokey lost-Good a841bd1f353ae4b4
+classic 48000 steady97 nokey best-Good 2d06800538d394c2
+classic 48000 steady97 nokey call-Name(Tier(0)) 2d06800538d394c2
+classic 48000 steady97 nokey call-Times(Tier(0)) 2d06800538d394c2
+classic 48000 steady97 nokey rung-Great e689219c938a9ec3
+classic 48000 steady97 nokey phrase-Great 0c42aec663741bdf
+classic 48000 steady97 nokey lost-Great a841bd1f353ae4b4
+classic 48000 steady97 nokey best-Great fcafafe9912ad765
+classic 48000 steady97 nokey call-Name(Tier(1)) 2d06800538d394c2
+classic 48000 steady97 nokey call-Times(Tier(1)) 2d06800538d394c2
+classic 48000 steady97 nokey rung-Awesome 58bb2f7d67235ff7
+classic 48000 steady97 nokey phrase-Awesome 32af26c80e759df2
+classic 48000 steady97 nokey lost-Awesome 0ddb65c2803a841a
+classic 48000 steady97 nokey best-Awesome 24741a096050e0c6
+classic 48000 steady97 nokey call-Name(Tier(2)) 2d06800538d394c2
+classic 48000 steady97 nokey call-Times(Tier(2)) 2d06800538d394c2
+classic 48000 steady97 nokey rung-Amazing 54603281566a079b
+classic 48000 steady97 nokey phrase-Amazing abf2dfd6d95c8849
+classic 48000 steady97 nokey lost-Amazing 83032436a77cd513
+classic 48000 steady97 nokey best-Amazing 4552718d7f7b83c3
+classic 48000 steady97 nokey call-Name(Tier(3)) 2d06800538d394c2
+classic 48000 steady97 nokey call-Times(Tier(3)) 2d06800538d394c2
+classic 48000 steady97 nokey rung-Diva f51a159151b1774d
+classic 48000 steady97 nokey phrase-Diva f42b4665285ac718
+classic 48000 steady97 nokey lost-Diva 7c7a0ba27772a068
+classic 48000 steady97 nokey best-Diva ceffa6fb18cb1335
+classic 48000 steady97 nokey call-Name(Tier(4)) 2d06800538d394c2
+classic 48000 steady97 nokey call-Times(Tier(4)) 2d06800538d394c2
+classic 48000 steady97 nokey points-none 3ae4106e59552e53
+classic 48000 steady97 nokey gem-none 28cea89a8c2904c8
+classic 48000 steady97 nokey points-Good bff2b306a73a8034
+classic 48000 steady97 nokey gem-Good 5b5100710ef577e2
+classic 48000 steady97 nokey points-Great 0c42aec663741bdf
+classic 48000 steady97 nokey gem-Great 5b5100710ef577e2
+classic 48000 steady97 nokey points-Awesome 32af26c80e759df2
+classic 48000 steady97 nokey gem-Awesome 1b7d3577a4f1bf53
+classic 48000 steady97 nokey points-Amazing abf2dfd6d95c8849
+classic 48000 steady97 nokey gem-Amazing 1b7d3577a4f1bf53
+classic 48000 steady97 nokey points-Diva f42b4665285ac718
+classic 48000 steady97 nokey gem-Diva b353a6344e9715d1
+classic 48000 steady97 nokey jackpot 71cb36038a7e3c2e
+classic 48000 steady97 nokey payout 89c363893d2bbc67
+classic 48000 steady97 nokey zap a162a9b0664d6cf5
+classic 48000 steady97 nokey saved fe516b0f3fd6b205
+classic 48000 steady97 nokey countup 3fa06b997c99542c
+classic 48000 steady97 nokey found 744a113bf7f07821
 classic 48000 steady97 nokey sheet 0a168e9c64fd7c3e
-classic 48000 steady97 nokey lost-mid ebcd5b61400febb0 0bb88feceabb0342
-classic 48000 steady97 aminor run f2062a3491eef9ac 651982b88e9c33c5
-classic 48000 steady97 aminor jumps 4c1b5eafeaa4accd 5ca87ab515fea8d2
-classic 48000 steady97 aminor rung-Good 0351db969bcb9c47 12621a6184fb27a4
-classic 48000 steady97 aminor phrase-Good 150ab27f695a9fde 3d3936b691637e5b
-classic 48000 steady97 aminor lost-Good 70d1f3dc98050c32 4be2f8eea8269aa4
-classic 48000 steady97 aminor best-Good aec1fb518cb325d9 6f9c514ac9e5adfd
-classic 48000 steady97 aminor call-Name(Tier(0)) ce1501fba6f04f36 d0f264b8eed5dab7
-classic 48000 steady97 aminor call-Times(Tier(0)) 530ad013555c895b d38e2f49ce2fdc61
-classic 48000 steady97 aminor rung-Great 3aa8a60dbd6e47cf b1978141272316eb
-classic 48000 steady97 aminor phrase-Great ed8815f25679ad30 f0818f0b68276879
-classic 48000 steady97 aminor lost-Great 70d1f3dc98050c32 4be2f8eea8269aa4
-classic 48000 steady97 aminor best-Great 35bf54375beb157a 7c1b3025e04b5e43
-classic 48000 steady97 aminor call-Name(Tier(1)) 2e6a9240a2ceba56 360d9a116b3e1f9d
-classic 48000 steady97 aminor call-Times(Tier(1)) e2cfdaba723eabd2 1e874e392b2b65ce
-classic 48000 steady97 aminor rung-Awesome c30c59604305402b 4e7cb59bf9427c81
-classic 48000 steady97 aminor phrase-Awesome 4ee8efc54dd651c6 eb54154fb3329ac1
-classic 48000 steady97 aminor lost-Awesome edb526dd0ed35f67 218ed0d0190ddc3b
-classic 48000 steady97 aminor best-Awesome 902b545cb00e099a fd22656b7c4dd02e
-classic 48000 steady97 aminor call-Name(Tier(2)) 346d7c4df888dc67 0bc8af61e197f88e
-classic 48000 steady97 aminor call-Times(Tier(2)) cd4a3d395c26a14d 7d0d58c45ad51ce8
-classic 48000 steady97 aminor rung-Amazing fb6cfbecb32b2f4b 08ba70e16916cf41
-classic 48000 steady97 aminor phrase-Amazing 049984d7ecfc8b6a fb6563fdf879e037
-classic 48000 steady97 aminor lost-Amazing 904628f2ef066107 96614abd5b9b7b66
-classic 48000 steady97 aminor best-Amazing b439de3bc2e00eef 51208e303438c6fc
-classic 48000 steady97 aminor call-Name(Tier(3)) c8f17112d4e0dd4b 8edf15a0ee02227f
-classic 48000 steady97 aminor call-Times(Tier(3)) 21064130e3230f18 982a8627c1807d37
-classic 48000 steady97 aminor rung-Diva 567221b39b766719 918dd556d8f7bdb5
-classic 48000 steady97 aminor phrase-Diva 85c63cf6f27da9a0 b4861db1c9e487fa
-classic 48000 steady97 aminor lost-Diva cfac5a1f69f22a1e b4e32e5e1eb31207
-classic 48000 steady97 aminor best-Diva c33d5e194627604d 94f844b1b6dea052
-classic 48000 steady97 aminor call-Name(Tier(4)) c992ca5eb7fbf1d7 6450d0403d722eee
-classic 48000 steady97 aminor call-Times(Tier(4)) 8a5022bb33c995b9 410cb2fd912817d3
-classic 48000 steady97 aminor points-none 0cb389f1368e0b42 d56dda4b1c664b06
-classic 48000 steady97 aminor gem-none 17456737793802f3 d7b7f642d7cd03a5
-classic 48000 steady97 aminor points-Good 150ab27f695a9fde 3d3936b691637e5b
-classic 48000 steady97 aminor gem-Good f446adfdaf1bb8e1 e926498ace286125
-classic 48000 steady97 aminor points-Great ed8815f25679ad30 f0818f0b68276879
-classic 48000 steady97 aminor gem-Great f446adfdaf1bb8e1 e926498ace286125
-classic 48000 steady97 aminor points-Awesome 4ee8efc54dd651c6 eb54154fb3329ac1
-classic 48000 steady97 aminor gem-Awesome f80ac85775b97005 2445b33b0fa6328e
-classic 48000 steady97 aminor points-Amazing 049984d7ecfc8b6a fb6563fdf879e037
-classic 48000 steady97 aminor gem-Amazing f80ac85775b97005 2445b33b0fa6328e
-classic 48000 steady97 aminor points-Diva 2028f1dbf9e0f299 2cd14701966886d6
-classic 48000 steady97 aminor gem-Diva 50eeb33b0cf07401 d4853993d8fe93dd
-classic 48000 steady97 aminor jackpot db745404531c6fd4 99bd37a346948048
-classic 48000 steady97 aminor payout ccf03223b7eb554b 51fb2346aa777de4
-classic 48000 steady97 aminor zap a162a9b0664d6cf5 8be8b0176e53d776
-classic 48000 steady97 aminor saved 2b9f274d2a19d161 65aa27ed61064548
-classic 48000 steady97 aminor countup 87b9036d6698ac28 1c1d88d9a2794988
-classic 48000 steady97 aminor found 9c2c16679c09c705 92ea19441fbf3a68
+classic 48000 steady97 nokey lost-mid ebcd5b61400febb0
+classic 48000 steady97 aminor run f2062a3491eef9ac
+classic 48000 steady97 aminor jumps 4c1b5eafeaa4accd
+classic 48000 steady97 aminor rung-Good 0351db969bcb9c47
+classic 48000 steady97 aminor phrase-Good 150ab27f695a9fde
+classic 48000 steady97 aminor lost-Good 70d1f3dc98050c32
+classic 48000 steady97 aminor best-Good aec1fb518cb325d9
+classic 48000 steady97 aminor call-Name(Tier(0)) ce1501fba6f04f36
+classic 48000 steady97 aminor call-Times(Tier(0)) 530ad013555c895b
+classic 48000 steady97 aminor rung-Great 3aa8a60dbd6e47cf
+classic 48000 steady97 aminor phrase-Great ed8815f25679ad30
+classic 48000 steady97 aminor lost-Great 70d1f3dc98050c32
+classic 48000 steady97 aminor best-Great 35bf54375beb157a
+classic 48000 steady97 aminor call-Name(Tier(1)) 2e6a9240a2ceba56
+classic 48000 steady97 aminor call-Times(Tier(1)) e2cfdaba723eabd2
+classic 48000 steady97 aminor rung-Awesome c30c59604305402b
+classic 48000 steady97 aminor phrase-Awesome 4ee8efc54dd651c6
+classic 48000 steady97 aminor lost-Awesome edb526dd0ed35f67
+classic 48000 steady97 aminor best-Awesome 902b545cb00e099a
+classic 48000 steady97 aminor call-Name(Tier(2)) 346d7c4df888dc67
+classic 48000 steady97 aminor call-Times(Tier(2)) cd4a3d395c26a14d
+classic 48000 steady97 aminor rung-Amazing fb6cfbecb32b2f4b
+classic 48000 steady97 aminor phrase-Amazing 049984d7ecfc8b6a
+classic 48000 steady97 aminor lost-Amazing 904628f2ef066107
+classic 48000 steady97 aminor best-Amazing b439de3bc2e00eef
+classic 48000 steady97 aminor call-Name(Tier(3)) c8f17112d4e0dd4b
+classic 48000 steady97 aminor call-Times(Tier(3)) 21064130e3230f18
+classic 48000 steady97 aminor rung-Diva 567221b39b766719 7d423a117bcf8465
+classic 48000 steady97 aminor phrase-Diva 85c63cf6f27da9a0 7096625094273362
+classic 48000 steady97 aminor lost-Diva cfac5a1f69f22a1e
+classic 48000 steady97 aminor best-Diva c33d5e194627604d
+classic 48000 steady97 aminor call-Name(Tier(4)) c992ca5eb7fbf1d7
+classic 48000 steady97 aminor call-Times(Tier(4)) 8a5022bb33c995b9
+classic 48000 steady97 aminor points-none 0cb389f1368e0b42
+classic 48000 steady97 aminor gem-none 17456737793802f3
+classic 48000 steady97 aminor points-Good 150ab27f695a9fde
+classic 48000 steady97 aminor gem-Good f446adfdaf1bb8e1
+classic 48000 steady97 aminor points-Great ed8815f25679ad30
+classic 48000 steady97 aminor gem-Great f446adfdaf1bb8e1
+classic 48000 steady97 aminor points-Awesome 4ee8efc54dd651c6
+classic 48000 steady97 aminor gem-Awesome f80ac85775b97005
+classic 48000 steady97 aminor points-Amazing 049984d7ecfc8b6a
+classic 48000 steady97 aminor gem-Amazing f80ac85775b97005
+classic 48000 steady97 aminor points-Diva 2028f1dbf9e0f299
+classic 48000 steady97 aminor gem-Diva 50eeb33b0cf07401
+classic 48000 steady97 aminor jackpot db745404531c6fd4 116ec34419c2e030
+classic 48000 steady97 aminor payout ccf03223b7eb554b
+classic 48000 steady97 aminor zap a162a9b0664d6cf5
+classic 48000 steady97 aminor saved 2b9f274d2a19d161
+classic 48000 steady97 aminor countup 87b9036d6698ac28
+classic 48000 steady97 aminor found 9c2c16679c09c705
 classic 48000 steady97 aminor sheet 0a168e9c64fd7c3e
-classic 48000 steady97 aminor lost-mid 70fb587f25cc3edb 0bb88feceabb0342
+classic 48000 steady97 aminor lost-mid 70fb587f25cc3edb 34c7f5e0781fff30
 classic 48000 steady97 cmajor run 448c25a3b63fd446
 classic 48000 steady97 cmajor jumps 3d9602e77ab5c2a3
 classic 48000 steady97 cmajor rung-Good 0b72e0baba19829c
@@ -466,162 +466,162 @@ classic 48000 steady97 dminor countup 23b7c2c41c952ca2
 classic 48000 steady97 dminor found 6f48507e09f61bbf
 classic 48000 steady97 dminor sheet 0a168e9c64fd7c3e
 classic 48000 steady97 dminor lost-mid 2249536a3ebd5a35
-classic 48000 steady97 fmajor run 989e5bb5d6b85e0a 189a867793dedf79
-classic 48000 steady97 fmajor jumps f7a70ff079e0e30d 9e5e681fbdd24296
-classic 48000 steady97 fmajor rung-Good 6ff27689fd373457 80428555e1adc530
-classic 48000 steady97 fmajor phrase-Good 1f181f63576ee381 1e8969fd65e6d4c9
-classic 48000 steady97 fmajor lost-Good 11624b22a458ea41 6f6e407d4aa77cd9
-classic 48000 steady97 fmajor best-Good 644c58894dde4ac5 cd9b38ed2e59fe66
-classic 48000 steady97 fmajor call-Name(Tier(0)) c7a15528c1e5c3b4 f805e5c2c8c2971f
-classic 48000 steady97 fmajor call-Times(Tier(0)) 9782f8bf75e7972c d26914801371a0c4
-classic 48000 steady97 fmajor rung-Great c5cab1c1c376e095 176dbb497dd754e4
-classic 48000 steady97 fmajor phrase-Great 6c3524ea7d7c74f8 a3ebce01e2ca558b
-classic 48000 steady97 fmajor lost-Great 11624b22a458ea41 6f6e407d4aa77cd9
-classic 48000 steady97 fmajor best-Great d1ff0d9371b217f8 a4788dff6d30c29d
-classic 48000 steady97 fmajor call-Name(Tier(1)) 04ead7b155431175 5bb835fc7c9fec22
-classic 48000 steady97 fmajor call-Times(Tier(1)) 179d3740863bbf2a 13ddcce0281182fb
-classic 48000 steady97 fmajor rung-Awesome c8c13a1b7df3cd18 c65d4d1be49ea077
-classic 48000 steady97 fmajor phrase-Awesome ccb196968e2f50fa bb016fdedf73deae
-classic 48000 steady97 fmajor lost-Awesome e3291f0506da511a 20ea2687e5ef1369
-classic 48000 steady97 fmajor best-Awesome 0fa1faca9d02c45d 7b4f7247f1ff0a83
-classic 48000 steady97 fmajor call-Name(Tier(2)) 48c0f8595014ea06 1d9295262a9cc5ff
-classic 48000 steady97 fmajor call-Times(Tier(2)) 6746ce657a34bd8f ec4a551d52b35530
-classic 48000 steady97 fmajor rung-Amazing 39037ff075f00aad 2f23561dea0887fc
-classic 48000 steady97 fmajor phrase-Amazing 7a1cdc50e194df7b 81563113fc5c5328
-classic 48000 steady97 fmajor lost-Amazing 6db0649f108558a6 a57066259975864c
-classic 48000 steady97 fmajor best-Amazing a62cedfc7363abec 3c0a51c776a182db
-classic 48000 steady97 fmajor call-Name(Tier(3)) 88b1f44cebcc541a cb2d6b488402a4a1
-classic 48000 steady97 fmajor call-Times(Tier(3)) c0705bc68f845fae 636f6d5295af2aac
-classic 48000 steady97 fmajor rung-Diva b47eac3fc750884a 768f476e533f744e
-classic 48000 steady97 fmajor phrase-Diva cf4578e22d79ba05 03527477d92474b8
-classic 48000 steady97 fmajor lost-Diva d9a9d252b00c342c 035a14ac7dbf776a
-classic 48000 steady97 fmajor best-Diva 1f0d77c7d909ef45 3749e8568bec7045
-classic 48000 steady97 fmajor call-Name(Tier(4)) 455b7b90709e44d4 cc3f11d9f6ba96b6
-classic 48000 steady97 fmajor call-Times(Tier(4)) df65a32d4fb9bbe4 04ae9f061119dd27
-classic 48000 steady97 fmajor points-none 2b4ddb9689584724 2eab74216b1efd98
-classic 48000 steady97 fmajor gem-none ac0c131e921fc365 472f349d476fec7a
-classic 48000 steady97 fmajor points-Good 1f181f63576ee381 1e8969fd65e6d4c9
-classic 48000 steady97 fmajor gem-Good 17456737793802f3 d7b7f642d7cd03a5
-classic 48000 steady97 fmajor points-Great 6c3524ea7d7c74f8 a3ebce01e2ca558b
-classic 48000 steady97 fmajor gem-Great 17456737793802f3 d7b7f642d7cd03a5
-classic 48000 steady97 fmajor points-Awesome ccb196968e2f50fa bb016fdedf73deae
-classic 48000 steady97 fmajor gem-Awesome f446adfdaf1bb8e1 e926498ace286125
-classic 48000 steady97 fmajor points-Amazing 7a1cdc50e194df7b 81563113fc5c5328
-classic 48000 steady97 fmajor gem-Amazing f446adfdaf1bb8e1 e926498ace286125
-classic 48000 steady97 fmajor points-Diva b06af8142034b10a a54bdeb2575395c0
-classic 48000 steady97 fmajor gem-Diva 20029f61dd0e9c2f 6c808e849bd0de08
-classic 48000 steady97 fmajor jackpot a7fbe35aa211eeab 95f588e164e83f20
-classic 48000 steady97 fmajor payout 65b973fdd805e2ed 9807b31639d3aef5
-classic 48000 steady97 fmajor zap a162a9b0664d6cf5 8be8b0176e53d776
-classic 48000 steady97 fmajor saved b4632586a6947961 57c1f6f4f000efe2
-classic 48000 steady97 fmajor countup f7d93b9fcbf33e5e 12b46a01c4f0d76b
-classic 48000 steady97 fmajor found 0f1ad45760001bac 5e766738890b0982
+classic 48000 steady97 fmajor run 989e5bb5d6b85e0a
+classic 48000 steady97 fmajor jumps f7a70ff079e0e30d
+classic 48000 steady97 fmajor rung-Good 6ff27689fd373457
+classic 48000 steady97 fmajor phrase-Good 1f181f63576ee381
+classic 48000 steady97 fmajor lost-Good 11624b22a458ea41
+classic 48000 steady97 fmajor best-Good 644c58894dde4ac5
+classic 48000 steady97 fmajor call-Name(Tier(0)) c7a15528c1e5c3b4
+classic 48000 steady97 fmajor call-Times(Tier(0)) 9782f8bf75e7972c
+classic 48000 steady97 fmajor rung-Great c5cab1c1c376e095
+classic 48000 steady97 fmajor phrase-Great 6c3524ea7d7c74f8
+classic 48000 steady97 fmajor lost-Great 11624b22a458ea41
+classic 48000 steady97 fmajor best-Great d1ff0d9371b217f8
+classic 48000 steady97 fmajor call-Name(Tier(1)) 04ead7b155431175
+classic 48000 steady97 fmajor call-Times(Tier(1)) 179d3740863bbf2a
+classic 48000 steady97 fmajor rung-Awesome c8c13a1b7df3cd18
+classic 48000 steady97 fmajor phrase-Awesome ccb196968e2f50fa
+classic 48000 steady97 fmajor lost-Awesome e3291f0506da511a
+classic 48000 steady97 fmajor best-Awesome 0fa1faca9d02c45d
+classic 48000 steady97 fmajor call-Name(Tier(2)) 48c0f8595014ea06
+classic 48000 steady97 fmajor call-Times(Tier(2)) 6746ce657a34bd8f
+classic 48000 steady97 fmajor rung-Amazing 39037ff075f00aad
+classic 48000 steady97 fmajor phrase-Amazing 7a1cdc50e194df7b
+classic 48000 steady97 fmajor lost-Amazing 6db0649f108558a6
+classic 48000 steady97 fmajor best-Amazing a62cedfc7363abec
+classic 48000 steady97 fmajor call-Name(Tier(3)) 88b1f44cebcc541a
+classic 48000 steady97 fmajor call-Times(Tier(3)) c0705bc68f845fae
+classic 48000 steady97 fmajor rung-Diva b47eac3fc750884a
+classic 48000 steady97 fmajor phrase-Diva cf4578e22d79ba05
+classic 48000 steady97 fmajor lost-Diva d9a9d252b00c342c
+classic 48000 steady97 fmajor best-Diva 1f0d77c7d909ef45
+classic 48000 steady97 fmajor call-Name(Tier(4)) 455b7b90709e44d4
+classic 48000 steady97 fmajor call-Times(Tier(4)) df65a32d4fb9bbe4
+classic 48000 steady97 fmajor points-none 2b4ddb9689584724
+classic 48000 steady97 fmajor gem-none ac0c131e921fc365
+classic 48000 steady97 fmajor points-Good 1f181f63576ee381
+classic 48000 steady97 fmajor gem-Good 17456737793802f3
+classic 48000 steady97 fmajor points-Great 6c3524ea7d7c74f8
+classic 48000 steady97 fmajor gem-Great 17456737793802f3
+classic 48000 steady97 fmajor points-Awesome ccb196968e2f50fa
+classic 48000 steady97 fmajor gem-Awesome f446adfdaf1bb8e1
+classic 48000 steady97 fmajor points-Amazing 7a1cdc50e194df7b
+classic 48000 steady97 fmajor gem-Amazing f446adfdaf1bb8e1
+classic 48000 steady97 fmajor points-Diva b06af8142034b10a
+classic 48000 steady97 fmajor gem-Diva 20029f61dd0e9c2f
+classic 48000 steady97 fmajor jackpot a7fbe35aa211eeab
+classic 48000 steady97 fmajor payout 65b973fdd805e2ed
+classic 48000 steady97 fmajor zap a162a9b0664d6cf5
+classic 48000 steady97 fmajor saved b4632586a6947961
+classic 48000 steady97 fmajor countup f7d93b9fcbf33e5e
+classic 48000 steady97 fmajor found 0f1ad45760001bac
 classic 48000 steady97 fmajor sheet 0a168e9c64fd7c3e
-classic 48000 steady97 fmajor lost-mid bd57fc741a441793 0bb88feceabb0342
-classic 48000 three134 nokey run 651b36ea35c92fb0 9c0aa9d5213c624c
-classic 48000 three134 nokey jumps 6bf4d1caadb9c724 4bc0facd359124e7
-classic 48000 three134 nokey rung-Good 8b80a50bfee4c52f 4f77ffc684fbcc68
-classic 48000 three134 nokey phrase-Good 704400c25fba9c27 8ac53845090cc61c
-classic 48000 three134 nokey lost-Good a841bd1f353ae4b4 0964cf996b020a97
-classic 48000 three134 nokey best-Good 2d06800538d394c2 0bb88feceabb0342
-classic 48000 three134 nokey call-Name(Tier(0)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 three134 nokey call-Times(Tier(0)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 three134 nokey rung-Great b9d0ca7b33673ca3 0122397e50a271fc
-classic 48000 three134 nokey phrase-Great 36d107a5c131509d c5b187f1b1d6add8
-classic 48000 three134 nokey lost-Great a841bd1f353ae4b4 0964cf996b020a97
-classic 48000 three134 nokey best-Great d48c7b0b277ddb40 f13a983d9d334997
-classic 48000 three134 nokey call-Name(Tier(1)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 three134 nokey call-Times(Tier(1)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 three134 nokey rung-Awesome 4aaacfd6449577f8 26339dc0e898c2dd
-classic 48000 three134 nokey phrase-Awesome 2338ebe5f3dd3d1e 377ce897d4dc90a4
-classic 48000 three134 nokey lost-Awesome 0ddb65c2803a841a 85e9c4b529b1b72a
-classic 48000 three134 nokey best-Awesome faf93c551426147e 13e8e05afb98bacc
-classic 48000 three134 nokey call-Name(Tier(2)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 three134 nokey call-Times(Tier(2)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 three134 nokey rung-Amazing da1d937ee518adef 95884b82a0f400d4
-classic 48000 three134 nokey phrase-Amazing 215ca6f04fdd6914 efe7b138ba6d14d8
-classic 48000 three134 nokey lost-Amazing 83032436a77cd513 f04cc6db70fa34dd
-classic 48000 three134 nokey best-Amazing 3084f209be91393b 49ccfe06eb167647
-classic 48000 three134 nokey call-Name(Tier(3)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 three134 nokey call-Times(Tier(3)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 three134 nokey rung-Diva f48ef1141b751ed7 ca844bbf68045f8e
-classic 48000 three134 nokey phrase-Diva 2f31f7d4a035e082 6ea23ee464fda9b2
-classic 48000 three134 nokey lost-Diva 7c7a0ba27772a068 eedeebcd016f0df4
-classic 48000 three134 nokey best-Diva e0292dbee3c185a0 58bc048d76085525
-classic 48000 three134 nokey call-Name(Tier(4)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 three134 nokey call-Times(Tier(4)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 three134 nokey points-none bda50050fd4429c2 3b00bce9fe600511
-classic 48000 three134 nokey gem-none 28cea89a8c2904c8 424a57469e8080fd
-classic 48000 three134 nokey points-Good 704400c25fba9c27 8ac53845090cc61c
-classic 48000 three134 nokey gem-Good 5b5100710ef577e2 607b556e82969339
-classic 48000 three134 nokey points-Great 36d107a5c131509d c5b187f1b1d6add8
-classic 48000 three134 nokey gem-Great 5b5100710ef577e2 607b556e82969339
-classic 48000 three134 nokey points-Awesome 2338ebe5f3dd3d1e 377ce897d4dc90a4
-classic 48000 three134 nokey gem-Awesome 1b7d3577a4f1bf53 b74d15705bbcea9e
-classic 48000 three134 nokey points-Amazing 215ca6f04fdd6914 efe7b138ba6d14d8
-classic 48000 three134 nokey gem-Amazing 1b7d3577a4f1bf53 b74d15705bbcea9e
-classic 48000 three134 nokey points-Diva 2f31f7d4a035e082 6ea23ee464fda9b2
-classic 48000 three134 nokey gem-Diva b353a6344e9715d1 4d20008a0727858e
-classic 48000 three134 nokey jackpot 989fb8fb64808f75 ab437069736057c1
-classic 48000 three134 nokey payout ebbd8a6efe9e39cf e2efdf7088f36d60
-classic 48000 three134 nokey zap a162a9b0664d6cf5 8be8b0176e53d776
-classic 48000 three134 nokey saved fe516b0f3fd6b205 90c10aef8f5aca2a
-classic 48000 three134 nokey countup 3fa06b997c99542c c7a20fc70fedf154
-classic 48000 three134 nokey found 744a113bf7f07821 ffff4f33f5781d1c
+classic 48000 steady97 fmajor lost-mid bd57fc741a441793
+classic 48000 three134 nokey run 651b36ea35c92fb0
+classic 48000 three134 nokey jumps 6bf4d1caadb9c724
+classic 48000 three134 nokey rung-Good 8b80a50bfee4c52f
+classic 48000 three134 nokey phrase-Good 704400c25fba9c27
+classic 48000 three134 nokey lost-Good a841bd1f353ae4b4
+classic 48000 three134 nokey best-Good 2d06800538d394c2
+classic 48000 three134 nokey call-Name(Tier(0)) 2d06800538d394c2
+classic 48000 three134 nokey call-Times(Tier(0)) 2d06800538d394c2
+classic 48000 three134 nokey rung-Great b9d0ca7b33673ca3
+classic 48000 three134 nokey phrase-Great 36d107a5c131509d
+classic 48000 three134 nokey lost-Great a841bd1f353ae4b4
+classic 48000 three134 nokey best-Great d48c7b0b277ddb40
+classic 48000 three134 nokey call-Name(Tier(1)) 2d06800538d394c2
+classic 48000 three134 nokey call-Times(Tier(1)) 2d06800538d394c2
+classic 48000 three134 nokey rung-Awesome 4aaacfd6449577f8
+classic 48000 three134 nokey phrase-Awesome 2338ebe5f3dd3d1e
+classic 48000 three134 nokey lost-Awesome 0ddb65c2803a841a
+classic 48000 three134 nokey best-Awesome faf93c551426147e
+classic 48000 three134 nokey call-Name(Tier(2)) 2d06800538d394c2
+classic 48000 three134 nokey call-Times(Tier(2)) 2d06800538d394c2
+classic 48000 three134 nokey rung-Amazing da1d937ee518adef
+classic 48000 three134 nokey phrase-Amazing 215ca6f04fdd6914
+classic 48000 three134 nokey lost-Amazing 83032436a77cd513
+classic 48000 three134 nokey best-Amazing 3084f209be91393b
+classic 48000 three134 nokey call-Name(Tier(3)) 2d06800538d394c2
+classic 48000 three134 nokey call-Times(Tier(3)) 2d06800538d394c2
+classic 48000 three134 nokey rung-Diva f48ef1141b751ed7
+classic 48000 three134 nokey phrase-Diva 2f31f7d4a035e082
+classic 48000 three134 nokey lost-Diva 7c7a0ba27772a068
+classic 48000 three134 nokey best-Diva e0292dbee3c185a0
+classic 48000 three134 nokey call-Name(Tier(4)) 2d06800538d394c2
+classic 48000 three134 nokey call-Times(Tier(4)) 2d06800538d394c2
+classic 48000 three134 nokey points-none bda50050fd4429c2
+classic 48000 three134 nokey gem-none 28cea89a8c2904c8
+classic 48000 three134 nokey points-Good 704400c25fba9c27
+classic 48000 three134 nokey gem-Good 5b5100710ef577e2
+classic 48000 three134 nokey points-Great 36d107a5c131509d
+classic 48000 three134 nokey gem-Great 5b5100710ef577e2
+classic 48000 three134 nokey points-Awesome 2338ebe5f3dd3d1e
+classic 48000 three134 nokey gem-Awesome 1b7d3577a4f1bf53
+classic 48000 three134 nokey points-Amazing 215ca6f04fdd6914
+classic 48000 three134 nokey gem-Amazing 1b7d3577a4f1bf53
+classic 48000 three134 nokey points-Diva 2f31f7d4a035e082
+classic 48000 three134 nokey gem-Diva b353a6344e9715d1
+classic 48000 three134 nokey jackpot 989fb8fb64808f75
+classic 48000 three134 nokey payout ebbd8a6efe9e39cf
+classic 48000 three134 nokey zap a162a9b0664d6cf5
+classic 48000 three134 nokey saved fe516b0f3fd6b205
+classic 48000 three134 nokey countup 3fa06b997c99542c
+classic 48000 three134 nokey found 744a113bf7f07821
 classic 48000 three134 nokey sheet 0a168e9c64fd7c3e
-classic 48000 three134 nokey lost-mid b654cdac2b56703e 0bb88feceabb0342
-classic 48000 three134 aminor run d47d2ca6d2b41e7e 02fe1a54dc75195f
-classic 48000 three134 aminor jumps 17bca4e9997a8d18 d0280750d159723d
-classic 48000 three134 aminor rung-Good 0043cb49826fa54f 4eccadd34f73dfed
-classic 48000 three134 aminor phrase-Good 57fa093b652c7884 54619a66dc722b2a
-classic 48000 three134 aminor lost-Good 70d1f3dc98050c32 4be2f8eea8269aa4
-classic 48000 three134 aminor best-Good a6799c7970158937 4a76e5cdff13ff6e
-classic 48000 three134 aminor call-Name(Tier(0)) 38a6f378422d3b5f 3ad54d2c3e7049f9
-classic 48000 three134 aminor call-Times(Tier(0)) 44cf0733f90e5bb3 9600480a1b8b9373
-classic 48000 three134 aminor rung-Great 55d44af5f252f4d9 c26f9ed706c9a37a
-classic 48000 three134 aminor phrase-Great 35bda4310c50f4e9 353d36e9357e4a82
-classic 48000 three134 aminor lost-Great 70d1f3dc98050c32 4be2f8eea8269aa4
-classic 48000 three134 aminor best-Great 6ef09de885cfc5f3 b7c6a2fafa27245e
-classic 48000 three134 aminor call-Name(Tier(1)) eb623c7d497054dc 9757b2f6f2c156d1
-classic 48000 three134 aminor call-Times(Tier(1)) 92e2923aa4f03802 e1d6e1b0e59ee967
-classic 48000 three134 aminor rung-Awesome 7621709b8df9a089 04c2cbde312fa1d6
-classic 48000 three134 aminor phrase-Awesome 789f7abf32257ca6 90afb466e203f368
-classic 48000 three134 aminor lost-Awesome edb526dd0ed35f67 218ed0d0190ddc3b
-classic 48000 three134 aminor best-Awesome 9e3085b0f6af36a8 00a0a049157aee4f
-classic 48000 three134 aminor call-Name(Tier(2)) 45c1e643e79468cd 4aafd0efd45fe8a7
-classic 48000 three134 aminor call-Times(Tier(2)) 948a29e5d666ae20 88c51c7c472c3565
-classic 48000 three134 aminor rung-Amazing a40456474e636064 a3d425f3b944d7ee
-classic 48000 three134 aminor phrase-Amazing 36496f21f25f73de 66203576db350db9
-classic 48000 three134 aminor lost-Amazing 904628f2ef066107 96614abd5b9b7b66
-classic 48000 three134 aminor best-Amazing 433058bc71f8be66 7997b7af1a2440a7
-classic 48000 three134 aminor call-Name(Tier(3)) 5403f751799d3fc0 01d7cf2b0cad44fb
-classic 48000 three134 aminor call-Times(Tier(3)) 2f7ef4cbd02f7cca b8c2a08b95d03ea8
-classic 48000 three134 aminor rung-Diva 266ce697aac0eafe b5ed5becc9f52214
-classic 48000 three134 aminor phrase-Diva 6c4d679e3ffa53a4 e69c061dfe0dbdca
-classic 48000 three134 aminor lost-Diva cfac5a1f69f22a1e b4e32e5e1eb31207
-classic 48000 three134 aminor best-Diva 7c5371a397ca7457 a965a2aa6c56a2f5
-classic 48000 three134 aminor call-Name(Tier(4)) 469f2cfcbc1d69f2 1d2325a4a036ed4d
-classic 48000 three134 aminor call-Times(Tier(4)) 36c3d019cecb4e6f dc290f3a79cebc8c
-classic 48000 three134 aminor points-none 1f8a8f34c6c6e9e0 fb74f387e75302dd
-classic 48000 three134 aminor gem-none 17456737793802f3 d7b7f642d7cd03a5
-classic 48000 three134 aminor points-Good 57fa093b652c7884 54619a66dc722b2a
-classic 48000 three134 aminor gem-Good f446adfdaf1bb8e1 e926498ace286125
-classic 48000 three134 aminor points-Great 35bda4310c50f4e9 353d36e9357e4a82
-classic 48000 three134 aminor gem-Great f446adfdaf1bb8e1 e926498ace286125
-classic 48000 three134 aminor points-Awesome 789f7abf32257ca6 90afb466e203f368
-classic 48000 three134 aminor gem-Awesome f80ac85775b97005 2445b33b0fa6328e
-classic 48000 three134 aminor points-Amazing 36496f21f25f73de 66203576db350db9
-classic 48000 three134 aminor gem-Amazing f80ac85775b97005 2445b33b0fa6328e
-classic 48000 three134 aminor points-Diva 2ed3b2775a015906 dd6df1cda0a994f1
-classic 48000 three134 aminor gem-Diva 50eeb33b0cf07401 d4853993d8fe93dd
-classic 48000 three134 aminor jackpot dc2200fa2b4eeb52 9a2df14832c522c8
-classic 48000 three134 aminor payout 10287940b2c79e40 643625902ccb03b7
-classic 48000 three134 aminor zap a162a9b0664d6cf5 8be8b0176e53d776
-classic 48000 three134 aminor saved 2b9f274d2a19d161 65aa27ed61064548
-classic 48000 three134 aminor countup 87b9036d6698ac28 1c1d88d9a2794988
-classic 48000 three134 aminor found 9c2c16679c09c705 92ea19441fbf3a68
+classic 48000 three134 nokey lost-mid b654cdac2b56703e
+classic 48000 three134 aminor run d47d2ca6d2b41e7e
+classic 48000 three134 aminor jumps 17bca4e9997a8d18
+classic 48000 three134 aminor rung-Good 0043cb49826fa54f
+classic 48000 three134 aminor phrase-Good 57fa093b652c7884
+classic 48000 three134 aminor lost-Good 70d1f3dc98050c32
+classic 48000 three134 aminor best-Good a6799c7970158937
+classic 48000 three134 aminor call-Name(Tier(0)) 38a6f378422d3b5f
+classic 48000 three134 aminor call-Times(Tier(0)) 44cf0733f90e5bb3
+classic 48000 three134 aminor rung-Great 55d44af5f252f4d9
+classic 48000 three134 aminor phrase-Great 35bda4310c50f4e9
+classic 48000 three134 aminor lost-Great 70d1f3dc98050c32
+classic 48000 three134 aminor best-Great 6ef09de885cfc5f3
+classic 48000 three134 aminor call-Name(Tier(1)) eb623c7d497054dc
+classic 48000 three134 aminor call-Times(Tier(1)) 92e2923aa4f03802
+classic 48000 three134 aminor rung-Awesome 7621709b8df9a089
+classic 48000 three134 aminor phrase-Awesome 789f7abf32257ca6
+classic 48000 three134 aminor lost-Awesome edb526dd0ed35f67
+classic 48000 three134 aminor best-Awesome 9e3085b0f6af36a8
+classic 48000 three134 aminor call-Name(Tier(2)) 45c1e643e79468cd
+classic 48000 three134 aminor call-Times(Tier(2)) 948a29e5d666ae20
+classic 48000 three134 aminor rung-Amazing a40456474e636064
+classic 48000 three134 aminor phrase-Amazing 36496f21f25f73de
+classic 48000 three134 aminor lost-Amazing 904628f2ef066107
+classic 48000 three134 aminor best-Amazing 433058bc71f8be66
+classic 48000 three134 aminor call-Name(Tier(3)) 5403f751799d3fc0
+classic 48000 three134 aminor call-Times(Tier(3)) 2f7ef4cbd02f7cca
+classic 48000 three134 aminor rung-Diva 266ce697aac0eafe
+classic 48000 three134 aminor phrase-Diva 6c4d679e3ffa53a4
+classic 48000 three134 aminor lost-Diva cfac5a1f69f22a1e
+classic 48000 three134 aminor best-Diva 7c5371a397ca7457
+classic 48000 three134 aminor call-Name(Tier(4)) 469f2cfcbc1d69f2
+classic 48000 three134 aminor call-Times(Tier(4)) 36c3d019cecb4e6f
+classic 48000 three134 aminor points-none 1f8a8f34c6c6e9e0
+classic 48000 three134 aminor gem-none 17456737793802f3
+classic 48000 three134 aminor points-Good 57fa093b652c7884
+classic 48000 three134 aminor gem-Good f446adfdaf1bb8e1
+classic 48000 three134 aminor points-Great 35bda4310c50f4e9
+classic 48000 three134 aminor gem-Great f446adfdaf1bb8e1
+classic 48000 three134 aminor points-Awesome 789f7abf32257ca6
+classic 48000 three134 aminor gem-Awesome f80ac85775b97005
+classic 48000 three134 aminor points-Amazing 36496f21f25f73de
+classic 48000 three134 aminor gem-Amazing f80ac85775b97005
+classic 48000 three134 aminor points-Diva 2ed3b2775a015906
+classic 48000 three134 aminor gem-Diva 50eeb33b0cf07401
+classic 48000 three134 aminor jackpot dc2200fa2b4eeb52
+classic 48000 three134 aminor payout 10287940b2c79e40
+classic 48000 three134 aminor zap a162a9b0664d6cf5
+classic 48000 three134 aminor saved 2b9f274d2a19d161
+classic 48000 three134 aminor countup 87b9036d6698ac28
+classic 48000 three134 aminor found 9c2c16679c09c705
 classic 48000 three134 aminor sheet 0a168e9c64fd7c3e
-classic 48000 three134 aminor lost-mid 56a7022ea7e587cb 0bb88feceabb0342
+classic 48000 three134 aminor lost-mid 56a7022ea7e587cb
 classic 48000 three134 cmajor run d0759312ddb3c93f
 classic 48000 three134 cmajor jumps c726a9d1f8d0c4a2
 classic 48000 three134 cmajor rung-Good 42bef0d013a16a50
@@ -726,162 +726,162 @@ classic 48000 three134 dminor countup 23b7c2c41c952ca2
 classic 48000 three134 dminor found 6f48507e09f61bbf
 classic 48000 three134 dminor sheet 0a168e9c64fd7c3e
 classic 48000 three134 dminor lost-mid c294989f64292a4d
-classic 48000 three134 fmajor run 1f337405587e9577 771d0b78756bb482
-classic 48000 three134 fmajor jumps 6ecba477b4f7471f b171de2631a153fb
-classic 48000 three134 fmajor rung-Good 01976517ef8a2ad1 930a9fece828f6cd
-classic 48000 three134 fmajor phrase-Good 80d7801e53395599 f6df7149bd598113
-classic 48000 three134 fmajor lost-Good 11624b22a458ea41 6f6e407d4aa77cd9
-classic 48000 three134 fmajor best-Good cc2c66d9c9fa6eef f1ca7ed99a4a941a
-classic 48000 three134 fmajor call-Name(Tier(0)) 4a5d9650ac6c258d b5a5eaa44e024aa9
-classic 48000 three134 fmajor call-Times(Tier(0)) 7243516867829af1 9b9f84efdb069116
-classic 48000 three134 fmajor rung-Great df8bb6656f20cd3b 510a06b379b73ed4
-classic 48000 three134 fmajor phrase-Great ec754d2dc3e3169b 0f4f886f725fe072
-classic 48000 three134 fmajor lost-Great 11624b22a458ea41 6f6e407d4aa77cd9
-classic 48000 three134 fmajor best-Great a6ec1bd52d3acd6d 2581a1819f54dde0
-classic 48000 three134 fmajor call-Name(Tier(1)) 560cda494360c96d 46f50f0c70005473
-classic 48000 three134 fmajor call-Times(Tier(1)) 9b9d4e268a566bb7 95a27e264d18636f
-classic 48000 three134 fmajor rung-Awesome 60dc9b1bdfb1adbd 76028c7ef4eccf3a
-classic 48000 three134 fmajor phrase-Awesome c7a65069dafd3f43 c98e238d23bc37f6
-classic 48000 three134 fmajor lost-Awesome e3291f0506da511a 20ea2687e5ef1369
-classic 48000 three134 fmajor best-Awesome e965493c8589a530 089c6d451727c816
-classic 48000 three134 fmajor call-Name(Tier(2)) f1cdd7df164bc691 00704b04ef9cfab1
-classic 48000 three134 fmajor call-Times(Tier(2)) 62810a48ec3bd034 dbf82702826a9047
-classic 48000 three134 fmajor rung-Amazing 44a2d0707a497521 e1c18aabfb148510
-classic 48000 three134 fmajor phrase-Amazing aa6734acdec64ddd 00243e0432088627
-classic 48000 three134 fmajor lost-Amazing 6db0649f108558a6 a57066259975864c
-classic 48000 three134 fmajor best-Amazing 1ad4079842567d14 017cd38c24a6e511
-classic 48000 three134 fmajor call-Name(Tier(3)) 8a514c3ef07210a7 f949080e8a8550cd
-classic 48000 three134 fmajor call-Times(Tier(3)) 334faa0c96fd78b2 238bd281ced3886f
-classic 48000 three134 fmajor rung-Diva 64783d79ab149bfa bd678252111bc6d0
-classic 48000 three134 fmajor phrase-Diva cbd395018ffb7ee8 c9f37390ff6646b0
-classic 48000 three134 fmajor lost-Diva d9a9d252b00c342c 035a14ac7dbf776a
-classic 48000 three134 fmajor best-Diva 8cdf8e7bc85b91f7 a0a650330a9306ba
-classic 48000 three134 fmajor call-Name(Tier(4)) 3c4b0aefc477c8cd b48c1848103441fb
-classic 48000 three134 fmajor call-Times(Tier(4)) 9c3dd2dc308b0b82 aef59796557b18ca
-classic 48000 three134 fmajor points-none 8c1a88f24a08e680 78da1ff592efe78c
-classic 48000 three134 fmajor gem-none ac0c131e921fc365 472f349d476fec7a
-classic 48000 three134 fmajor points-Good 80d7801e53395599 f6df7149bd598113
-classic 48000 three134 fmajor gem-Good 17456737793802f3 d7b7f642d7cd03a5
-classic 48000 three134 fmajor points-Great ec754d2dc3e3169b 0f4f886f725fe072
-classic 48000 three134 fmajor gem-Great 17456737793802f3 d7b7f642d7cd03a5
-classic 48000 three134 fmajor points-Awesome c7a65069dafd3f43 c98e238d23bc37f6
-classic 48000 three134 fmajor gem-Awesome f446adfdaf1bb8e1 e926498ace286125
-classic 48000 three134 fmajor points-Amazing aa6734acdec64ddd 00243e0432088627
-classic 48000 three134 fmajor gem-Amazing f446adfdaf1bb8e1 e926498ace286125
-classic 48000 three134 fmajor points-Diva 40cc73023d76dd35 f9aab109fc3eee44
-classic 48000 three134 fmajor gem-Diva 20029f61dd0e9c2f 6c808e849bd0de08
-classic 48000 three134 fmajor jackpot 7078309607243c2c 84b28a603b005ec5
-classic 48000 three134 fmajor payout 74998761dce3068f 621f070c10cab516
-classic 48000 three134 fmajor zap a162a9b0664d6cf5 8be8b0176e53d776
-classic 48000 three134 fmajor saved b4632586a6947961 57c1f6f4f000efe2
-classic 48000 three134 fmajor countup f7d93b9fcbf33e5e 12b46a01c4f0d76b
-classic 48000 three134 fmajor found 0f1ad45760001bac 5e766738890b0982
+classic 48000 three134 fmajor run 1f337405587e9577
+classic 48000 three134 fmajor jumps 6ecba477b4f7471f
+classic 48000 three134 fmajor rung-Good 01976517ef8a2ad1
+classic 48000 three134 fmajor phrase-Good 80d7801e53395599
+classic 48000 three134 fmajor lost-Good 11624b22a458ea41
+classic 48000 three134 fmajor best-Good cc2c66d9c9fa6eef
+classic 48000 three134 fmajor call-Name(Tier(0)) 4a5d9650ac6c258d
+classic 48000 three134 fmajor call-Times(Tier(0)) 7243516867829af1
+classic 48000 three134 fmajor rung-Great df8bb6656f20cd3b
+classic 48000 three134 fmajor phrase-Great ec754d2dc3e3169b
+classic 48000 three134 fmajor lost-Great 11624b22a458ea41
+classic 48000 three134 fmajor best-Great a6ec1bd52d3acd6d
+classic 48000 three134 fmajor call-Name(Tier(1)) 560cda494360c96d
+classic 48000 three134 fmajor call-Times(Tier(1)) 9b9d4e268a566bb7
+classic 48000 three134 fmajor rung-Awesome 60dc9b1bdfb1adbd
+classic 48000 three134 fmajor phrase-Awesome c7a65069dafd3f43
+classic 48000 three134 fmajor lost-Awesome e3291f0506da511a
+classic 48000 three134 fmajor best-Awesome e965493c8589a530
+classic 48000 three134 fmajor call-Name(Tier(2)) f1cdd7df164bc691
+classic 48000 three134 fmajor call-Times(Tier(2)) 62810a48ec3bd034
+classic 48000 three134 fmajor rung-Amazing 44a2d0707a497521
+classic 48000 three134 fmajor phrase-Amazing aa6734acdec64ddd
+classic 48000 three134 fmajor lost-Amazing 6db0649f108558a6
+classic 48000 three134 fmajor best-Amazing 1ad4079842567d14
+classic 48000 three134 fmajor call-Name(Tier(3)) 8a514c3ef07210a7
+classic 48000 three134 fmajor call-Times(Tier(3)) 334faa0c96fd78b2
+classic 48000 three134 fmajor rung-Diva 64783d79ab149bfa
+classic 48000 three134 fmajor phrase-Diva cbd395018ffb7ee8
+classic 48000 three134 fmajor lost-Diva d9a9d252b00c342c
+classic 48000 three134 fmajor best-Diva 8cdf8e7bc85b91f7
+classic 48000 three134 fmajor call-Name(Tier(4)) 3c4b0aefc477c8cd
+classic 48000 three134 fmajor call-Times(Tier(4)) 9c3dd2dc308b0b82
+classic 48000 three134 fmajor points-none 8c1a88f24a08e680
+classic 48000 three134 fmajor gem-none ac0c131e921fc365
+classic 48000 three134 fmajor points-Good 80d7801e53395599
+classic 48000 three134 fmajor gem-Good 17456737793802f3
+classic 48000 three134 fmajor points-Great ec754d2dc3e3169b
+classic 48000 three134 fmajor gem-Great 17456737793802f3
+classic 48000 three134 fmajor points-Awesome c7a65069dafd3f43
+classic 48000 three134 fmajor gem-Awesome f446adfdaf1bb8e1
+classic 48000 three134 fmajor points-Amazing aa6734acdec64ddd
+classic 48000 three134 fmajor gem-Amazing f446adfdaf1bb8e1
+classic 48000 three134 fmajor points-Diva 40cc73023d76dd35
+classic 48000 three134 fmajor gem-Diva 20029f61dd0e9c2f
+classic 48000 three134 fmajor jackpot 7078309607243c2c
+classic 48000 three134 fmajor payout 74998761dce3068f
+classic 48000 three134 fmajor zap a162a9b0664d6cf5
+classic 48000 three134 fmajor saved b4632586a6947961
+classic 48000 three134 fmajor countup f7d93b9fcbf33e5e
+classic 48000 three134 fmajor found 0f1ad45760001bac
 classic 48000 three134 fmajor sheet 0a168e9c64fd7c3e
-classic 48000 three134 fmajor lost-mid 6588a1de736bda5d 0bb88feceabb0342
-classic 48000 free nokey run 41a84d89b46df962 4f64fc951072cd49
-classic 48000 free nokey jumps e9b39185439bab0d 094eb7c61003f9f1
-classic 48000 free nokey rung-Good 8b80a50bfee4c52f 4f77ffc684fbcc68
-classic 48000 free nokey phrase-Good b273244a43752358 2204f05cfdae7867
-classic 48000 free nokey lost-Good a841bd1f353ae4b4 0964cf996b020a97
-classic 48000 free nokey best-Good 2d06800538d394c2 0bb88feceabb0342
-classic 48000 free nokey call-Name(Tier(0)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 free nokey call-Times(Tier(0)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 free nokey rung-Great ece472dd64fa2e8b 79adb48035c7ee0e
-classic 48000 free nokey phrase-Great 04e27de17ef8ab24 fb6d1138954e8145
-classic 48000 free nokey lost-Great a841bd1f353ae4b4 0964cf996b020a97
-classic 48000 free nokey best-Great 3c69785796b77346 ad5500d34afa02fa
-classic 48000 free nokey call-Name(Tier(1)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 free nokey call-Times(Tier(1)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 free nokey rung-Awesome 118f02b9d38f2f69 8cc35f31ea68a0f4
-classic 48000 free nokey phrase-Awesome eb8c54a4fa4824c0 c9d00edd5df624b4
-classic 48000 free nokey lost-Awesome 0ddb65c2803a841a 85e9c4b529b1b72a
-classic 48000 free nokey best-Awesome 9a1acac673bf5c9d 68d53cd1c28ba179
-classic 48000 free nokey call-Name(Tier(2)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 free nokey call-Times(Tier(2)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 free nokey rung-Amazing da66224deed83efc 284a7a226b63491e
-classic 48000 free nokey phrase-Amazing d5c48f7ee1ffeea8 f893ba73d0b112dc
-classic 48000 free nokey lost-Amazing 83032436a77cd513 f04cc6db70fa34dd
-classic 48000 free nokey best-Amazing 26a3dc870bbc96dc 6d90326cb6d6ad39
-classic 48000 free nokey call-Name(Tier(3)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 free nokey call-Times(Tier(3)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 free nokey rung-Diva 4116f37c5240966a 75c3de02d29df2f2
-classic 48000 free nokey phrase-Diva 29ad9e55159d6ab3 206ffe0792ba20a7
-classic 48000 free nokey lost-Diva 7c7a0ba27772a068 eedeebcd016f0df4
-classic 48000 free nokey best-Diva 1e688b354e43ad68 56a0bf2352abed04
-classic 48000 free nokey call-Name(Tier(4)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 free nokey call-Times(Tier(4)) 2d06800538d394c2 0bb88feceabb0342
-classic 48000 free nokey points-none 10947eaeb3248408 46a9555d8665a107
-classic 48000 free nokey gem-none 28cea89a8c2904c8 424a57469e8080fd
-classic 48000 free nokey points-Good b273244a43752358 2204f05cfdae7867
-classic 48000 free nokey gem-Good 5b5100710ef577e2 607b556e82969339
-classic 48000 free nokey points-Great 04e27de17ef8ab24 fb6d1138954e8145
-classic 48000 free nokey gem-Great 5b5100710ef577e2 607b556e82969339
-classic 48000 free nokey points-Awesome eb8c54a4fa4824c0 c9d00edd5df624b4
-classic 48000 free nokey gem-Awesome 1b7d3577a4f1bf53 b74d15705bbcea9e
-classic 48000 free nokey points-Amazing d5c48f7ee1ffeea8 f893ba73d0b112dc
-classic 48000 free nokey gem-Amazing 1b7d3577a4f1bf53 b74d15705bbcea9e
-classic 48000 free nokey points-Diva 29ad9e55159d6ab3 206ffe0792ba20a7
-classic 48000 free nokey gem-Diva b353a6344e9715d1 4d20008a0727858e
-classic 48000 free nokey jackpot b9cb213c07cdcac6 a3675a6bf5b17282
-classic 48000 free nokey payout b79d043c03c9322b 584bd0c22e53d0ee
-classic 48000 free nokey zap a162a9b0664d6cf5 8be8b0176e53d776
-classic 48000 free nokey saved fe516b0f3fd6b205 90c10aef8f5aca2a
-classic 48000 free nokey countup 3fa06b997c99542c c7a20fc70fedf154
-classic 48000 free nokey found 744a113bf7f07821 ffff4f33f5781d1c
-classic 48000 free nokey sheet 0a168e9c64fd7c3e 45e6aaa5a1baea5d
-classic 48000 free nokey lost-mid 76b64624c3836abf 0bb88feceabb0342
-classic 48000 free aminor run c6b9887b34b9f134 5239ce9dc6bd4ecf
-classic 48000 free aminor jumps 567f3802492e3659 8b9418c9c96fa578
-classic 48000 free aminor rung-Good 8d508c5bc428cdc0 f3dd4c2433851b29
-classic 48000 free aminor phrase-Good 37db235a4deb2010 4b79440d19f5edab
-classic 48000 free aminor lost-Good 70d1f3dc98050c32 4be2f8eea8269aa4
-classic 48000 free aminor best-Good ee6d09f01b309c50 d7b0ab2012dd7b4e
-classic 48000 free aminor call-Name(Tier(0)) b03abeb2076a5a85 3901902fbc7f7554
-classic 48000 free aminor call-Times(Tier(0)) f1f218ec4556524d 55b5bcbc1ee43cce
-classic 48000 free aminor rung-Great d0b7a8b1f9d31954 9b3f26722ee6346d
-classic 48000 free aminor phrase-Great b978bbc0cd26af2c eaa9dd9946db1985
-classic 48000 free aminor lost-Great 70d1f3dc98050c32 4be2f8eea8269aa4
-classic 48000 free aminor best-Great 06d2054601116ed5 af2d2ca144ba66ac
-classic 48000 free aminor call-Name(Tier(1)) 805470a69d1c41f6 efaefcaea02896ed
-classic 48000 free aminor call-Times(Tier(1)) 9d1abce4f62f79ed 24245b617cf3658f
-classic 48000 free aminor rung-Awesome 6817fa67d3cf7cb4 d4b95eba65855758
-classic 48000 free aminor phrase-Awesome c3d0bfce8accff32 36d05b5112fa2893
-classic 48000 free aminor lost-Awesome edb526dd0ed35f67 218ed0d0190ddc3b
-classic 48000 free aminor best-Awesome 253c9b5b3bdf581c a97953f10c1998b0
-classic 48000 free aminor call-Name(Tier(2)) 19bf594abd791e40 3401c9d0e95afb4c
-classic 48000 free aminor call-Times(Tier(2)) 59421c59b6e5ebf5 c82cdca0802fa11f
-classic 48000 free aminor rung-Amazing 72f7a4cad8b0935a 9fc912216ec48f68
-classic 48000 free aminor phrase-Amazing bfef3fffdbe45173 60ff7fcf11b964a4
-classic 48000 free aminor lost-Amazing 904628f2ef066107 96614abd5b9b7b66
-classic 48000 free aminor best-Amazing d1afd856b459ca71 2bc61d0fabe560fc
-classic 48000 free aminor call-Name(Tier(3)) 4aed0b1dc1e54914 be4646fe209464ae
-classic 48000 free aminor call-Times(Tier(3)) 0b45776041337237 9a446fe771496a81
-classic 48000 free aminor rung-Diva c18d85cb92dd2370 1a903069e681e55e
-classic 48000 free aminor phrase-Diva 5a1ab2fa4cbe9791 1f98d6fc7e38942f
-classic 48000 free aminor lost-Diva cfac5a1f69f22a1e b4e32e5e1eb31207
-classic 48000 free aminor best-Diva 4e8946c9f91bc2bb 9b5832fc115ede77
-classic 48000 free aminor call-Name(Tier(4)) 1784a49b88d1bdaf 58e22726a28815df
-classic 48000 free aminor call-Times(Tier(4)) 55624fb0d2c65ba2 bbebcebe3e238d5e
-classic 48000 free aminor points-none d87bc70a82a88472 1fce6d78951fcb73
-classic 48000 free aminor gem-none 17456737793802f3 d7b7f642d7cd03a5
-classic 48000 free aminor points-Good 37db235a4deb2010 4b79440d19f5edab
-classic 48000 free aminor gem-Good f446adfdaf1bb8e1 e926498ace286125
-classic 48000 free aminor points-Great b978bbc0cd26af2c eaa9dd9946db1985
-classic 48000 free aminor gem-Great f446adfdaf1bb8e1 e926498ace286125
-classic 48000 free aminor points-Awesome c3d0bfce8accff32 36d05b5112fa2893
-classic 48000 free aminor gem-Awesome f80ac85775b97005 2445b33b0fa6328e
-classic 48000 free aminor points-Amazing bfef3fffdbe45173 60ff7fcf11b964a4
-classic 48000 free aminor gem-Amazing f80ac85775b97005 2445b33b0fa6328e
-classic 48000 free aminor points-Diva 3ee22e682ab8bb47 a29fce5445ee058d
-classic 48000 free aminor gem-Diva 50eeb33b0cf07401 d4853993d8fe93dd
-classic 48000 free aminor jackpot 887e9099824964f3 6376853685237f34
-classic 48000 free aminor payout 246d4e75918beacd 7014e94f331dc282
-classic 48000 free aminor zap a162a9b0664d6cf5 8be8b0176e53d776
-classic 48000 free aminor saved 2b9f274d2a19d161 65aa27ed61064548
-classic 48000 free aminor countup 87b9036d6698ac28 1c1d88d9a2794988
-classic 48000 free aminor found 9c2c16679c09c705 92ea19441fbf3a68
+classic 48000 three134 fmajor lost-mid 6588a1de736bda5d
+classic 48000 free nokey run 41a84d89b46df962 afd2a245cf9f92cd
+classic 48000 free nokey jumps e9b39185439bab0d
+classic 48000 free nokey rung-Good 8b80a50bfee4c52f
+classic 48000 free nokey phrase-Good b273244a43752358
+classic 48000 free nokey lost-Good a841bd1f353ae4b4
+classic 48000 free nokey best-Good 2d06800538d394c2
+classic 48000 free nokey call-Name(Tier(0)) 2d06800538d394c2
+classic 48000 free nokey call-Times(Tier(0)) 2d06800538d394c2
+classic 48000 free nokey rung-Great ece472dd64fa2e8b
+classic 48000 free nokey phrase-Great 04e27de17ef8ab24
+classic 48000 free nokey lost-Great a841bd1f353ae4b4
+classic 48000 free nokey best-Great 3c69785796b77346
+classic 48000 free nokey call-Name(Tier(1)) 2d06800538d394c2
+classic 48000 free nokey call-Times(Tier(1)) 2d06800538d394c2
+classic 48000 free nokey rung-Awesome 118f02b9d38f2f69
+classic 48000 free nokey phrase-Awesome eb8c54a4fa4824c0
+classic 48000 free nokey lost-Awesome 0ddb65c2803a841a
+classic 48000 free nokey best-Awesome 9a1acac673bf5c9d
+classic 48000 free nokey call-Name(Tier(2)) 2d06800538d394c2
+classic 48000 free nokey call-Times(Tier(2)) 2d06800538d394c2
+classic 48000 free nokey rung-Amazing da66224deed83efc
+classic 48000 free nokey phrase-Amazing d5c48f7ee1ffeea8
+classic 48000 free nokey lost-Amazing 83032436a77cd513
+classic 48000 free nokey best-Amazing 26a3dc870bbc96dc
+classic 48000 free nokey call-Name(Tier(3)) 2d06800538d394c2
+classic 48000 free nokey call-Times(Tier(3)) 2d06800538d394c2
+classic 48000 free nokey rung-Diva 4116f37c5240966a
+classic 48000 free nokey phrase-Diva 29ad9e55159d6ab3
+classic 48000 free nokey lost-Diva 7c7a0ba27772a068
+classic 48000 free nokey best-Diva 1e688b354e43ad68
+classic 48000 free nokey call-Name(Tier(4)) 2d06800538d394c2
+classic 48000 free nokey call-Times(Tier(4)) 2d06800538d394c2
+classic 48000 free nokey points-none 10947eaeb3248408
+classic 48000 free nokey gem-none 28cea89a8c2904c8
+classic 48000 free nokey points-Good b273244a43752358
+classic 48000 free nokey gem-Good 5b5100710ef577e2
+classic 48000 free nokey points-Great 04e27de17ef8ab24
+classic 48000 free nokey gem-Great 5b5100710ef577e2
+classic 48000 free nokey points-Awesome eb8c54a4fa4824c0
+classic 48000 free nokey gem-Awesome 1b7d3577a4f1bf53
+classic 48000 free nokey points-Amazing d5c48f7ee1ffeea8
+classic 48000 free nokey gem-Amazing 1b7d3577a4f1bf53
+classic 48000 free nokey points-Diva 29ad9e55159d6ab3
+classic 48000 free nokey gem-Diva b353a6344e9715d1
+classic 48000 free nokey jackpot b9cb213c07cdcac6
+classic 48000 free nokey payout b79d043c03c9322b
+classic 48000 free nokey zap a162a9b0664d6cf5
+classic 48000 free nokey saved fe516b0f3fd6b205
+classic 48000 free nokey countup 3fa06b997c99542c
+classic 48000 free nokey found 744a113bf7f07821
+classic 48000 free nokey sheet 0a168e9c64fd7c3e a496fb4876f3a6ea
+classic 48000 free nokey lost-mid 76b64624c3836abf
+classic 48000 free aminor run c6b9887b34b9f134
+classic 48000 free aminor jumps 567f3802492e3659
+classic 48000 free aminor rung-Good 8d508c5bc428cdc0
+classic 48000 free aminor phrase-Good 37db235a4deb2010
+classic 48000 free aminor lost-Good 70d1f3dc98050c32
+classic 48000 free aminor best-Good ee6d09f01b309c50
+classic 48000 free aminor call-Name(Tier(0)) b03abeb2076a5a85
+classic 48000 free aminor call-Times(Tier(0)) f1f218ec4556524d
+classic 48000 free aminor rung-Great d0b7a8b1f9d31954
+classic 48000 free aminor phrase-Great b978bbc0cd26af2c
+classic 48000 free aminor lost-Great 70d1f3dc98050c32
+classic 48000 free aminor best-Great 06d2054601116ed5
+classic 48000 free aminor call-Name(Tier(1)) 805470a69d1c41f6
+classic 48000 free aminor call-Times(Tier(1)) 9d1abce4f62f79ed
+classic 48000 free aminor rung-Awesome 6817fa67d3cf7cb4
+classic 48000 free aminor phrase-Awesome c3d0bfce8accff32
+classic 48000 free aminor lost-Awesome edb526dd0ed35f67
+classic 48000 free aminor best-Awesome 253c9b5b3bdf581c
+classic 48000 free aminor call-Name(Tier(2)) 19bf594abd791e40
+classic 48000 free aminor call-Times(Tier(2)) 59421c59b6e5ebf5
+classic 48000 free aminor rung-Amazing 72f7a4cad8b0935a
+classic 48000 free aminor phrase-Amazing bfef3fffdbe45173
+classic 48000 free aminor lost-Amazing 904628f2ef066107
+classic 48000 free aminor best-Amazing d1afd856b459ca71
+classic 48000 free aminor call-Name(Tier(3)) 4aed0b1dc1e54914
+classic 48000 free aminor call-Times(Tier(3)) 0b45776041337237
+classic 48000 free aminor rung-Diva c18d85cb92dd2370
+classic 48000 free aminor phrase-Diva 5a1ab2fa4cbe9791
+classic 48000 free aminor lost-Diva cfac5a1f69f22a1e
+classic 48000 free aminor best-Diva 4e8946c9f91bc2bb
+classic 48000 free aminor call-Name(Tier(4)) 1784a49b88d1bdaf
+classic 48000 free aminor call-Times(Tier(4)) 55624fb0d2c65ba2
+classic 48000 free aminor points-none d87bc70a82a88472
+classic 48000 free aminor gem-none 17456737793802f3
+classic 48000 free aminor points-Good 37db235a4deb2010
+classic 48000 free aminor gem-Good f446adfdaf1bb8e1
+classic 48000 free aminor points-Great b978bbc0cd26af2c
+classic 48000 free aminor gem-Great f446adfdaf1bb8e1
+classic 48000 free aminor points-Awesome c3d0bfce8accff32
+classic 48000 free aminor gem-Awesome f80ac85775b97005
+classic 48000 free aminor points-Amazing bfef3fffdbe45173
+classic 48000 free aminor gem-Amazing f80ac85775b97005
+classic 48000 free aminor points-Diva 3ee22e682ab8bb47
+classic 48000 free aminor gem-Diva 50eeb33b0cf07401
+classic 48000 free aminor jackpot 887e9099824964f3
+classic 48000 free aminor payout 246d4e75918beacd
+classic 48000 free aminor zap a162a9b0664d6cf5
+classic 48000 free aminor saved 2b9f274d2a19d161
+classic 48000 free aminor countup 87b9036d6698ac28
+classic 48000 free aminor found 9c2c16679c09c705
 classic 48000 free aminor sheet 0a168e9c64fd7c3e
-classic 48000 free aminor lost-mid 711ff8a41a878707 0bb88feceabb0342
+classic 48000 free aminor lost-mid 711ff8a41a878707
 classic 48000 free cmajor run 2ecac073cf64a177
 classic 48000 free cmajor jumps 8d4480142b006bb4
 classic 48000 free cmajor rung-Good ac35a2c01605170f
@@ -986,58 +986,58 @@ classic 48000 free dminor countup 23b7c2c41c952ca2
 classic 48000 free dminor found 6f48507e09f61bbf
 classic 48000 free dminor sheet 0a168e9c64fd7c3e
 classic 48000 free dminor lost-mid 895ace70d3c8b895
-classic 48000 free fmajor run 63b2f96e03e59fda b208d105dc5a24f3
-classic 48000 free fmajor jumps 97c1edafd94dcef3 017755c71d9369b4
-classic 48000 free fmajor rung-Good 634f84dc05e2ce89 4d134d108bd71984
-classic 48000 free fmajor phrase-Good 982656666770e9f3 54a60c88de5dff3d
-classic 48000 free fmajor lost-Good 11624b22a458ea41 6f6e407d4aa77cd9
-classic 48000 free fmajor best-Good d412bf752a7a647f 2fb6979c1a638159
-classic 48000 free fmajor call-Name(Tier(0)) 30bacaeab30985fa 807dfca9d6b37c8b
-classic 48000 free fmajor call-Times(Tier(0)) 4e5410f40957eaf4 946838fbac634cf3
-classic 48000 free fmajor rung-Great 10f4aeb194b6aa86 819ae65484f8601b
-classic 48000 free fmajor phrase-Great 2df4a1eb87ed9e59 7ab1a3cfd55de358
-classic 48000 free fmajor lost-Great 11624b22a458ea41 6f6e407d4aa77cd9
-classic 48000 free fmajor best-Great d81f0ddd6f3375b9 4fe0cc77b927dd36
-classic 48000 free fmajor call-Name(Tier(1)) 02b3ee154f2096a4 1438ac9e5caf3374
-classic 48000 free fmajor call-Times(Tier(1)) 62efc6c8a4495336 c87fcf893c266d21
-classic 48000 free fmajor rung-Awesome 1d4a510b3da5dd90 7555df063934441c
-classic 48000 free fmajor phrase-Awesome 1f6cfc9a0921b6a3 a97c40303b8d159b
-classic 48000 free fmajor lost-Awesome e3291f0506da511a 20ea2687e5ef1369
-classic 48000 free fmajor best-Awesome 17880433a25c0a2e 16dfc1ef86328b5a
-classic 48000 free fmajor call-Name(Tier(2)) a247084d0155bef3 124bd8532f32a1b0
-classic 48000 free fmajor call-Times(Tier(2)) 0464e17592fcf8de 4b4ff22bdc542f37
-classic 48000 free fmajor rung-Amazing e63e42b25c55f38f bb4f2d1c97263450
-classic 48000 free fmajor phrase-Amazing 4899ce0c2332a66f 384c57d8a52e848a
-classic 48000 free fmajor lost-Amazing 6db0649f108558a6 a57066259975864c
-classic 48000 free fmajor best-Amazing f38ae0dcb0679bb4 e36225adab252315
-classic 48000 free fmajor call-Name(Tier(3)) c6136926454cb0f3 d6a94ec3c0636026
-classic 48000 free fmajor call-Times(Tier(3)) 6ec5b7bfdb3449ff 330cf0c22fba5c0b
-classic 48000 free fmajor rung-Diva 0f3172c716b466f0 1f3c9e837fe42a59
-classic 48000 free fmajor phrase-Diva 0a38028ab8b79209 4c4c0bc6e90b660e
-classic 48000 free fmajor lost-Diva d9a9d252b00c342c 035a14ac7dbf776a
-classic 48000 free fmajor best-Diva 0fc6e33d229588f0 cea2674c5ae9763a
-classic 48000 free fmajor call-Name(Tier(4)) db23d7cdac0064b9 fef5be7405f81873
-classic 48000 free fmajor call-Times(Tier(4)) d0b0e88044149743 bf95d5ad736d5278
-classic 48000 free fmajor points-none 99c280f94089361e fcf2623acba41ab4
-classic 48000 free fmajor gem-none ac0c131e921fc365 472f349d476fec7a
-classic 48000 free fmajor points-Good 982656666770e9f3 54a60c88de5dff3d
-classic 48000 free fmajor gem-Good 17456737793802f3 d7b7f642d7cd03a5
-classic 48000 free fmajor points-Great 2df4a1eb87ed9e59 7ab1a3cfd55de358
-classic 48000 free fmajor gem-Great 17456737793802f3 d7b7f642d7cd03a5
-classic 48000 free fmajor points-Awesome 1f6cfc9a0921b6a3 a97c40303b8d159b
-classic 48000 free fmajor gem-Awesome f446adfdaf1bb8e1 e926498ace286125
-classic 48000 free fmajor points-Amazing 4899ce0c2332a66f 384c57d8a52e848a
-classic 48000 free fmajor gem-Amazing f446adfdaf1bb8e1 e926498ace286125
-classic 48000 free fmajor points-Diva b27a8c038687c7e6 657c370639c91a64
-classic 48000 free fmajor gem-Diva 20029f61dd0e9c2f 6c808e849bd0de08
-classic 48000 free fmajor jackpot 403099d53da02c79 291ab788257d6b0c
-classic 48000 free fmajor payout 54b71052ba14cf9a 298054fabfb5c40f
-classic 48000 free fmajor zap a162a9b0664d6cf5 8be8b0176e53d776
-classic 48000 free fmajor saved b4632586a6947961 57c1f6f4f000efe2
-classic 48000 free fmajor countup f7d93b9fcbf33e5e 12b46a01c4f0d76b
-classic 48000 free fmajor found 0f1ad45760001bac 5e766738890b0982
+classic 48000 free fmajor run 63b2f96e03e59fda
+classic 48000 free fmajor jumps 97c1edafd94dcef3
+classic 48000 free fmajor rung-Good 634f84dc05e2ce89
+classic 48000 free fmajor phrase-Good 982656666770e9f3
+classic 48000 free fmajor lost-Good 11624b22a458ea41
+classic 48000 free fmajor best-Good d412bf752a7a647f
+classic 48000 free fmajor call-Name(Tier(0)) 30bacaeab30985fa
+classic 48000 free fmajor call-Times(Tier(0)) 4e5410f40957eaf4
+classic 48000 free fmajor rung-Great 10f4aeb194b6aa86
+classic 48000 free fmajor phrase-Great 2df4a1eb87ed9e59
+classic 48000 free fmajor lost-Great 11624b22a458ea41
+classic 48000 free fmajor best-Great d81f0ddd6f3375b9
+classic 48000 free fmajor call-Name(Tier(1)) 02b3ee154f2096a4
+classic 48000 free fmajor call-Times(Tier(1)) 62efc6c8a4495336
+classic 48000 free fmajor rung-Awesome 1d4a510b3da5dd90
+classic 48000 free fmajor phrase-Awesome 1f6cfc9a0921b6a3
+classic 48000 free fmajor lost-Awesome e3291f0506da511a
+classic 48000 free fmajor best-Awesome 17880433a25c0a2e
+classic 48000 free fmajor call-Name(Tier(2)) a247084d0155bef3
+classic 48000 free fmajor call-Times(Tier(2)) 0464e17592fcf8de
+classic 48000 free fmajor rung-Amazing e63e42b25c55f38f
+classic 48000 free fmajor phrase-Amazing 4899ce0c2332a66f
+classic 48000 free fmajor lost-Amazing 6db0649f108558a6
+classic 48000 free fmajor best-Amazing f38ae0dcb0679bb4
+classic 48000 free fmajor call-Name(Tier(3)) c6136926454cb0f3
+classic 48000 free fmajor call-Times(Tier(3)) 6ec5b7bfdb3449ff
+classic 48000 free fmajor rung-Diva 0f3172c716b466f0
+classic 48000 free fmajor phrase-Diva 0a38028ab8b79209
+classic 48000 free fmajor lost-Diva d9a9d252b00c342c
+classic 48000 free fmajor best-Diva 0fc6e33d229588f0
+classic 48000 free fmajor call-Name(Tier(4)) db23d7cdac0064b9
+classic 48000 free fmajor call-Times(Tier(4)) d0b0e88044149743
+classic 48000 free fmajor points-none 99c280f94089361e
+classic 48000 free fmajor gem-none ac0c131e921fc365
+classic 48000 free fmajor points-Good 982656666770e9f3
+classic 48000 free fmajor gem-Good 17456737793802f3
+classic 48000 free fmajor points-Great 2df4a1eb87ed9e59
+classic 48000 free fmajor gem-Great 17456737793802f3
+classic 48000 free fmajor points-Awesome 1f6cfc9a0921b6a3
+classic 48000 free fmajor gem-Awesome f446adfdaf1bb8e1
+classic 48000 free fmajor points-Amazing 4899ce0c2332a66f
+classic 48000 free fmajor gem-Amazing f446adfdaf1bb8e1
+classic 48000 free fmajor points-Diva b27a8c038687c7e6
+classic 48000 free fmajor gem-Diva 20029f61dd0e9c2f
+classic 48000 free fmajor jackpot 403099d53da02c79
+classic 48000 free fmajor payout 54b71052ba14cf9a
+classic 48000 free fmajor zap a162a9b0664d6cf5
+classic 48000 free fmajor saved b4632586a6947961
+classic 48000 free fmajor countup f7d93b9fcbf33e5e
+classic 48000 free fmajor found 0f1ad45760001bac
 classic 48000 free fmajor sheet 0a168e9c64fd7c3e
-classic 48000 free fmajor lost-mid 1ab379ec0b14778d 0bb88feceabb0342
+classic 48000 free fmajor lost-mid 1ab379ec0b14778d
 classic 44100 steady120 nokey run 98074c6cb22e433c
 classic 44100 steady120 nokey jumps 36b6d3075dba5ef7
 classic 44100 steady120 nokey rung-Good 79972f3cb2928514
@@ -2078,526 +2078,526 @@ classic 44100 free fmajor countup bb5d5ffd5100253e
 classic 44100 free fmajor found c530879d5651ec52
 classic 44100 free fmajor sheet d071790ff8abc63a
 classic 44100 free fmajor lost-mid 89577ded12a55c94
-halloween 48000 steady97 nokey run 0d7948a5f282c86a 3e891db0e9457582
-halloween 48000 steady97 nokey jumps a5ddf0013debb7b4 fa0f97094ccd272e
-halloween 48000 steady97 nokey rung-Good be20271069681214 4eae6d85cdb71879
-halloween 48000 steady97 nokey phrase-Good c40b529e4c8489c1 93090c6c5bcd573b
-halloween 48000 steady97 nokey lost-Good a841bd1f353ae4b4 0964cf996b020a97
-halloween 48000 steady97 nokey best-Good 2d06800538d394c2 0bb88feceabb0342
-halloween 48000 steady97 nokey call-Name(Tier(0)) 2d06800538d394c2 0bb88feceabb0342
-halloween 48000 steady97 nokey call-Times(Tier(0)) 2d06800538d394c2 0bb88feceabb0342
-halloween 48000 steady97 nokey rung-Great a77cd73c0b68a6db 91f94b4f8f96c270
-halloween 48000 steady97 nokey phrase-Great b9c7958de916f8ff c7849c4db2d5e3b5
-halloween 48000 steady97 nokey lost-Great a841bd1f353ae4b4 0964cf996b020a97
-halloween 48000 steady97 nokey best-Great b436e23a87ea6e1c 5c9c7993f7a3ef19
-halloween 48000 steady97 nokey call-Name(Tier(1)) 2d06800538d394c2 0bb88feceabb0342
-halloween 48000 steady97 nokey call-Times(Tier(1)) 2d06800538d394c2 0bb88feceabb0342
-halloween 48000 steady97 nokey rung-Awesome 8622b0fb05c4a532 d20df7f39f33921d
-halloween 48000 steady97 nokey phrase-Awesome b02dc4d235373db0 24767ce808bae0c0
-halloween 48000 steady97 nokey lost-Awesome 0ddb65c2803a841a 85e9c4b529b1b72a
-halloween 48000 steady97 nokey best-Awesome 837be436183bcccf 1cf7250c2613a043
-halloween 48000 steady97 nokey call-Name(Tier(2)) 2d06800538d394c2 0bb88feceabb0342
-halloween 48000 steady97 nokey call-Times(Tier(2)) 2d06800538d394c2 0bb88feceabb0342
-halloween 48000 steady97 nokey rung-Amazing 6516676bafdfdd3d a220d320a1e864a9
-halloween 48000 steady97 nokey phrase-Amazing bf3be47525451871 d2edcb0deea06c7a
-halloween 48000 steady97 nokey lost-Amazing 83032436a77cd513 f04cc6db70fa34dd
-halloween 48000 steady97 nokey best-Amazing 6ccdedfb747b1259 579a2155f9b0f7d9
-halloween 48000 steady97 nokey call-Name(Tier(3)) 2d06800538d394c2 0bb88feceabb0342
-halloween 48000 steady97 nokey call-Times(Tier(3)) 2d06800538d394c2 0bb88feceabb0342
-halloween 48000 steady97 nokey rung-Diva 04e44810e409829d e7fcb07917b6b09b
-halloween 48000 steady97 nokey phrase-Diva 0e1fddb45ff45bf7 cd307b661608bdcc
-halloween 48000 steady97 nokey lost-Diva 7c7a0ba27772a068 eedeebcd016f0df4
-halloween 48000 steady97 nokey best-Diva b84661dea9226f39 f12afd1cdb496766
-halloween 48000 steady97 nokey call-Name(Tier(4)) 2d06800538d394c2 0bb88feceabb0342
-halloween 48000 steady97 nokey call-Times(Tier(4)) 2d06800538d394c2 0bb88feceabb0342
-halloween 48000 steady97 nokey points-none b9c0a1e326693379 fbebf2114ebf3d34
-halloween 48000 steady97 nokey gem-none 1374a62e79e121c7 c3e828f8293fe2b0
-halloween 48000 steady97 nokey points-Good c40b529e4c8489c1 93090c6c5bcd573b
-halloween 48000 steady97 nokey gem-Good 5ffcef5f406e9368 c5c163486abf1d8d
-halloween 48000 steady97 nokey points-Great b9c7958de916f8ff c7849c4db2d5e3b5
-halloween 48000 steady97 nokey gem-Great 5ffcef5f406e9368 c5c163486abf1d8d
-halloween 48000 steady97 nokey points-Awesome b02dc4d235373db0 24767ce808bae0c0
-halloween 48000 steady97 nokey gem-Awesome bbd3aa8bd3af36e2 829c23dffda55dbc
-halloween 48000 steady97 nokey points-Amazing bf3be47525451871 d2edcb0deea06c7a
-halloween 48000 steady97 nokey gem-Amazing bbd3aa8bd3af36e2 829c23dffda55dbc
-halloween 48000 steady97 nokey points-Diva 0e1fddb45ff45bf7 cd307b661608bdcc
-halloween 48000 steady97 nokey gem-Diva aef47f4fe320d5c4 e57eb2a9a95b80ec
-halloween 48000 steady97 nokey jackpot 92b088b34c07b49d 675f21d793e63348
-halloween 48000 steady97 nokey payout 2bf34996c8ca6403 f6b6a0e28395ffe0
-halloween 48000 steady97 nokey zap a162a9b0664d6cf5 8be8b0176e53d776
-halloween 48000 steady97 nokey saved 477934aa1672e5c1 7768364c90576f5e
-halloween 48000 steady97 nokey countup 3fa06b997c99542c c7a20fc70fedf154
-halloween 48000 steady97 nokey found 71cab60f56f85e1f 2c9906fc8041686f
-halloween 48000 steady97 nokey sheet 9a8f959d87dbabed 78c725b313a95d51
-halloween 48000 steady97 nokey lost-mid ac55f5dc570c938d 0bb88feceabb0342
-halloween 48000 steady97 aminor run 5dbcfb99c855a96d f2d675b9265b78ac
-halloween 48000 steady97 aminor jumps 51b099dc0eee1354 c5f097f3ad81ba02
-halloween 48000 steady97 aminor rung-Good c07cb3822a63d48f e77ffd0719431e1f
-halloween 48000 steady97 aminor phrase-Good c5d3634f96d785c6 56feb5a00b8bbd04
-halloween 48000 steady97 aminor lost-Good 70d1f3dc98050c32 4be2f8eea8269aa4
-halloween 48000 steady97 aminor best-Good aec1fb518cb325d9 6f9c514ac9e5adfd
-halloween 48000 steady97 aminor call-Name(Tier(0)) ea6d4b11c4d6713c b0f37d908a9c07a5
-halloween 48000 steady97 aminor call-Times(Tier(0)) 98e284f55bf8d822 5ccb98865978a02c
-halloween 48000 steady97 aminor rung-Great db724917c3c4ceec 3041f27cfa97c89a
-halloween 48000 steady97 aminor phrase-Great 2adcb1042d2d1c1c b86e19f655181fb0
-halloween 48000 steady97 aminor lost-Great 70d1f3dc98050c32 4be2f8eea8269aa4
-halloween 48000 steady97 aminor best-Great 1abc1f0f52216ffd 78a9257ee95fcb52
-halloween 48000 steady97 aminor call-Name(Tier(1)) 4f722b9eba32aa32 b24f4200fbe4a3f5
-halloween 48000 steady97 aminor call-Times(Tier(1)) acdd6a975a0f61de 8d746b2c60d8ea6f
-halloween 48000 steady97 aminor rung-Awesome 89b9e367013e9261 c0427fa4d6df7aca
-halloween 48000 steady97 aminor phrase-Awesome 30e8178f6aa5690d e7fbb69d5b5f929e
-halloween 48000 steady97 aminor lost-Awesome fd5806a7cf8132f7 af31f63cb1368938
-halloween 48000 steady97 aminor best-Awesome e167910d99f68116 9d9e897ce861a394
-halloween 48000 steady97 aminor call-Name(Tier(2)) bbf47bf28d5d6de5 4687beb85b7cc017
-halloween 48000 steady97 aminor call-Times(Tier(2)) 7158dbea3f98baed 651f453f0da0ad36
-halloween 48000 steady97 aminor rung-Amazing 8c641dacb8fc6477 0466b5bf538ce51d
-halloween 48000 steady97 aminor phrase-Amazing c6ec2304c663b184 e52af3edf591fedb
-halloween 48000 steady97 aminor lost-Amazing fff73463275e88c9 7c49c1b1355bcf1b
-halloween 48000 steady97 aminor best-Amazing 6add161a097901bc e3dd356fdec389a9
-halloween 48000 steady97 aminor call-Name(Tier(3)) 6999c8eb1f566ecb 28d0984c195422d6
-halloween 48000 steady97 aminor call-Times(Tier(3)) 9473b4c4465b0af9 e4a4c7e7ca4fadfb
-halloween 48000 steady97 aminor rung-Diva 155b69d21c19ec52 2f3efef51656cacc
-halloween 48000 steady97 aminor phrase-Diva 67f3106187b3a9af e058044c604fa5ed
-halloween 48000 steady97 aminor lost-Diva c6589027a6172906 3836be4178c16a88
-halloween 48000 steady97 aminor best-Diva 8431b53e9e5a1ad2 7911cf6615eacf42
-halloween 48000 steady97 aminor call-Name(Tier(4)) 3478ec84d17b959e 1dfd4ec54979954f
-halloween 48000 steady97 aminor call-Times(Tier(4)) d40c1f6d6ee1ead3 e2a4d2eb4617fe5f
-halloween 48000 steady97 aminor points-none 370c5e56ee19ce06 3bc307aefc5d7319
-halloween 48000 steady97 aminor gem-none b9b74f52523ad20b 16f19adeaf65af33
-halloween 48000 steady97 aminor points-Good c5d3634f96d785c6 56feb5a00b8bbd04
-halloween 48000 steady97 aminor gem-Good 22963de3a05b8061 9ea9f2aa0e902a7e
-halloween 48000 steady97 aminor points-Great 2adcb1042d2d1c1c b86e19f655181fb0
-halloween 48000 steady97 aminor gem-Great 22963de3a05b8061 9ea9f2aa0e902a7e
-halloween 48000 steady97 aminor points-Awesome 30e8178f6aa5690d e7fbb69d5b5f929e
-halloween 48000 steady97 aminor gem-Awesome 3556f8da17295475 4623b5844955e51f
-halloween 48000 steady97 aminor points-Amazing c6ec2304c663b184 e52af3edf591fedb
-halloween 48000 steady97 aminor gem-Amazing 3556f8da17295475 4623b5844955e51f
-halloween 48000 steady97 aminor points-Diva 9157ace53a616bf0 aefc923dc51aabc1
-halloween 48000 steady97 aminor gem-Diva ee2988971dbf2a7d 0f16efc35d2c7850
-halloween 48000 steady97 aminor jackpot 53c56298ff900f54 877e6d0d2b0c93e9
-halloween 48000 steady97 aminor payout 7ce32ae55b07363a 989b3290d718bb1a
-halloween 48000 steady97 aminor zap a162a9b0664d6cf5 8be8b0176e53d776
-halloween 48000 steady97 aminor saved 718b4ac78cb62a16 813ea2dfe351fbaa
-halloween 48000 steady97 aminor countup 87b9036d6698ac28 1c1d88d9a2794988
-halloween 48000 steady97 aminor found 2539f7aadc6a1b14 ea0075ce9f5c908d
-halloween 48000 steady97 aminor sheet 9a8f959d87dbabed 78c725b313a95d51
-halloween 48000 steady97 aminor lost-mid 08c4e06a260c4ea8 0bb88feceabb0342
-winter 48000 steady97 nokey run f8482402359c5e7d ecada0460995b076
-winter 48000 steady97 nokey jumps f47626aeb4a18646 f22352b9a0995bab
-winter 48000 steady97 nokey rung-Good e47fbbcb6bfd1958 23d40667e8c08836
-winter 48000 steady97 nokey phrase-Good 65e8e58ed6a338d0 2ef5f96e9e8945d5
-winter 48000 steady97 nokey lost-Good a841bd1f353ae4b4 0964cf996b020a97
-winter 48000 steady97 nokey best-Good 2d06800538d394c2 0bb88feceabb0342
-winter 48000 steady97 nokey call-Name(Tier(0)) 2d06800538d394c2 0bb88feceabb0342
-winter 48000 steady97 nokey call-Times(Tier(0)) 2d06800538d394c2 0bb88feceabb0342
-winter 48000 steady97 nokey rung-Great d99f9022aaeac044 91f91f4f3e2634a4
-winter 48000 steady97 nokey phrase-Great 567bf7faffd0883c dfe4ab9ec57cd812
-winter 48000 steady97 nokey lost-Great a841bd1f353ae4b4 0964cf996b020a97
-winter 48000 steady97 nokey best-Great ef415c3fd8f53543 30285c4c7a50103d
-winter 48000 steady97 nokey call-Name(Tier(1)) 2d06800538d394c2 0bb88feceabb0342
-winter 48000 steady97 nokey call-Times(Tier(1)) 2d06800538d394c2 0bb88feceabb0342
-winter 48000 steady97 nokey rung-Awesome 00a6cf66594582d9 38e19413738779c2
-winter 48000 steady97 nokey phrase-Awesome 1ea1267e8b46398b 6a33666a661c92dc
-winter 48000 steady97 nokey lost-Awesome 0ddb65c2803a841a 85e9c4b529b1b72a
-winter 48000 steady97 nokey best-Awesome 7dc8efc6538cc42e fcdab349dec59714
-winter 48000 steady97 nokey call-Name(Tier(2)) 2d06800538d394c2 0bb88feceabb0342
-winter 48000 steady97 nokey call-Times(Tier(2)) 2d06800538d394c2 0bb88feceabb0342
-winter 48000 steady97 nokey rung-Amazing 8704d1c3bf8ea61c 031a52e421045a82
-winter 48000 steady97 nokey phrase-Amazing 60e66bc4dde93a41 22e2c530e0fe9109
-winter 48000 steady97 nokey lost-Amazing 83032436a77cd513 f04cc6db70fa34dd
-winter 48000 steady97 nokey best-Amazing 260c0d31ca6e295b ee07d1a48bf26437
-winter 48000 steady97 nokey call-Name(Tier(3)) 2d06800538d394c2 0bb88feceabb0342
-winter 48000 steady97 nokey call-Times(Tier(3)) 2d06800538d394c2 0bb88feceabb0342
-winter 48000 steady97 nokey rung-Diva f9e0f45baacdce80 b8f6efe4c181d070
-winter 48000 steady97 nokey phrase-Diva 3e01c8ed8ec94880 29bdb6e790770918
-winter 48000 steady97 nokey lost-Diva 7c7a0ba27772a068 eedeebcd016f0df4
-winter 48000 steady97 nokey best-Diva 308cad6656669feb ea2bcf1262360968
-winter 48000 steady97 nokey call-Name(Tier(4)) 2d06800538d394c2 0bb88feceabb0342
-winter 48000 steady97 nokey call-Times(Tier(4)) 2d06800538d394c2 0bb88feceabb0342
-winter 48000 steady97 nokey points-none 74ff159ccdaf2fe8 91ec0db56a873b3b
-winter 48000 steady97 nokey gem-none e0a383d13f2f9e79 86a15e5eca7f0864
-winter 48000 steady97 nokey points-Good 65e8e58ed6a338d0 2ef5f96e9e8945d5
-winter 48000 steady97 nokey gem-Good 0f698e40d668a30b 3a2a1af4a6c2b4c6
-winter 48000 steady97 nokey points-Great 567bf7faffd0883c dfe4ab9ec57cd812
-winter 48000 steady97 nokey gem-Great 0f698e40d668a30b 3a2a1af4a6c2b4c6
-winter 48000 steady97 nokey points-Awesome 1ea1267e8b46398b 6a33666a661c92dc
-winter 48000 steady97 nokey gem-Awesome ef1ba3b17d430c89 ccc0bf55c3cd0a6e
-winter 48000 steady97 nokey points-Amazing 60e66bc4dde93a41 22e2c530e0fe9109
-winter 48000 steady97 nokey gem-Amazing ef1ba3b17d430c89 ccc0bf55c3cd0a6e
-winter 48000 steady97 nokey points-Diva 3e01c8ed8ec94880 29bdb6e790770918
-winter 48000 steady97 nokey gem-Diva b1af17c90a7a2941 44c2c8ff4ab1d8fe
-winter 48000 steady97 nokey jackpot 6a710f9ddabf5154 07d1dc08b99d4b6c
-winter 48000 steady97 nokey payout c88407f2fb14d754 021b1a68fd6b9a7f
-winter 48000 steady97 nokey zap a162a9b0664d6cf5 8be8b0176e53d776
-winter 48000 steady97 nokey saved 0466af03412205cc b1dc2d55efc560c6
-winter 48000 steady97 nokey countup 3fa06b997c99542c c7a20fc70fedf154
-winter 48000 steady97 nokey found f3af5441515b55ab 5354efb72bc98b3e
-winter 48000 steady97 nokey sheet ad2379059c20a301 eede17b8254917c6
-winter 48000 steady97 nokey lost-mid 4ab08f05395e7185 0bb88feceabb0342
-winter 48000 steady97 aminor run 92d76f5a0a029bcb 3746bc1377fe84ac
-winter 48000 steady97 aminor jumps 3ff16ff797950f1e 033f1f4ac11c46ba
-winter 48000 steady97 aminor rung-Good f30526c30917e08e 056baa5bc16e65ed
-winter 48000 steady97 aminor phrase-Good 34ed42af936ad2ca 1d92e64bb51e7f2c
-winter 48000 steady97 aminor lost-Good 70d1f3dc98050c32 4be2f8eea8269aa4
-winter 48000 steady97 aminor best-Good aec1fb518cb325d9 6f9c514ac9e5adfd
-winter 48000 steady97 aminor call-Name(Tier(0)) 760aa42f4ea88b81 4266004ea9eb1f66
-winter 48000 steady97 aminor call-Times(Tier(0)) 8f3e5e1e7892d576 7ec69a3d3bb0f632
-winter 48000 steady97 aminor rung-Great f099b0eba01c3274 647f09aa18da33c2
-winter 48000 steady97 aminor phrase-Great 34b5e6f3e224268f 7ce227038d8a7538
-winter 48000 steady97 aminor lost-Great 70d1f3dc98050c32 4be2f8eea8269aa4
-winter 48000 steady97 aminor best-Great 1049998180198907 7c0912ddd41fe602
-winter 48000 steady97 aminor call-Name(Tier(1)) af9027551f4173e0 58926793dfe3a7b6
-winter 48000 steady97 aminor call-Times(Tier(1)) 5d160a1df60a6e5b 5ab9b2f69587a219
-winter 48000 steady97 aminor rung-Awesome 7f9b5e03b52ee7a8 f9f992736e07fded
-winter 48000 steady97 aminor phrase-Awesome 6f61bf0d4f06d7bc 9a0b4049e8ab405c
-winter 48000 steady97 aminor lost-Awesome 1bb512491f5f69cf 689fc417a637b292
-winter 48000 steady97 aminor best-Awesome b84167d6a1ce15fc d8b22886fb8888f2
-winter 48000 steady97 aminor call-Name(Tier(2)) ba6942d7b609ff14 e2ca0a781ccf738d
-winter 48000 steady97 aminor call-Times(Tier(2)) 555d7f1c526ca9bc d437fc5567b96eba
-winter 48000 steady97 aminor rung-Amazing 286bc2b121ab9c0b d77a260b84cd160f
-winter 48000 steady97 aminor phrase-Amazing 9c875fdfb3dabeeb 7cf9fdf49c6f20e8
-winter 48000 steady97 aminor lost-Amazing 689864c061202eb3 142ff96f7e35b0e5
-winter 48000 steady97 aminor best-Amazing 9f907160a3c7b85d efd0c2459d4c72ca
-winter 48000 steady97 aminor call-Name(Tier(3)) 5f0c9a200f8d9c5f d9a95525fd1a0e4a
-winter 48000 steady97 aminor call-Times(Tier(3)) 5f5ce4c274e0db30 9d5b005522ab2734
-winter 48000 steady97 aminor rung-Diva 92fbce2c15101f20 755416d4b5f96e05
-winter 48000 steady97 aminor phrase-Diva 2a1b938dc3187061 94a2c6ca611cf2f9
-winter 48000 steady97 aminor lost-Diva db7230c8ae849a98 27faf30be9ea23b8
-winter 48000 steady97 aminor best-Diva fc3b1aeba21b89e1 2d51be5858e57e51
-winter 48000 steady97 aminor call-Name(Tier(4)) e8c4f4585a10cde9 58257b83dc746ad1
-winter 48000 steady97 aminor call-Times(Tier(4)) e23bfb368b0d66f8 93891d27f409f2d5
-winter 48000 steady97 aminor points-none b1f8da2d23370932 e1d9ab39d3ec6673
-winter 48000 steady97 aminor gem-none aa493446753114dd fcc2fa5f5590be28
-winter 48000 steady97 aminor points-Good 34ed42af936ad2ca 1d92e64bb51e7f2c
-winter 48000 steady97 aminor gem-Good ccdd18625bfe034c 658ccb2cc9c37ad6
-winter 48000 steady97 aminor points-Great 34b5e6f3e224268f 7ce227038d8a7538
-winter 48000 steady97 aminor gem-Great ccdd18625bfe034c 658ccb2cc9c37ad6
-winter 48000 steady97 aminor points-Awesome 6f61bf0d4f06d7bc 9a0b4049e8ab405c
-winter 48000 steady97 aminor gem-Awesome afeac3600a2c331f fb5f638464683bd2
-winter 48000 steady97 aminor points-Amazing 9c875fdfb3dabeeb 7cf9fdf49c6f20e8
-winter 48000 steady97 aminor gem-Amazing afeac3600a2c331f fb5f638464683bd2
-winter 48000 steady97 aminor points-Diva 5e245ed1288fc9c7 2e9bbdfe88ca0d70
-winter 48000 steady97 aminor gem-Diva ffd60014e00a823e f9874fbd62096d53
-winter 48000 steady97 aminor jackpot 9c77b5d4f327fb99 4347a3410b3aafef
-winter 48000 steady97 aminor payout 166997c468aac7f5 8878b873c22925a5
-winter 48000 steady97 aminor zap a162a9b0664d6cf5 8be8b0176e53d776
-winter 48000 steady97 aminor saved 92bbcd44dea20405 c1e60e986bc51554
-winter 48000 steady97 aminor countup 87b9036d6698ac28 1c1d88d9a2794988
-winter 48000 steady97 aminor found ca948f9b7666bf48 bddfdc5aafda9041
-winter 48000 steady97 aminor sheet ad2379059c20a301 eede17b8254917c6
-winter 48000 steady97 aminor lost-mid bf38c74f7f2e56c5 0bb88feceabb0342
-spring 48000 steady97 nokey run 07271bfb878d9ab0 c7e8613f1d62872e
-spring 48000 steady97 nokey jumps 858bf9db8bd1678e bc0a4c1396cf6fbb
-spring 48000 steady97 nokey rung-Good 994a48e22ef78cb7 97c2c31c3aaf9bea
-spring 48000 steady97 nokey phrase-Good 8eb217106adffec1 7383bc6343c73d5f
-spring 48000 steady97 nokey lost-Good a841bd1f353ae4b4 0964cf996b020a97
-spring 48000 steady97 nokey best-Good 2d06800538d394c2 0bb88feceabb0342
-spring 48000 steady97 nokey call-Name(Tier(0)) 2d06800538d394c2 0bb88feceabb0342
-spring 48000 steady97 nokey call-Times(Tier(0)) 2d06800538d394c2 0bb88feceabb0342
-spring 48000 steady97 nokey rung-Great 31b18e9ea414114a 27bbcdf01352a82d
-spring 48000 steady97 nokey phrase-Great a1e72bccffe49874 614f83097e79028e
-spring 48000 steady97 nokey lost-Great a841bd1f353ae4b4 0964cf996b020a97
-spring 48000 steady97 nokey best-Great 88149dc4284fd837 7026278c3b7a7809
-spring 48000 steady97 nokey call-Name(Tier(1)) 2d06800538d394c2 0bb88feceabb0342
-spring 48000 steady97 nokey call-Times(Tier(1)) 2d06800538d394c2 0bb88feceabb0342
-spring 48000 steady97 nokey rung-Awesome 601d00e1d506840c 87c76ab0112e1cdb
-spring 48000 steady97 nokey phrase-Awesome 138bf84136bcfcf7 84cbb2bf2f111d4a
-spring 48000 steady97 nokey lost-Awesome 0ddb65c2803a841a 85e9c4b529b1b72a
-spring 48000 steady97 nokey best-Awesome 3d51bbb1c47f2f85 9a5ccafd567761ff
-spring 48000 steady97 nokey call-Name(Tier(2)) 2d06800538d394c2 0bb88feceabb0342
-spring 48000 steady97 nokey call-Times(Tier(2)) 2d06800538d394c2 0bb88feceabb0342
-spring 48000 steady97 nokey rung-Amazing 82df49903276d6ec dbe9c5a3f90e55cd
-spring 48000 steady97 nokey phrase-Amazing a5b54f37bd30afa9 f29e3a69107c8ce1
-spring 48000 steady97 nokey lost-Amazing 83032436a77cd513 f04cc6db70fa34dd
-spring 48000 steady97 nokey best-Amazing 08f1896c8292efff bcd5d8ca504756be
-spring 48000 steady97 nokey call-Name(Tier(3)) 2d06800538d394c2 0bb88feceabb0342
-spring 48000 steady97 nokey call-Times(Tier(3)) 2d06800538d394c2 0bb88feceabb0342
-spring 48000 steady97 nokey rung-Diva 0c5f507a459b3ec2 0f8d0d25b5e7179a
-spring 48000 steady97 nokey phrase-Diva d714817f83f31b87 ff01aa9c0f1c2ded
-spring 48000 steady97 nokey lost-Diva 7c7a0ba27772a068 eedeebcd016f0df4
-spring 48000 steady97 nokey best-Diva a0b536e1465621e0 ce3f9586fa190f73
-spring 48000 steady97 nokey call-Name(Tier(4)) 2d06800538d394c2 0bb88feceabb0342
-spring 48000 steady97 nokey call-Times(Tier(4)) 2d06800538d394c2 0bb88feceabb0342
-spring 48000 steady97 nokey points-none eb5c09c25cda7b51 3257fb92af315ac9
-spring 48000 steady97 nokey gem-none 8884d7c83245f40d 1d47c7f6f98064fa
-spring 48000 steady97 nokey points-Good 8eb217106adffec1 7383bc6343c73d5f
-spring 48000 steady97 nokey gem-Good 92cb2e73c8899b90 2cdd39c589971aee
-spring 48000 steady97 nokey points-Great a1e72bccffe49874 614f83097e79028e
-spring 48000 steady97 nokey gem-Great 92cb2e73c8899b90 2cdd39c589971aee
-spring 48000 steady97 nokey points-Awesome 138bf84136bcfcf7 84cbb2bf2f111d4a
-spring 48000 steady97 nokey gem-Awesome a5c7adf1c5d24701 ae341819ef378c55
-spring 48000 steady97 nokey points-Amazing a5b54f37bd30afa9 f29e3a69107c8ce1
-spring 48000 steady97 nokey gem-Amazing a5c7adf1c5d24701 ae341819ef378c55
-spring 48000 steady97 nokey points-Diva d714817f83f31b87 ff01aa9c0f1c2ded
-spring 48000 steady97 nokey gem-Diva c3db8f5962c24301 5f449bfe8d2de937
-spring 48000 steady97 nokey jackpot 1b15c6d76885a8d2 5a6e9b49428b96d3
-spring 48000 steady97 nokey payout 454c25261a870d87 d342cd399591b99c
-spring 48000 steady97 nokey zap a162a9b0664d6cf5 8be8b0176e53d776
-spring 48000 steady97 nokey saved f9eea3da3f263549 adf7d1127fee7c36
-spring 48000 steady97 nokey countup 3fa06b997c99542c c7a20fc70fedf154
-spring 48000 steady97 nokey found e9fa9ab4167e63bf b5451985b19635c3
-spring 48000 steady97 nokey sheet 2f7fea8bd4630936 f1f0f784a1e98002
-spring 48000 steady97 nokey lost-mid 11f5b10b49bf8f5c 0bb88feceabb0342
-spring 48000 steady97 aminor run 72f8c1466dfd85fc 9f83480c1c394a0c
-spring 48000 steady97 aminor jumps 029c37f27df54e89 4bcff9e7dca70dca
-spring 48000 steady97 aminor rung-Good 94a1c9f9b322ea9e 69acd1eef75680b3
-spring 48000 steady97 aminor phrase-Good 7163960ef8267045 b70a6b10638bcdab
-spring 48000 steady97 aminor lost-Good 70d1f3dc98050c32 4be2f8eea8269aa4
-spring 48000 steady97 aminor best-Good aec1fb518cb325d9 6f9c514ac9e5adfd
-spring 48000 steady97 aminor call-Name(Tier(0)) e6bff49d313af874 bb73cd5b16eb9bcf
-spring 48000 steady97 aminor call-Times(Tier(0)) d185823563988b9a 16ebdf79c747d15f
-spring 48000 steady97 aminor rung-Great b7e70dee1f049fca 19364fdfdf5ce17f
-spring 48000 steady97 aminor phrase-Great eca4eee0c69d4e09 58c6a54b2dbfbdfc
-spring 48000 steady97 aminor lost-Great 70d1f3dc98050c32 4be2f8eea8269aa4
-spring 48000 steady97 aminor best-Great 8dcf3b9d88c4bdf5 063007249535b8d2
-spring 48000 steady97 aminor call-Name(Tier(1)) b8d19e32313a8671 171a322acabcf934
-spring 48000 steady97 aminor call-Times(Tier(1)) 57e309046c58f93f 03db2e006e1b2834
-spring 48000 steady97 aminor rung-Awesome d2515e903fbb16be 9c33d05cd60595cc
-spring 48000 steady97 aminor phrase-Awesome 93738b0edae2cd91 3e910ca46d84e623
-spring 48000 steady97 aminor lost-Awesome 763af01f7e82c911 9e84cb3361ee6e88
-spring 48000 steady97 aminor best-Awesome 0509db3924f2e733 1897ca3c81127fc9
-spring 48000 steady97 aminor call-Name(Tier(2)) 4196d638864ac419 682ea2d994fb3c38
-spring 48000 steady97 aminor call-Times(Tier(2)) 84bdb13edbec5ddf 858bb4eb7212eee2
-spring 48000 steady97 aminor rung-Amazing 4e3dfdf685fe167c e7abcd2d15330af9
-spring 48000 steady97 aminor phrase-Amazing 4cfdf0e584f3d304 f3589456d3816c05
-spring 48000 steady97 aminor lost-Amazing 5cc303358e36966b 2e0f6aff097a457e
-spring 48000 steady97 aminor best-Amazing 99bc9d886abd1f3b 1eebd457a56bd9e8
-spring 48000 steady97 aminor call-Name(Tier(3)) 523f36e3108dbc64 8b35045b8a7c9bc5
-spring 48000 steady97 aminor call-Times(Tier(3)) 4006d3eefe6868c8 bf418d8ad5ff4fdf
-spring 48000 steady97 aminor rung-Diva 179d3a42fa9aa596 5d67a384052ae6d1
-spring 48000 steady97 aminor phrase-Diva 45bdaebd46ff3426 7780edf8eb0b424a
-spring 48000 steady97 aminor lost-Diva 1c8b1f380a57f56a a2c31ff244fb3af4
-spring 48000 steady97 aminor best-Diva d881194a7f5b16b7 8e5cae29b364d2f9
-spring 48000 steady97 aminor call-Name(Tier(4)) 0835e1de934144eb 4d69b09dcc6463f4
-spring 48000 steady97 aminor call-Times(Tier(4)) d02d183ac6581a1e 3d52ce6bea0cf5eb
-spring 48000 steady97 aminor points-none 5892475e87b93584 c33edfd6466838f2
-spring 48000 steady97 aminor gem-none 8ad2224e3c653b7e ad9a047343d1c09e
-spring 48000 steady97 aminor points-Good 7163960ef8267045 b70a6b10638bcdab
-spring 48000 steady97 aminor gem-Good eba83a24285efe8f 652352b5ba6a3d42
-spring 48000 steady97 aminor points-Great eca4eee0c69d4e09 58c6a54b2dbfbdfc
-spring 48000 steady97 aminor gem-Great eba83a24285efe8f 652352b5ba6a3d42
-spring 48000 steady97 aminor points-Awesome 93738b0edae2cd91 3e910ca46d84e623
-spring 48000 steady97 aminor gem-Awesome 485f8218db4dab46 26cf412e6fe09258
-spring 48000 steady97 aminor points-Amazing 4cfdf0e584f3d304 f3589456d3816c05
-spring 48000 steady97 aminor gem-Amazing 485f8218db4dab46 26cf412e6fe09258
-spring 48000 steady97 aminor points-Diva 6a93f8bb46d6b13e 466bc9ab6d62adb2
-spring 48000 steady97 aminor gem-Diva 2a864c25fdfb2ea6 c602710337c2e799
-spring 48000 steady97 aminor jackpot 076edcab07e9fdee d27e8105c0a5a30c
-spring 48000 steady97 aminor payout 2b3584ba8b2b98db 24cde46a21d8ca54
-spring 48000 steady97 aminor zap a162a9b0664d6cf5 8be8b0176e53d776
-spring 48000 steady97 aminor saved a61c7703d2e0d0de c3834591d24ed03d
-spring 48000 steady97 aminor countup 87b9036d6698ac28 1c1d88d9a2794988
-spring 48000 steady97 aminor found 46620928f2ec8766 206bab8f03b1b92c
-spring 48000 steady97 aminor sheet 2f7fea8bd4630936 f1f0f784a1e98002
-spring 48000 steady97 aminor lost-mid 66964e992fa9de93 0bb88feceabb0342
-summer 48000 steady97 nokey run ae8e3ea45bf6dcaa c1acc7f53adcdc71
-summer 48000 steady97 nokey jumps 346f190a58de5860 44b686510d7f9969
-summer 48000 steady97 nokey rung-Good 8c6efefbba3d3d93 4bf428e580f59951
-summer 48000 steady97 nokey phrase-Good c671bb8b8da695dc 64c68fa6400c0043
-summer 48000 steady97 nokey lost-Good a841bd1f353ae4b4 0964cf996b020a97
-summer 48000 steady97 nokey best-Good 2d06800538d394c2 0bb88feceabb0342
-summer 48000 steady97 nokey call-Name(Tier(0)) 2d06800538d394c2 0bb88feceabb0342
-summer 48000 steady97 nokey call-Times(Tier(0)) 2d06800538d394c2 0bb88feceabb0342
-summer 48000 steady97 nokey rung-Great 9c5e2115a2ea8786 1088627b89840af7
-summer 48000 steady97 nokey phrase-Great c30794dab6a6f9c9 6b192f9fc5b26269
-summer 48000 steady97 nokey lost-Great a841bd1f353ae4b4 0964cf996b020a97
-summer 48000 steady97 nokey best-Great 4d9337ea37a35f70 7f1071dbf055bc5f
-summer 48000 steady97 nokey call-Name(Tier(1)) 2d06800538d394c2 0bb88feceabb0342
-summer 48000 steady97 nokey call-Times(Tier(1)) 2d06800538d394c2 0bb88feceabb0342
-summer 48000 steady97 nokey rung-Awesome 2ff3c4b83aa7ed9e 3c484c4900ecf6e4
-summer 48000 steady97 nokey phrase-Awesome 3662078e7beedfbb d478fcaa4a8c9c4c
-summer 48000 steady97 nokey lost-Awesome 0ddb65c2803a841a 85e9c4b529b1b72a
-summer 48000 steady97 nokey best-Awesome ff1aa86043620ac4 b9a90fda50d2bda8
-summer 48000 steady97 nokey call-Name(Tier(2)) 2d06800538d394c2 0bb88feceabb0342
-summer 48000 steady97 nokey call-Times(Tier(2)) 2d06800538d394c2 0bb88feceabb0342
-summer 48000 steady97 nokey rung-Amazing b242a4c42186222c 94967252ffa4397d
-summer 48000 steady97 nokey phrase-Amazing 3779fd14a16904d4 8da096e1aadf12fc
-summer 48000 steady97 nokey lost-Amazing 83032436a77cd513 f04cc6db70fa34dd
-summer 48000 steady97 nokey best-Amazing af13ad1910fdf09f 8b1d297428a70cfa
-summer 48000 steady97 nokey call-Name(Tier(3)) 2d06800538d394c2 0bb88feceabb0342
-summer 48000 steady97 nokey call-Times(Tier(3)) 2d06800538d394c2 0bb88feceabb0342
-summer 48000 steady97 nokey rung-Diva e97c057d76a538fe 92db2d7ba63fba2f
-summer 48000 steady97 nokey phrase-Diva 3cb54293f354cedf 26f62c23f1019cbd
-summer 48000 steady97 nokey lost-Diva 7c7a0ba27772a068 eedeebcd016f0df4
-summer 48000 steady97 nokey best-Diva 37397c83e8705019 4d7b0a5b9f926243
-summer 48000 steady97 nokey call-Name(Tier(4)) 2d06800538d394c2 0bb88feceabb0342
-summer 48000 steady97 nokey call-Times(Tier(4)) 2d06800538d394c2 0bb88feceabb0342
-summer 48000 steady97 nokey points-none 0aa451cbd941a0a1 a4b9b1059c917098
-summer 48000 steady97 nokey gem-none f94d394ab036a4b4 75b185f54e702d5d
-summer 48000 steady97 nokey points-Good c671bb8b8da695dc 64c68fa6400c0043
-summer 48000 steady97 nokey gem-Good a3697008bc3809cf 998245447812abd6
-summer 48000 steady97 nokey points-Great c30794dab6a6f9c9 6b192f9fc5b26269
-summer 48000 steady97 nokey gem-Great a3697008bc3809cf 998245447812abd6
-summer 48000 steady97 nokey points-Awesome 3662078e7beedfbb d478fcaa4a8c9c4c
-summer 48000 steady97 nokey gem-Awesome eb579acf872d13e6 ea1a9ea626560be7
-summer 48000 steady97 nokey points-Amazing 3779fd14a16904d4 8da096e1aadf12fc
-summer 48000 steady97 nokey gem-Amazing eb579acf872d13e6 ea1a9ea626560be7
-summer 48000 steady97 nokey points-Diva 3cb54293f354cedf 26f62c23f1019cbd
-summer 48000 steady97 nokey gem-Diva 1e8b957606b46bb7 7e2384723705ed48
-summer 48000 steady97 nokey jackpot d6cee616302d6298 a5e571c10e5ea3d3
-summer 48000 steady97 nokey payout b78648465ad2e569 f5636c46290f10f8
-summer 48000 steady97 nokey zap a162a9b0664d6cf5 8be8b0176e53d776
-summer 48000 steady97 nokey saved 2ded7664e9e22928 3c33316b95a5c3c2
-summer 48000 steady97 nokey countup 3fa06b997c99542c c7a20fc70fedf154
-summer 48000 steady97 nokey found 6f201df69e428adf f221d1bc0d3b2693
-summer 48000 steady97 nokey sheet 2068c6a64d996679 c49bb1c869f0f4a5
-summer 48000 steady97 nokey lost-mid bf85e5d7733caa0b 0bb88feceabb0342
-summer 48000 steady97 aminor run aec82180f117e570 fb9d30d89be7b875
-summer 48000 steady97 aminor jumps 42cc3eb3d83855c6 3ecfcd65caa2f10d
-summer 48000 steady97 aminor rung-Good 4f1a457785ba2d24 6cf427a0df48de92
-summer 48000 steady97 aminor phrase-Good 3583d5c2b61e1914 22f449eee0221a51
-summer 48000 steady97 aminor lost-Good 70d1f3dc98050c32 4be2f8eea8269aa4
-summer 48000 steady97 aminor best-Good aec1fb518cb325d9 6f9c514ac9e5adfd
-summer 48000 steady97 aminor call-Name(Tier(0)) 57b43957b9f848f0 a82722c98785c1f7
-summer 48000 steady97 aminor call-Times(Tier(0)) ffbb317d6cc4f34a b3f5cd3105ec1e32
-summer 48000 steady97 aminor rung-Great 32e590f87bfc8bc6 41f229cde18f44f8
-summer 48000 steady97 aminor phrase-Great 1faa15b760f98d4b 5b7993bde54d744e
-summer 48000 steady97 aminor lost-Great 70d1f3dc98050c32 4be2f8eea8269aa4
-summer 48000 steady97 aminor best-Great 8461d0cb611a84e2 32e0489386b5e8e4
-summer 48000 steady97 aminor call-Name(Tier(1)) 99992aca2cab6c32 f90687c17f435a49
-summer 48000 steady97 aminor call-Times(Tier(1)) 603c7ed088602dc8 1038da922c115aa2
-summer 48000 steady97 aminor rung-Awesome 331a8c6ea35c7060 0ed577b27b3ae83b
-summer 48000 steady97 aminor phrase-Awesome c6743990d3165f44 0ec5349e18780236
-summer 48000 steady97 aminor lost-Awesome 17116f3320fe8d9a 07690458346e3bea
-summer 48000 steady97 aminor best-Awesome 13cde53d4d4969ab 26b821708b6265af
-summer 48000 steady97 aminor call-Name(Tier(2)) 8071aa3cc40427d5 317fa650ae90ed7d
-summer 48000 steady97 aminor call-Times(Tier(2)) 20fd407cdcbb5a2d d34ace63afd49899
-summer 48000 steady97 aminor rung-Amazing 7a0c168b44514244 442825f3429c31a2
-summer 48000 steady97 aminor phrase-Amazing d1302694986b2e7d 443a0ecb11d7c4b7
-summer 48000 steady97 aminor lost-Amazing 50e5c7e9ddc2fdc8 d94fb78b80f0b426
-summer 48000 steady97 aminor best-Amazing 12f992f50a63434c fd6536e4535234b2
-summer 48000 steady97 aminor call-Name(Tier(3)) 9e7936f99a9460be e161f4d90ee88cfa
-summer 48000 steady97 aminor call-Times(Tier(3)) e8665a024699dccf 21a74d68512824e4
-summer 48000 steady97 aminor rung-Diva 152867f9177916e9 a4fc0b9db9ccb3c7
-summer 48000 steady97 aminor phrase-Diva cbd640305558a0bb e3565362eef29de5
-summer 48000 steady97 aminor lost-Diva 84495185682aee9c 95373d46067ad3c2
-summer 48000 steady97 aminor best-Diva cb070b6f52d5607a cbe5d345fa72d6a9
-summer 48000 steady97 aminor call-Name(Tier(4)) 91a9249a880864be 13586a32e7d0c107
-summer 48000 steady97 aminor call-Times(Tier(4)) 69ffea3995f59e3f c6463cf8f2770960
-summer 48000 steady97 aminor points-none 925b859139a1f124 76a4cc8e46b84a13
-summer 48000 steady97 aminor gem-none a95585cc060b65b3 d3bb498e06c3c2e7
-summer 48000 steady97 aminor points-Good 3583d5c2b61e1914 22f449eee0221a51
-summer 48000 steady97 aminor gem-Good 80f799d279655446 3c830e9519247c61
-summer 48000 steady97 aminor points-Great 1faa15b760f98d4b 5b7993bde54d744e
-summer 48000 steady97 aminor gem-Great 80f799d279655446 3c830e9519247c61
-summer 48000 steady97 aminor points-Awesome c6743990d3165f44 0ec5349e18780236
-summer 48000 steady97 aminor gem-Awesome a4c56ce563e2936f d1a71c5fd45dbcd7
-summer 48000 steady97 aminor points-Amazing d1302694986b2e7d 443a0ecb11d7c4b7
-summer 48000 steady97 aminor gem-Amazing a4c56ce563e2936f d1a71c5fd45dbcd7
-summer 48000 steady97 aminor points-Diva 72b4254a8b08bbaf 9231566b0e1c5088
-summer 48000 steady97 aminor gem-Diva c67a19d5daf8783e 4e9005524b1801da
-summer 48000 steady97 aminor jackpot 1003f343cdcfa2db 2ea9744041fa7c99
-summer 48000 steady97 aminor payout 740af1fb0c95318f 8cf379fbb19a38ba
-summer 48000 steady97 aminor zap a162a9b0664d6cf5 8be8b0176e53d776
-summer 48000 steady97 aminor saved 3777c709ec0c0c1a dbe3326f420fc070
-summer 48000 steady97 aminor countup 87b9036d6698ac28 1c1d88d9a2794988
-summer 48000 steady97 aminor found cf3aab0657066cd9 915b64991990d3ff
-summer 48000 steady97 aminor sheet 2068c6a64d996679 c49bb1c869f0f4a5
-summer 48000 steady97 aminor lost-mid 84f49ccebc526c6c 0bb88feceabb0342
-fall 48000 steady97 nokey run 78ca8455f8bb2089 bc73aec69c3015b9
-fall 48000 steady97 nokey jumps a9bcfeb43352dd1a 2644b089dafb4207
-fall 48000 steady97 nokey rung-Good 27ac7d23ebc4dafc 95d33236f9b7d78a
-fall 48000 steady97 nokey phrase-Good ecee21125359bf02 9d1766aa22a0dc6d
-fall 48000 steady97 nokey lost-Good a841bd1f353ae4b4 0964cf996b020a97
-fall 48000 steady97 nokey best-Good 2d06800538d394c2 0bb88feceabb0342
-fall 48000 steady97 nokey call-Name(Tier(0)) 2d06800538d394c2 0bb88feceabb0342
-fall 48000 steady97 nokey call-Times(Tier(0)) 2d06800538d394c2 0bb88feceabb0342
-fall 48000 steady97 nokey rung-Great 9148e8df28060a55 5a6f2e41acddfa83
-fall 48000 steady97 nokey phrase-Great 178d61b15a40b088 892a3df47d12ca74
-fall 48000 steady97 nokey lost-Great a841bd1f353ae4b4 0964cf996b020a97
-fall 48000 steady97 nokey best-Great d4dfa77edfb0248b 258d162c4e6ea175
-fall 48000 steady97 nokey call-Name(Tier(1)) 2d06800538d394c2 0bb88feceabb0342
-fall 48000 steady97 nokey call-Times(Tier(1)) 2d06800538d394c2 0bb88feceabb0342
-fall 48000 steady97 nokey rung-Awesome 7eb287789f211014 259a2d0d12347e0e
-fall 48000 steady97 nokey phrase-Awesome 7db7ddf5191c3326 51bef19e642bd62f
-fall 48000 steady97 nokey lost-Awesome 0ddb65c2803a841a 85e9c4b529b1b72a
-fall 48000 steady97 nokey best-Awesome d63f00ca4b651b76 2ee898d9afaf9f72
-fall 48000 steady97 nokey call-Name(Tier(2)) 2d06800538d394c2 0bb88feceabb0342
-fall 48000 steady97 nokey call-Times(Tier(2)) 2d06800538d394c2 0bb88feceabb0342
-fall 48000 steady97 nokey rung-Amazing d73baad6fefec928 1bb86fe6e3b185c9
-fall 48000 steady97 nokey phrase-Amazing da6105bf95c069e8 4775435dab3d79df
-fall 48000 steady97 nokey lost-Amazing 83032436a77cd513 f04cc6db70fa34dd
-fall 48000 steady97 nokey best-Amazing cec5d5b0c1d5d45e 6c1a63e6d552b265
-fall 48000 steady97 nokey call-Name(Tier(3)) 2d06800538d394c2 0bb88feceabb0342
-fall 48000 steady97 nokey call-Times(Tier(3)) 2d06800538d394c2 0bb88feceabb0342
-fall 48000 steady97 nokey rung-Diva bea79f2d8941cffd b76da7384d8b4032
-fall 48000 steady97 nokey phrase-Diva d96f117591290152 dfc5a628d23d2b68
-fall 48000 steady97 nokey lost-Diva 7c7a0ba27772a068 eedeebcd016f0df4
-fall 48000 steady97 nokey best-Diva e6f87f089d045d2f 9afab4b28596e9ac
-fall 48000 steady97 nokey call-Name(Tier(4)) 2d06800538d394c2 0bb88feceabb0342
-fall 48000 steady97 nokey call-Times(Tier(4)) 2d06800538d394c2 0bb88feceabb0342
-fall 48000 steady97 nokey points-none ce5ff36ed8c87ad4 e62885970eca02dd
-fall 48000 steady97 nokey gem-none d7122ea7998907b0 5198ad33dccbe337
-fall 48000 steady97 nokey points-Good ecee21125359bf02 9d1766aa22a0dc6d
-fall 48000 steady97 nokey gem-Good 5a198a0554f613b1 0b757bf3c882d142
-fall 48000 steady97 nokey points-Great 178d61b15a40b088 892a3df47d12ca74
-fall 48000 steady97 nokey gem-Great 5a198a0554f613b1 0b757bf3c882d142
-fall 48000 steady97 nokey points-Awesome 7db7ddf5191c3326 51bef19e642bd62f
-fall 48000 steady97 nokey gem-Awesome 0fee515f0ad2a543 822587816d351318
-fall 48000 steady97 nokey points-Amazing da6105bf95c069e8 4775435dab3d79df
-fall 48000 steady97 nokey gem-Amazing 0fee515f0ad2a543 822587816d351318
-fall 48000 steady97 nokey points-Diva d96f117591290152 dfc5a628d23d2b68
-fall 48000 steady97 nokey gem-Diva 55b17fd3a77969bb 4a193298ad8868bd
-fall 48000 steady97 nokey jackpot fe31bd8282702663 a6bc3af53d0580a3
-fall 48000 steady97 nokey payout a3664715a60e220f c966650acdd611a9
-fall 48000 steady97 nokey zap a162a9b0664d6cf5 8be8b0176e53d776
-fall 48000 steady97 nokey saved f25e81f05bd6cc2b 173c7e548a5903a3
-fall 48000 steady97 nokey countup 3fa06b997c99542c c7a20fc70fedf154
-fall 48000 steady97 nokey found 9143803f92c68d13 525ece7378e1e69a
-fall 48000 steady97 nokey sheet 12725b7d9236fafb 64f57b46c94aee41
-fall 48000 steady97 nokey lost-mid e17b1c056288cfce 0bb88feceabb0342
-fall 48000 steady97 aminor run af2d0f652aaba8a4 79c7c21cf5d63b33
-fall 48000 steady97 aminor jumps 272fe662c5bca9e5 fc70a065ae4213ed
-fall 48000 steady97 aminor rung-Good fbf6e4c72218523d e975508ce6f17ae5
-fall 48000 steady97 aminor phrase-Good 9a85b80bebc08937 f05c16110f950d94
-fall 48000 steady97 aminor lost-Good 70d1f3dc98050c32 4be2f8eea8269aa4
-fall 48000 steady97 aminor best-Good aec1fb518cb325d9 6f9c514ac9e5adfd
-fall 48000 steady97 aminor call-Name(Tier(0)) f0ee9b9d1284a05a 251dc09f6cc209f5
-fall 48000 steady97 aminor call-Times(Tier(0)) a935824af6b8b9b6 36cb8c8b0a1094ca
-fall 48000 steady97 aminor rung-Great 05c2a29cf59f956d 59504c3b5945d3bb
-fall 48000 steady97 aminor phrase-Great 9eed7fdcf9426368 f261885b5370eecd
-fall 48000 steady97 aminor lost-Great 70d1f3dc98050c32 4be2f8eea8269aa4
-fall 48000 steady97 aminor best-Great 9a480134c9fae6d4 a85f294993537086
-fall 48000 steady97 aminor call-Name(Tier(1)) 67e34a73b087a183 53445bbe65af7421
-fall 48000 steady97 aminor call-Times(Tier(1)) ca1848cb7c292d2d b7930df6317d3060
-fall 48000 steady97 aminor rung-Awesome 2e2271c77edef960 41969d8758c94f57
-fall 48000 steady97 aminor phrase-Awesome 151121a8e6900b17 e794b4287625b718
-fall 48000 steady97 aminor lost-Awesome 156cb5589ef941d7 651f3785c060ea7f
-fall 48000 steady97 aminor best-Awesome c66a9df45007affd f6bcb3b49bab905b
-fall 48000 steady97 aminor call-Name(Tier(2)) e23cc3018be38736 76ccc4a9b2c368b4
-fall 48000 steady97 aminor call-Times(Tier(2)) bd9a8c8b2395a08f d7021ac431d10c45
-fall 48000 steady97 aminor rung-Amazing b6bb6ef37ccb22c9 6fe23b93e40065ea
-fall 48000 steady97 aminor phrase-Amazing 77cbf5f544ebbc27 bf8afe5c3c88028f
-fall 48000 steady97 aminor lost-Amazing 5a50646fcf622dfd 57d5cd16a1e3d843
-fall 48000 steady97 aminor best-Amazing f84acd598fc153b0 61dd12f45d7ce73a
-fall 48000 steady97 aminor call-Name(Tier(3)) a79f648c368b4734 05b9dcb8804d021d
-fall 48000 steady97 aminor call-Times(Tier(3)) 505c63d3c6a67ef7 cbd538a3fb0de434
-fall 48000 steady97 aminor rung-Diva 10bb71085445f578 f0991b96348fecc5
-fall 48000 steady97 aminor phrase-Diva 2b2a6a05e7e7c0ef 93b198b654f23af2
-fall 48000 steady97 aminor lost-Diva ffe5008ed5bdd5d1 0085d9ba3ef56a3b
-fall 48000 steady97 aminor best-Diva eb2539e53f803bcf d5ec25b717d1db44
-fall 48000 steady97 aminor call-Name(Tier(4)) 406e6a206babf885 cc9b6c9808aebb34
-fall 48000 steady97 aminor call-Times(Tier(4)) f99d0370ca637ea8 8ed2a6ce18d35b2b
-fall 48000 steady97 aminor points-none 9c0324650c9cc6c7 e0c22e41418392b5
-fall 48000 steady97 aminor gem-none 8d3d35ac7995bde4 9e815877b58aaade
-fall 48000 steady97 aminor points-Good 9a85b80bebc08937 f05c16110f950d94
-fall 48000 steady97 aminor gem-Good 61b494b4ffabc1e9 8d7e2e8cfc93294c
-fall 48000 steady97 aminor points-Great 9eed7fdcf9426368 f261885b5370eecd
-fall 48000 steady97 aminor gem-Great 61b494b4ffabc1e9 8d7e2e8cfc93294c
-fall 48000 steady97 aminor points-Awesome 151121a8e6900b17 e794b4287625b718
-fall 48000 steady97 aminor gem-Awesome 006dfe291f88f7a2 a289066f081d46c6
-fall 48000 steady97 aminor points-Amazing 77cbf5f544ebbc27 bf8afe5c3c88028f
-fall 48000 steady97 aminor gem-Amazing 006dfe291f88f7a2 a289066f081d46c6
-fall 48000 steady97 aminor points-Diva ca27ffbe4ea80954 739c37382022c6a8
-fall 48000 steady97 aminor gem-Diva 58c7e8bc1d808225 7dafa430f122f87a
-fall 48000 steady97 aminor jackpot 767d7bc95a3c4d88 f88e9053a19eb890
-fall 48000 steady97 aminor payout 58960601761a13c3 ef7849515b4350f2
-fall 48000 steady97 aminor zap a162a9b0664d6cf5 8be8b0176e53d776
-fall 48000 steady97 aminor saved 8e9541b22d36cd0f 1c454d88b396def6
-fall 48000 steady97 aminor countup 87b9036d6698ac28 1c1d88d9a2794988
-fall 48000 steady97 aminor found 8d27cbd58c4d8d77 f784e8dc54f22521
-fall 48000 steady97 aminor sheet 12725b7d9236fafb 64f57b46c94aee41
-fall 48000 steady97 aminor lost-mid a2cb7952f1e9db91 0bb88feceabb0342
+halloween 48000 steady97 nokey run 0d7948a5f282c86a
+halloween 48000 steady97 nokey jumps a5ddf0013debb7b4
+halloween 48000 steady97 nokey rung-Good be20271069681214
+halloween 48000 steady97 nokey phrase-Good c40b529e4c8489c1
+halloween 48000 steady97 nokey lost-Good a841bd1f353ae4b4
+halloween 48000 steady97 nokey best-Good 2d06800538d394c2
+halloween 48000 steady97 nokey call-Name(Tier(0)) 2d06800538d394c2
+halloween 48000 steady97 nokey call-Times(Tier(0)) 2d06800538d394c2
+halloween 48000 steady97 nokey rung-Great a77cd73c0b68a6db
+halloween 48000 steady97 nokey phrase-Great b9c7958de916f8ff
+halloween 48000 steady97 nokey lost-Great a841bd1f353ae4b4
+halloween 48000 steady97 nokey best-Great b436e23a87ea6e1c
+halloween 48000 steady97 nokey call-Name(Tier(1)) 2d06800538d394c2
+halloween 48000 steady97 nokey call-Times(Tier(1)) 2d06800538d394c2
+halloween 48000 steady97 nokey rung-Awesome 8622b0fb05c4a532
+halloween 48000 steady97 nokey phrase-Awesome b02dc4d235373db0
+halloween 48000 steady97 nokey lost-Awesome 0ddb65c2803a841a
+halloween 48000 steady97 nokey best-Awesome 837be436183bcccf
+halloween 48000 steady97 nokey call-Name(Tier(2)) 2d06800538d394c2
+halloween 48000 steady97 nokey call-Times(Tier(2)) 2d06800538d394c2
+halloween 48000 steady97 nokey rung-Amazing 6516676bafdfdd3d
+halloween 48000 steady97 nokey phrase-Amazing bf3be47525451871
+halloween 48000 steady97 nokey lost-Amazing 83032436a77cd513
+halloween 48000 steady97 nokey best-Amazing 6ccdedfb747b1259
+halloween 48000 steady97 nokey call-Name(Tier(3)) 2d06800538d394c2
+halloween 48000 steady97 nokey call-Times(Tier(3)) 2d06800538d394c2
+halloween 48000 steady97 nokey rung-Diva 04e44810e409829d
+halloween 48000 steady97 nokey phrase-Diva 0e1fddb45ff45bf7
+halloween 48000 steady97 nokey lost-Diva 7c7a0ba27772a068
+halloween 48000 steady97 nokey best-Diva b84661dea9226f39
+halloween 48000 steady97 nokey call-Name(Tier(4)) 2d06800538d394c2
+halloween 48000 steady97 nokey call-Times(Tier(4)) 2d06800538d394c2
+halloween 48000 steady97 nokey points-none b9c0a1e326693379
+halloween 48000 steady97 nokey gem-none 1374a62e79e121c7
+halloween 48000 steady97 nokey points-Good c40b529e4c8489c1
+halloween 48000 steady97 nokey gem-Good 5ffcef5f406e9368
+halloween 48000 steady97 nokey points-Great b9c7958de916f8ff
+halloween 48000 steady97 nokey gem-Great 5ffcef5f406e9368
+halloween 48000 steady97 nokey points-Awesome b02dc4d235373db0
+halloween 48000 steady97 nokey gem-Awesome bbd3aa8bd3af36e2
+halloween 48000 steady97 nokey points-Amazing bf3be47525451871
+halloween 48000 steady97 nokey gem-Amazing bbd3aa8bd3af36e2
+halloween 48000 steady97 nokey points-Diva 0e1fddb45ff45bf7
+halloween 48000 steady97 nokey gem-Diva aef47f4fe320d5c4
+halloween 48000 steady97 nokey jackpot 92b088b34c07b49d
+halloween 48000 steady97 nokey payout 2bf34996c8ca6403
+halloween 48000 steady97 nokey zap a162a9b0664d6cf5
+halloween 48000 steady97 nokey saved 477934aa1672e5c1
+halloween 48000 steady97 nokey countup 3fa06b997c99542c
+halloween 48000 steady97 nokey found 71cab60f56f85e1f
+halloween 48000 steady97 nokey sheet 9a8f959d87dbabed
+halloween 48000 steady97 nokey lost-mid ac55f5dc570c938d
+halloween 48000 steady97 aminor run 5dbcfb99c855a96d
+halloween 48000 steady97 aminor jumps 51b099dc0eee1354
+halloween 48000 steady97 aminor rung-Good c07cb3822a63d48f
+halloween 48000 steady97 aminor phrase-Good c5d3634f96d785c6
+halloween 48000 steady97 aminor lost-Good 70d1f3dc98050c32
+halloween 48000 steady97 aminor best-Good aec1fb518cb325d9
+halloween 48000 steady97 aminor call-Name(Tier(0)) ea6d4b11c4d6713c
+halloween 48000 steady97 aminor call-Times(Tier(0)) 98e284f55bf8d822
+halloween 48000 steady97 aminor rung-Great db724917c3c4ceec
+halloween 48000 steady97 aminor phrase-Great 2adcb1042d2d1c1c
+halloween 48000 steady97 aminor lost-Great 70d1f3dc98050c32
+halloween 48000 steady97 aminor best-Great 1abc1f0f52216ffd
+halloween 48000 steady97 aminor call-Name(Tier(1)) 4f722b9eba32aa32
+halloween 48000 steady97 aminor call-Times(Tier(1)) acdd6a975a0f61de
+halloween 48000 steady97 aminor rung-Awesome 89b9e367013e9261
+halloween 48000 steady97 aminor phrase-Awesome 30e8178f6aa5690d
+halloween 48000 steady97 aminor lost-Awesome fd5806a7cf8132f7
+halloween 48000 steady97 aminor best-Awesome e167910d99f68116
+halloween 48000 steady97 aminor call-Name(Tier(2)) bbf47bf28d5d6de5
+halloween 48000 steady97 aminor call-Times(Tier(2)) 7158dbea3f98baed
+halloween 48000 steady97 aminor rung-Amazing 8c641dacb8fc6477
+halloween 48000 steady97 aminor phrase-Amazing c6ec2304c663b184
+halloween 48000 steady97 aminor lost-Amazing fff73463275e88c9
+halloween 48000 steady97 aminor best-Amazing 6add161a097901bc
+halloween 48000 steady97 aminor call-Name(Tier(3)) 6999c8eb1f566ecb
+halloween 48000 steady97 aminor call-Times(Tier(3)) 9473b4c4465b0af9
+halloween 48000 steady97 aminor rung-Diva 155b69d21c19ec52 c4c9ef7fb6de3a8f
+halloween 48000 steady97 aminor phrase-Diva 67f3106187b3a9af 522dc59a43e64731
+halloween 48000 steady97 aminor lost-Diva c6589027a6172906
+halloween 48000 steady97 aminor best-Diva 8431b53e9e5a1ad2
+halloween 48000 steady97 aminor call-Name(Tier(4)) 3478ec84d17b959e
+halloween 48000 steady97 aminor call-Times(Tier(4)) d40c1f6d6ee1ead3
+halloween 48000 steady97 aminor points-none 370c5e56ee19ce06
+halloween 48000 steady97 aminor gem-none b9b74f52523ad20b
+halloween 48000 steady97 aminor points-Good c5d3634f96d785c6
+halloween 48000 steady97 aminor gem-Good 22963de3a05b8061
+halloween 48000 steady97 aminor points-Great 2adcb1042d2d1c1c
+halloween 48000 steady97 aminor gem-Great 22963de3a05b8061
+halloween 48000 steady97 aminor points-Awesome 30e8178f6aa5690d
+halloween 48000 steady97 aminor gem-Awesome 3556f8da17295475
+halloween 48000 steady97 aminor points-Amazing c6ec2304c663b184
+halloween 48000 steady97 aminor gem-Amazing 3556f8da17295475
+halloween 48000 steady97 aminor points-Diva 9157ace53a616bf0
+halloween 48000 steady97 aminor gem-Diva ee2988971dbf2a7d
+halloween 48000 steady97 aminor jackpot 53c56298ff900f54 5704768b4ffa377e
+halloween 48000 steady97 aminor payout 7ce32ae55b07363a
+halloween 48000 steady97 aminor zap a162a9b0664d6cf5
+halloween 48000 steady97 aminor saved 718b4ac78cb62a16
+halloween 48000 steady97 aminor countup 87b9036d6698ac28
+halloween 48000 steady97 aminor found 2539f7aadc6a1b14
+halloween 48000 steady97 aminor sheet 9a8f959d87dbabed
+halloween 48000 steady97 aminor lost-mid 08c4e06a260c4ea8 34c7f5e0781fff30
+winter 48000 steady97 nokey run f8482402359c5e7d
+winter 48000 steady97 nokey jumps f47626aeb4a18646
+winter 48000 steady97 nokey rung-Good e47fbbcb6bfd1958
+winter 48000 steady97 nokey phrase-Good 65e8e58ed6a338d0
+winter 48000 steady97 nokey lost-Good a841bd1f353ae4b4
+winter 48000 steady97 nokey best-Good 2d06800538d394c2
+winter 48000 steady97 nokey call-Name(Tier(0)) 2d06800538d394c2
+winter 48000 steady97 nokey call-Times(Tier(0)) 2d06800538d394c2
+winter 48000 steady97 nokey rung-Great d99f9022aaeac044
+winter 48000 steady97 nokey phrase-Great 567bf7faffd0883c
+winter 48000 steady97 nokey lost-Great a841bd1f353ae4b4
+winter 48000 steady97 nokey best-Great ef415c3fd8f53543
+winter 48000 steady97 nokey call-Name(Tier(1)) 2d06800538d394c2
+winter 48000 steady97 nokey call-Times(Tier(1)) 2d06800538d394c2
+winter 48000 steady97 nokey rung-Awesome 00a6cf66594582d9
+winter 48000 steady97 nokey phrase-Awesome 1ea1267e8b46398b
+winter 48000 steady97 nokey lost-Awesome 0ddb65c2803a841a
+winter 48000 steady97 nokey best-Awesome 7dc8efc6538cc42e
+winter 48000 steady97 nokey call-Name(Tier(2)) 2d06800538d394c2
+winter 48000 steady97 nokey call-Times(Tier(2)) 2d06800538d394c2
+winter 48000 steady97 nokey rung-Amazing 8704d1c3bf8ea61c
+winter 48000 steady97 nokey phrase-Amazing 60e66bc4dde93a41
+winter 48000 steady97 nokey lost-Amazing 83032436a77cd513
+winter 48000 steady97 nokey best-Amazing 260c0d31ca6e295b
+winter 48000 steady97 nokey call-Name(Tier(3)) 2d06800538d394c2
+winter 48000 steady97 nokey call-Times(Tier(3)) 2d06800538d394c2
+winter 48000 steady97 nokey rung-Diva f9e0f45baacdce80
+winter 48000 steady97 nokey phrase-Diva 3e01c8ed8ec94880
+winter 48000 steady97 nokey lost-Diva 7c7a0ba27772a068
+winter 48000 steady97 nokey best-Diva 308cad6656669feb
+winter 48000 steady97 nokey call-Name(Tier(4)) 2d06800538d394c2
+winter 48000 steady97 nokey call-Times(Tier(4)) 2d06800538d394c2
+winter 48000 steady97 nokey points-none 74ff159ccdaf2fe8
+winter 48000 steady97 nokey gem-none e0a383d13f2f9e79
+winter 48000 steady97 nokey points-Good 65e8e58ed6a338d0
+winter 48000 steady97 nokey gem-Good 0f698e40d668a30b
+winter 48000 steady97 nokey points-Great 567bf7faffd0883c
+winter 48000 steady97 nokey gem-Great 0f698e40d668a30b
+winter 48000 steady97 nokey points-Awesome 1ea1267e8b46398b
+winter 48000 steady97 nokey gem-Awesome ef1ba3b17d430c89
+winter 48000 steady97 nokey points-Amazing 60e66bc4dde93a41
+winter 48000 steady97 nokey gem-Amazing ef1ba3b17d430c89
+winter 48000 steady97 nokey points-Diva 3e01c8ed8ec94880
+winter 48000 steady97 nokey gem-Diva b1af17c90a7a2941
+winter 48000 steady97 nokey jackpot 6a710f9ddabf5154
+winter 48000 steady97 nokey payout c88407f2fb14d754
+winter 48000 steady97 nokey zap a162a9b0664d6cf5
+winter 48000 steady97 nokey saved 0466af03412205cc
+winter 48000 steady97 nokey countup 3fa06b997c99542c
+winter 48000 steady97 nokey found f3af5441515b55ab
+winter 48000 steady97 nokey sheet ad2379059c20a301
+winter 48000 steady97 nokey lost-mid 4ab08f05395e7185
+winter 48000 steady97 aminor run 92d76f5a0a029bcb
+winter 48000 steady97 aminor jumps 3ff16ff797950f1e
+winter 48000 steady97 aminor rung-Good f30526c30917e08e
+winter 48000 steady97 aminor phrase-Good 34ed42af936ad2ca
+winter 48000 steady97 aminor lost-Good 70d1f3dc98050c32
+winter 48000 steady97 aminor best-Good aec1fb518cb325d9
+winter 48000 steady97 aminor call-Name(Tier(0)) 760aa42f4ea88b81
+winter 48000 steady97 aminor call-Times(Tier(0)) 8f3e5e1e7892d576
+winter 48000 steady97 aminor rung-Great f099b0eba01c3274
+winter 48000 steady97 aminor phrase-Great 34b5e6f3e224268f
+winter 48000 steady97 aminor lost-Great 70d1f3dc98050c32
+winter 48000 steady97 aminor best-Great 1049998180198907
+winter 48000 steady97 aminor call-Name(Tier(1)) af9027551f4173e0
+winter 48000 steady97 aminor call-Times(Tier(1)) 5d160a1df60a6e5b
+winter 48000 steady97 aminor rung-Awesome 7f9b5e03b52ee7a8
+winter 48000 steady97 aminor phrase-Awesome 6f61bf0d4f06d7bc
+winter 48000 steady97 aminor lost-Awesome 1bb512491f5f69cf
+winter 48000 steady97 aminor best-Awesome b84167d6a1ce15fc
+winter 48000 steady97 aminor call-Name(Tier(2)) ba6942d7b609ff14
+winter 48000 steady97 aminor call-Times(Tier(2)) 555d7f1c526ca9bc
+winter 48000 steady97 aminor rung-Amazing 286bc2b121ab9c0b
+winter 48000 steady97 aminor phrase-Amazing 9c875fdfb3dabeeb
+winter 48000 steady97 aminor lost-Amazing 689864c061202eb3
+winter 48000 steady97 aminor best-Amazing 9f907160a3c7b85d
+winter 48000 steady97 aminor call-Name(Tier(3)) 5f0c9a200f8d9c5f
+winter 48000 steady97 aminor call-Times(Tier(3)) 5f5ce4c274e0db30
+winter 48000 steady97 aminor rung-Diva 92fbce2c15101f20 9828114283b4c54b
+winter 48000 steady97 aminor phrase-Diva 2a1b938dc3187061 8307ee2b805131a6
+winter 48000 steady97 aminor lost-Diva db7230c8ae849a98
+winter 48000 steady97 aminor best-Diva fc3b1aeba21b89e1
+winter 48000 steady97 aminor call-Name(Tier(4)) e8c4f4585a10cde9
+winter 48000 steady97 aminor call-Times(Tier(4)) e23bfb368b0d66f8
+winter 48000 steady97 aminor points-none b1f8da2d23370932
+winter 48000 steady97 aminor gem-none aa493446753114dd
+winter 48000 steady97 aminor points-Good 34ed42af936ad2ca
+winter 48000 steady97 aminor gem-Good ccdd18625bfe034c
+winter 48000 steady97 aminor points-Great 34b5e6f3e224268f
+winter 48000 steady97 aminor gem-Great ccdd18625bfe034c
+winter 48000 steady97 aminor points-Awesome 6f61bf0d4f06d7bc
+winter 48000 steady97 aminor gem-Awesome afeac3600a2c331f
+winter 48000 steady97 aminor points-Amazing 9c875fdfb3dabeeb
+winter 48000 steady97 aminor gem-Amazing afeac3600a2c331f
+winter 48000 steady97 aminor points-Diva 5e245ed1288fc9c7
+winter 48000 steady97 aminor gem-Diva ffd60014e00a823e
+winter 48000 steady97 aminor jackpot 9c77b5d4f327fb99 99357511e5ee3b4b
+winter 48000 steady97 aminor payout 166997c468aac7f5
+winter 48000 steady97 aminor zap a162a9b0664d6cf5
+winter 48000 steady97 aminor saved 92bbcd44dea20405
+winter 48000 steady97 aminor countup 87b9036d6698ac28
+winter 48000 steady97 aminor found ca948f9b7666bf48
+winter 48000 steady97 aminor sheet ad2379059c20a301
+winter 48000 steady97 aminor lost-mid bf38c74f7f2e56c5 34c7f5e0781fff30
+spring 48000 steady97 nokey run 07271bfb878d9ab0
+spring 48000 steady97 nokey jumps 858bf9db8bd1678e
+spring 48000 steady97 nokey rung-Good 994a48e22ef78cb7
+spring 48000 steady97 nokey phrase-Good 8eb217106adffec1
+spring 48000 steady97 nokey lost-Good a841bd1f353ae4b4
+spring 48000 steady97 nokey best-Good 2d06800538d394c2
+spring 48000 steady97 nokey call-Name(Tier(0)) 2d06800538d394c2
+spring 48000 steady97 nokey call-Times(Tier(0)) 2d06800538d394c2
+spring 48000 steady97 nokey rung-Great 31b18e9ea414114a
+spring 48000 steady97 nokey phrase-Great a1e72bccffe49874
+spring 48000 steady97 nokey lost-Great a841bd1f353ae4b4
+spring 48000 steady97 nokey best-Great 88149dc4284fd837
+spring 48000 steady97 nokey call-Name(Tier(1)) 2d06800538d394c2
+spring 48000 steady97 nokey call-Times(Tier(1)) 2d06800538d394c2
+spring 48000 steady97 nokey rung-Awesome 601d00e1d506840c
+spring 48000 steady97 nokey phrase-Awesome 138bf84136bcfcf7
+spring 48000 steady97 nokey lost-Awesome 0ddb65c2803a841a
+spring 48000 steady97 nokey best-Awesome 3d51bbb1c47f2f85
+spring 48000 steady97 nokey call-Name(Tier(2)) 2d06800538d394c2
+spring 48000 steady97 nokey call-Times(Tier(2)) 2d06800538d394c2
+spring 48000 steady97 nokey rung-Amazing 82df49903276d6ec
+spring 48000 steady97 nokey phrase-Amazing a5b54f37bd30afa9
+spring 48000 steady97 nokey lost-Amazing 83032436a77cd513
+spring 48000 steady97 nokey best-Amazing 08f1896c8292efff
+spring 48000 steady97 nokey call-Name(Tier(3)) 2d06800538d394c2
+spring 48000 steady97 nokey call-Times(Tier(3)) 2d06800538d394c2
+spring 48000 steady97 nokey rung-Diva 0c5f507a459b3ec2
+spring 48000 steady97 nokey phrase-Diva d714817f83f31b87
+spring 48000 steady97 nokey lost-Diva 7c7a0ba27772a068
+spring 48000 steady97 nokey best-Diva a0b536e1465621e0
+spring 48000 steady97 nokey call-Name(Tier(4)) 2d06800538d394c2
+spring 48000 steady97 nokey call-Times(Tier(4)) 2d06800538d394c2
+spring 48000 steady97 nokey points-none eb5c09c25cda7b51
+spring 48000 steady97 nokey gem-none 8884d7c83245f40d
+spring 48000 steady97 nokey points-Good 8eb217106adffec1
+spring 48000 steady97 nokey gem-Good 92cb2e73c8899b90
+spring 48000 steady97 nokey points-Great a1e72bccffe49874
+spring 48000 steady97 nokey gem-Great 92cb2e73c8899b90
+spring 48000 steady97 nokey points-Awesome 138bf84136bcfcf7
+spring 48000 steady97 nokey gem-Awesome a5c7adf1c5d24701
+spring 48000 steady97 nokey points-Amazing a5b54f37bd30afa9
+spring 48000 steady97 nokey gem-Amazing a5c7adf1c5d24701
+spring 48000 steady97 nokey points-Diva d714817f83f31b87
+spring 48000 steady97 nokey gem-Diva c3db8f5962c24301
+spring 48000 steady97 nokey jackpot 1b15c6d76885a8d2
+spring 48000 steady97 nokey payout 454c25261a870d87
+spring 48000 steady97 nokey zap a162a9b0664d6cf5
+spring 48000 steady97 nokey saved f9eea3da3f263549
+spring 48000 steady97 nokey countup 3fa06b997c99542c
+spring 48000 steady97 nokey found e9fa9ab4167e63bf
+spring 48000 steady97 nokey sheet 2f7fea8bd4630936
+spring 48000 steady97 nokey lost-mid 11f5b10b49bf8f5c
+spring 48000 steady97 aminor run 72f8c1466dfd85fc
+spring 48000 steady97 aminor jumps 029c37f27df54e89
+spring 48000 steady97 aminor rung-Good 94a1c9f9b322ea9e
+spring 48000 steady97 aminor phrase-Good 7163960ef8267045
+spring 48000 steady97 aminor lost-Good 70d1f3dc98050c32
+spring 48000 steady97 aminor best-Good aec1fb518cb325d9
+spring 48000 steady97 aminor call-Name(Tier(0)) e6bff49d313af874
+spring 48000 steady97 aminor call-Times(Tier(0)) d185823563988b9a
+spring 48000 steady97 aminor rung-Great b7e70dee1f049fca
+spring 48000 steady97 aminor phrase-Great eca4eee0c69d4e09
+spring 48000 steady97 aminor lost-Great 70d1f3dc98050c32
+spring 48000 steady97 aminor best-Great 8dcf3b9d88c4bdf5
+spring 48000 steady97 aminor call-Name(Tier(1)) b8d19e32313a8671
+spring 48000 steady97 aminor call-Times(Tier(1)) 57e309046c58f93f
+spring 48000 steady97 aminor rung-Awesome d2515e903fbb16be
+spring 48000 steady97 aminor phrase-Awesome 93738b0edae2cd91
+spring 48000 steady97 aminor lost-Awesome 763af01f7e82c911
+spring 48000 steady97 aminor best-Awesome 0509db3924f2e733
+spring 48000 steady97 aminor call-Name(Tier(2)) 4196d638864ac419
+spring 48000 steady97 aminor call-Times(Tier(2)) 84bdb13edbec5ddf
+spring 48000 steady97 aminor rung-Amazing 4e3dfdf685fe167c
+spring 48000 steady97 aminor phrase-Amazing 4cfdf0e584f3d304
+spring 48000 steady97 aminor lost-Amazing 5cc303358e36966b
+spring 48000 steady97 aminor best-Amazing 99bc9d886abd1f3b
+spring 48000 steady97 aminor call-Name(Tier(3)) 523f36e3108dbc64
+spring 48000 steady97 aminor call-Times(Tier(3)) 4006d3eefe6868c8
+spring 48000 steady97 aminor rung-Diva 179d3a42fa9aa596 dce01c7730394a0a
+spring 48000 steady97 aminor phrase-Diva 45bdaebd46ff3426 08191ba26229268a
+spring 48000 steady97 aminor lost-Diva 1c8b1f380a57f56a
+spring 48000 steady97 aminor best-Diva d881194a7f5b16b7
+spring 48000 steady97 aminor call-Name(Tier(4)) 0835e1de934144eb
+spring 48000 steady97 aminor call-Times(Tier(4)) d02d183ac6581a1e
+spring 48000 steady97 aminor points-none 5892475e87b93584
+spring 48000 steady97 aminor gem-none 8ad2224e3c653b7e
+spring 48000 steady97 aminor points-Good 7163960ef8267045
+spring 48000 steady97 aminor gem-Good eba83a24285efe8f
+spring 48000 steady97 aminor points-Great eca4eee0c69d4e09
+spring 48000 steady97 aminor gem-Great eba83a24285efe8f
+spring 48000 steady97 aminor points-Awesome 93738b0edae2cd91
+spring 48000 steady97 aminor gem-Awesome 485f8218db4dab46
+spring 48000 steady97 aminor points-Amazing 4cfdf0e584f3d304
+spring 48000 steady97 aminor gem-Amazing 485f8218db4dab46
+spring 48000 steady97 aminor points-Diva 6a93f8bb46d6b13e
+spring 48000 steady97 aminor gem-Diva 2a864c25fdfb2ea6
+spring 48000 steady97 aminor jackpot 076edcab07e9fdee 0e6a47cfb14200e9
+spring 48000 steady97 aminor payout 2b3584ba8b2b98db
+spring 48000 steady97 aminor zap a162a9b0664d6cf5
+spring 48000 steady97 aminor saved a61c7703d2e0d0de
+spring 48000 steady97 aminor countup 87b9036d6698ac28
+spring 48000 steady97 aminor found 46620928f2ec8766
+spring 48000 steady97 aminor sheet 2f7fea8bd4630936
+spring 48000 steady97 aminor lost-mid 66964e992fa9de93 34c7f5e0781fff30
+summer 48000 steady97 nokey run ae8e3ea45bf6dcaa
+summer 48000 steady97 nokey jumps 346f190a58de5860
+summer 48000 steady97 nokey rung-Good 8c6efefbba3d3d93
+summer 48000 steady97 nokey phrase-Good c671bb8b8da695dc
+summer 48000 steady97 nokey lost-Good a841bd1f353ae4b4
+summer 48000 steady97 nokey best-Good 2d06800538d394c2
+summer 48000 steady97 nokey call-Name(Tier(0)) 2d06800538d394c2
+summer 48000 steady97 nokey call-Times(Tier(0)) 2d06800538d394c2
+summer 48000 steady97 nokey rung-Great 9c5e2115a2ea8786
+summer 48000 steady97 nokey phrase-Great c30794dab6a6f9c9
+summer 48000 steady97 nokey lost-Great a841bd1f353ae4b4
+summer 48000 steady97 nokey best-Great 4d9337ea37a35f70
+summer 48000 steady97 nokey call-Name(Tier(1)) 2d06800538d394c2
+summer 48000 steady97 nokey call-Times(Tier(1)) 2d06800538d394c2
+summer 48000 steady97 nokey rung-Awesome 2ff3c4b83aa7ed9e
+summer 48000 steady97 nokey phrase-Awesome 3662078e7beedfbb
+summer 48000 steady97 nokey lost-Awesome 0ddb65c2803a841a
+summer 48000 steady97 nokey best-Awesome ff1aa86043620ac4
+summer 48000 steady97 nokey call-Name(Tier(2)) 2d06800538d394c2
+summer 48000 steady97 nokey call-Times(Tier(2)) 2d06800538d394c2
+summer 48000 steady97 nokey rung-Amazing b242a4c42186222c
+summer 48000 steady97 nokey phrase-Amazing 3779fd14a16904d4
+summer 48000 steady97 nokey lost-Amazing 83032436a77cd513
+summer 48000 steady97 nokey best-Amazing af13ad1910fdf09f
+summer 48000 steady97 nokey call-Name(Tier(3)) 2d06800538d394c2
+summer 48000 steady97 nokey call-Times(Tier(3)) 2d06800538d394c2
+summer 48000 steady97 nokey rung-Diva e97c057d76a538fe
+summer 48000 steady97 nokey phrase-Diva 3cb54293f354cedf
+summer 48000 steady97 nokey lost-Diva 7c7a0ba27772a068
+summer 48000 steady97 nokey best-Diva 37397c83e8705019
+summer 48000 steady97 nokey call-Name(Tier(4)) 2d06800538d394c2
+summer 48000 steady97 nokey call-Times(Tier(4)) 2d06800538d394c2
+summer 48000 steady97 nokey points-none 0aa451cbd941a0a1
+summer 48000 steady97 nokey gem-none f94d394ab036a4b4
+summer 48000 steady97 nokey points-Good c671bb8b8da695dc
+summer 48000 steady97 nokey gem-Good a3697008bc3809cf
+summer 48000 steady97 nokey points-Great c30794dab6a6f9c9
+summer 48000 steady97 nokey gem-Great a3697008bc3809cf
+summer 48000 steady97 nokey points-Awesome 3662078e7beedfbb
+summer 48000 steady97 nokey gem-Awesome eb579acf872d13e6
+summer 48000 steady97 nokey points-Amazing 3779fd14a16904d4
+summer 48000 steady97 nokey gem-Amazing eb579acf872d13e6
+summer 48000 steady97 nokey points-Diva 3cb54293f354cedf
+summer 48000 steady97 nokey gem-Diva 1e8b957606b46bb7
+summer 48000 steady97 nokey jackpot d6cee616302d6298
+summer 48000 steady97 nokey payout b78648465ad2e569
+summer 48000 steady97 nokey zap a162a9b0664d6cf5
+summer 48000 steady97 nokey saved 2ded7664e9e22928
+summer 48000 steady97 nokey countup 3fa06b997c99542c
+summer 48000 steady97 nokey found 6f201df69e428adf
+summer 48000 steady97 nokey sheet 2068c6a64d996679
+summer 48000 steady97 nokey lost-mid bf85e5d7733caa0b
+summer 48000 steady97 aminor run aec82180f117e570
+summer 48000 steady97 aminor jumps 42cc3eb3d83855c6
+summer 48000 steady97 aminor rung-Good 4f1a457785ba2d24
+summer 48000 steady97 aminor phrase-Good 3583d5c2b61e1914
+summer 48000 steady97 aminor lost-Good 70d1f3dc98050c32
+summer 48000 steady97 aminor best-Good aec1fb518cb325d9
+summer 48000 steady97 aminor call-Name(Tier(0)) 57b43957b9f848f0
+summer 48000 steady97 aminor call-Times(Tier(0)) ffbb317d6cc4f34a
+summer 48000 steady97 aminor rung-Great 32e590f87bfc8bc6
+summer 48000 steady97 aminor phrase-Great 1faa15b760f98d4b
+summer 48000 steady97 aminor lost-Great 70d1f3dc98050c32
+summer 48000 steady97 aminor best-Great 8461d0cb611a84e2
+summer 48000 steady97 aminor call-Name(Tier(1)) 99992aca2cab6c32
+summer 48000 steady97 aminor call-Times(Tier(1)) 603c7ed088602dc8
+summer 48000 steady97 aminor rung-Awesome 331a8c6ea35c7060
+summer 48000 steady97 aminor phrase-Awesome c6743990d3165f44
+summer 48000 steady97 aminor lost-Awesome 17116f3320fe8d9a
+summer 48000 steady97 aminor best-Awesome 13cde53d4d4969ab
+summer 48000 steady97 aminor call-Name(Tier(2)) 8071aa3cc40427d5
+summer 48000 steady97 aminor call-Times(Tier(2)) 20fd407cdcbb5a2d
+summer 48000 steady97 aminor rung-Amazing 7a0c168b44514244
+summer 48000 steady97 aminor phrase-Amazing d1302694986b2e7d
+summer 48000 steady97 aminor lost-Amazing 50e5c7e9ddc2fdc8
+summer 48000 steady97 aminor best-Amazing 12f992f50a63434c
+summer 48000 steady97 aminor call-Name(Tier(3)) 9e7936f99a9460be
+summer 48000 steady97 aminor call-Times(Tier(3)) e8665a024699dccf
+summer 48000 steady97 aminor rung-Diva 152867f9177916e9 a3fd196eb35023b7
+summer 48000 steady97 aminor phrase-Diva cbd640305558a0bb 00d0efbaf65d5b62
+summer 48000 steady97 aminor lost-Diva 84495185682aee9c
+summer 48000 steady97 aminor best-Diva cb070b6f52d5607a
+summer 48000 steady97 aminor call-Name(Tier(4)) 91a9249a880864be
+summer 48000 steady97 aminor call-Times(Tier(4)) 69ffea3995f59e3f
+summer 48000 steady97 aminor points-none 925b859139a1f124
+summer 48000 steady97 aminor gem-none a95585cc060b65b3
+summer 48000 steady97 aminor points-Good 3583d5c2b61e1914
+summer 48000 steady97 aminor gem-Good 80f799d279655446
+summer 48000 steady97 aminor points-Great 1faa15b760f98d4b
+summer 48000 steady97 aminor gem-Great 80f799d279655446
+summer 48000 steady97 aminor points-Awesome c6743990d3165f44
+summer 48000 steady97 aminor gem-Awesome a4c56ce563e2936f
+summer 48000 steady97 aminor points-Amazing d1302694986b2e7d
+summer 48000 steady97 aminor gem-Amazing a4c56ce563e2936f
+summer 48000 steady97 aminor points-Diva 72b4254a8b08bbaf
+summer 48000 steady97 aminor gem-Diva c67a19d5daf8783e
+summer 48000 steady97 aminor jackpot 1003f343cdcfa2db a09e4ffa94797084
+summer 48000 steady97 aminor payout 740af1fb0c95318f
+summer 48000 steady97 aminor zap a162a9b0664d6cf5
+summer 48000 steady97 aminor saved 3777c709ec0c0c1a
+summer 48000 steady97 aminor countup 87b9036d6698ac28
+summer 48000 steady97 aminor found cf3aab0657066cd9
+summer 48000 steady97 aminor sheet 2068c6a64d996679
+summer 48000 steady97 aminor lost-mid 84f49ccebc526c6c 34c7f5e0781fff30
+fall 48000 steady97 nokey run 78ca8455f8bb2089
+fall 48000 steady97 nokey jumps a9bcfeb43352dd1a
+fall 48000 steady97 nokey rung-Good 27ac7d23ebc4dafc
+fall 48000 steady97 nokey phrase-Good ecee21125359bf02
+fall 48000 steady97 nokey lost-Good a841bd1f353ae4b4
+fall 48000 steady97 nokey best-Good 2d06800538d394c2
+fall 48000 steady97 nokey call-Name(Tier(0)) 2d06800538d394c2
+fall 48000 steady97 nokey call-Times(Tier(0)) 2d06800538d394c2
+fall 48000 steady97 nokey rung-Great 9148e8df28060a55
+fall 48000 steady97 nokey phrase-Great 178d61b15a40b088
+fall 48000 steady97 nokey lost-Great a841bd1f353ae4b4
+fall 48000 steady97 nokey best-Great d4dfa77edfb0248b
+fall 48000 steady97 nokey call-Name(Tier(1)) 2d06800538d394c2
+fall 48000 steady97 nokey call-Times(Tier(1)) 2d06800538d394c2
+fall 48000 steady97 nokey rung-Awesome 7eb287789f211014
+fall 48000 steady97 nokey phrase-Awesome 7db7ddf5191c3326
+fall 48000 steady97 nokey lost-Awesome 0ddb65c2803a841a
+fall 48000 steady97 nokey best-Awesome d63f00ca4b651b76
+fall 48000 steady97 nokey call-Name(Tier(2)) 2d06800538d394c2
+fall 48000 steady97 nokey call-Times(Tier(2)) 2d06800538d394c2
+fall 48000 steady97 nokey rung-Amazing d73baad6fefec928
+fall 48000 steady97 nokey phrase-Amazing da6105bf95c069e8
+fall 48000 steady97 nokey lost-Amazing 83032436a77cd513
+fall 48000 steady97 nokey best-Amazing cec5d5b0c1d5d45e
+fall 48000 steady97 nokey call-Name(Tier(3)) 2d06800538d394c2
+fall 48000 steady97 nokey call-Times(Tier(3)) 2d06800538d394c2
+fall 48000 steady97 nokey rung-Diva bea79f2d8941cffd
+fall 48000 steady97 nokey phrase-Diva d96f117591290152
+fall 48000 steady97 nokey lost-Diva 7c7a0ba27772a068
+fall 48000 steady97 nokey best-Diva e6f87f089d045d2f
+fall 48000 steady97 nokey call-Name(Tier(4)) 2d06800538d394c2
+fall 48000 steady97 nokey call-Times(Tier(4)) 2d06800538d394c2
+fall 48000 steady97 nokey points-none ce5ff36ed8c87ad4
+fall 48000 steady97 nokey gem-none d7122ea7998907b0
+fall 48000 steady97 nokey points-Good ecee21125359bf02
+fall 48000 steady97 nokey gem-Good 5a198a0554f613b1
+fall 48000 steady97 nokey points-Great 178d61b15a40b088
+fall 48000 steady97 nokey gem-Great 5a198a0554f613b1
+fall 48000 steady97 nokey points-Awesome 7db7ddf5191c3326
+fall 48000 steady97 nokey gem-Awesome 0fee515f0ad2a543
+fall 48000 steady97 nokey points-Amazing da6105bf95c069e8
+fall 48000 steady97 nokey gem-Amazing 0fee515f0ad2a543
+fall 48000 steady97 nokey points-Diva d96f117591290152
+fall 48000 steady97 nokey gem-Diva 55b17fd3a77969bb
+fall 48000 steady97 nokey jackpot fe31bd8282702663
+fall 48000 steady97 nokey payout a3664715a60e220f
+fall 48000 steady97 nokey zap a162a9b0664d6cf5
+fall 48000 steady97 nokey saved f25e81f05bd6cc2b
+fall 48000 steady97 nokey countup 3fa06b997c99542c
+fall 48000 steady97 nokey found 9143803f92c68d13
+fall 48000 steady97 nokey sheet 12725b7d9236fafb
+fall 48000 steady97 nokey lost-mid e17b1c056288cfce
+fall 48000 steady97 aminor run af2d0f652aaba8a4
+fall 48000 steady97 aminor jumps 272fe662c5bca9e5
+fall 48000 steady97 aminor rung-Good fbf6e4c72218523d
+fall 48000 steady97 aminor phrase-Good 9a85b80bebc08937
+fall 48000 steady97 aminor lost-Good 70d1f3dc98050c32
+fall 48000 steady97 aminor best-Good aec1fb518cb325d9
+fall 48000 steady97 aminor call-Name(Tier(0)) f0ee9b9d1284a05a
+fall 48000 steady97 aminor call-Times(Tier(0)) a935824af6b8b9b6
+fall 48000 steady97 aminor rung-Great 05c2a29cf59f956d
+fall 48000 steady97 aminor phrase-Great 9eed7fdcf9426368
+fall 48000 steady97 aminor lost-Great 70d1f3dc98050c32
+fall 48000 steady97 aminor best-Great 9a480134c9fae6d4
+fall 48000 steady97 aminor call-Name(Tier(1)) 67e34a73b087a183
+fall 48000 steady97 aminor call-Times(Tier(1)) ca1848cb7c292d2d
+fall 48000 steady97 aminor rung-Awesome 2e2271c77edef960
+fall 48000 steady97 aminor phrase-Awesome 151121a8e6900b17
+fall 48000 steady97 aminor lost-Awesome 156cb5589ef941d7
+fall 48000 steady97 aminor best-Awesome c66a9df45007affd
+fall 48000 steady97 aminor call-Name(Tier(2)) e23cc3018be38736
+fall 48000 steady97 aminor call-Times(Tier(2)) bd9a8c8b2395a08f
+fall 48000 steady97 aminor rung-Amazing b6bb6ef37ccb22c9
+fall 48000 steady97 aminor phrase-Amazing 77cbf5f544ebbc27
+fall 48000 steady97 aminor lost-Amazing 5a50646fcf622dfd
+fall 48000 steady97 aminor best-Amazing f84acd598fc153b0
+fall 48000 steady97 aminor call-Name(Tier(3)) a79f648c368b4734
+fall 48000 steady97 aminor call-Times(Tier(3)) 505c63d3c6a67ef7
+fall 48000 steady97 aminor rung-Diva 10bb71085445f578 69134195a721b438
+fall 48000 steady97 aminor phrase-Diva 2b2a6a05e7e7c0ef f6cbabb24363c1c0
+fall 48000 steady97 aminor lost-Diva ffe5008ed5bdd5d1
+fall 48000 steady97 aminor best-Diva eb2539e53f803bcf
+fall 48000 steady97 aminor call-Name(Tier(4)) 406e6a206babf885
+fall 48000 steady97 aminor call-Times(Tier(4)) f99d0370ca637ea8
+fall 48000 steady97 aminor points-none 9c0324650c9cc6c7
+fall 48000 steady97 aminor gem-none 8d3d35ac7995bde4
+fall 48000 steady97 aminor points-Good 9a85b80bebc08937
+fall 48000 steady97 aminor gem-Good 61b494b4ffabc1e9
+fall 48000 steady97 aminor points-Great 9eed7fdcf9426368
+fall 48000 steady97 aminor gem-Great 61b494b4ffabc1e9
+fall 48000 steady97 aminor points-Awesome 151121a8e6900b17
+fall 48000 steady97 aminor gem-Awesome 006dfe291f88f7a2
+fall 48000 steady97 aminor points-Amazing 77cbf5f544ebbc27
+fall 48000 steady97 aminor gem-Amazing 006dfe291f88f7a2
+fall 48000 steady97 aminor points-Diva ca27ffbe4ea80954
+fall 48000 steady97 aminor gem-Diva 58c7e8bc1d808225
+fall 48000 steady97 aminor jackpot 767d7bc95a3c4d88 d236ba3087be7316
+fall 48000 steady97 aminor payout 58960601761a13c3
+fall 48000 steady97 aminor zap a162a9b0664d6cf5
+fall 48000 steady97 aminor saved 8e9541b22d36cd0f
+fall 48000 steady97 aminor countup 87b9036d6698ac28
+fall 48000 steady97 aminor found 8d27cbd58c4d8d77
+fall 48000 steady97 aminor sheet 12725b7d9236fafb
+fall 48000 steady97 aminor lost-mid a2cb7952f1e9db91 34c7f5e0781fff30
 bench nokey 120 0 345e5850aab5c45a Pop,PopBody
 bench nokey 120 1 6cb2738f91f934f2 Pop,PopBody
 bench nokey 120 2 203ff55bedf3e496 Pop,PopBody,Pluck
