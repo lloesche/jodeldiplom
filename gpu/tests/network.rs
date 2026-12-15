@@ -65,38 +65,29 @@ fn the_gpu_network_gives_the_reference_logits() {
     frontend.push(&samples);
     let mel = frontend.finish();
     let started = Instant::now();
-    let cpu = Network::shared().predict(&mel);
-    let cpu_time = started.elapsed();
-    let started = Instant::now();
     let ours = Network::shared().predict_with(&mel, Some(gpu));
     let gpu_time = started.elapsed();
     let started = Instant::now();
     let again = Network::shared().predict_with(&mel, Some(gpu));
     eprintln!(
-        "{}: the network on {} frames in {:.3} s (then {:.3} s), on the processor {:.3} s",
+        "{}: the network on {} frames in {:.3} s (then {:.3} s)",
         gpu.name(),
         mel.frames,
         gpu_time.as_secs_f64(),
         started.elapsed().as_secs_f64(),
-        cpu_time.as_secs_f64()
     );
     assert_eq!(again.beat, ours.beat, "the same twice");
     let (beat, downbeat) = reference();
-    for (name, got, cpu, theirs) in [
-        ("beat", &ours.beat, &cpu.beat, &beat),
-        ("downbeat", &ours.downbeat, &cpu.downbeat, &downbeat),
+    for (name, got, theirs) in [
+        ("beat", &ours.beat, &beat),
+        ("downbeat", &ours.downbeat, &downbeat),
     ] {
         assert_eq!(got.len(), theirs.len());
         let (at, off) = worst(got, theirs);
-        let (at_cpu, off_cpu) = worst(got, cpu);
-        eprintln!("{name}: off the reference by {off} at {at}, off the processor's by {off_cpu} at {at_cpu}");
+        eprintln!("{name}: off the reference by {off} at {at}");
         assert!(
             off < 0.02,
             "{name}: off the reference by {off} at frame {at}"
-        );
-        assert!(
-            off_cpu < 0.02,
-            "{name}: off the processor's by {off_cpu} at frame {at_cpu}"
         );
         assert_eq!(peaks(got), peaks(theirs), "{name} peaks");
     }

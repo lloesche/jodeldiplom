@@ -8,14 +8,37 @@ use jodel_rhythm::presence::Levels;
 use jodel_rhythm::synth::{
     arpeggios, backbeat, band, beat_times, six_eight, Hit, Track, PROGRESSION,
 };
-use jodel_rhythm::{analyze_with, Analysis, Analyzer, Evidence, Method, SAMPLE_RATE};
+use jodel_rhythm::{Analysis, Analyzer, Evidence, Method, SAMPLE_RATE};
 
-/// Both methods, then each alone.
-const SETS: [&[Method]; 3] = [
-    &[Method::Flux, Method::Network],
-    &[Method::Flux],
-    &[Method::Network],
-];
+/// Both methods, then each alone: one network pass shared across `[Flux, Network]`
+/// and `[Network]` so the CPU network does not run twice on the same track.
+fn analyses(samples: &[f32]) -> [Analysis; 3] {
+    let mut analyzer = Analyzer::with_methods(&[Method::Flux, Method::Network]);
+    analyzer.push(samples);
+    let both = analyzer.listen();
+    let flux = Evidence {
+        methods: vec![Method::Flux],
+        downbeat: None,
+        candidates: both
+            .candidates
+            .iter()
+            .filter(|c| !c.name.starts_with("net/"))
+            .cloned()
+            .collect(),
+        ..both.clone()
+    };
+    let net = Evidence {
+        methods: vec![Method::Network],
+        candidates: both
+            .candidates
+            .iter()
+            .filter(|c| c.name.starts_with("net/"))
+            .cloned()
+            .collect(),
+        ..both.clone()
+    };
+    [both.conclude(), flux.conclude(), net.conclude()]
+}
 
 fn report(a: &Analysis) -> String {
     let mut s = format!(
@@ -33,11 +56,6 @@ fn report(a: &Analysis) -> String {
         );
     }
     s
-}
-
-/// The analyses of `samples` with each set of methods.
-fn analyses(samples: &[f32]) -> Vec<Analysis> {
-    SETS.iter().map(|m| analyze_with(samples, m)).collect()
 }
 
 /// The beats from `skip` seconds on (the trackers settle in first).
