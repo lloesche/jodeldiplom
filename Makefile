@@ -90,7 +90,6 @@ SKIPS := $(CURDIR)/target/test-skips.txt
 CPU_CRATES := -p durable -p jodel-dsp -p jodel-tensors -p jodel-lyrics \
 	-p jodel-synth -p jodel-rhythm -p jodel-rhythm-tools -p jodel-output \
 	-p jodel-playback -p jodel-testkit
-GPU_CRATES := -p jodel-gpu -p jodeldiplom
 
 all: jodeldiplom
 
@@ -127,8 +126,10 @@ test:
 	failed=0 && \
 	{ $(CARGO) test --release --locked --no-fail-fast $(CPU_CRATES) || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-looks --lib || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom --test fast || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-looks --test main -- --test-threads=1 || failed=1; } && \
-	{ $(CARGO) test --release --locked --no-fail-fast $(GPU_CRATES) -- --test-threads=1 || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu -- --test-threads=1 || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom --lib --test gpu -- --test-threads=1 || failed=1; } && \
 	echo && \
 	if [ -s "$(SKIPS)" ]; then \
 		echo "Skipped, for what is not in the data folder (the player's setup"; \
@@ -151,7 +152,7 @@ test-models:
 		--test main --test footprints \
 		-- --ignored --skip the_tokens_are_the_references --test-threads=1 || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom \
-		--test story -- --ignored --test-threads=1 || failed=1; } && \
+		--test gpu -- story:: --ignored --test-threads=1 || failed=1; } && \
 	exit $$failed
 
 # Timing measurements: run on an idle machine, one test at a time.
@@ -162,5 +163,5 @@ bench-checks:
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-playback --lib \
 		-- --ignored --nocapture --test-threads=1 || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom \
-		--test dough -- the_dough_keeps_its_budget --ignored --nocapture --test-threads=1 || failed=1; } && \
+		--test gpu -- the_dough_keeps_its_budget --ignored --nocapture --test-threads=1 || failed=1; } && \
 	exit $$failed
