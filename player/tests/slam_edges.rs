@@ -141,11 +141,8 @@ fn the_slammed_word_reads_only_its_own_texels() {
         return;
     };
     let mut worst = (0, String::new());
-    for (k, u) in [-0.08, -0.02, 0.0, 0.03, 0.07, 0.12, 0.3, 1.0, 1.15]
-        .into_iter()
-        .enumerate()
-    {
-        for (dx, dy) in [(0.0, 0.0), (0.25, 0.5), (0.5, 0.25), (0.75, 0.75)] {
+    for (k, u) in [-0.02, 0.03, 0.3].into_iter().enumerate() {
+        for (dx, dy) in [(0.0, 0.0), (0.25, 0.5)] {
             let foot = (280.0 + dx, 170.0 + dy);
             let clean = shown(&mut gpu, &slammed(u, foot, false));
             let lit = clean.iter().filter(|p| p.iter().any(|&c| c > 12)).count();

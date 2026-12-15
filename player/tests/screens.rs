@@ -32,7 +32,7 @@ use jodeldiplom::gui::pointer::{Grab, WheelOn};
 use jodeldiplom::gui::window::{Gui, Message};
 use jodeldiplom::view::setup::Choice;
 
-use common::{hear, simulator, Window, SIZE};
+use common::{hear, simulator, simulator_sized, Window, SIZE};
 use setup_web::{start, when, Made, Web};
 
 /// The messages a click on what `selector` finds in `gui`'s view sends
@@ -42,7 +42,7 @@ where
     S: Selector + Send,
     S::Output: Bounded + Clone + Send + Sync + 'static,
 {
-    let mut sim = Simulator::with_size(jodeldiplom::gui::iced_settings(), SIZE, gui.view());
+    let mut sim = simulator(gui);
     sim.click(selector)?;
     Ok(sim.into_messages().collect())
 }
@@ -116,7 +116,7 @@ fn dragging_the_bar_seeks_on_release() {
     let Some(mut gui) = window(state) else {
         return;
     };
-    let mut sim = Simulator::with_size(jodeldiplom::gui::iced_settings(), SIZE, gui.view());
+    let mut sim = simulator(&gui);
     let track = sim.find(Id::new("seek")).unwrap().bounds();
     // Pressed at the middle: a grab of the track, the drag there.
     sim.point_at(Point::new(track.x + track.width / 2.0, track.center_y()));
@@ -168,7 +168,7 @@ fn dragging_the_bar_seeks_on_release() {
     let mut stopped = common::playing_state(160, 42);
     stopped.playing.track = None;
     let gui = window(stopped).expect("a GPU, found for the first window");
-    let mut sim = Simulator::with_size(jodeldiplom::gui::iced_settings(), SIZE, gui.view());
+    let mut sim = simulator(&gui);
     sim.point_at(Point::new(track.x + track.width / 2.0, track.center_y()));
     sim.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(
         mouse::Button::Left,
@@ -184,7 +184,7 @@ fn the_wheel_over_the_bar_scrolls_the_list() {
     let Some(mut gui) = window(state) else {
         return;
     };
-    let mut sim = Simulator::with_size(jodeldiplom::gui::iced_settings(), SIZE, gui.view());
+    let mut sim = simulator(&gui);
     let track = sim.find(Id::new("seek")).unwrap().bounds();
     sim.point_at(Point::new(track.center_x(), track.y - 20.0));
     sim.scroll(ScrollDelta::Lines { x: 0.0, y: -1.0 });
@@ -622,7 +622,7 @@ fn the_main_screen_is_laid_out_where_the_measures_say() {
             return;
         };
         let m = metrics::main(size, side);
-        let mut sim = Simulator::with_size(jodeldiplom::gui::iced_settings(), size, gui.view());
+        let mut sim = simulator_sized(&gui, size);
         let mut found = |id: &'static str| sim.find(Id::new(id)).ok().map(|t| t.bounds());
         let pane = found("pane").expect("the pane");
         assert!(
@@ -674,7 +674,7 @@ fn the_palette_runs_a_click_and_closes_beside_it() {
 /// pointer does: a link knows it is under the pointer once it has moved
 /// there).
 fn at_point(gui: &Gui, at: Point, events: &[iced::Event]) -> Vec<Message> {
-    let mut sim = Simulator::with_size(jodeldiplom::gui::iced_settings(), SIZE, gui.view());
+    let mut sim = simulator(gui);
     sim.point_at(at);
     sim.simulate([iced::Event::Mouse(mouse::Event::CursorMoved {
         position: at,
@@ -693,7 +693,7 @@ fn a_click() -> [iced::Event; 2] {
 
 /// Where `text` shows in `gui`'s view.
 fn bounds_of(gui: &Gui, text: &str) -> iced::Rectangle {
-    let mut sim = Simulator::with_size(jodeldiplom::gui::iced_settings(), SIZE, gui.view());
+    let mut sim = simulator(gui);
     sim.find(text)
         .unwrap_or_else(|e| panic!("{text:?}: {e}"))
         .bounds()
@@ -770,7 +770,7 @@ fn a_rows_hover_shows_and_keeps_its_panels_edge() {
 
 /// Whether `text` shows in `gui`'s view.
 fn shows(gui: &Gui, text: &str) -> bool {
-    let mut sim = Simulator::with_size(jodeldiplom::gui::iced_settings(), SIZE, gui.view());
+    let mut sim = simulator(gui);
     sim.find(text).is_ok()
 }
 
@@ -982,7 +982,7 @@ fn the_wheel_scrolls_the_help() {
     let rows = gui.state().unwrap().fit.help_rows;
     // 800 points: the page over the bar, in lines of 26.
     assert!((20..=30).contains(&rows), "{rows}");
-    let mut sim = Simulator::with_size(jodeldiplom::gui::iced_settings(), SIZE, gui.view());
+    let mut sim = simulator(&gui);
     sim.point_at(Point::new(SIZE.width / 2.0, SIZE.height / 2.0));
     sim.scroll(ScrollDelta::Lines { x: 0.0, y: -1.0 });
     let messages: Vec<Message> = sim.into_messages().collect();
@@ -1013,7 +1013,7 @@ fn the_settings_keep_the_row_the_keys_are_on_in_view() {
         press(&mut gui, Key::Named(Named::ArrowDown));
     }
     assert_eq!(gui.state().unwrap().settings.row, last);
-    let mut sim = Simulator::with_size(jodeldiplom::gui::iced_settings(), small, gui.view());
+    let mut sim = simulator_sized(&gui, small);
     // Whether the row `i` shows whole.
     let whole = |sim: &mut Simulator<'_, Message>, i: usize| {
         let row = sim.find(Id::from(format!("setting-{i}"))).unwrap();
@@ -1102,7 +1102,7 @@ fn the_summary_opens_now_playing() {
     let Some(gui) = window_sized(player(), state, narrow) else {
         return;
     };
-    let mut sim = Simulator::with_size(jodeldiplom::gui::iced_settings(), narrow, gui.view());
+    let mut sim = simulator_sized(&gui, narrow);
     sim.click("Morning Light (Live) — The Ramps").unwrap();
     let sent = acts(&sim.into_messages().collect::<Vec<_>>());
     assert!(matches!(sent[..], [Action::Op(Op::NowPlaying)]), "{sent:?}");

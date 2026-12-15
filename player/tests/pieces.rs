@@ -3,11 +3,6 @@
 //! added or changed in the code without the document fails here. Run the
 //! tests with `UPDATE_PIECES=1` to write it anew.
 
-#![allow(
-    clippy::disallowed_methods,
-    reason = "tests: the document written anew when UPDATE_PIECES asks"
-)]
-
 use std::path::PathBuf;
 
 #[test]

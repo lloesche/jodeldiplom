@@ -752,10 +752,10 @@ fn the_result_is_heard_after_the_song() {
 /// notes shown again, it sounds.
 #[test]
 fn the_game_is_silent_with_its_notes_hidden() {
-    let _guard = jodel_testkit::real_time();
     let mut caps = Capabilities::new();
     caps.insert(StreamFormat::new(RATE, 2, FORMAT));
-    let target = MemoryTarget::new(caps.clone(), SimClock::Realtime);
+    let target = MemoryTarget::new(caps.clone(), SimClock::Manual);
+    let captures = target.captures();
     let options = MixerOptions {
         capabilities: Some(caps),
         ..MixerOptions::default()
@@ -763,14 +763,11 @@ fn the_game_is_silent_with_its_notes_hidden() {
     let mixer = Mixer::open(Box::new(target), options);
     let effects = mixer.effects(&mixer.strip("Effects"));
     let (_lead, fader) = mixer.input(&mixer.strip("Player"), Role::Lead, 1.0);
-    let until = |done: &dyn Fn() -> bool, what: &str| {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !done() {
-            assert!(Instant::now() < deadline, "{what}");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+    let ticks = Ticks {
+        mixer: &mixer,
+        time: device_time(&captures),
     };
-    until(&|| mixer.timebase().rate == RATE, "the device open");
+    ticks.tick();
     let mut state = common::playing_state(120, 36);
     state.screen = Screen::Karaoke;
     state.config.karaoke_game = true;
@@ -798,18 +795,13 @@ fn the_game_is_silent_with_its_notes_hidden() {
         sfx.frame(state, desk);
     };
     // A frame drawn (the game's moments read from now on), the phrase
-    // sung, then frames for a fifth of a second, the desk mixing them.
+    // sung, then frames for a fifth of a second on manual device time.
     frame(&state);
     sung(&mut state);
-    let start = mixer.timebase().frame;
-    for _ in 0..12 {
+    for _ in 0..20 {
         frame(&state);
-        std::thread::sleep(Duration::from_millis(16));
+        ticks.tick();
     }
-    until(
-        &|| mixer.timebase().frame > start + u64::from(RATE) / 5,
-        "mixed on",
-    );
     let view = effects.view();
     assert_eq!(view.commands, 0, "{view:?}");
     assert_eq!(view.live, RATE, "the synth there to play: {view:?}");
@@ -818,7 +810,8 @@ fn the_game_is_silent_with_its_notes_hidden() {
     frame(&state);
     sung(&mut state);
     frame(&state);
-    until(&|| effects.view().commands > 0, "the phrase played");
+    ticks.tick();
+    assert!(effects.view().commands > 0, "the phrase played");
 }
 
 /// A result of a song's preparation found sounds a soft pluck on the
@@ -827,10 +820,10 @@ fn the_game_is_silent_with_its_notes_hidden() {
 #[test]
 fn a_found_result_sounds_only_with_no_music() {
     use jodeldiplom::core::{update, Heard};
-    let _guard = jodel_testkit::real_time();
     let mut caps = Capabilities::new();
     caps.insert(StreamFormat::new(RATE, 2, FORMAT));
-    let target = MemoryTarget::new(caps.clone(), SimClock::Realtime);
+    let target = MemoryTarget::new(caps.clone(), SimClock::Manual);
+    let captures = target.captures();
     let options = MixerOptions {
         capabilities: Some(caps),
         ..MixerOptions::default()
@@ -838,14 +831,11 @@ fn a_found_result_sounds_only_with_no_music() {
     let mixer = Mixer::open(Box::new(target), options);
     let effects = mixer.effects(&mixer.strip("Effects"));
     let (_lead, fader) = mixer.input(&mixer.strip("Player"), Role::Lead, 1.0);
-    let until = |done: &dyn Fn() -> bool, what: &str| {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !done() {
-            assert!(Instant::now() < deadline, "{what}");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+    let ticks = Ticks {
+        mixer: &mixer,
+        time: device_time(&captures),
     };
-    until(&|| mixer.timebase().rate == RATE, "the device open");
+    ticks.tick();
     let mut state = common::playing_state(120, 36);
     let song = state.queue.paths[1].clone();
     let mut sfx = Sfx::default();
@@ -867,17 +857,12 @@ fn a_found_result_sounds_only_with_no_music() {
             },
         );
     };
-    // Frames for a fifth of a second: what the effects took by then.
+    // Frames for a fifth of a second on manual device time.
     let frames = |frame: &mut dyn FnMut(&State), state: &State| {
-        let start = mixer.timebase().frame;
-        for _ in 0..12 {
+        for _ in 0..20 {
             frame(state);
-            std::thread::sleep(Duration::from_millis(16));
+            ticks.tick();
         }
-        until(
-            &|| mixer.timebase().frame > start + u64::from(RATE) / 5,
-            "mixed on",
-        );
         effects.view().commands
     };
     // A track playing: none.
@@ -894,7 +879,8 @@ fn a_found_result_sounds_only_with_no_music() {
     state.preview.on = None;
     found(&mut state);
     frame(&state);
-    until(&|| effects.view().commands > 0, "the found sound played");
+    ticks.tick();
+    assert!(effects.view().commands > 0, "the found sound played");
     // Paused counts as no music too.
     let before = effects.view().commands;
     state.playing.state = PlayState::Paused;

@@ -264,7 +264,12 @@ pub fn hear(gui: &mut Gui, event: iced::Event) {
 
 /// iced's simulator over `gui`'s view, at [`SIZE`].
 pub fn simulator(gui: &Gui) -> Simulator<'_, Message> {
-    Simulator::with_size(jodeldiplom::gui::iced_settings(), SIZE, gui.view())
+    simulator_sized(gui, SIZE)
+}
+
+/// iced's simulator over `gui`'s view, at `size`.
+pub fn simulator_sized(gui: &Gui, size: iced::Size) -> Simulator<'_, Message> {
+    Simulator::with_size(jodeldiplom::gui::iced_settings(), size, gui.view())
 }
 
 /// The player round a window test's state: no output (the null one, on

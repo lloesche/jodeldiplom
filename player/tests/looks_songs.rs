@@ -93,22 +93,76 @@ fn picture() -> Image {
     Image { w, h, px }
 }
 
+/// Builds a deterministic synthetic song curve through the player's own
+/// `music::sections` and `Curves::new` pipeline so the test does not depend
+/// on whichever songs happen to sort first in `JODEL_DATA`.
+fn synthetic_song(name: &str, seconds: f64, bpm: f64) -> (String, Curves) {
+    let gap = 60.0 / bpm;
+    let count = (seconds / gap).floor() as usize;
+    let beats: Vec<f64> = (0..count).map(|k| 0.5 + k as f64 * gap).collect();
+    let downbeats: Vec<usize> = (0..count).step_by(4).collect();
+    let mut analysis = jodel_rhythm::Analysis {
+        duration: seconds,
+        beats: beats.clone(),
+        downbeats: downbeats.clone(),
+        local_bpm: vec![bpm; count],
+        confidence: 0.9,
+        ..jodel_rhythm::Analysis::default()
+    };
+    analysis.derive();
+    let frames = (seconds * 100.0) as usize;
+    let mut peak = Vec::with_capacity(frames);
+    let mut rms = Vec::with_capacity(frames);
+    for i in 0..frames {
+        let t = i as f64 / 100.0;
+        let chorus = ((t / 8.0).floor() as usize) % 2 == 1;
+        let beat = 0.5 + 0.5 * (std::f64::consts::TAU * t / gap).cos();
+        let p = if chorus { 150.0 } else { 95.0 } + 40.0 * beat;
+        let r = p * 0.6;
+        peak.push(p.clamp(0.0, 255.0) as u8);
+        rms.push(r.clamp(0.0, 255.0) as u8);
+    }
+    let mix = jodel_rhythm::waveform::Lane { peak, rms };
+    let wave = Waveform {
+        mix,
+        stems: None,
+        melody: None,
+    };
+    let bars: Vec<f64> = downbeats
+        .iter()
+        .filter_map(|&i| analysis.beats.get(i).copied())
+        .collect();
+    let sections = jodeldiplom::gui::backdrop::music::sections(&wave.mix, &bars);
+    (
+        name.to_owned(),
+        Curves::new(&analysis, Some(&wave), &sections, &[]),
+    )
+}
+
 #[test]
 fn every_preset_keeps_the_guards_over_real_songs() {
-    let Some(data) = jodel_testkit::needs::data_folder() else {
-        let what = "the player's data folder (JODEL_DATA)";
-        jodel_testkit::needs::missing(what, jodel_testkit::needs::DATA);
-        return;
+    let songs = if std::env::var_os("JODEL_LOOKS_REAL_SONGS").is_some() {
+        let Some(data) = jodel_testkit::needs::data_folder() else {
+            let what = "the player's data folder (JODEL_DATA)";
+            jodel_testkit::needs::missing(what, jodel_testkit::needs::DATA);
+            return;
+        };
+        let dir = data.join(jodeldiplom::store::song::SONGS);
+        let found = songs(&dir, 2);
+        if found.is_empty() {
+            jodel_testkit::needs::missing(
+                format!("a song's analysis with its waveform in {}", dir.display()),
+                "the player makes them of each song it plays",
+            );
+            return;
+        }
+        found
+    } else {
+        vec![
+            synthetic_song("synthetic-128", 30.0, 128.0),
+            synthetic_song("synthetic-84", 30.0, 84.0),
+        ]
     };
-    let dir = data.join(jodeldiplom::store::song::SONGS);
-    let songs = songs(&dir, 2);
-    if songs.is_empty() {
-        jodel_testkit::needs::missing(
-            format!("a song's analysis with its waveform in {}", dir.display()),
-            "the player makes them of each song it plays",
-        );
-        return;
-    }
     let pic = picture();
     let was = guard::exposure(&pic.px);
     let band = (0.68, 0.86);

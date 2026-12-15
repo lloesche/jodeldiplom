@@ -40,9 +40,8 @@ impl Work for Made {
             Web::Stalls { share, after } => {
                 std::thread::sleep(after);
                 progress((part.sum.bytes as f64 * share) as u64);
-                loop {
-                    std::thread::park();
-                }
+                std::thread::park_timeout(Duration::from_secs(10));
+                Err(Fault::Web("stalled".into()))
             }
         }
     }

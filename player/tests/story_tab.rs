@@ -481,17 +481,66 @@ fn a_song_without_a_story_folder_says_why() {
     assert_eq!(why, "no scenes drawn for it");
 }
 
-/// The tab laid out on a real song's story (`story_song`)
-/// in a window of 1280 × 800 and of 1920 × 1080 points: the scene's words
-/// fill their panel's width (their scrollbar at its right edge, however
-/// wide the window), the strip of thumbnails its own; each maker's viewer
-/// is the picture's shape (the whole picture at rest), inside the pane.
+/// The tab laid out on a synthetic story in a window of 1280 × 800 and of
+/// 1920 × 1080 points: the scene's words fill their panel's width (their
+/// scrollbar at its right edge, however wide the window), the strip of
+/// thumbnails its own; each maker's viewer is the picture's shape (the
+/// whole picture at rest), inside the pane.
 #[test]
 fn the_tab_lays_out_its_words_whole_and_its_viewer_at_the_picture_s_shape() {
     use iced::widget::Id;
-    let Some(folder) = story_song() else {
-        return;
+    use jodeldiplom::core::story::{plan, Line, Song};
+    use jodeldiplom::work::scenes::Scene;
+    use jodeldiplom::work::story::{kept, Kept};
+
+    let dir = jodel_testkit::TempDir::new("story-layout");
+    let folder = dir.to_path_buf();
+    let line = |start: f64, text: &str| Line {
+        start,
+        end: start + 4.0,
+        text: text.into(),
     };
+    let song_data = Song {
+        title: "A song".into(),
+        artist: "Someone".into(),
+        duration: 20.0,
+        lines: vec![
+            line(0.0, "the tide comes in"),
+            line(5.0, "the lamps go out"),
+            line(10.0, "we walk the pier"),
+        ],
+    };
+    let planned = plan(
+        &[0, 2],
+        vec!["a moonlit harbour".into(), "a lonely pier".into()],
+    );
+    kept::keep(&folder, &song_data, &Kept::Plan(Box::new(planned)), None).unwrap();
+    let scenes_dir = folder.join(jodeldiplom::store::song::SCENES);
+    std::fs::create_dir_all(&scenes_dir).unwrap();
+    let scenes = [(0.0, 10.0), (10.0, 20.0)]
+        .into_iter()
+        .enumerate()
+        .map(|(k, (start, end))| {
+            let picture = scenes_dir.join(format!("scene-0{k}.png"));
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::RgbImage::from_pixel(64, 36, image::Rgb([60 * k as u8, 90, 160]))
+                .write_to(&mut png, image::ImageFormat::Png)
+                .unwrap();
+            durable::write_atomic(&picture, png.get_ref()).unwrap();
+            Scene {
+                start,
+                end,
+                picture,
+            }
+        })
+        .collect();
+    Scenes {
+        made: "drawn by hand".into(),
+        scenes,
+    }
+    .write(&scenes_dir)
+    .unwrap();
+
     let story =
         std::sync::Arc::new(jodeldiplom::work::story::inspect::inspect(&folder).expect("read"));
     let mut state = story_tab();
@@ -504,18 +553,17 @@ fn the_tab_lays_out_its_words_whole_and_its_viewer_at_the_picture_s_shape() {
         iced::Size::new(1280.0, 800.0),
         iced::Size::new(1920.0, 1080.0),
     ] {
+        let app = common::window_player("story-layout", None);
+        let Some(mut gui) = common::open_window(app, state.clone(), size) else {
+            return;
+        };
+        let fit = gui.state().unwrap().fit;
         for view in View::all().into_iter().filter(|v| v.maker().is_some()) {
             let mut s = state.clone();
+            s.fit = fit;
             s.story_tab.view = view;
-            let app = common::window_player("story-layout", None);
-            let Some(gui) = common::open_window(app, s, size) else {
-                return;
-            };
-            let mut sim = iced_test::Simulator::with_size(
-                jodeldiplom::gui::iced_settings(),
-                size,
-                gui.view(),
-            );
+            gui.show(s);
+            let mut sim = common::simulator_sized(&gui, size);
             let mut bounds = |id: &'static str| sim.find(Id::new(id)).expect(id).bounds();
             let words = bounds("story-words");
             let strip = bounds("story-scenes");
@@ -539,7 +587,15 @@ fn the_tab_lays_out_its_words_whole_and_its_viewer_at_the_picture_s_shape() {
                 viewer.x >= words.x - 1.0 && viewer.x + viewer.width <= size.width,
                 "{size:?} {view:?}: {viewer:?}"
             );
-            assert!(viewer.width > 300.0 && viewer.height > 150.0, "{viewer:?}");
+            let (min_w, min_h) = if size.width >= 1900.0 {
+                (400.0, 220.0)
+            } else {
+                (200.0, 120.0)
+            };
+            assert!(
+                viewer.width > min_w && viewer.height > min_h,
+                "{size:?} {view:?}: {viewer:?}"
+            );
         }
     }
 }

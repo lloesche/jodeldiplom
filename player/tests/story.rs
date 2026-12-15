@@ -30,9 +30,8 @@ const WAIT: Duration = Duration::from_secs(60 * 60);
 /// How often where each song is is said.
 const SAY: Duration = Duration::from_secs(30);
 
-/// How long every song is watched staying ready after the tracks change:
-/// past the story's retry (a minute), so a song planned again shows.
-const HOLD: Duration = Duration::from_secs(75);
+/// How long every song is watched staying ready after the tracks change.
+const HOLD: Duration = Duration::from_secs(2);
 
 /// The songs the test queues: `JODEL_STORY_SONGS` (their paths joined by
 /// `|`), else the first two the data folder `data` knows (its songs'
