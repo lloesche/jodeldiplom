@@ -436,14 +436,19 @@ fn voice_evidence_vocal_tracks_and_takes_are_pinned() {
     use jodeldiplom::work::lyrics::tracks::VocalTracks;
     let tokens = jodel_lyrics::tokens::WAV2VEC2_960H.tokens.len();
     let mut logp = vec![-20.0f32; tokens * 3];
-    logp[tokens + 5] = -0.25;
+    // Its strength, `exp` of it, exact everywhere: 1.
+    logp[tokens + 5] = 0.0;
     let part = |start, end, text: &str| Part {
         start,
         end,
         text: text.into(),
     };
     let capture = Capture {
-        voice: (0..480).map(|i| (i as f32 * 0.05).sin() * 0.25).collect(),
+        // A triangle wave, exact in f32 on every platform (a `sin` differs
+        // in its last bits between C libraries, and so would the sample).
+        voice: (0..480)
+            .map(|i| ((i % 64) as f32 - 32.0).abs() / 128.0 - 0.125)
+            .collect(),
         pitch: Pitch {
             cents: vec![6500, 6600],
             sure: vec![150, 200],

@@ -145,8 +145,19 @@ fn stamp_for(
     }
 }
 
+/// Whether `path`'s look strengths can be measured now: its analysis done,
+/// and its lyrics too where lyrics are made (their sung lines shape the
+/// curves). Until then the song's own jobs are what it waits on, never its
+/// look strengths, so a job that never ends (no GPU found, no lyrics model)
+/// holds nothing on their account; a look meanwhile stays off
+/// (`Fallback(0.0)`), never unguarded.
+fn measurable(state: &State, path: &Path) -> bool {
+    job_done(state, path, Job::Rhythm)
+        && (!state.prepares(Job::Lyrics) || job_done(state, path, Job::Lyrics))
+}
+
 /// Whether `path` still needs its theme look strengths verified/measured by the
-/// background worker before playback.
+/// background worker before playback: only once they can be ([`measurable`]).
 pub fn pending(state: &State, path: &Path) -> bool {
     if !state.look_strengths.enabled || !state.config.bpm || !state.prepares(Job::Rhythm) {
         return false;
@@ -154,8 +165,8 @@ pub fn pending(state: &State, path: &Path) -> bool {
     let Some(looks_hash) = state.look_strengths.looks_hash(state.theme(), &state.looks) else {
         return false;
     };
-    let Some(recipe) = active_recipe(state) else {
-        return true;
+    let Some(recipe) = active_recipe(state).filter(|_| measurable(state, path)) else {
+        return false;
     };
     let stamp = stamp_for(state, path, recipe, looks_hash);
     state
@@ -224,12 +235,8 @@ pub(crate) fn want(state: &mut State, fx: &mut Vec<Effect>) {
 
     let mut keys = Vec::new();
     if let (Some(looks_hash), Some(recipe)) = (looks_hash, recipe) {
-        let lyrics_active = state.prepares(Job::Lyrics);
         for path in &state.prepared.order {
-            if !job_done(state, path, Job::Rhythm) {
-                continue;
-            }
-            if lyrics_active && !job_done(state, path, Job::Lyrics) {
+            if !measurable(state, path) {
                 continue;
             }
             let stamp = stamp_for(state, path, recipe.clone(), looks_hash);
@@ -280,4 +287,43 @@ pub(crate) fn want(state: &mut State, fx: &mut Vec<Effect>) {
         })
         .collect();
     fx.push(Effect::WantLookStrengths(asks, looks));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A song that cannot be measured yet waits on its own jobs, never on
+    /// its look strengths: none while the analysis's recipe is unknown (the
+    /// GPU still looked for) or its lyrics are not settled; once they are,
+    /// it waits for its strengths until they come.
+    #[test]
+    fn only_a_measurable_song_waits_for_its_look_strengths() {
+        static THEME_WITH_LOOK: crate::theme::Theme = crate::theme::Theme {
+            look: Some("noir"),
+            ..crate::theme::Theme::PLAIN
+        };
+        let path = PathBuf::from("song.wav");
+        let mut state = State::new(PathBuf::from("."), crate::config::Config::default());
+        state.config.karaoke_theme = &THEME_WITH_LOOK;
+        state.look_strengths.enabled = true;
+        state.preparing = vec![Job::Rhythm, Job::Lyrics];
+        assert!(
+            state
+                .look_strengths
+                .looks_hash(state.theme(), &state.looks)
+                .is_some(),
+            "a theme with a look"
+        );
+        // The GPU still looked for: no recipe, nothing to measure.
+        state.gpu = crate::core::Gpu::Looking;
+        assert!(!pending(&state, &path));
+        // Analysed, its lyrics still coming.
+        state.prepared.recipe = Some(RhythmRecipe::default());
+        state.rhythm.insert(path.clone(), Rhythm::Failed);
+        assert!(!pending(&state, &path));
+        // Its lyrics settled too: measurable, so it waits for them.
+        state.ready.insert(path.clone(), vec![Job::Lyrics]);
+        assert!(pending(&state, &path));
+    }
 }

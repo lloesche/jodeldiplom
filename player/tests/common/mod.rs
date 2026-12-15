@@ -349,15 +349,16 @@ pub fn window_player(tag: &str, clock: Option<&jodeldiplom::app::AppClock>) -> A
     App::new(options)
 }
 
-/// `options` for a test of Karaoke that runs nothing on the GPU, on any
-/// machine (one with no GPU, as the Linux and Windows runners, too): a GPU
-/// told as found, the stems neither separated by the engine nor by the
-/// rhythm worker (which, with stems asked for, separates on a GPU there
-/// is itself), and the beats by the flux alone, of the mix (the beat
+/// `options` for a test that runs nothing on the GPU, on any machine (one
+/// with no GPU, as the Linux and Windows runners, too), its songs still
+/// prepared so the play gate lets them play: a GPU told as found, the
+/// stems neither separated by the engine nor by the rhythm worker (which,
+/// with stems asked for, separates on a GPU there is itself), and the
+/// beats by the flux alone, of the mix (the beat
 /// network's inference, unoptimised, takes longer than a short song plays
 /// on a slow machine, and the processors from a mixer playing in real
 /// time).
-pub fn karaoke_without_gpu_work(options: &mut jodeldiplom::app::AppOptions) {
+pub fn without_gpu_work(options: &mut jodeldiplom::app::AppOptions) {
     options.gpu = Some(|| Ok("Test GPU".into()));
     options.separate_stems = false;
     options.config.beat_voting = false;

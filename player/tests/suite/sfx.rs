@@ -659,7 +659,7 @@ fn the_result_is_heard_after_the_song() {
     options.devices = Arc::new(|| Ok(Vec::new()));
     options.mic = Arc::new(|_| Ok(jodel_output::input::Input::feed(48_000, 240).0));
     options.mics = Arc::new(|| Ok(Vec::new()));
-    common::karaoke_without_gpu_work(&mut options);
+    common::without_gpu_work(&mut options);
     options.autoplay = Some(song.clone());
     let mut app = common::fitted_app(options, 120, 36);
     // The device, opened as the player starts.

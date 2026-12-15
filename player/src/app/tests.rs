@@ -40,6 +40,12 @@ fn the_story_held_follows_the_track_heard() {
     options.autoplay = Some(a);
     options.output = Output::Null(jodel_output::SimClock::Realtime);
     options.devices = Arc::new(|| Ok(Vec::new()));
+    // Prepared with nothing on the GPU, on any machine (as the suite's
+    // `common::without_gpu_work`), so the play gate lets the songs play.
+    options.gpu = Some(|| Ok("Test GPU".into()));
+    options.separate_stems = false;
+    options.config.beat_voting = false;
+    options.config.beat_method = jodel_rhythm::Method::Flux;
     options.mic = Arc::new(|_| Err("no microphone".into()));
     options.mics = Arc::new(|| Ok(Vec::new()));
     options.data = Some(data);

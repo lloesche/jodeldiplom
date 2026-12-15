@@ -21,6 +21,7 @@ fn options(tree: &common::Tree) -> AppOptions {
     let mut options = AppOptions::new(tree.album.clone());
     options.output = Output::Null(SimClock::Realtime);
     options.devices = Arc::new(|| Ok(Vec::new()));
+    common::without_gpu_work(&mut options);
     options
 }
 
@@ -181,7 +182,7 @@ fn a_song_picked_while_paused_plays() {
     options.devices = Arc::new(|| Ok(Vec::new()));
     options.mic = Arc::new(|_| Ok(jodel_output::input::Input::feed(48_000, 240).0));
     options.mics = Arc::new(|| Ok(Vec::new()));
-    common::karaoke_without_gpu_work(&mut options);
+    common::without_gpu_work(&mut options);
     let mut app = common::fitted_app(options, 120, 36);
     assert!(common::wait_for(&mut app, WAIT, |a| !a
         .state
@@ -275,6 +276,7 @@ fn an_undone_removal_is_heard_and_the_song_plays_on() {
     let mut options = AppOptions::new(dir.to_path_buf());
     options.output = Output::Null(SimClock::Realtime);
     options.devices = Arc::new(|| Ok(Vec::new()));
+    common::without_gpu_work(&mut options);
     let mut app = common::fitted_app(options, 120, 36);
     assert!(common::wait_for(&mut app, WAIT, |a| !a
         .state
@@ -341,7 +343,7 @@ fn the_demo_sings_with_no_microphone() {
     durable::write_atomic(&dir.join("a.lrc"), b"la la la la\n").unwrap();
     let mut options = AppOptions::new(dir.to_path_buf());
     options.output = Output::Null(SimClock::Realtime);
-    common::karaoke_without_gpu_work(&mut options);
+    common::without_gpu_work(&mut options);
     options.devices = Arc::new(|| Ok(Vec::new()));
     options.mic = Arc::new(|_| Err("no microphone".into()));
     options.mics = Arc::new(|| Ok(Vec::new()));

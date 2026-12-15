@@ -7,10 +7,38 @@ use crate::core::karaoke::SongLyrics;
 use crate::core::{update, Screen};
 use iced::mouse::ScrollDelta;
 use iced::{mouse, Point};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+
+/// Whether iced's headless renderer, which its simulator draws and lays
+/// text out with, can be had on this machine's GPU (none: the test skips,
+/// or fails where `JODEL_REQUIRE_GPU=1` asks for one).
+fn simulated() -> bool {
+    static FOUND: OnceLock<bool> = OnceLock::new();
+    let found = *FOUND.get_or_init(|| {
+        use iced_test::core::renderer::{self, Headless};
+        let settings = crate::gui::iced_settings();
+        let made = pollster::block_on(<iced::Renderer as Headless>::new(
+            renderer::Settings {
+                font: settings.font,
+                text_size: settings.text_size,
+                line_height: settings.line_height,
+                metrics_hinting: settings.metrics_hinting,
+            },
+            std::env::var("ICED_TEST_BACKEND").ok().as_deref(),
+        ));
+        made.is_some()
+    });
+    if !found {
+        jodel_testkit::needs::no_gpu("no headless renderer for iced's simulator");
+    }
+    found
+}
 
 #[test]
 fn transcript_boxes_clip_at_the_viewport_and_hover_shows_the_whole_clip() {
+    if !simulated() {
+        return;
+    }
     use edit::inspect::Mark;
     let mark = |start, end, s: &str| Mark {
         start,
@@ -131,6 +159,9 @@ fn sent(s: &State, (size, scale): (Size, f32), y: f32, event: mouse::Event) -> V
 
 #[test]
 fn wheel_targets_only_the_waveform_and_rows() {
+    if !simulated() {
+        return;
+    }
     let mut s = editing();
     let size = Size::new(1280., 800.);
     let view = |s: &State| axis(s, size, 29.6).grid((100., 1000.));
@@ -304,6 +335,9 @@ fn guides_follow_the_pill_held() {
 /// the rows of a frame before.
 #[test]
 fn the_first_view_after_opening_shows_the_rows() {
+    if !simulated() {
+        return;
+    }
     let mut s = editing();
     let stage = crate::gui::stage_view::StageView::default();
     let size = Size::new(1280., 800.);

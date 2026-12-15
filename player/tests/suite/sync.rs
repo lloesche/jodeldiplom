@@ -545,6 +545,7 @@ fn app_with(tree: &common::Tree, singer: &Singer) -> App {
     let input = singer.input.clone();
     options.mic = Arc::new(move |_| Ok(input.clone()));
     options.mics = Arc::new(|| Ok(vec![("feed".into(), "Feed".into())]));
+    common::without_gpu_work(&mut options);
     let mut app = common::fitted_app(options, 120, 40);
     assert!(common::wait_for(&mut app, Duration::from_secs(10), |a| {
         !a.state.browser.loading
