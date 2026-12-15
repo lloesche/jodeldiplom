@@ -18,6 +18,7 @@ const MOST: usize = 64;
 /// Unverified on Apple's GPUs (the f32 path): run it on the Mac before
 /// calling it working there.
 #[test]
+#[ignore = "slow real-model test; run via make test-models"]
 fn a_seed_draws_its_own_answer_and_the_coldest_is_greedy() {
     let Some(model) =
         jodel_testkit::needs::model("JODEL_GEMMA", "story/gemma-4-E4B-it-Q4_K_M.gguf")

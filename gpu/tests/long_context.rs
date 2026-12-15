@@ -23,6 +23,7 @@ const PAST: usize = 33_000;
 /// It had counted every chunk as the deepest, 1.5 % over in all: the
 /// prompt's numbers nearly twice what the 8-bit path records.
 #[test]
+#[ignore = "slow real-model test; run via make test-models"]
 fn a_word_from_33k_tokens_back_is_found() {
     let Some(model) =
         jodel_testkit::needs::model("JODEL_GEMMA", "story/gemma-4-E4B-it-Q4_K_M.gguf")

@@ -28,6 +28,7 @@ fn fixture(name: &str) -> Vec<f32> {
 }
 
 #[test]
+#[ignore = "slow real-model test; run via make test-models"]
 fn the_depth_is_the_official_models() {
     let Some(file) = needs::model("JODEL_DEPTH_MODEL", "da3-small.safetensors") else {
         return;

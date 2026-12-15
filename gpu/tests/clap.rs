@@ -65,6 +65,7 @@ fn the_patches_are_the_references() {
 }
 
 #[test]
+#[ignore = "slow real-model test; run via make test-models"]
 fn the_audio_embeddings_are_the_references() {
     let Some(t) = checkpoint() else {
         return;
@@ -110,6 +111,7 @@ fn the_tokens_are_the_references() {
 }
 
 #[test]
+#[ignore = "slow real-model test; run via make test-models"]
 fn the_text_embeddings_are_the_references() {
     let Some(t) = checkpoint() else {
         return;

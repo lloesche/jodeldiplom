@@ -44,6 +44,7 @@ fn the_kernels_validate_and_write_for_metal() {
 /// unfused attention is the prompt's, which sums otherwise), and the same
 /// next token wherever the best logit is clear of the next.
 #[test]
+#[ignore = "slow real-model test; run via make test-models"]
 fn a_fused_step_is_the_unfused_one() {
     let Some(asr) = common::recogniser() else {
         return;
@@ -104,6 +105,7 @@ fn a_fused_step_is_the_unfused_one() {
 /// together (split, the first submission, of one dispatch, would be a
 /// part of a step).
 #[test]
+#[ignore = "slow real-model test; run via make test-models"]
 fn a_step_costs_one_round_trip_at_most() {
     let Some(asr) = common::recogniser() else {
         return;
@@ -123,6 +125,7 @@ fn a_step_costs_one_round_trip_at_most() {
 /// in it are heard again alone, and every piece gets the tokens it gets
 /// alone.
 #[test]
+#[ignore = "slow real-model test; run via make test-models"]
 fn a_piece_past_the_room_together_is_heard_again_alone() {
     let Some(asr) = common::recogniser() else {
         return;

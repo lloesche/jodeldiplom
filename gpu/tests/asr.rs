@@ -11,6 +11,7 @@ use jodel_gpu::GpuAsr;
 /// Glimpses heard together, and a shorter piece among them, get each the
 /// tokens it gets alone.
 #[test]
+#[ignore = "slow real-model test; run via make test-models"]
 fn pieces_heard_together_get_the_tokens_they_get_alone() {
     let Some(asr) = common::recogniser() else {
         return;
@@ -29,6 +30,7 @@ fn pieces_heard_together_get_the_tokens_they_get_alone() {
 
 /// A voice's glimpses heard together are each as its transcript alone.
 #[test]
+#[ignore = "slow real-model test; run via make test-models"]
 fn glimpses_are_heard_as_each_alone() {
     let Some(asr) = common::recogniser() else {
         return;

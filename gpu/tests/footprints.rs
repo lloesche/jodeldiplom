@@ -66,6 +66,7 @@ fn bytes(path: &Path) -> u64 {
 }
 
 #[test]
+#[ignore = "slow real-model test; run via make test-models"]
 fn each_network_takes_about_what_its_shapes_say() {
     if let Err(e) = jodel_gpu::gpu_name() {
         needs::no_gpu(e);

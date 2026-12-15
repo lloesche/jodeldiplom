@@ -44,6 +44,7 @@ fn models() -> Option<[PathBuf; 3]> {
 /// Unverified on Apple's GPUs: a Mac's room holds the whole plan, so it
 /// never bands there.
 #[test]
+#[ignore = "slow real-model test; run via make test-models"]
 fn a_picture_in_bands_is_the_picture_whole_bit_for_bit() {
     let Some([encoder, transformer, vae]) = models() else {
         return;

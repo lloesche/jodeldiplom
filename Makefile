@@ -23,14 +23,18 @@
 #   make clean                         removes the build output, and does
 #                                      clean-cache and clean-diag; the
 #                                      models and the settings stay
-#   make test                          every test of every crate, release,
-#                                      one at a time (the GPU's tests may
-#                                      not share it), on the models and the
-#                                      songs in the player's data folder (a
-#                                      missing GPU a failure, a missing
-#                                      model or song a skip, listed at the
-#                                      end); then the vision networks'
-#                                      again in full precision
+#   make test                          every fast test of every crate,
+#                                      release: pure-CPU crates in parallel,
+#                                      GPU-touching crates one test at a time
+#                                      (a missing GPU is a failure; heavy
+#                                      real-checkpoint tests are #[ignore]d)
+#   make test-models                   the slow real-checkpoint tests on the
+#                                      models and songs in the player's data
+#                                      folder (one test at a time; missing
+#                                      models or songs fail)
+#   make bench-checks                  the timing measurements (#[ignore]),
+#                                      release, on an idle machine, one at a
+#                                      time
 #
 # Everything lands in target/release (or $CARGO_TARGET_DIR/release). The
 # player's fonts come from player/fonts. rust-toolchain.toml picks Rust;
@@ -54,7 +58,7 @@ endif
 
 PLAYER := $(CARGO) run --release --locked -q -p jodeldiplom --
 
-.PHONY: all jodeldiplom diag clean-cache clean-diag clean test
+.PHONY: all jodeldiplom diag clean-cache clean-diag clean test test-models bench-checks
 
 # The player needs a GPU: a test that finds none fails (0 lets it skip).
 JODEL_REQUIRE_GPU ?= 1
@@ -71,15 +75,22 @@ export JODEL_REQUIRE_GPU
 # cover everything.
 SKIPS := $(CURDIR)/target/test-skips.txt
 
-# The tests left out of make test (#[ignore]) are timings, not checks: on
-# a busy machine they would fail for the load, and each wants a release
-# build on an idle machine, alone (cargo test --release ... -- --ignored
-# --nocapture): the vision networks' and klein's matrix multiplies' rates
-# (jodel-gpu's vision::tests::matmul_rates, image::tests::matmul_rates),
-# and the stems' reading along a map and key shift (jodel-playback's
-# warping::tests::eight_channels_along_a_map,
-# shift::tests::six_channels_shifted_and_two_read_along; PERFORMANCE.md
-# has their numbers).
+# The tests left out of make test (#[ignore]) fall into two groups:
+#
+# - real-checkpoint tests (make test-models): slow end-to-end runs over the
+#   downloaded models (Gemma, FLUX.2, Qwen3-ASR, SHARP, InfiniSplat, DA3,
+#   CLAP, footprints, and player/tests/story.rs);
+# - timing measurements (make bench-checks): on a busy machine they would
+#   fail for the load, and each wants a release build on an idle machine,
+#   alone (jodel-gpu's vision::tests::matmul_rates, image::tests::matmul_rates,
+#   jodel-playback's warping::tests::eight_channels_along_a_map and
+#   shift::tests::six_channels_shifted_and_two_read_along, and jodeldiplom's
+#   the_dough_keeps_its_budget; PERFORMANCE.md has their numbers).
+
+CPU_CRATES := -p durable -p jodel-dsp -p jodel-tensors -p jodel-lyrics \
+	-p jodel-synth -p jodel-rhythm -p jodel-rhythm-tools -p jodel-output \
+	-p jodel-playback -p jodel-testkit
+GPU_CRATES := -p jodel-gpu -p jodeldiplom
 
 all: jodeldiplom
 
@@ -105,9 +116,8 @@ clean-diag:
 clean: clean-cache clean-diag
 	$(CARGO) clean
 
-# Both runs go on after a failure; the skips are listed either way (each
-# once: the second run's are the first's again), and make test fails where
-# a test failed.
+# Fast everyday suite: pure-CPU crates run in parallel, GPU-touching targets
+# run one test at a time so GPU devices never overlap.
 test:
 	data="$${JODEL_DATA:-$$($(PLAYER) --data-folder)}" && \
 	if [ -z "$$data" ]; then echo "no data folder from the player"; exit 1; fi && \
@@ -115,15 +125,44 @@ test:
 	mkdir -p "$(CURDIR)/target" && rm -f "$(SKIPS)" && \
 	export JODEL_DATA="$$data" JODEL_SKIPS="$(SKIPS)" && \
 	failed=0 && \
-	{ $(CARGO) test --workspace --release --locked --no-fail-fast -- --test-threads=1 \
-		|| failed=1; } && \
-	{ JODEL_VISION_PRECISION=full $(CARGO) test --release --locked -p jodel-gpu \
-		--lib --test vision --test sharp --test infinisplat \
-		-- --test-threads=1 || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast $(CPU_CRATES) || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-looks --lib || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-looks --tests -- --test-threads=1 || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast $(GPU_CRATES) -- --test-threads=1 || failed=1; } && \
 	echo && \
 	if [ -s "$(SKIPS)" ]; then \
 		echo "Skipped, for what is not in the data folder (the player's setup"; \
 		echo "fetches the models, the player prepares the songs it queues):"; \
 		awk '!seen[$$0]++ { print "  " $$0 }' "$(SKIPS)"; \
 	else echo "No test skipped."; fi && \
+	exit $$failed
+
+# Slow real-checkpoint tests (one test at a time; missing models fail).
+test-models:
+	data="$${JODEL_DATA:-$$($(PLAYER) --data-folder)}" && \
+	if [ -z "$$data" ]; then echo "no data folder from the player"; exit 1; fi && \
+	echo "The player's data folder: $$data" && \
+	mkdir -p "$(CURDIR)/target" && rm -f "$(SKIPS)" && \
+	export JODEL_DATA="$$data" JODEL_SKIPS="$(SKIPS)" JODEL_REQUIRE_MODELS=1 && \
+	failed=0 && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu \
+		--lib -- asr::tests:: --ignored --test-threads=1 || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu \
+		--test asr --test clap --test footprints --test infinisplat \
+		--test klein_bands --test long_context --test sampling \
+		--test sharp --test vision \
+		-- --ignored --test-threads=1 || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom \
+		--test story -- --ignored --test-threads=1 || failed=1; } && \
+	exit $$failed
+
+# Timing measurements: run on an idle machine, one test at a time.
+bench-checks:
+	failed=0 && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu --lib \
+		-- matmul_rates --ignored --nocapture --test-threads=1 || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-playback --lib \
+		-- --ignored --nocapture --test-threads=1 || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom \
+		--test dough -- the_dough_keeps_its_budget --ignored --nocapture --test-threads=1 || failed=1; } && \
 	exit $$failed

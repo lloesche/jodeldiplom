@@ -80,6 +80,7 @@ fn songs(data: &Data) -> Option<Vec<PathBuf>> {
 /// the trace (`JODELDIPLOM_TRACE`) has each model's turn (the plan's
 /// thought and answer, their tokens and times) and each picture's time.
 #[test]
+#[ignore = "slow real-model test; run via make test-models"]
 fn queued_songs_get_their_stories_made_in_the_background() {
     let read = match std::env::var_os("JODEL_STORY_DATA") {
         Some(dir) => Data(PathBuf::from(dir)),

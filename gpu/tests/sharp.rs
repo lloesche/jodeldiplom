@@ -66,6 +66,7 @@ fn the_footprint_is_read_from_the_shapes_alone() {
 /// depths in the scene's order), and most seen inside the picture (each is
 /// a pixel's, moved a little).
 #[test]
+#[ignore = "slow real-model test; run via make test-models"]
 fn the_generated_scene_is_seen_in_3d() {
     let Some(t) = checkpoint() else {
         return;

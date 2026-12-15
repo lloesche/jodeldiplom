@@ -1412,6 +1412,7 @@ fn the_label_reads_at_every_step_of_the_push() {
 /// hundredths of one. Timed by the GPU's own clock where it has one
 /// (skipped where it has none, or draws in software).
 #[test]
+#[ignore = "GPU timing budget; run via make bench-checks"]
 fn the_dough_keeps_its_budget() {
     let Some((device, queue, features)) = device(wgpu::Features::TIMESTAMP_QUERY) else {
         return;

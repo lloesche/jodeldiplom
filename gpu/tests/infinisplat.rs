@@ -78,6 +78,7 @@ fn the_footprint_is_read_from_the_shapes_alone() {
 /// held as `seen::camera_gaussians` holds them (on the generated scene
 /// their depths in its order), and most of them seen inside the picture.
 #[test]
+#[ignore = "slow real-model test; run via make test-models"]
 fn a_real_scene_is_seen_in_3d() {
     let Some(t) = checkpoint() else {
         return;
