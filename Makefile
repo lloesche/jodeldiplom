@@ -127,7 +127,7 @@ test:
 	failed=0 && \
 	{ $(CARGO) test --release --locked --no-fail-fast $(CPU_CRATES) || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-looks --lib || failed=1; } && \
-	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-looks --tests -- --test-threads=1 || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-looks --test main -- --test-threads=1 || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast $(GPU_CRATES) -- --test-threads=1 || failed=1; } && \
 	echo && \
 	if [ -s "$(SKIPS)" ]; then \
@@ -148,9 +148,7 @@ test-models:
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu \
 		--lib -- asr::tests:: --ignored --test-threads=1 || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu \
-		--test asr --test clap --test footprints --test infinisplat \
-		--test klein_bands --test long_context --test sampling \
-		--test sharp --test vision \
+		--test main --test footprints \
 		-- --ignored --skip the_tokens_are_the_references --test-threads=1 || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom \
 		--test story -- --ignored --test-threads=1 || failed=1; } && \
