@@ -1,11 +1,8 @@
-//! Every preset held to the looks' guards over real songs' curves: the
-//! analyses the player keeps in its data folder's `songs`
-//! (`jodel_testkit::needs::data_folder`), the first two with their
-//! waveforms, read as the player reads them (skipped, with a note, where
-//! there are none, `jodel_testkit::needs`). Each preset is drawn through
-//! each whole song frame by frame, small, the frame before fed back: at
-//! most three flashes in any second, never washed out or blacked out, the
-//! lyrics readable, no number that is none.
+//! Every preset held to the looks' guards over deterministic synthetic song
+//! curves (and, via the ignored test, real songs kept in `JODEL_DATA`). Each
+//! preset is drawn through each song frame by frame, small, the frame before
+//! fed back: at most three flashes in any second, never washed out or blacked
+//! out, the lyrics readable, no number that is none.
 
 use std::path::{Path, PathBuf};
 
@@ -139,30 +136,7 @@ fn synthetic_song(name: &str, seconds: f64, bpm: f64) -> (String, Curves) {
     )
 }
 
-#[test]
-fn every_preset_keeps_the_guards_over_real_songs() {
-    let songs = if std::env::var_os("JODEL_LOOKS_REAL_SONGS").is_some() {
-        let Some(data) = jodel_testkit::needs::data_folder() else {
-            let what = "the player's data folder (JODEL_DATA)";
-            jodel_testkit::needs::missing(what, jodel_testkit::needs::DATA);
-            return;
-        };
-        let dir = data.join(jodeldiplom::store::song::SONGS);
-        let found = songs(&dir, 2);
-        if found.is_empty() {
-            jodel_testkit::needs::missing(
-                format!("a song's analysis with its waveform in {}", dir.display()),
-                "the player makes them of each song it plays",
-            );
-            return;
-        }
-        found
-    } else {
-        vec![
-            synthetic_song("synthetic-128", 30.0, 128.0),
-            synthetic_song("synthetic-84", 30.0, 84.0),
-        ]
-    };
+fn check_presets(songs: &[(String, Curves)]) {
     let pic = picture();
     let was = guard::exposure(&pic.px);
     let band = (0.68, 0.86);
@@ -171,7 +145,7 @@ fn every_preset_keeps_the_guards_over_real_songs() {
     let failed = presets::each_look(&looks, |look| {
         let c = look.check();
         let mut failed = Vec::new();
-        for (name, curves) in &songs {
+        for (name, curves) in songs {
             let r = guard::over_song(&c, &pic, curves, (8.0, band));
             let within = guard::exposed_within(&was, r.clipped, r.mean, (0.05, 0.03));
             if !(r.finite && r.flashes <= 3 && within && r.contrast >= 3.0_f32.min(readable) * 0.9)
@@ -182,4 +156,32 @@ fn every_preset_keeps_the_guards_over_real_songs() {
         failed
     });
     assert!(failed.is_empty(), "{} failed: {failed:#?}", failed.len());
+}
+
+#[test]
+fn every_preset_keeps_the_guards_over_real_songs() {
+    check_presets(&[
+        synthetic_song("synthetic-128", 30.0, 128.0),
+        synthetic_song("synthetic-84", 30.0, 84.0),
+    ]);
+}
+
+#[test]
+#[ignore = "slow real-data test; inspects JODEL_DATA songs"]
+fn every_preset_keeps_the_guards_over_kept_songs() {
+    let Some(data) = jodel_testkit::needs::data_folder() else {
+        let what = "the player's data folder (JODEL_DATA)";
+        jodel_testkit::needs::missing(what, jodel_testkit::needs::DATA);
+        return;
+    };
+    let dir = data.join(jodeldiplom::store::song::SONGS);
+    let found = songs(&dir, 2);
+    if found.is_empty() {
+        jodel_testkit::needs::missing(
+            format!("a song's analysis with its waveform in {}", dir.display()),
+            "the player makes them of each song it plays",
+        );
+        return;
+    }
+    check_presets(&found);
 }

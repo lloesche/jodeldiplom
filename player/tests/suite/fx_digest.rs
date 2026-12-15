@@ -41,10 +41,20 @@ fn decisions() -> Vec<(u32, Option<Tier>)> {
     all
 }
 
+/// Every stage instance emitted across all five draw passes of `f`.
+fn all_instances(f: &StageFrame) -> impl Iterator<Item = &Instance> {
+    f.behind
+        .iter()
+        .chain(&f.instances)
+        .chain(&f.top)
+        .chain(&f.lights)
+        .chain(&f.screen)
+}
+
 /// Verifies every numeric field in `f` is finite (no NaN/Inf drawn).
 fn check_finite(f: &StageFrame, frame_no: u32) {
     assert!(f.clock.is_finite(), "frame {frame_no}: clock {}", f.clock);
-    let check_inst = |i: &Instance| {
+    for i in all_instances(f) {
         for v in [i.quad, i.color, i.color2, i.uv] {
             assert!(
                 v.iter().all(|x| x.is_finite()),
@@ -58,13 +68,6 @@ fn check_finite(f: &StageFrame, frame_no: u32) {
                 "frame {frame_no}: NaN in instance {v:?}"
             );
         }
-    };
-    for i in (f.behind.iter().chain(&f.instances))
-        .chain(&f.top)
-        .chain(&f.lights)
-        .chain(&f.screen)
-    {
-        check_inst(i);
     }
     for p in &f.paths {
         assert!(p.iter().all(|x| x.is_finite()), "frame {frame_no}: path");
@@ -143,14 +146,7 @@ fn run_scripted(lane: bool) -> std::collections::BTreeMap<String, usize> {
         let frame = stage.scene((&song, lane), &picture, area, step, &Tint::STAGE);
         let frame = frame.expect("a stage");
         check_finite(&frame, f);
-        for i in frame
-            .behind
-            .iter()
-            .chain(&frame.instances)
-            .chain(&frame.top)
-            .chain(&frame.lights)
-            .chain(&frame.screen)
-        {
+        for i in all_instances(&frame) {
             *counts
                 .entry(Shape::name_of(i.params[0]).to_owned())
                 .or_insert(0) += 1;

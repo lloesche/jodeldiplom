@@ -252,9 +252,9 @@ fn conductor() -> (Conductor, Synth) {
 
 /// A desk on a memory device playing in real time (on `clock`: the wall
 /// clock's, or the test's): the player's strip with a Lead input, the
-/// effects input playing `synth`; what the device plays.
+/// effects input optionally playing `synth`; what the device plays.
 fn live_desk(
-    synth: Synth,
+    synth: Option<Synth>,
     clock: SimClock,
 ) -> (
     Mixer,
@@ -275,7 +275,9 @@ fn live_desk(
     let player = mixer.strip("Player");
     let strip = mixer.strip("Effects");
     let effects = mixer.effects(&strip);
-    effects.live(synth);
+    if let Some(synth) = synth {
+        effects.live(synth);
+    }
     let (lead, fader) = mixer.input(&player, Role::Lead, 1.0);
     (mixer, fader, lead, effects, captures)
 }
@@ -328,7 +330,7 @@ fn found(got: &[f32], near: usize, want: &[f32], from: usize, span: usize) -> (u
 fn the_game_is_heard_where_it_lands() {
     let (mut live, synth) = conductor();
     let latency = synth.latency();
-    let (mixer, fader, mut lead, effects, captures) = live_desk(synth, SimClock::Manual);
+    let (mixer, fader, mut lead, effects, captures) = live_desk(Some(synth), SimClock::Manual);
     let ticks = Ticks {
         mixer: &mixer,
         time: device_time(&captures),
@@ -426,7 +428,7 @@ fn the_synth_tab_plays_the_instrument_selected() {
     use jodeldiplom::sfx::conductor::audition;
     use jodeldiplom::theme::CLASSIC;
     let (_, idle) = Conductor::new(RATE, &CLASSIC);
-    let (mixer, fader, _lead, effects, captures) = live_desk(idle, SimClock::Manual);
+    let (mixer, fader, _lead, effects, captures) = live_desk(Some(idle), SimClock::Manual);
     let ticks = Ticks {
         mixer: &mixer,
         time: device_time(&captures),
@@ -527,7 +529,7 @@ const SPAN: usize = RATE as usize / 2;
 fn the_synth_is_told_a_patch_once_when_it_changes() {
     use jodeldiplom::theme::{CLASSIC, HALLOWEEN};
     let (_, idle) = Conductor::new(RATE, &CLASSIC);
-    let (mixer, fader, _lead, effects, captures) = live_desk(idle, SimClock::Manual);
+    let (mixer, fader, _lead, effects, captures) = live_desk(Some(idle), SimClock::Manual);
     let ticks = Ticks {
         mixer: &mixer,
         time: device_time(&captures),
@@ -592,7 +594,7 @@ fn a_seek_calls_off_what_the_game_planned() {
     // In real time on the wall clock's: the seek's flush gives the device
     // what is mixed first, which a device on the test's time would take
     // only as the test let its time pass.
-    let (_mixer, fader, mut lead, effects, captures) = live_desk(synth, SimClock::Realtime);
+    let (_mixer, fader, mut lead, effects, captures) = live_desk(Some(synth), SimClock::Realtime);
     let request = OpenRequest::new(RATE, 2)
         .formats(&[FORMAT])
         .prefill(Duration::ZERO);
@@ -752,17 +754,7 @@ fn the_result_is_heard_after_the_song() {
 /// notes shown again, it sounds.
 #[test]
 fn the_game_is_silent_with_its_notes_hidden() {
-    let mut caps = Capabilities::new();
-    caps.insert(StreamFormat::new(RATE, 2, FORMAT));
-    let target = MemoryTarget::new(caps.clone(), SimClock::Manual);
-    let captures = target.captures();
-    let options = MixerOptions {
-        capabilities: Some(caps),
-        ..MixerOptions::default()
-    };
-    let mixer = Mixer::open(Box::new(target), options);
-    let effects = mixer.effects(&mixer.strip("Effects"));
-    let (_lead, fader) = mixer.input(&mixer.strip("Player"), Role::Lead, 1.0);
+    let (mixer, fader, _lead, effects, captures) = live_desk(None, SimClock::Manual);
     let ticks = Ticks {
         mixer: &mixer,
         time: device_time(&captures),
@@ -820,17 +812,7 @@ fn the_game_is_silent_with_its_notes_hidden() {
 #[test]
 fn a_found_result_sounds_only_with_no_music() {
     use jodeldiplom::core::{update, Heard};
-    let mut caps = Capabilities::new();
-    caps.insert(StreamFormat::new(RATE, 2, FORMAT));
-    let target = MemoryTarget::new(caps.clone(), SimClock::Manual);
-    let captures = target.captures();
-    let options = MixerOptions {
-        capabilities: Some(caps),
-        ..MixerOptions::default()
-    };
-    let mixer = Mixer::open(Box::new(target), options);
-    let effects = mixer.effects(&mixer.strip("Effects"));
-    let (_lead, fader) = mixer.input(&mixer.strip("Player"), Role::Lead, 1.0);
+    let (mixer, fader, _lead, effects, captures) = live_desk(None, SimClock::Manual);
     let ticks = Ticks {
         mixer: &mixer,
         time: device_time(&captures),

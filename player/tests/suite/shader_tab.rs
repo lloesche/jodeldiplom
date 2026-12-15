@@ -385,13 +385,8 @@ fn a_shader_slider_moves_its_knob() {
 /// without one again (the backdrop as it was, byte for byte).
 #[test]
 fn a_look_draws_over_the_backdrop_and_none_leaves_it_as_it_was() {
-    let Some(_gpu) = common::gpu() else { return };
-    let mut gpu = match jodeldiplom::gui::present::Offscreen::new(false) {
-        Ok(gpu) => gpu,
-        Err(e) => {
-            jodel_testkit::needs::no_gpu(e);
-            return;
-        }
+    let Some(mut gpu) = common::offscreen(false) else {
+        return;
     };
     let (w, h) = (320u32, 180u32);
     let noir = Arc::new(presets::named("noir").unwrap().check());

@@ -772,7 +772,6 @@ fn every_track_plays_at_the_desks_one_rate() {
 /// the two are mixed where they were, nothing of either dropped.
 #[test]
 fn in_real_time_a_stem_muted_on_its_bar_and_a_pause_keep_the_mix_in_place() {
-    let _serial = serial();
     let _real_time = real_time();
     let dir = TempDir::new("transition-paced");
     let (a_path, a) = wav(&dir, "a.wav", 10.0, tone([1_000.0, 5_000.0]));

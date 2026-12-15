@@ -3,6 +3,8 @@
 //! lit on its sunny upper left; turning about its pole as it rolls, its
 //! clay's prints turning with it, its outline staying where it is.
 
+use crate::common;
+
 use iced::{Point, Rectangle, Size};
 use jodeldiplom::gui::fx::crafts::Kit;
 use jodeldiplom::gui::particles::{self, Look, Sprite};
@@ -11,32 +13,17 @@ use jodeldiplom::gui::stage::gpu::StageFrame;
 use jodeldiplom::gui::stage::shapes::bits::BALL_GORES;
 use jodeldiplom::gui::stage::shapes::made;
 use jodeldiplom::gui::widgets::plate::Felt;
-use jodeldiplom::theme::{CLASSIC, SUMMER};
+use jodeldiplom::theme::SUMMER;
 
 /// The frame's size, the ball's middle and its radius (pixels).
 const SIZE: (u32, u32) = (320, 240);
 const AT: (f32, f32) = (160.0, 120.0);
 const R: f32 = 90.0;
 
-/// The GPU to draw on (none: skipped, or failed where `JODEL_REQUIRE_GPU=1`
-/// asks for one).
-fn gpu() -> Option<Offscreen> {
-    Offscreen::new(false)
-        .inspect_err(|e| jodel_testkit::needs::no_gpu(e))
-        .ok()
-}
-
 /// A ball rolled `turn` on Summer's ground felt, drawn: its pixels (sRGB,
-/// 0xRRGGBB). Restores `CLASSIC` on drop so other tests in the binary keep
-/// the default theme.
+/// 0xRRGGBB).
 fn drawn(gpu: &mut Offscreen, turn: f32) -> Vec<u32> {
-    struct Restore;
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            jodeldiplom::gui::look::wear(&CLASSIC);
-        }
-    }
-    let _restore = Restore;
+    let _theme = common::theme_guard();
     jodeldiplom::gui::look::wear(&SUMMER);
     let mut frame = StageFrame::bare(1.0, &SUMMER);
     let (w, h) = SIZE;
@@ -95,7 +82,7 @@ fn inside() -> impl Iterator<Item = (usize, f32, f32)> {
 /// left brighter than its lower right.
 #[test]
 fn a_beach_ball_is_six_gores_of_clay_lit_from_the_upper_left() {
-    let Some(mut gpu) = gpu() else {
+    let Some(mut gpu) = common::offscreen(false) else {
         return;
     };
     let px = drawn(&mut gpu, 0.4);
@@ -127,7 +114,7 @@ fn a_beach_ball_is_six_gores_of_clay_lit_from_the_upper_left() {
 /// the ball another colour), its outline where it was.
 #[test]
 fn a_beach_ball_s_gores_turn_as_it_rolls() {
-    let Some(mut gpu) = gpu() else {
+    let Some(mut gpu) = common::offscreen(false) else {
         return;
     };
     let (a, b) = (drawn(&mut gpu, 0.4), drawn(&mut gpu, 0.4 + 0.52));
@@ -234,7 +221,7 @@ fn correlation(pairs: &[(f32, f32)]) -> f32 {
 /// where it was.
 #[test]
 fn a_beach_ball_s_prints_turn_with_it() {
-    let Some(mut gpu) = gpu() else {
+    let Some(mut gpu) = common::offscreen(false) else {
         return;
     };
     let by = 0.35;

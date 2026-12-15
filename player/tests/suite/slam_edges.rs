@@ -9,6 +9,7 @@
 
 use std::path::PathBuf;
 
+use crate::offscreen;
 use jodeldiplom::gui::big_text::Face;
 use jodeldiplom::gui::fx::slam::{self, pose, SLAM};
 use jodeldiplom::gui::fx::{Fx, Letters};
@@ -16,22 +17,6 @@ use jodeldiplom::gui::present::Offscreen;
 use jodeldiplom::gui::stage::gpu::{AtlasUpload, Instance, StageFrame, ATLAS};
 use jodeldiplom::gui::stage::Stage;
 use jodeldiplom::theme::CLASSIC;
-
-// The fonts build.rs found: `EMBEDDED_FONTS`.
-include!(concat!(env!("OUT_DIR"), "/fonts.rs"));
-
-/// The window's offscreen frames (none: skipped, or failed where a GPU is
-/// required).
-fn offscreen() -> Option<Offscreen> {
-    jodeldiplom::gui::fonts::use_fonts(EMBEDDED_FONTS);
-    match Offscreen::new(false) {
-        Ok(gpu) => Some(gpu),
-        Err(e) => {
-            jodel_testkit::needs::no_gpu(e);
-            None
-        }
-    }
-}
 
 /// The frame's size.
 const SIZE: (u32, u32) = (560, 240);

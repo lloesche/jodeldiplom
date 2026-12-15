@@ -205,8 +205,63 @@ pub fn gpu() -> Option<Turn> {
     if found {
         return Some(turn);
     }
+    drop(turn);
     jodel_testkit::needs::no_gpu("none for iced's renderer");
     None
+}
+
+/// Restores `CLASSIC` as the process-global theme on drop so tests that switch
+/// themes cannot leak into later tests in the same binary.
+pub struct ThemeGuard;
+
+impl Drop for ThemeGuard {
+    fn drop(&mut self) {
+        jodeldiplom::gui::look::wear(&jodeldiplom::theme::CLASSIC);
+    }
+}
+
+pub fn theme_guard() -> ThemeGuard {
+    ThemeGuard
+}
+
+/// An offscreen renderer holding this process's [`Turn`] at the GPU (dropped
+/// after the renderer) and restoring the default theme on drop.
+pub struct HeldOffscreen {
+    gpu: jodeldiplom::gui::present::Offscreen,
+    _theme: ThemeGuard,
+    _turn: Turn,
+}
+
+impl Deref for HeldOffscreen {
+    type Target = jodeldiplom::gui::present::Offscreen;
+
+    fn deref(&self) -> &Self::Target {
+        &self.gpu
+    }
+}
+
+impl DerefMut for HeldOffscreen {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.gpu
+    }
+}
+
+/// Opens an offscreen GPU renderer under [`jodel_testkit::gpu_turn`] (none:
+/// skipped, or failed where `JODEL_REQUIRE_GPU=1` asks for one).
+pub fn offscreen(srgb: bool) -> Option<HeldOffscreen> {
+    let turn = jodel_testkit::gpu_turn();
+    match jodeldiplom::gui::present::Offscreen::new(srgb) {
+        Ok(gpu) => Some(HeldOffscreen {
+            gpu,
+            _theme: ThemeGuard,
+            _turn: turn,
+        }),
+        Err(e) => {
+            drop(turn);
+            jodel_testkit::needs::no_gpu(e);
+            None
+        }
+    }
 }
 
 /// The window tests' window, in points.
@@ -217,13 +272,8 @@ pub const SIZE: iced::Size = iced::Size::new(1280.0, 800.0);
 pub struct Window {
     /// Dropped before the turn.
     gui: Gui,
+    _theme: ThemeGuard,
     _turn: Turn,
-}
-
-impl Drop for Window {
-    fn drop(&mut self) {
-        jodeldiplom::gui::look::wear(&jodeldiplom::theme::CLASSIC);
-    }
 }
 
 impl Deref for Window {
@@ -246,6 +296,7 @@ pub fn open_with(make: impl FnOnce() -> Gui) -> Option<Window> {
     let turn = gpu()?;
     Some(Window {
         gui: make(),
+        _theme: ThemeGuard,
         _turn: turn,
     })
 }

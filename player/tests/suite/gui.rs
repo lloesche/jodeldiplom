@@ -59,6 +59,9 @@ fn window(state: State, art: Option<image::RgbImage>, size: Size) -> Gui {
 /// window; none on the settings.
 #[test]
 fn the_covers_go_where_the_screens_make_room_for_them() {
+    let Some(_gpu) = common::gpu() else {
+        return;
+    };
     let size = Size::new(1280.0, 800.0);
     let Some(mut headless) = Headless::new() else {
         return;
@@ -128,6 +131,9 @@ fn the_covers_go_where_the_screens_make_room_for_them() {
 /// at, its corners rounded.
 #[test]
 fn a_cover_is_drawn_fitted_with_its_corners_rounded() {
+    let Some(_gpu) = common::gpu() else {
+        return;
+    };
     let Some(mut headless) = Headless::new() else {
         return;
     };
@@ -335,10 +341,31 @@ fn the_transition_lanes_scrolled_by_the_gpu_are_the_lanes_painted() {
     }
 }
 
-fn lanes_gpu(srgb: bool) -> Option<LaneOffscreen> {
+struct HeldLanes {
+    gpu: LaneOffscreen,
+    _turn: common::Turn,
+}
+
+impl std::ops::Deref for HeldLanes {
+    type Target = LaneOffscreen;
+
+    fn deref(&self) -> &Self::Target {
+        &self.gpu
+    }
+}
+
+impl std::ops::DerefMut for HeldLanes {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.gpu
+    }
+}
+
+fn lanes_gpu(srgb: bool) -> Option<HeldLanes> {
+    let turn = jodel_testkit::gpu_turn();
     match LaneOffscreen::new(srgb) {
-        Ok(gpu) => Some(gpu),
+        Ok(gpu) => Some(HeldLanes { gpu, _turn: turn }),
         Err(e) => {
+            drop(turn);
             jodel_testkit::needs::no_gpu(e);
             None
         }
@@ -615,6 +642,10 @@ fn transition_window() -> (Size, State) {
 /// headless, is Halloween's in Halloween and Classic's in Classic.
 #[test]
 fn the_menus_wear_the_theme_in_force() {
+    let Some(_gpu) = common::gpu() else {
+        return;
+    };
+    let _theme = common::theme_guard();
     let size = Size::new(1280.0, 800.0);
     let Some(mut headless) = Headless::new() else {
         return;
@@ -661,6 +692,10 @@ fn the_menus_wear_the_theme_in_force() {
 /// Halloween from the start draws them, and not as they were.
 #[test]
 fn the_canvases_repaint_when_the_theme_changes() {
+    let Some(_gpu) = common::gpu() else {
+        return;
+    };
+    let _theme = common::theme_guard();
     let size = Size::new(1280.0, 800.0);
     for side in [Side::Mixer, Side::Browser] {
         let m = metrics::main(size, side);
@@ -898,15 +933,10 @@ fn after_a_track_change_the_next_block_is_blank_until_its_analysis_is_in() {
 #[test]
 fn the_stage_draws_the_lane_over_its_ground() {
     use jodeldiplom::core::singing::Singing;
-    use jodeldiplom::gui::present::Offscreen;
     use jodeldiplom::gui::stage::{Lane, Song, Stage};
     use jodeldiplom::view::karaoke::KaraokePicture;
-    let mut gpu = match Offscreen::new(false) {
-        Ok(gpu) => gpu,
-        Err(e) => {
-            jodel_testkit::needs::no_gpu(e);
-            return;
-        }
+    let Some(mut gpu) = common::offscreen(false) else {
+        return;
     };
     // "la la", a second each, on C4 then G4.
     let word = |text: &str, s: f64| jodel_lyrics::Word {

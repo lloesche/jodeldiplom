@@ -543,7 +543,6 @@ fn late() -> Option<&'static dyn Separator> {
 /// window), then plays its whole mix as one part, heard in the window.
 #[test]
 fn a_next_track_whose_stems_are_late_waits_then_plays_whole() {
-    let _serial = serial();
     let _real_time = real_time();
     let dir = TempDir::new("desk-late-stems");
     let (a, _) = wav(&dir, "a.wav", 9.0, tone([1_000.0, 5_000.0]));
@@ -601,7 +600,6 @@ fn a_next_track_whose_stems_are_late_waits_then_plays_whole() {
 /// what is heard the desk has mixed.
 #[test]
 fn in_real_time_next_mid_mix_does_not_click() {
-    let _serial = serial();
     let _real_time = real_time();
     let dir = TempDir::new("desk-next-paced");
     let (a, _) = wav(&dir, "a.wav", 9.0, tone([200.0, 230.0]));

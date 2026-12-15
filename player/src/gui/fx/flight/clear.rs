@@ -622,6 +622,7 @@ mod tests {
     /// every 0.3 seconds under where they hang): quick enough for a frame
     /// (timed in a release build).
     #[test]
+    #[ignore = "timing budget; run via make bench-checks"]
     fn deciding_a_flight_over_a_dense_song_takes_under_two_milliseconds() {
         let words = pills(10.0, 230.0, (0.3, 0.25), (180.0, 320.0));
         let mut most = std::time::Duration::ZERO;

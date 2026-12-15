@@ -256,12 +256,8 @@ fn picture_at(until: f64, at: f64, size: (usize, usize)) -> Staged {
 fn the_gpu_draws_the_bubbles_over_the_picture() {
     use jodeldiplom::gui::particles::{sprite, Look, QUADS};
     use jodeldiplom::gui::present::Offscreen;
-    let mut gpu = match Offscreen::new(false) {
-        Ok(gpu) => gpu,
-        Err(e) => {
-            jodel_testkit::needs::no_gpu(e);
-            return;
-        }
+    let Some(mut gpu) = common::offscreen(false) else {
+        return;
     };
     let (w, h) = (800usize, 450usize);
     let lum = |p: u32| ((p >> 16) & 255) + ((p >> 8) & 255) + (p & 255);
@@ -421,13 +417,8 @@ fn liquid_drawn(b: &Instance, lit: &[u32], plain: &[u32], w: usize, what: &str) 
 /// burst); after, only "lo"'s string. Skipped (with a note) without a GPU.
 #[test]
 fn the_stage_bursts_a_word_counted() {
-    use jodeldiplom::gui::present::Offscreen;
-    let mut gpu = match Offscreen::new(false) {
-        Ok(gpu) => gpu,
-        Err(e) => {
-            jodel_testkit::needs::no_gpu(e);
-            return;
-        }
+    let Some(mut gpu) = common::offscreen(false) else {
+        return;
     };
     let (w, h) = (800u32, 450u32);
     let area = (0.0, 0.0, w as f32, h as f32);
@@ -677,15 +668,10 @@ fn oklab(p: u32) -> [f32; 3] {
 /// Skipped (with a note) without a GPU.
 #[test]
 fn the_tail_stands_out_over_a_word_of_its_old_colour() {
-    use jodeldiplom::gui::present::Offscreen;
     use jodeldiplom::gui::stage::shapes::made;
     use jodeldiplom::gui::stage::Lane;
-    let mut gpu = match Offscreen::new(false) {
-        Ok(gpu) => gpu,
-        Err(e) => {
-            jodel_testkit::needs::no_gpu(e);
-            return;
-        }
+    let Some(mut gpu) = common::offscreen(false) else {
+        return;
     };
     let (w, h) = (800usize, 450usize);
     let area = (0.0, 0.0, w as f32, h as f32);
@@ -761,13 +747,8 @@ fn the_tail_stands_out_over_a_word_of_its_old_colour() {
 /// without a GPU.
 #[test]
 fn a_young_tail_fades_out_at_its_start() {
-    use jodeldiplom::gui::present::Offscreen;
-    let mut gpu = match Offscreen::new(false) {
-        Ok(gpu) => gpu,
-        Err(e) => {
-            jodel_testkit::needs::no_gpu(e);
-            return;
-        }
+    let Some(mut gpu) = common::offscreen(false) else {
+        return;
     };
     let (w, h) = (800usize, 450usize);
     let area = (0.0, 0.0, w as f32, h as f32);
@@ -823,14 +804,9 @@ fn a_young_tail_fades_out_at_its_start() {
 /// gaps between them. Skipped (with a note) without a GPU.
 #[test]
 fn the_tail_s_light_widens_fades_and_is_streaked() {
-    use jodeldiplom::gui::present::Offscreen;
     use jodeldiplom::gui::stage::Lane;
-    let mut gpu = match Offscreen::new(false) {
-        Ok(gpu) => gpu,
-        Err(e) => {
-            jodel_testkit::needs::no_gpu(e);
-            return;
-        }
+    let Some(mut gpu) = common::offscreen(false) else {
+        return;
     };
     let (w, h) = (800usize, 450usize);
     let area = (0.0, 0.0, w as f32, h as f32);

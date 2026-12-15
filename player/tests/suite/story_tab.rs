@@ -391,46 +391,47 @@ fn a_real_story_is_read_whole() {
     assert!(!cloud.splats.is_empty());
 }
 
-/// A song's story planned and drawn but not taken apart yet (its scenes
-/// waiting for the depth model's turn): the tab shows it all the same,
-/// every scene with its span, the selected one's lines and prompts, and
-/// that its depth is not made yet, instead of refusing the whole story.
-#[test]
-fn a_story_drawn_but_not_taken_apart_shows_its_scenes() {
+/// Writes a synthetic planned-and-drawn story (without depth maps) into a
+/// temporary song folder and returns it inspected as the Story tab reads it.
+fn synthetic_story(
+    tag: &str,
+    lines: &[(f64, &str)],
+    starts: &[usize],
+    prompts: &[&str],
+    spans: &[(f64, f64)],
+) -> (
+    jodel_testkit::TempDir,
+    jodeldiplom::work::story::inspect::Inspected,
+) {
     use jodeldiplom::core::story::{plan, Line, Song};
     use jodeldiplom::work::scenes::Scene;
-    use jodeldiplom::work::story::inspect::{inspect, Depth};
-    use jodeldiplom::work::story::{kept, Kept};
-    let dir = jodel_testkit::TempDir::new("story-drawn");
+    use jodeldiplom::work::story::{inspect, kept, Kept};
+    let dir = jodel_testkit::TempDir::new(tag);
     let folder = dir.to_path_buf();
-    let line = |start: f64, text: &str| Line {
-        start,
-        end: start + 4.0,
-        text: text.into(),
-    };
     let song = Song {
         title: "A song".into(),
         artist: "Someone".into(),
-        duration: 30.0,
-        lines: vec![
-            line(0.0, "the tide comes in"),
-            line(5.0, "the lamps go out"),
-            line(10.0, "we walk the pier"),
-            line(20.0, "the sky turns red"),
-        ],
+        duration: spans.last().map_or(0.0, |&(_, end)| end),
+        lines: lines
+            .iter()
+            .map(|&(start, text)| Line {
+                start,
+                end: start + 4.0,
+                text: text.into(),
+            })
+            .collect(),
     };
-    let prompts = ["a moonlit harbour", "a lonely pier", "a red sky"];
-    let planned = plan(&[0, 2, 3], prompts.map(String::from).to_vec());
+    let planned = plan(starts, prompts.iter().map(|&s| s.to_owned()).collect());
     kept::keep(&folder, &song, &Kept::Plan(Box::new(planned)), None).unwrap();
     let scenes_dir = folder.join(jodeldiplom::store::song::SCENES);
     std::fs::create_dir_all(&scenes_dir).unwrap();
-    let spans = [(0.0, 10.0), (10.0, 20.0), (20.0, 30.0)];
-    let scenes = (spans.iter().enumerate())
+    let scenes = spans
+        .iter()
+        .enumerate()
         .map(|(k, &(start, end))| {
             let picture = scenes_dir.join(format!("scene-0{k}.png"));
-            let shade = 60 * k as u8;
             let mut png = std::io::Cursor::new(Vec::new());
-            image::RgbImage::from_pixel(64, 36, image::Rgb([shade, 90, 160]))
+            image::RgbImage::from_pixel(64, 36, image::Rgb([60 * k as u8, 90, 160]))
                 .write_to(&mut png, image::ImageFormat::Png)
                 .unwrap();
             durable::write_atomic(&picture, png.get_ref()).unwrap();
@@ -447,7 +448,29 @@ fn a_story_drawn_but_not_taken_apart_shows_its_scenes() {
     }
     .write(&scenes_dir)
     .unwrap();
-    let story = inspect(&folder).expect("a story drawn is read before it is taken apart");
+    let story = inspect::inspect(&folder).expect("a story drawn is read before it is taken apart");
+    (dir, story)
+}
+
+/// A song's story planned and drawn but not taken apart yet (its scenes
+/// waiting for the depth model's turn): the tab shows it all the same,
+/// every scene with its span, the selected one's lines and prompts, and
+/// that its depth is not made yet, instead of refusing the whole story.
+#[test]
+fn a_story_drawn_but_not_taken_apart_shows_its_scenes() {
+    use jodeldiplom::work::story::inspect::Depth;
+    let (_dir, story) = synthetic_story(
+        "story-drawn",
+        &[
+            (0.0, "the tide comes in"),
+            (5.0, "the lamps go out"),
+            (10.0, "we walk the pier"),
+            (20.0, "the sky turns red"),
+        ],
+        &[0, 2, 3],
+        &["a moonlit harbour", "a lonely pier", "a red sky"],
+        &[(0.0, 10.0), (10.0, 20.0), (20.0, 30.0)],
+    );
     assert_eq!(story.scenes.len(), 3);
     assert_eq!(story.depths, [Depth::NotYet, Depth::NotYet, Depth::NotYet]);
     let mut state = story_tab();
@@ -489,60 +512,18 @@ fn a_song_without_a_story_folder_says_why() {
 #[test]
 fn the_tab_lays_out_its_words_whole_and_its_viewer_at_the_picture_s_shape() {
     use iced::widget::Id;
-    use jodeldiplom::core::story::{plan, Line, Song};
-    use jodeldiplom::work::scenes::Scene;
-    use jodeldiplom::work::story::{kept, Kept};
-
-    let dir = jodel_testkit::TempDir::new("story-layout");
-    let folder = dir.to_path_buf();
-    let line = |start: f64, text: &str| Line {
-        start,
-        end: start + 4.0,
-        text: text.into(),
-    };
-    let song_data = Song {
-        title: "A song".into(),
-        artist: "Someone".into(),
-        duration: 20.0,
-        lines: vec![
-            line(0.0, "the tide comes in"),
-            line(5.0, "the lamps go out"),
-            line(10.0, "we walk the pier"),
+    let (_dir, story) = synthetic_story(
+        "story-layout",
+        &[
+            (0.0, "the tide comes in"),
+            (5.0, "the lamps go out"),
+            (10.0, "we walk the pier"),
         ],
-    };
-    let planned = plan(
         &[0, 2],
-        vec!["a moonlit harbour".into(), "a lonely pier".into()],
+        &["a moonlit harbour", "a lonely pier"],
+        &[(0.0, 10.0), (10.0, 20.0)],
     );
-    kept::keep(&folder, &song_data, &Kept::Plan(Box::new(planned)), None).unwrap();
-    let scenes_dir = folder.join(jodeldiplom::store::song::SCENES);
-    std::fs::create_dir_all(&scenes_dir).unwrap();
-    let scenes = [(0.0, 10.0), (10.0, 20.0)]
-        .into_iter()
-        .enumerate()
-        .map(|(k, (start, end))| {
-            let picture = scenes_dir.join(format!("scene-0{k}.png"));
-            let mut png = std::io::Cursor::new(Vec::new());
-            image::RgbImage::from_pixel(64, 36, image::Rgb([60 * k as u8, 90, 160]))
-                .write_to(&mut png, image::ImageFormat::Png)
-                .unwrap();
-            durable::write_atomic(&picture, png.get_ref()).unwrap();
-            Scene {
-                start,
-                end,
-                picture,
-            }
-        })
-        .collect();
-    Scenes {
-        made: "drawn by hand".into(),
-        scenes,
-    }
-    .write(&scenes_dir)
-    .unwrap();
-
-    let story =
-        std::sync::Arc::new(jodeldiplom::work::story::inspect::inspect(&folder).expect("read"));
+    let story = std::sync::Arc::new(story);
     let mut state = story_tab();
     let song = story_tab::song(&state).expect("a song").to_path_buf();
     state.story_tab.asked = Some((song.clone(), story_tab::Along::default()));

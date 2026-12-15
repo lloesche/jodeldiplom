@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, RwLockReadGuard};
 use std::time::{Duration, Instant};
 
 use jodel_dsp::FULL_SCALE;
@@ -39,13 +39,43 @@ impl Separator for Quarter {
 
 pub static QUARTER: Quarter = Quarter;
 
-/// One test at a time: each runs two tracks' stems at several times real
-/// time, and side by side (debug-built above all) they leave each other
-/// too little time.
-pub static SERIAL: Mutex<()> = Mutex::new(());
+/// Bounded concurrency for offline transition tests: each runs two tracks'
+/// stems on background threads, so capping concurrent runs keeps CPU load
+/// bounded while holding `jodel_testkit::heavy()` so none overlaps a
+/// `real_time()` test. Debug builds (including 4-core CI runners) stay at 2.
+#[cfg(debug_assertions)]
+const CONCURRENT_TRANSITIONS: usize = 2;
+#[cfg(not(debug_assertions))]
+const CONCURRENT_TRANSITIONS: usize = 6;
 
-pub fn serial() -> MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+static ACTIVE_TRANSITIONS: Mutex<usize> = Mutex::new(0);
+static TRANSITION_FREE: Condvar = Condvar::new();
+
+pub struct TransitionSlot {
+    _heavy: RwLockReadGuard<'static, ()>,
+}
+
+impl Drop for TransitionSlot {
+    fn drop(&mut self) {
+        let mut active = ACTIVE_TRANSITIONS.lock().unwrap_or_else(|e| e.into_inner());
+        *active = active.saturating_sub(1);
+        TRANSITION_FREE.notify_one();
+    }
+}
+
+pub fn serial() -> TransitionSlot {
+    {
+        let mut active = ACTIVE_TRANSITIONS.lock().unwrap_or_else(|e| e.into_inner());
+        while *active >= CONCURRENT_TRANSITIONS {
+            active = TRANSITION_FREE
+                .wait(active)
+                .unwrap_or_else(|e| e.into_inner());
+        }
+        *active += 1;
+    }
+    TransitionSlot {
+        _heavy: jodel_testkit::heavy(),
+    }
 }
 
 pub fn quarter() -> Option<&'static dyn Separator> {

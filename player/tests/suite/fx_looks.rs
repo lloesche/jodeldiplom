@@ -15,6 +15,7 @@ use jodeldiplom::gui::stage::gpu::{Shape, StageFrame};
 use jodeldiplom::gui::stage::{Song, Stage};
 use jodeldiplom::theme::{CLASSIC, HALLOWEEN};
 
+use crate::common;
 use crate::sung;
 use sung::{picture_at, song, with_effects, Fired, LENGTH};
 
@@ -32,14 +33,6 @@ const MOVED: [Use; 1] = [Use {
 
 /// The window's size the frames are drawn at.
 const SIZE: (u32, u32) = (800, 450);
-
-/// The GPU to draw on (none: skipped, or failed where `JODEL_REQUIRE_GPU=1`
-/// asks for one).
-fn gpu() -> Option<Offscreen> {
-    Offscreen::new(false)
-        .inspect_err(|e| jodel_testkit::needs::no_gpu(e))
-        .ok()
-}
 
 /// The stage's frame with the line sung on fire as `uses` hold it, and
 /// where the line on fire is.
@@ -101,7 +94,7 @@ fn only_the_line_differs(
 
 #[test]
 fn a_look_moved_by_the_music_reaches_the_lyric_treatment() {
-    let Some(mut gpu) = gpu() else {
+    let Some(mut gpu) = common::offscreen(false) else {
         return;
     };
     let ((a, lines), (b, _)) = (on_fire(&STILL), on_fire(&MOVED));
@@ -119,7 +112,7 @@ fn a_look_moved_by_the_music_reaches_the_lyric_treatment() {
 /// shapes in Halloween draw the line on fire green, nothing else otherwise.
 #[test]
 fn a_theme_s_dress_reaches_the_lyric_treatment() {
-    let Some(mut gpu) = gpu() else {
+    let Some(mut gpu) = common::offscreen(false) else {
         return;
     };
     let (classic, lines) = on_fire(&STILL);

@@ -83,8 +83,10 @@ SKIPS := $(CURDIR)/target/test-skips.txt
 # - timing measurements (make bench-checks): on a busy machine they would
 #   fail for the load, and each wants a release build on an idle machine,
 #   alone (jodel-gpu's vision::tests::matmul_rates, image::tests::matmul_rates,
-#   jodel-playback's warping::tests::eight_channels_along_a_map and
+#   separator::a_full_chunk_is_quick, jodel-playback's
+#   warping::tests::eight_channels_along_a_map and
 #   shift::tests::six_channels_shifted_and_two_read_along, and jodeldiplom's
+#   deciding_a_flight_over_a_dense_song_takes_under_two_milliseconds and
 #   the_dough_keeps_its_budget; PERFORMANCE.md has their numbers).
 
 CPU_CRATES := -p durable -p jodel-dsp -p jodel-tensors -p jodel-lyrics \
@@ -126,10 +128,10 @@ test:
 	failed=0 && \
 	{ $(CARGO) test --release --locked --no-fail-fast $(CPU_CRATES) || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-looks --lib || failed=1; } && \
-	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom --test fast || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom --lib --test fast || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-looks --test main -- --test-threads=1 || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu -- --test-threads=1 || failed=1; } && \
-	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom --lib --test gpu --test gpu_fonts -- --test-threads=1 || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom --test gpu --test gpu_fonts -- --test-threads=1 || failed=1; } && \
 	echo && \
 	if [ -s "$(SKIPS)" ]; then \
 		echo "Skipped, for what is not in the data folder (the player's setup"; \
@@ -150,7 +152,7 @@ test-models:
 		--lib -- asr::tests:: --ignored --test-threads=1 || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu \
 		--test main --test footprints \
-		-- --ignored --skip the_tokens_are_the_references --test-threads=1 || failed=1; } && \
+		-- --ignored --skip the_tokens_are_the_references --skip a_full_chunk_is_quick --test-threads=1 || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom \
 		--test gpu -- story:: --ignored --test-threads=1 || failed=1; } && \
 	exit $$failed
@@ -160,8 +162,12 @@ bench-checks:
 	failed=0 && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu --lib \
 		-- matmul_rates --ignored --nocapture --test-threads=1 || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu --test main \
+		-- a_full_chunk_is_quick --ignored --nocapture --test-threads=1 || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-playback --lib \
 		-- --ignored --nocapture --test-threads=1 || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom --lib \
+		-- deciding_a_flight_over_a_dense_song_takes_under_two_milliseconds --ignored --nocapture --test-threads=1 || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom \
 		--test gpu_fonts -- the_dough_keeps_its_budget --ignored --nocapture --test-threads=1 || failed=1; } && \
 	exit $$failed

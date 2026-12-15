@@ -12,6 +12,7 @@
 
 use std::path::PathBuf;
 
+use crate::offscreen;
 use iced::Color;
 use jodeldiplom::dough::colour::{self, Srgb};
 use jodeldiplom::dough::push::{Stir, BAND, CAP, ZONE};
@@ -24,16 +25,25 @@ use jodeldiplom::gui::stage::shapes::snake::Snake;
 use jodeldiplom::gui::stage::Stage;
 use jodeldiplom::theme::CLASSIC;
 
-// The fonts build.rs found: `EMBEDDED_FONTS`.
-include!(concat!(env!("OUT_DIR"), "/fonts.rs"));
+/// A device on the player's GPU holding this process's [`jodel_testkit::GpuTurn`]
+/// (dropped after the device/queue), with `features` where it has them.
+struct HeldDevice {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    features: wgpu::Features,
+    _turn: jodel_testkit::GpuTurn,
+}
 
 /// A device on the player's GPU (none: skipped, or failed where one is
 /// required), with `features` where it has them.
-fn device(features: wgpu::Features) -> Option<(wgpu::Device, wgpu::Queue, wgpu::Features)> {
-    let _turn = jodel_gpu::setting_up();
+fn device(features: wgpu::Features) -> Option<HeldDevice> {
+    let turn = jodel_testkit::gpu_turn();
+    let _setup = jodel_gpu::setting_up();
     let adapter = match jodel_gpu::chosen().adapter.clone() {
         Ok(adapter) => adapter,
         Err(e) => {
+            drop(_setup);
+            drop(turn);
             jodel_testkit::needs::no_gpu(e);
             return None;
         }
@@ -47,20 +57,12 @@ fn device(features: wgpu::Features) -> Option<(wgpu::Device, wgpu::Queue, wgpu::
         ..Default::default()
     }))
     .expect("a device");
-    Some((device, queue, features))
-}
-
-/// The window's offscreen frames (none: skipped, or failed where a GPU is
-/// required).
-fn offscreen() -> Option<Offscreen> {
-    jodeldiplom::gui::fonts::use_fonts(EMBEDDED_FONTS);
-    match Offscreen::new(false) {
-        Ok(gpu) => Some(gpu),
-        Err(e) => {
-            jodel_testkit::needs::no_gpu(e);
-            None
-        }
-    }
+    Some(HeldDevice {
+        device,
+        queue,
+        features,
+        _turn: turn,
+    })
 }
 
 /// A word's strip stirred as `stir` (its key `key`) up to its progress,
@@ -99,11 +101,12 @@ fn column(s: f32, long: f32) -> usize {
 /// been all along it, its last stretch as much as its first.
 #[test]
 fn the_dough_mixes_only_at_the_front() {
-    let Some((device, queue, _)) = device(wgpu::Features::empty()) else {
+    let Some(held) = device(wgpu::Features::empty()) else {
         return;
     };
-    let gpu = (&device, &queue);
-    let mut kneader = Kneader::new(&device);
+    let (device, queue) = (&held.device, &held.queue);
+    let gpu = (device, queue);
+    let mut kneader = Kneader::new(device);
     let stir = Stir {
         seed: 11,
         length: 24.0,
@@ -155,11 +158,12 @@ fn the_dough_mixes_only_at_the_front() {
 /// played frame by frame ends where the whole push run at once does.
 #[test]
 fn a_finished_word_has_no_gradient_along_it() {
-    let Some((device, queue, _)) = device(wgpu::Features::empty()) else {
+    let Some(held) = device(wgpu::Features::empty()) else {
         return;
     };
-    let gpu = (&device, &queue);
-    let mut kneader = Kneader::new(&device);
+    let (device, queue) = (&held.device, &held.queue);
+    let gpu = (device, queue);
+    let mut kneader = Kneader::new(device);
     let pair = (colour::hex(0xFFE805), colour::hex(0x039AC7));
     for (key, quality) in [(1, 1.0), (2, 0.0), (3, 0.5)] {
         let stir = Stir {
@@ -202,11 +206,12 @@ fn a_finished_word_has_no_gradient_along_it() {
 /// folds' streaks).
 #[test]
 fn the_leftovers_follow_the_singing() {
-    let Some((device, queue, _)) = device(wgpu::Features::empty()) else {
+    let Some(held) = device(wgpu::Features::empty()) else {
         return;
     };
-    let gpu = (&device, &queue);
-    let mut kneader = Kneader::new(&device);
+    let (device, queue) = (&held.device, &held.queue);
+    let gpu = (device, queue);
+    let mut kneader = Kneader::new(device);
     let mut shares = Vec::new();
     for (key, quality) in [(1, 1.0), (2, 0.0)] {
         let mut all = 0.0;
@@ -236,11 +241,12 @@ fn the_leftovers_follow_the_singing() {
 /// (its mix with the old).
 #[test]
 fn the_push_s_front_is_where_it_is_put() {
-    let Some((device, queue, _)) = device(wgpu::Features::empty()) else {
+    let Some(held) = device(wgpu::Features::empty()) else {
         return;
     };
-    let gpu = (&device, &queue);
-    let mut kneader = Kneader::new(&device);
+    let (device, queue) = (&held.device, &held.queue);
+    let gpu = (device, queue);
+    let mut kneader = Kneader::new(device);
     for (key, (seed, quality, length)) in [(3, 0.9, 40.0), (8, 0.2, 40.0), (12, 0.6, 20.0)]
         .into_iter()
         .enumerate()
@@ -1414,14 +1420,15 @@ fn the_label_reads_at_every_step_of_the_push() {
 #[test]
 #[ignore = "GPU timing budget; run via make bench-checks"]
 fn the_dough_keeps_its_budget() {
-    let Some((device, queue, features)) = device(wgpu::Features::TIMESTAMP_QUERY) else {
+    let Some(held) = device(wgpu::Features::TIMESTAMP_QUERY) else {
         return;
     };
+    let (device, queue, features) = (&held.device, &held.queue, held.features);
     if !features.contains(wgpu::Features::TIMESTAMP_QUERY) {
         eprintln!("no timestamps: skipped");
         return;
     }
-    let gpu = (&device, &queue);
+    let gpu = (device, queue);
     let period = f64::from(queue.get_timestamp_period());
     let set = device.create_query_set(&wgpu::QuerySetDescriptor {
         label: Some("jodeldiplom dough cost"),
@@ -1440,7 +1447,7 @@ fn the_dough_keeps_its_budget() {
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
-    let mut kneader = Kneader::new(&device);
+    let mut kneader = Kneader::new(device);
     let time = |kneader: &mut Kneader, words: &[(u64, Stir)]| -> f64 {
         let mut encoder = device.create_command_encoder(&Default::default());
         kneader.encode(

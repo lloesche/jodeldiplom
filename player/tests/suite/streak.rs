@@ -98,12 +98,6 @@ fn light_of(gpu: &mut Offscreen, frame: &StageFrame, k: f32) -> (u64, Vec<u32>) 
     (sum, lit)
 }
 
-fn gpu() -> Option<Offscreen> {
-    Offscreen::new(false)
-        .inspect_err(|e| jodel_testkit::needs::no_gpu(e))
-        .ok()
-}
-
 /// Each tier its bands: none without one, a soft shimmer at Good, more
 /// at Great, the whole lane from Amazing, each more light than the one
 /// below; the swirl round the arrow and the multiplier in rainbow while it
@@ -111,7 +105,7 @@ fn gpu() -> Option<Offscreen> {
 #[test]
 fn the_bands_shine_by_the_tier() {
     let mut lights = Vec::new();
-    let mut gpu = gpu();
+    let mut gpu = common::offscreen(false);
     for (tier, name) in [
         (None, ""),
         (Some(Tier::named("Good")), "good"),
@@ -185,7 +179,7 @@ fn a_step_up_bursts_once_a_tier() {
         assert_eq!(keys.len(), here.len(), "once in a frame at {t}");
     }
     assert_eq!(ups.len(), amazing.index() + 1, "a step a tier: {ups:?}");
-    if let Some(mut gpu) = gpu() {
+    if let Some(mut gpu) = common::offscreen(false) {
         let (_, frame) = frames.iter().find(|(t, _)| *t > 0.6 + 0.25).unwrap();
         let (_, pixels) = light_of(&mut gpu, frame, -1.0);
         save_frame("streak_step_up.png", &pixels, 800);
@@ -205,7 +199,7 @@ fn a_phrase_without_a_tier_collapses_the_shine() {
     let shine = bands.and_then(shine_of).expect("the bands");
     let was = amazing.map(|t| t.spec().glow);
     assert_eq!((shine.level, Some(shine.from)), (0.0, was));
-    let Some(mut gpu) = gpu() else {
+    let Some(mut gpu) = common::offscreen(false) else {
         return;
     };
     let lights: Vec<u64> = [0.55, 0.65, 0.8, 0.95, 1.25]
@@ -275,7 +269,7 @@ fn the_picture_s_bar_gets_a_rainbow_edge() {
     let rim = *frame.instances.iter().find(|i| i.params[0] == RIM).unwrap();
     let (c, half) = ((rim.shape[0], rim.shape[1]), (rim.shape[2], rim.shape[3]));
     assert_eq!(ups[0].1, c, "from the bar");
-    let Some(mut gpu) = gpu() else {
+    let Some(mut gpu) = common::offscreen(false) else {
         return;
     };
     let mut show = |f: &StageFrame| {
