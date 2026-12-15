@@ -83,7 +83,7 @@ impl FrameClock {
     pub fn outward(&self, a: f64, b: f64) -> Range<usize> {
         let from = ((a / self.frame_seconds).floor() as usize).min(self.frames);
         let to = ((b / self.frame_seconds).ceil() as usize).min(self.frames);
-        from..to
+        from..to.max(from)
     }
 
     /// The frames from `margin` after `a` to `margin` before `b` seconds,
@@ -91,7 +91,7 @@ impl FrameClock {
     pub fn inward(&self, a: f64, b: f64, margin: f64) -> Range<usize> {
         let from = (((a + margin) / self.frame_seconds).ceil() as usize).min(self.frames);
         let to = (((b - margin) / self.frame_seconds).floor() as usize).min(self.frames);
-        from..to
+        from..to.max(from)
     }
 }
 
@@ -385,6 +385,8 @@ mod tests {
         assert_eq!(clock.outward(0.51, 0.59), 25..30);
         assert_eq!(clock.entry_window(0.51, 0.59), 25..31);
         assert_eq!(clock.inward(0.51, 0.69, 0.0), 26..34);
+        assert!(clock.outward(0.8, 0.2).is_empty());
+        assert!(clock.inward(0.5, 0.6, 0.2).is_empty());
     }
 
     /// A token's state and the blanks either side, there and back.

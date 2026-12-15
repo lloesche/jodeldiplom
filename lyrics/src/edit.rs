@@ -305,4 +305,25 @@ mod tests {
         timed.lines[0].words.pop();
         assert_eq!(timed.with_edits(&edits), None);
     }
+
+    #[test]
+    fn reversed_or_non_finite_pins_never_produce_reversed_times() {
+        let mut lyrics = Lyrics::parse_text("Hold me\n", Source::Lrclib);
+        lyrics.lines[0].words[0].pin_to(5.0, 2.0);
+        lyrics.lines[0].words[1].pin_to(f64::NAN, 3.0);
+        for w in &lyrics.lines[0].words {
+            assert_eq!(w.span(), None);
+            assert!(!w.is_timed());
+            assert!(w.lacks_times());
+            assert_eq!(w.confirmed().span, None);
+            assert!(!w.confirmed().pinned);
+        }
+        let edits = lyrics.edits();
+        let mut timed = Lyrics::parse_text("Hold me\n", Source::Lrclib);
+        timed.lines[0].words[0].start = Some(1.0);
+        timed.lines[0].words[0].end = Some(1.5);
+        let applied = timed.with_edits(&edits).unwrap();
+        assert_eq!(applied.lines[0].words[0].span(), None);
+        assert!(!applied.lines[0].words[0].is_timed());
+    }
 }

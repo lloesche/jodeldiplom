@@ -64,8 +64,11 @@ pub const BANDS: usize = piece_steps(mel::MELS);
 /// (`[outputs][channel·16 + band]`), its inputs band-major instead, as the
 /// steps are flattened: `[outputs][band·channels + channel]`.
 fn band_major(raw: &[f32], conv: usize) -> Vec<f32> {
-    let mut rows = vec![0.0f32; raw.len()];
     let width = conv * BANDS;
+    if width == 0 {
+        return Vec::new();
+    }
+    let mut rows = vec![0.0f32; raw.len()];
     for o in 0..raw.len() / width {
         for c in 0..conv {
             for b in 0..BANDS {
@@ -366,6 +369,9 @@ impl Qwen3Asr {
 
     /// The first `layers` encoder layers over `h` (from [`Self::embed_audio`]).
     pub fn encoder_layers(&self, mut h: Vec<f32>, frames: usize, layers: usize) -> Vec<f32> {
+        if h.is_empty() {
+            return h;
+        }
         let window = Self::window(frames);
         for l in self.encoder.iter().take(layers) {
             self.encoder_layer(l, &mut h, window);
@@ -475,12 +481,15 @@ impl Qwen3Asr {
     /// decoder; the logits of its last row.
     pub fn decode(&self, mut x: Vec<f32>, cache: &mut Cache) -> Vec<f32> {
         let dim = self.d.dim;
+        if dim == 0 || x.len() < dim {
+            return Vec::new();
+        }
         let rows = x.len() / dim;
         for li in 0..self.d.layers {
             self.decoder_layer(li, &mut x, cache);
         }
         cache.len += rows;
-        let mut last = x[(rows - 1) * dim..].to_vec();
+        let mut last = x[(rows - 1) * dim..][..dim].to_vec();
         rms_norm(&mut last, &self.norm);
         let mut logits = vec![0.0f32; self.d.vocab];
         let head = self.head.as_deref().unwrap_or(&self.embed);

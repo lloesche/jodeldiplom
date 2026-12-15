@@ -351,15 +351,14 @@ impl Statistics {
 
     /// The statistics built in for a recogniser of sizes `d`: of those
     /// whose every matrix is one of its own, at its columns, and that know
-    /// its last layers. The 0.6B's (`models/asr-calibration.stats`): the
-    /// voice stems of 1000 songs of 100 artists heard at 16 bits; weighting
-    /// by them cut the words its 4-bit recogniser hears otherwise than the
-    /// 16-bit one from 19.2 % to 16.8 % (300 other songs); statistics from
-    /// 100 songs did as well. The 1.7B's (`models/asr-calibration-1.7b.stats`):
+    /// its last layers. The 1.7B's (`models/asr-calibration-1.7b.stats`):
     /// its inputs over the voices of 63 songs (voice-train's, none of the
     /// songs it was measured on), see [`shipped_bits`]. `None` for sizes of
-    /// neither.
+    /// another recogniser.
     pub fn built_in(d: &super::Dims) -> Option<Statistics> {
+        if d.enc_layers == 0 || d.layers == 0 {
+            return None;
+        }
         let shapes = super::packed::recogniser_shapes(d);
         let fits = |s: &Statistics| {
             let cols = |name: &str| {
@@ -379,13 +378,10 @@ impl Statistics {
                     .iter()
                     .all(|name| s.matrices.iter().any(|m| &m.0 == name))
         };
-        [
-            &include_bytes!("../../models/asr-calibration.stats")[..],
-            &include_bytes!("../../models/asr-calibration-1.7b.stats")[..],
-        ]
-        .into_iter()
-        .map(|b| Statistics::from_bytes(b).expect("the built-in calibration statistics"))
-        .find(fits)
+        let stats =
+            Statistics::from_bytes(include_bytes!("../../models/asr-calibration-1.7b.stats"))
+                .expect("the built-in calibration statistics");
+        fits(&stats).then_some(stats)
     }
 
     /// From [`Statistics::to_bytes`]'s.
@@ -394,19 +390,22 @@ impl Statistics {
         if data.get(..8) != Some(&STATS_MAGIC[..]) {
             return Err(broken());
         }
-        let mut at = 8;
-        let mut take = |n: usize| -> Result<&[u8], String> {
-            let s = data.get(at..at + n).ok_or_else(broken)?;
-            at += n;
-            Ok(s)
-        };
+        let mut at = 8usize;
         let mut matrices = Vec::new();
-        while let Ok(len) = take(2) {
+        while at < data.len() {
+            let mut take = |n: usize| -> Result<&[u8], String> {
+                let end = at.checked_add(n).ok_or_else(broken)?;
+                let s = data.get(at..end).ok_or_else(broken)?;
+                at = end;
+                Ok(s)
+            };
+            let len = take(2)?;
             let len = usize::from(u16::from_le_bytes([len[0], len[1]]));
             let name = String::from_utf8(take(len)?.to_vec()).map_err(|_| broken())?;
             let rows = u64::from_le_bytes(take(8)?.try_into().unwrap());
             let cols = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
-            let sums = take(4 * cols)?
+            let bytes = cols.checked_mul(4).ok_or_else(broken)?;
+            let sums = take(bytes)?
                 .as_chunks::<4>()
                 .0
                 .iter()
@@ -633,6 +632,16 @@ mod tests {
         assert_eq!(a.mean_squares("y.w"), Some(vec![1.0]));
         assert_eq!(Statistics::from_bytes(&a.to_bytes()), Ok(a));
         assert!(Statistics::from_bytes(b"nope").is_err());
+        let mut trailing = b.to_bytes();
+        trailing.push(0x42);
+        assert!(Statistics::from_bytes(&trailing).is_err());
+        // Huge column count is rejected without overflowing.
+        let mut huge = STATS_MAGIC.to_vec();
+        huge.extend_from_slice(&1u16.to_le_bytes());
+        huge.push(b'a');
+        huge.extend_from_slice(&1u64.to_le_bytes());
+        huge.extend_from_slice(&u32::MAX.to_le_bytes());
+        assert!(Statistics::from_bytes(&huge).is_err());
     }
 
     #[test]

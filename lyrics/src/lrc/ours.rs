@@ -190,7 +190,12 @@ fn heard_of(values: &str) -> Option<Heard> {
 fn confide(lines: &mut [(f64, Line)], values: &str) {
     let values: Option<Vec<f32>> = values
         .split_whitespace()
-        .map(|v| v.parse::<f32>().ok().map(|p| p / 100.0))
+        .map(|v| {
+            v.parse::<f32>()
+                .ok()
+                .filter(|p| p.is_finite())
+                .map(|p| p / 100.0)
+        })
         .collect();
     let Some(values) = values else {
         return;

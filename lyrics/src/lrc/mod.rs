@@ -134,7 +134,13 @@ impl Header {
     fn read(&mut self, key: &str, value: &str, last: &mut [(f64, Line)]) {
         match key {
             "offset" => {
-                self.offset = value.trim().parse::<f64>().unwrap_or(0.0) / 1000.0;
+                self.offset = value
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .unwrap_or(0.0)
+                    / 1000.0;
             }
             ours::SOURCE_TAG => {
                 if let Some(source) = Source::parse(value) {
@@ -244,6 +250,27 @@ impl Placed {
     }
 }
 
+/// The first valid `<mm:ss.xx>` tag in `text`: its `<` index, its `>`
+/// index, and the time it names. Literal `<` (as in `<3`, `<gasp>`,
+/// `a < b`) is passed over so later tags on the line are still read.
+fn find_time_tag(text: &str) -> Option<(usize, usize, f64)> {
+    let mut from = 0;
+    while let Some(rel_open) = text[from..].find('<') {
+        let open = from + rel_open;
+        let close = open + 1 + text[open + 1..].find('>')?;
+        let inner = &text[open + 1..close];
+        if let Some(next) = inner.rfind('<') {
+            from = open + 1 + next;
+            continue;
+        }
+        if let Some(t) = parse_time(inner) {
+            return Some((open, close, t));
+        }
+        from = close + 1;
+    }
+    None
+}
+
 /// A line of text with its word times, if any.
 fn words_of(text: &str) -> Line {
     // Segments of text, each after the word time before it.
@@ -251,11 +278,7 @@ fn words_of(text: &str) -> Line {
     let mut rest = text;
     let mut tag = None;
     loop {
-        let found = rest.find('<').and_then(|open| {
-            let close = open + rest[open..].find('>')?;
-            Some((open, close, parse_time(&rest[open + 1..close])?))
-        });
-        match found {
+        match find_time_tag(rest) {
             Some((open, close, t)) => {
                 segments.push((tag, &rest[..open]));
                 tag = Some(t);
@@ -270,24 +293,28 @@ fn words_of(text: &str) -> Line {
     let mut line = Line::default();
     let mut previous_text = "";
     for (tag, segment) in segments {
-        let joins = !segment.is_empty()
-            && !segment.starts_with(char::is_whitespace)
-            && !previous_text.is_empty()
+        let attached_left = !previous_text.is_empty()
             && !previous_text.ends_with(char::is_whitespace)
             && !line.words.is_empty();
+        let attached_right = !segment.is_empty() && !segment.starts_with(char::is_whitespace);
+        let joins = attached_left && attached_right;
+        // A tag glued to the end of the previous word and followed by space
+        // (or end of line) only ends that word; it never starts a following
+        // untimed word.
+        let end_only = attached_left && !attached_right;
         let mut words = segment.split_whitespace();
         if joins {
             if let (Some(last), Some(first)) = (line.words.last_mut(), words.next()) {
                 last.text.push_str(first);
             }
         } else if let (Some(t), Some(last)) = (tag, line.words.last_mut()) {
-            if last.end.is_none() {
+            if last.start.is_some() && last.end.is_none() {
                 last.end = Some(t);
             }
         }
         for (i, text) in words.enumerate() {
             let mut word = Word::new(text);
-            if i == 0 && !joins {
+            if i == 0 && !joins && !end_only {
                 word.start = tag;
             }
             line.words.push(word);
@@ -346,7 +373,11 @@ pub fn parse_time(text: &str) -> Option<f64> {
         2 => fraction.parse::<u64>().ok()? * 10,
         _ => fraction.parse().ok()?,
     };
-    let total = (minutes * 60 + seconds) * 1000 + thousandths;
+    let total = minutes
+        .checked_mul(60)?
+        .checked_add(seconds)?
+        .checked_mul(1000)?
+        .checked_add(thousandths)?;
     if total.is_multiple_of(10) {
         Some((total / 10) as f64 / 100.0)
     } else {
@@ -403,7 +434,7 @@ pub fn write(lyrics: &Lyrics) -> String {
                 s.push_str(&w.text);
                 // An end of its own: before a pause, after the last word, or
                 // before a word without a start.
-                if let Some(end) = w.end {
+                if let (Some(_), Some(end)) = (w.start, w.end) {
                     let next = line.words.get(i + 1).and_then(|n| n.start);
                     if next.is_none_or(|n| format_time(n) != format_time(end)) {
                         let _ = write!(s, "<{}>", format_time(end));
@@ -727,5 +758,122 @@ mod tests {
         );
         assert_eq!(lines.timing.detail, Detail::Lines);
         assert_eq!(parse(&write(&lines), Source::Unknown), lines);
+    }
+
+    #[test]
+    fn literal_angle_brackets_do_not_hide_later_word_timestamps() {
+        let text = "[00:01.00]I <3 <00:01.00>you<00:01.50>\n\
+                    [00:02.00]<gasp> <00:02.10>hello <00:02.60>world<00:03.00>\n\
+                    [00:04.00]<00:04.00>a < b <00:04.50>c<00:05.00>\n\
+                    [00:06.00]<< <00:06.00>echo<00:06.40>\n";
+        let lyrics = parse(text, Source::Sidecar);
+        assert_eq!(
+            texts(&lyrics),
+            ["I <3 you", "<gasp> hello world", "a < b c", "<< echo"]
+        );
+        let spans = |line: usize| -> Vec<(Option<f64>, Option<f64>)> {
+            lyrics.lines[line]
+                .words
+                .iter()
+                .map(|w| (w.start, w.end))
+                .collect()
+        };
+        assert_eq!(
+            spans(0),
+            [(None, None), (None, None), (Some(1.0), Some(1.5))]
+        );
+        assert_eq!(
+            spans(1),
+            [(None, None), (Some(2.1), Some(2.6)), (Some(2.6), Some(3.0))]
+        );
+        assert_eq!(
+            spans(2),
+            [
+                (Some(4.0), None),
+                (None, None),
+                (None, None),
+                (Some(4.5), Some(5.0))
+            ]
+        );
+        assert_eq!(spans(3), [(None, None), (Some(6.0), Some(6.4))]);
+        // A timed `<3` with a pause after it round-trips too.
+        let heart = parse(
+            "[00:01.00]<00:01.00><3<00:01.40> <00:02.00>you<00:02.50>\n",
+            Source::Sidecar,
+        );
+        let w = &heart.lines[0].words;
+        assert_eq!(w[0].text, "<3");
+        assert_eq!((w[0].start, w[0].end), (Some(1.0), Some(1.4)));
+        assert_eq!((w[1].start, w[1].end), (Some(2.0), Some(2.5)));
+        assert_eq!(parse(&write(&heart), Source::Unknown), heart);
+    }
+
+    #[test]
+    fn mixed_timed_and_untimed_lines_round_trip_without_fabricating_times() {
+        let mut line_mid = Line {
+            words: vec![
+                timed("Hello", 1.0, 1.4, 0.9),
+                Word::new("(yeah)"),
+                Word::new("friend"),
+                timed("again", 2.0, 2.5, 0.8),
+            ],
+            time: Some(1.0),
+            ..Line::default()
+        };
+        line_mid.mark_backing();
+        let line_edges = Line {
+            words: vec![
+                Word::new("Wait"),
+                timed("here", 3.0, 3.4, 0.7),
+                Word::new("now"),
+            ],
+            time: Some(3.0),
+            ..Line::default()
+        };
+        let lyrics = Lyrics {
+            lines: vec![line_mid, line_edges],
+            source: Source::Lrclib,
+            timing: Timing {
+                detail: Detail::Words,
+                origin: Origin::Aligner(Maker::new("ctc:test", 1)),
+                fit: None,
+            },
+        };
+        let written = write(&lyrics);
+        let back = parse(&written, Source::Unknown);
+        assert_eq!(back, lyrics);
+        assert_eq!(write(&back), written);
+        // Untimed words stay untimed even without our comments.
+        let plain = parse(
+            "[00:01.00]<00:01.00>Hello<00:01.40> untimed <00:02.00>again<00:02.50>\n\
+             [00:03.00]lead <00:03.00>mid<00:03.50> tail\n",
+            Source::Sidecar,
+        );
+        let spans = |line: usize| -> Vec<(Option<f64>, Option<f64>)> {
+            plain.lines[line]
+                .words
+                .iter()
+                .map(|w| (w.start, w.end))
+                .collect()
+        };
+        assert_eq!(
+            spans(0),
+            [(Some(1.0), Some(1.4)), (None, None), (Some(2.0), Some(2.5))]
+        );
+        assert_eq!(
+            spans(1),
+            [(None, None), (Some(3.0), Some(3.5)), (None, None)]
+        );
+    }
+
+    #[test]
+    fn non_finite_offsets_are_ignored() {
+        for bad in ["NaN", "inf", "-inf", "Infinity"] {
+            let text = format!("[offset:{bad}]\n[00:10.00]<00:10.00>Hello<00:11.00>\n");
+            let lyrics = parse(&text, Source::Lrclib);
+            assert_eq!(lyrics.lines[0].time, Some(10.0), "{bad}");
+            assert_eq!(lyrics.lines[0].words[0].start, Some(10.0), "{bad}");
+            assert_eq!(lyrics.lines[0].words[0].end, Some(11.0), "{bad}");
+        }
     }
 }

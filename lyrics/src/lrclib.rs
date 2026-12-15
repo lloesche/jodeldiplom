@@ -10,7 +10,7 @@
 //! - A record marked `instrumental` has no words.
 
 use crate::sources::{found_from, Texts};
-use crate::tokens::normalize;
+use crate::tokens::latin;
 use crate::{Found, Source, Track};
 use jodel_tensors::json::Json;
 
@@ -68,7 +68,7 @@ pub fn get_url(base: &str, track: &Track) -> Option<String> {
         url.push_str("&album_name=");
         url.push_str(&encode(album));
     }
-    if let Some(d) = track.duration.filter(|d| *d > 0.0) {
+    if let Some(d) = track.duration.filter(|d| d.is_finite() && *d > 0.0) {
         url.push_str(&format!("&duration={}", d.round() as u64));
     }
     Some(url)
@@ -119,11 +119,18 @@ impl Record {
             return None;
         }
         Some(Record {
-            id: v.get("id").and_then(Json::as_f64).map(|n| n as u64),
+            id: v
+                .get("id")
+                .and_then(Json::as_f64)
+                .filter(|n| n.is_finite() && *n >= 0.0 && *n < u64::MAX as f64)
+                .map(|n| n as u64),
             title: text("trackName"),
             artist: text("artistName"),
             album: text("albumName"),
-            duration: v.get("duration").and_then(Json::as_f64),
+            duration: v
+                .get("duration")
+                .and_then(Json::as_f64)
+                .filter(|d| d.is_finite() && *d >= 0.0),
             instrumental: v.get("instrumental").and_then(Json::as_bool) == Some(true),
             plain: text("plainLyrics"),
             synced: text("syncedLyrics"),
@@ -165,12 +172,17 @@ pub fn parse_search(body: &str) -> Vec<Record> {
 /// A name compared loosely: its letters and digits only, in upper case,
 /// without diacritics.
 fn loose(name: &str) -> String {
-    name.split_whitespace()
-        .map(|w| normalize(w).unwrap_or_else(|| w.to_uppercase()))
-        .collect::<String>()
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .collect()
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars() {
+        if let Some(letters) = latin(c) {
+            out.push_str(letters);
+        } else if ('\u{300}'..='\u{36f}').contains(&c) {
+            // A combining diacritic, from decomposed text.
+        } else if c.is_alphanumeric() {
+            out.extend(c.to_uppercase());
+        }
+    }
+    out
 }
 
 /// The best of `records` for `track`: its title and artist the same
@@ -180,6 +192,9 @@ fn loose(name: &str) -> String {
 pub fn best<'a>(records: &'a [Record], track: &Track) -> Option<&'a Record> {
     let (title, artist) = names(track)?;
     let (title, artist) = (loose(title), loose(artist));
+    if title.is_empty() || artist.is_empty() {
+        return None;
+    }
     let alike =
         |a: &str, b: &str| !a.is_empty() && !b.is_empty() && (a.contains(b) || b.contains(a));
     records
@@ -193,7 +208,7 @@ pub fn best<'a>(records: &'a [Record], track: &Track) -> Option<&'a Record> {
         })
         .map(|r| {
             let off = match (r.duration, track.duration) {
-                (Some(a), Some(b)) => (a - b).abs(),
+                (Some(a), Some(b)) if a.is_finite() && b.is_finite() => (a - b).abs(),
                 _ => DURATION_SLACK,
             };
             (r, off)
@@ -321,5 +336,53 @@ mod tests {
         assert_eq!(best(&records[3..4], &track()).and_then(|r| r.id), Some(4));
         assert_eq!(best(&records[..2], &track()).and_then(|r| r.id), Some(2));
         assert_eq!(best(&records[..1], &track()), None);
+    }
+
+    #[test]
+    fn loose_folds_diacritics_with_digits_and_handles_blank_names() {
+        assert_eq!(loose("über2"), "UBER2");
+        assert_eq!(loose("café99"), "CAFE99");
+        assert_eq!(loose("e\u{301}te\u{301}2"), "ETE2");
+        assert_eq!(loose("Straße 5"), "STRASSE5");
+        assert_eq!(loose("   ---  "), "");
+        let rec = Record {
+            id: Some(7),
+            title: Some("uber2".into()),
+            artist: Some("cafe99".into()),
+            duration: Some(180.0),
+            plain: Some("la".into()),
+            ..Record::default()
+        };
+        let query = Track {
+            title: Some("über2".into()),
+            artist: Some("café99".into()),
+            duration: Some(180.0),
+            ..Track::default()
+        };
+        assert_eq!(best(std::slice::from_ref(&rec), &query), Some(&rec));
+        for blank in [
+            Track {
+                title: Some("   ".into()),
+                artist: Some("Artist".into()),
+                ..Track::default()
+            },
+            Track {
+                title: Some("Title".into()),
+                artist: Some("".into()),
+                ..Track::default()
+            },
+            Track {
+                title: Some("!!!".into()),
+                artist: Some("Artist".into()),
+                ..Track::default()
+            },
+        ] {
+            assert_eq!(best(std::slice::from_ref(&rec), &blank), None);
+        }
+        let inf_dur = Track {
+            duration: Some(f64::INFINITY),
+            ..query
+        };
+        assert!(!get_url(BASE, &inf_dur).unwrap().contains("duration="));
     }
 }

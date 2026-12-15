@@ -291,11 +291,18 @@ impl Word {
     }
 
     /// Where its times were set by hand ([`WordEdit::pin`]): its times
-    /// those, given ([`GIVEN`]). Whether they were.
+    /// those, given ([`GIVEN`]); a reversed, empty or non-finite pin clears
+    /// its times instead. Whether valid pinned times were applied.
     pub fn keep_pin(&mut self) -> bool {
         let Some((a, b)) = self.edit.pin else {
             return false;
         };
+        if !(a.is_finite() && b.is_finite() && b > a) {
+            self.start = None;
+            self.end = None;
+            self.confidence = 0.0;
+            return false;
+        }
         self.omitted = false;
         (self.start, self.end, self.confidence) = (Some(a), Some(b), GIVEN);
         true

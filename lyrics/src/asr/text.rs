@@ -60,6 +60,10 @@ fn byte_of_char() -> std::collections::HashMap<char, u8> {
     (0..=255u8).zip(byte_chars()).map(|(b, c)| (c, b)).collect()
 }
 
+/// Upper bound on a vocabulary token id, preventing unbounded `Vec::resize`
+/// allocations from hostile or corrupt tokenizer files.
+const MAX_TOKEN_ID: usize = 1_000_000;
+
 /// The vocabulary: each token's bytes, and whether it is special (left out
 /// of text).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,7 +88,11 @@ impl Vocab {
         };
         let mut pieces = Pieces::default();
         for (token, id) in &entries {
-            let id = id.as_f64().ok_or("a token id is not a number")? as usize;
+            let raw = id.as_f64().ok_or("a token id is not a number")?;
+            if !raw.is_finite() || raw < 0.0 || raw.fract() != 0.0 || raw > MAX_TOKEN_ID as f64 {
+                return Err(format!("token id {raw} is out of range"));
+            }
+            let id = raw as usize;
             let b: Option<Vec<u8>> = token.chars().map(|c| table.get(&c).copied()).collect();
             pieces.put(
                 id,
@@ -96,6 +104,9 @@ impl Vocab {
         if let Some(Json::Object(added)) = config.get("added_tokens_decoder") {
             for (id, t) in added {
                 let id: usize = id.parse().map_err(|_| "an added token's id")?;
+                if id > MAX_TOKEN_ID {
+                    return Err(format!("added token id {id} is out of range"));
+                }
                 let content = t.get("content").and_then(Json::as_str).unwrap_or("");
                 let s = t.get("special").and_then(Json::as_bool).unwrap_or(false);
                 pieces.put(id, content.as_bytes().to_vec(), s);
@@ -119,15 +130,18 @@ impl Vocab {
     /// From [`Vocab::to_bytes`]'s.
     pub fn from_bytes(data: &[u8]) -> Result<Vocab, String> {
         let mut pieces = Pieces::default();
-        let (mut at, mut id) = (0, 0);
+        let (mut at, mut id) = (0usize, 0usize);
         while at < data.len() {
-            let head = data.get(at..at + 3).ok_or("a broken vocabulary")?;
+            if id > MAX_TOKEN_ID {
+                return Err("a broken vocabulary".into());
+            }
+            let head_end = at.checked_add(3).ok_or("a broken vocabulary")?;
+            let head = data.get(at..head_end).ok_or("a broken vocabulary")?;
             let len = usize::from(u16::from_le_bytes([head[0], head[1]]));
-            let bytes = data
-                .get(at + 3..at + 3 + len)
-                .ok_or("a broken vocabulary")?;
+            let body_end = head_end.checked_add(len).ok_or("a broken vocabulary")?;
+            let bytes = data.get(head_end..body_end).ok_or("a broken vocabulary")?;
             pieces.put(id, bytes.to_vec(), head[2] != 0);
-            (at, id) = (at + 3 + len, id + 1);
+            (at, id) = (body_end, id + 1);
         }
         Ok(Vocab { pieces })
     }
@@ -213,5 +227,21 @@ mod tests {
         let p = prompt(3);
         assert_eq!(p.len(), 9 + 3 + 6);
         assert_eq!(p.iter().filter(|&&i| i == AUDIO_PAD).count(), 3);
+    }
+
+    #[test]
+    fn hostile_token_ids_are_rejected() {
+        for bad_vocab in [
+            r#"{"x": 999999999}"#,
+            r#"{"x": -1}"#,
+            r#"{"x": 1.5}"#,
+            r#"{"x": 1e30}"#,
+        ] {
+            assert!(Vocab::parse(bad_vocab, "{}").is_err(), "{bad_vocab}");
+        }
+        let bad_added =
+            r#"{"added_tokens_decoder": {"999999999": {"content": "x", "special": true}}}"#;
+        assert!(Vocab::parse("{}", bad_added).is_err());
+        assert!(Vocab::from_bytes(&[0, 1]).is_err());
     }
 }

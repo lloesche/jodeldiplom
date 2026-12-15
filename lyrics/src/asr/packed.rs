@@ -75,9 +75,13 @@ impl Tensor {
                 cols,
                 data,
             } => {
-                let words = (rows * cols / quant::GROUP).checked_mul(format.group_words())?;
-                (cols % quant::GROUP == 0 && data.len() == words)
-                    .then_some(Shape::Matrix(*rows, *cols))
+                if !cols.is_multiple_of(quant::GROUP) {
+                    return None;
+                }
+                let words = rows
+                    .checked_mul(*cols / quant::GROUP)?
+                    .checked_mul(format.group_words())?;
+                (data.len() == words).then_some(Shape::Matrix(*rows, *cols))
             }
         }
     }
@@ -373,15 +377,17 @@ impl PackedModel {
         if fnv1a(body) != u64::from_le_bytes(tail.try_into().unwrap()) {
             return Err("the packed recogniser is damaged".into());
         }
-        let mut at = 8;
+        let mut at = 8usize;
         let mut tensors = Vec::new();
         let (mut vocab, mut dims) = (None, None);
         while at < body.len() {
             let (entry, len) = Entry::read(&body[at..]).ok_or_else(broken)?;
             entry.check()?;
-            let start = at + len;
-            let raw = body.get(start..start + entry.bytes()).ok_or_else(broken)?;
-            at = start + raw.len();
+            let byte_len = entry.bytes().ok_or_else(broken)?;
+            let start = at.checked_add(len).ok_or_else(broken)?;
+            let end = start.checked_add(byte_len).ok_or_else(broken)?;
+            let raw = body.get(start..end).ok_or_else(broken)?;
+            at = end;
             let t = match entry.kind {
                 0 => Tensor::Values(
                     raw.as_chunks::<4>()
@@ -447,8 +453,10 @@ impl Entry {
     /// `data` is cut short in it or its name is not UTF-8.
     fn read(data: &[u8]) -> Option<(Entry, usize)> {
         let len = usize::from(u16::from_le_bytes(data.get(..2)?.try_into().ok()?));
-        let name = std::str::from_utf8(data.get(2..2 + len)?).ok()?.to_owned();
-        let rest = data.get(2 + len..Entry::FIXED + len)?;
+        let name_end = 2usize.checked_add(len)?;
+        let header_end = Entry::FIXED.checked_add(len)?;
+        let name = std::str::from_utf8(data.get(2..name_end)?).ok()?.to_owned();
+        let rest = data.get(name_end..header_end)?;
         let u32_at = |a: usize| u32::from_le_bytes(rest[a..a + 4].try_into().unwrap()) as usize;
         let count = u64::from_le_bytes(rest[9..17].try_into().unwrap());
         let entry = Entry {
@@ -458,15 +466,15 @@ impl Entry {
             cols: u32_at(5),
             count: usize::try_from(count).ok()?,
         };
-        Some((entry, Entry::FIXED + len))
+        Some((entry, header_end))
     }
 
-    /// Its data's bytes.
-    fn bytes(&self) -> usize {
+    /// Its data's bytes, or `None` on overflow.
+    fn bytes(&self) -> Option<usize> {
         if self.kind == VOCAB_KIND {
-            self.count
+            Some(self.count)
         } else {
-            self.count.saturating_mul(4)
+            self.count.checked_mul(4)
         }
     }
 
@@ -544,6 +552,26 @@ mod tests {
         older[6] = VERSION - 1;
         assert!(PackedModel::from_bytes(&older)
             .is_err_and(|e| e.contains(&format!("version {}", VERSION - 1))));
+        // An entry whose word count would overflow `count * 4` is refused
+        // instead of panicking or wrapping.
+        let mut overflow = Vec::new();
+        overflow.extend_from_slice(MAGIC);
+        overflow.extend_from_slice(&[VERSION, 0]);
+        overflow.extend_from_slice(&1u16.to_le_bytes());
+        overflow.push(b'x');
+        overflow.push(0); // Values
+        overflow.extend_from_slice(&0u32.to_le_bytes());
+        overflow.extend_from_slice(&0u32.to_le_bytes());
+        overflow.extend_from_slice(&(u64::MAX / 2).to_le_bytes());
+        let hash = fnv1a(&overflow);
+        overflow.extend_from_slice(&hash.to_le_bytes());
+        assert!(PackedModel::from_bytes(&overflow).is_err());
+        // Trailing bytes inside the hashed body are refused.
+        let mut trailing = bytes[..bytes.len() - 8].to_vec();
+        trailing.push(0x99);
+        let hash = fnv1a(&trailing);
+        trailing.extend_from_slice(&hash.to_le_bytes());
+        assert!(PackedModel::from_bytes(&trailing).is_err());
     }
 
     /// A small checkpoint's tensors packed as the recogniser's are (values,
