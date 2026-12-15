@@ -129,7 +129,7 @@ test:
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom --test fast || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-looks --test main -- --test-threads=1 || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu -- --test-threads=1 || failed=1; } && \
-	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom --lib --test gpu -- --test-threads=1 || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom --lib --test gpu --test gpu_fonts -- --test-threads=1 || failed=1; } && \
 	echo && \
 	if [ -s "$(SKIPS)" ]; then \
 		echo "Skipped, for what is not in the data folder (the player's setup"; \
@@ -163,5 +163,5 @@ bench-checks:
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-playback --lib \
 		-- --ignored --nocapture --test-threads=1 || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom \
-		--test gpu -- the_dough_keeps_its_budget --ignored --nocapture --test-threads=1 || failed=1; } && \
+		--test gpu_fonts -- the_dough_keeps_its_budget --ignored --nocapture --test-threads=1 || failed=1; } && \
 	exit $$failed

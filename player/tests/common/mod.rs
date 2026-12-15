@@ -220,6 +220,12 @@ pub struct Window {
     _turn: Turn,
 }
 
+impl Drop for Window {
+    fn drop(&mut self) {
+        jodeldiplom::gui::look::wear(&jodeldiplom::theme::CLASSIC);
+    }
+}
+
 impl Deref for Window {
     type Target = Gui;
 

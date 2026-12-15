@@ -10,8 +10,6 @@ mod sung;
 mod beach_ball;
 #[path = "suite/bubbles.rs"]
 mod bubbles;
-#[path = "suite/dough.rs"]
-mod dough;
 #[path = "suite/fx_looks.rs"]
 mod fx_looks;
 #[path = "suite/gui.rs"]
@@ -22,8 +20,6 @@ mod screens;
 mod sequencer_tab;
 #[path = "suite/shader_tab.rs"]
 mod shader_tab;
-#[path = "suite/slam_edges.rs"]
-mod slam_edges;
 #[path = "suite/story.rs"]
 mod story;
 #[path = "suite/story_tab.rs"]
