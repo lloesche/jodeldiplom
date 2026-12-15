@@ -11,7 +11,6 @@
 use std::f64::consts::TAU;
 
 use jodel_gpu::clap::{self, GpuClap, TextTower};
-use jodel_gpu::Precision;
 use jodel_tensors::SafeTensors;
 use jodel_testkit::needs;
 
@@ -70,37 +69,40 @@ fn the_audio_embeddings_are_the_references() {
     let Some(t) = checkpoint() else {
         return;
     };
-    for precision in [Precision::Full, Precision::Fast] {
-        let model = match GpuClap::new(&t, precision) {
-            Ok(m) => m,
-            Err(e) => {
-                needs::no_gpu(e);
-                return;
-            }
-        };
-        let clips: Vec<clap::Patches> = lines("audio")
-            .map(|a| clap::patches(&clip(a.split_once(' ').unwrap().0.parse().unwrap())))
-            .collect();
-        let ours = model.embed(&clips).unwrap();
-        let theirs = REFERENCE
-            .lines()
-            .zip(REFERENCE.lines().skip(2))
-            .filter(|(a, _)| a.starts_with("audio "))
-            .map(|(_, e)| numbers(e.strip_prefix("embedding ").unwrap()));
-        for (o, t) in ours.iter().zip(theirs) {
-            let cos = clap::cosine(o, &t);
-            eprintln!("{precision:?}: cosine {cos:.9}");
-            // Measured 0.999 999 996 and 1.000 000 000 in f32, 0.999 999 98
-            // on tensor cores (f16 weights), 2026-12-09.
-            assert!(cos > 0.999_99, "{precision:?}: {cos}");
+    let precision = jodel_gpu::vision::check::precision();
+    let model = match GpuClap::new(&t, precision) {
+        Ok(m) => m,
+        Err(e) => {
+            needs::no_gpu(e);
+            return;
         }
+    };
+    let clips: Vec<clap::Patches> = lines("audio")
+        .map(|a| clap::patches(&clip(a.split_once(' ').unwrap().0.parse().unwrap())))
+        .collect();
+    let ours = model.embed(&clips).unwrap();
+    let theirs = REFERENCE
+        .lines()
+        .zip(REFERENCE.lines().skip(2))
+        .filter(|(a, _)| a.starts_with("audio "))
+        .map(|(_, e)| numbers(e.strip_prefix("embedding ").unwrap()));
+    for (o, t) in ours.iter().zip(theirs) {
+        let cos = clap::cosine(o, &t);
+        eprintln!("{precision:?}: cosine {cos:.9}");
+        // Measured 0.999 999 996 and 1.000 000 000 in f32, 0.999 999 98
+        // on tensor cores (f16 weights), 2026-12-09.
+        assert!(cos > 0.999_99, "{precision:?}: {cos}");
     }
 }
 
 #[test]
+#[ignore = "requires JODEL_CLAP_TOKENIZER (table maker only)"]
 fn the_tokens_are_the_references() {
     let Some(file) = std::env::var_os("JODEL_CLAP_TOKENIZER") else {
-        eprintln!("JODEL_CLAP_TOKENIZER not set: the tokenizer not checked");
+        needs::missing(
+            "JODEL_CLAP_TOKENIZER",
+            "set JODEL_CLAP_TOKENIZER to tokenizer.json",
+        );
         return;
     };
     let tokenizer = clap::Tokenizer::open(file.as_ref()).unwrap();

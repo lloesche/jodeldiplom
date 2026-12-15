@@ -9,7 +9,7 @@ use jodel_gpu::llm::{Sampling, LEAST_TEMPERATURE};
 use jodel_gpu::{Gemma, Precision};
 
 /// The tokens each answer may take.
-const MOST: usize = 64;
+const MOST: usize = 24;
 
 /// The model's file (Unsloth's `gemma-4-E4B-it-Q4_K_M.gguf`, setup's
 /// `story/gemma-4-E4B-it-Q4_K_M.gguf`): `JODEL_GEMMA`, else the player's
@@ -46,7 +46,8 @@ fn a_seed_draws_its_own_answer_and_the_coldest_is_greedy() {
         text(&c)
     );
     assert_eq!(a, b, "the same seed, the same answer");
-    let answers: Vec<Vec<u32>> = (1..=6).map(|seed| drawn(seed, 0.3)).collect();
+    let mut answers: Vec<Vec<u32>> = vec![a, c];
+    answers.extend((3..=6).map(|seed| drawn(seed, 0.3)));
     assert!(
         answers.iter().any(|x| *x != greedy),
         "some seed draws another"

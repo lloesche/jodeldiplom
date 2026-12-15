@@ -64,12 +64,9 @@ fn a_picture_in_bands_is_the_picture_whole_bit_for_bit() {
         let peak = drawer.reserved().unwrap_or(0) as f64 / GIB;
         (values, took, held, peak)
     };
-    // Each once to make its plan, then timed.
-    picture(&mut drawer);
     let (whole, whole_took, whole_held, whole_peak) = picture(&mut drawer);
     let tight = (4.5 * GIB) as u64;
     let mut drawer = drawer.within(Some(tight));
-    picture(&mut drawer);
     let (banded, banded_took, banded_held, banded_peak) = picture(&mut drawer);
     eprintln!(
         "whole: {whole_took:.2} s, {:.3} GiB working, the allocator {whole_peak:.2} GiB; \

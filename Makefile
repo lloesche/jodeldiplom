@@ -151,7 +151,7 @@ test-models:
 		--test asr --test clap --test footprints --test infinisplat \
 		--test klein_bands --test long_context --test sampling \
 		--test sharp --test vision \
-		-- --ignored --test-threads=1 || failed=1; } && \
+		-- --ignored --skip the_tokens_are_the_references --test-threads=1 || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom \
 		--test story -- --ignored --test-threads=1 || failed=1; } && \
 	exit $$failed

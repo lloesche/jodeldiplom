@@ -84,6 +84,7 @@ fn each_thread_gets_its_kind_of_separator() {
 }
 
 #[test]
+#[ignore = "timing measurement; run via make bench-checks"]
 fn a_full_chunk_is_quick() {
     let Some(gpu) = GpuSeparator::shared() else {
         jodel_testkit::needs::no_gpu("no separator set up");

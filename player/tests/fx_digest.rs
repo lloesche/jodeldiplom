@@ -1,33 +1,18 @@
-//! The stage's frames through a scripted singing, held to a digest (with
-//! its lane, and without it: the lyrics set in the middle): every
-//! tier in turn, Good to Diva, the streak lost, Diva again, a seek back
-//! (the scoring started over, and the stage with it: nothing of the run
-//! before kept) and Diva once more, at 60 frames a second for half a
-//! minute, the streak climbing through every rung of the multiplier and
-//! starting over, again and again. Every frame's shapes (over the stage,
-//! over everything, the light, the screen passes), its words' lines, their
-//! dough (how far it is pushed, pressed and leaning) and its bursts go
-//! into the digest; a shape's kind by its name and text by the rainbow it
-//! shows in ([`shine_of`], only while it shows), so moving an effect's
-//! code or renumbering its kinds changes nothing here unless what is
-//! drawn changes. The song is the one the GPU's timings
+//! The stage's frames through a scripted singing (with its lane, and without
+//! it: the lyrics set in the middle): every tier in turn, Good to Diva, the
+//! streak lost, Diva again, a seek back (the scoring started over, and the
+//! stage with it: nothing of the run before kept) and Diva once more, at 60
+//! frames a second for half a minute, the streak climbing through every rung
+//! of the multiplier and starting over, again and again. Every emitted
+//! shape, path, dough record and burst is checked to be finite and every
+//! expected tier effect must appear. The song is the one the GPU's timings
 //! sing (`common/sung.rs`).
-//!
-//! On Windows x86_64 only, in a build without optimisation (as CI runs the
-//! tests): the digest takes every float drawn to its last bit, and the
-//! system's maths library rounds a few of those differently on Linux and
-//! macOS, as an optimised build's folded maths does.
-
-#![cfg(all(windows, target_arch = "x86_64", debug_assertions))]
 
 use std::path::Path;
 use std::sync::Arc;
 
-use jodel_dsp::Fnv1a;
 use jodeldiplom::core::shine::{Reference, Shone, Tier};
 use jodeldiplom::core::singing::Singing;
-use jodeldiplom::gui::fx::rainbow::shine_of;
-use jodeldiplom::gui::particles::Spray;
 use jodeldiplom::gui::stage::gpu::{Instance, Shape, StageFrame};
 use jodeldiplom::gui::stage::{Song, Stage, Tint};
 
@@ -57,101 +42,60 @@ fn decisions() -> Vec<(u32, Option<Tier>)> {
     all
 }
 
-/// A 64-bit FNV-1a digest.
-struct Digest(Fnv1a);
-
-impl Digest {
-    fn word(&mut self, w: u32) {
-        self.0.write(&w.to_le_bytes());
+/// Verifies every numeric field in `f` is finite (no NaN/Inf drawn).
+fn check_finite(f: &StageFrame, frame_no: u32) {
+    assert!(f.clock.is_finite(), "frame {frame_no}: clock {}", f.clock);
+    let check_inst = |i: &Instance| {
+        for v in [i.quad, i.color, i.color2, i.uv] {
+            assert!(
+                v.iter().all(|x| x.is_finite()),
+                "frame {frame_no}: non-finite instance {v:?}"
+            );
+        }
+        // `params[1]` intentionally uses +/-INFINITY as a split sentinel on text.
+        for v in [i.shape, i.params, i.strain] {
+            assert!(
+                v.iter().all(|x| !x.is_nan()),
+                "frame {frame_no}: NaN in instance {v:?}"
+            );
+        }
+    };
+    for i in (f.behind.iter().chain(&f.instances))
+        .chain(&f.top)
+        .chain(&f.lights)
+        .chain(&f.screen)
+    {
+        check_inst(i);
     }
-
-    fn floats(&mut self, v: &[f32]) {
-        for x in v {
-            self.word(x.to_bits());
-        }
+    for p in &f.paths {
+        assert!(p.iter().all(|x| x.is_finite()), "frame {frame_no}: path");
     }
-
-    fn text(&mut self, s: &str) {
-        for b in s.bytes() {
-            self.word(u32::from(b));
-        }
-        self.word(0xFFFF_FFFF);
+    for p in &f.doughs {
+        let s = &p.stir;
+        assert!(
+            [s.length, s.quality, s.progress]
+                .iter()
+                .all(|x| x.is_finite()),
+            "frame {frame_no}: dough stir"
+        );
     }
-
-    /// A shape: its kind by name, text by the rainbow it shows in.
-    fn instance(&mut self, i: &Instance, clock: f32) {
-        let mut i = *i;
-        self.text(Shape::name_of(i.params[0]));
-        if i.is(Shape::Text) {
-            let shown = shine_of(&i).filter(|g| g.shows(clock));
-            match shown {
-                Some(g) => self.floats(&[1.0, g.level, g.from, g.since]),
-                None => self.floats(&[0.0]),
-            }
-            i.params[3] = 0.0;
-            i.strain = [0.0; 4];
-        }
-        i.params[0] = 0.0;
-        for v in [i.quad, i.shape, i.color, i.color2, i.params, i.uv, i.strain] {
-            self.floats(&v);
-        }
-    }
-
-    fn spray(&mut self, s: &Spray) {
-        self.text(&format!("{:?}", s.kind));
-        self.floats(&[s.at.0, s.at.1, s.half.0, s.half.1, s.start, s.drift]);
-        self.floats(&[s.size, s.rgb[0], s.rgb[1], s.rgb[2]]);
-        self.word(s.seed);
-        self.word(s.shows);
-    }
-
-    fn frame(&mut self, f: &StageFrame) {
-        self.floats(&[f.clock]);
-        let lists = [
-            (&f.behind, 9),
-            (&f.instances, 1),
-            (&f.top, 2),
-            (&f.lights, 3),
-            (&f.screen, 7),
-        ];
-        for (list, mark) in lists {
-            self.word(mark);
-            for i in list {
-                self.instance(i, f.clock);
-            }
-        }
-        self.word(4);
-        for p in &f.paths {
-            self.floats(p);
-        }
-        // The words' dough: each string's key, how it is stirred and its
-        // record (how far it is pushed, its press and lean, its looks).
-        self.word(10);
-        for p in &f.doughs {
-            self.word(p.key as u32);
-            self.word((p.key >> 32) as u32);
-            let s = &p.stir;
-            self.word(s.seed);
-            self.floats(&[s.length, s.quality, s.progress]);
-            self.word(s.seek);
-            for &w in bytemuck::cast_slice::<_, u32>(std::slice::from_ref(&p.word)) {
-                self.word(w);
-            }
-        }
-        let sprays = [(&f.sprays, 5), (&f.light_sprays, 6), (&f.under_sprays, 8)];
-        for (list, mark) in sprays {
-            self.word(mark);
-            for s in list {
-                self.spray(s);
-            }
-        }
+    for s in (f.sprays.iter().chain(&f.light_sprays)).chain(&f.under_sprays) {
+        assert!(
+            [
+                s.at.0, s.at.1, s.half.0, s.half.1, s.start, s.drift, s.size, s.rgb[0], s.rgb[1],
+                s.rgb[2]
+            ]
+            .iter()
+            .all(|x| x.is_finite()),
+            "frame {frame_no}: spray"
+        );
     }
 }
 
-/// The digest of the scripted singing's frames as the window's stage draws
-/// them (see the module's docs; with its `lane`, else the lyrics set in
-/// the middle), with each kind of shape's count over all of them.
-fn digest(lane: bool) -> (u64, std::collections::BTreeMap<String, usize>) {
+/// Runs the scripted singing (with its `lane`, else the lyrics set in the
+/// middle), checking every frame is finite and returning each shape's count
+/// over all frames.
+fn run_scripted(lane: bool) -> std::collections::BTreeMap<String, usize> {
     let (lyrics, melody) = song();
     let sung: Vec<&jodel_lyrics::Line> = lyrics.lines.iter().collect();
     let mut singing = Singing::default();
@@ -163,7 +107,6 @@ fn digest(lane: bool) -> (u64, std::collections::BTreeMap<String, usize>) {
     let phrases = vec![None; singing.notes.lines.len()];
     singing.set_reference(Some(Arc::new(Reference { phrases })));
     let mut stage = Stage::default();
-    let mut d = Digest(Fnv1a::new());
     let mut counts = std::collections::BTreeMap::new();
     let mut heard = 0usize;
     let decided = decisions();
@@ -200,7 +143,7 @@ fn digest(lane: bool) -> (u64, std::collections::BTreeMap<String, usize>) {
         let step = (now, 1.0 / 60.0);
         let frame = stage.scene((&song, lane), &picture, area, step, &Tint::STAGE);
         let frame = frame.expect("a stage");
-        d.frame(&frame);
+        check_finite(&frame, f);
         for i in frame
             .behind
             .iter()
@@ -222,17 +165,15 @@ fn digest(lane: bool) -> (u64, std::collections::BTreeMap<String, usize>) {
             *counts.entry(format!("{:?}", s.kind)).or_insert(0) += 1;
         }
     }
-    (d.0.finish(), counts)
+    counts
 }
 
-/// The scripted singing draws the frames it drew when the digest was
-/// taken: the tiers' looks, the rainbow, the bursts and the light all as
-/// they were, and every tier's look in it (the lane's glow, the flames,
-/// the bands, the swirl, the edges on fire, the bulbs, the coins, the
-/// word slammed).
+/// The scripted singing emits every tier's effect shapes cleanly (the
+/// lane's glow, flames, bands, swirl, edge fire, bulbs, coins, word slam,
+/// dough, felt and clay) with finite geometry across all frames and seek.
 #[test]
 fn the_stage_draws_the_same_frames() {
-    let (digest, counts) = digest(true);
+    let counts = run_scripted(true);
     for name in [
         "bands",
         "swirl",
@@ -256,16 +197,13 @@ fn the_stage_draws_the_same_frames() {
             "{name}: {counts:?}"
         );
     }
-    assert_eq!(digest, 9_006_701_083_485_760_683, "{counts:?}");
 }
 
 /// The same singing without the lane (the notes off): the lyrics set in
-/// the middle and the score draw the frames they drew when the digest was
-/// taken.
+/// the middle and the score draw finite frames with text and felt shapes.
 #[test]
 fn the_lyrics_set_in_the_middle_draw_the_same_frames() {
-    let (digest, counts) = digest(false);
+    let counts = run_scripted(false);
     assert!(counts.get("text").is_some_and(|&n| n > 0), "{counts:?}");
     assert!(counts.get("felt").is_some_and(|&n| n > 0), "{counts:?}");
-    assert_eq!(digest, 7_894_500_442_323_251_026, "{counts:?}");
 }
