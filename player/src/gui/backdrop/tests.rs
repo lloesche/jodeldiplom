@@ -250,7 +250,9 @@ fn waiting_for_start_shows_the_held_song_s_cover_not_the_story_before() {
 
 /// The framed cover's ground, for a cover whose red grows left to right
 /// and green top to bottom over a blue of 128 (blurred and shaded: under
-/// 70 everywhere).
+/// 70 everywhere): on the CPU the raw cover is shared directly with zero
+/// compositing, and on the GPU the shader renders it whole, sharp and in
+/// the middle over itself blurred, at any window size (including tiny ones).
 fn framed_whole_and_in_the_middle() {
     let cover = Art::new(
         9,
@@ -262,52 +264,88 @@ fn framed_whole_and_in_the_middle() {
         shows: Shows::Waiting(Some(cover.clone())),
         ..Cue::default()
     };
-    let f = Visualiser::default().step(&waiting, WINDOW, DT);
+    let mut vis = Visualiser::default();
+    let f = vis.step(&waiting, WINDOW, DT);
     assert_eq!(f.ground.of, (Source::Framed(cover.id), WINDOW));
-    let image = &f.ground.image;
-    assert_eq!(image.dimensions(), WINDOW, "the window's size");
+    assert!(
+        Arc::ptr_eq(&f.ground.image, &cover.image),
+        "raw cover shared without CPU compositing"
+    );
     assert_eq!(
         f.picture(WINDOW),
         Some(((320.0, 180.0), WINDOW)),
         "every pixel"
     );
-    // 135 pixels square (three quarters of 180), in the middle.
-    let (x0, y0, side) = (92, 22, 135);
-    let at = |x: u32, y: u32| image.get_pixel(x, y).0;
-    let cover_s = |p: [u8; 3]| p[2].abs_diff(128) <= 2;
-    let blur = |p: [u8; 3]| p[2] < 70;
-    let (mx, my) = (x0 + side / 2, y0 + side / 2);
-    // The middle: the cover's, as it is.
-    let middle = at(mx, my);
-    assert!(cover_s(middle) && middle[0].abs_diff(126) < 6, "{middle:?}");
-    assert!(middle[1].abs_diff(126) < 6, "{middle:?}");
-    // Its sides on the expected pixels: the cover's own first and last
-    // columns and rows just inside (whole: its darkest and brightest
-    // red and green), the blur just outside.
-    let (left, right) = (at(x0, my), at(x0 + side - 1, my));
-    assert!(cover_s(left) && left[0] < 12, "{left:?}");
-    assert!(cover_s(right) && right[0] > 240, "{right:?}");
-    let (top, bottom) = (at(mx, y0), at(mx, y0 + side - 1));
-    assert!(cover_s(top) && top[1] < 12, "{top:?}");
-    assert!(cover_s(bottom) && bottom[1] > 240, "{bottom:?}");
-    for p in [
-        at(x0 - 1, my),
-        at(x0 + side, my),
-        at(mx, y0 - 1),
-        at(mx, y0 + side),
-    ] {
-        assert!(blur(p), "{p:?}");
-    }
-    // The window's corners: the blurred cover, shaded, as the game-off
-    // ground has it.
-    let small = ground::small(Some(&cover), WINDOW);
-    let (sw, sh) = small.dimensions();
-    let corners = [(0, 0), (319, 0), (0, 179), (319, 179)];
-    let small_corners = [(0, 0), (sw - 1, 0), (0, sh - 1), (sw - 1, sh - 1)];
-    for ((x, y), (sx, sy)) in corners.into_iter().zip(small_corners) {
-        let (p, s) = (at(x, y), small.get_pixel(sx, sy).0);
-        assert!(blur(p), "{p:?}");
-        assert!((0..3).all(|i| p[i].abs_diff(s[i]) < 8), "{p:?} {s:?}");
+
+    let _gpu = jodel_testkit::gpu_turn();
+    for srgb in [false, true] {
+        let mut gpu = match crate::gui::present::Offscreen::new(srgb) {
+            Ok(gpu) => gpu,
+            Err(e) => {
+                jodel_testkit::needs::no_gpu(e);
+                return;
+            }
+        };
+        gpu.set_backdrop(Some(&f), WINDOW.0, WINDOW.1);
+        let shown = gpu.show_frame(WINDOW.0, WINDOW.1).expect("a frame");
+        let at = |x: u32, y: u32| -> [u8; 3] {
+            let p = shown[(y * WINDOW.0 + x) as usize];
+            [
+                ((p >> 16) & 255) as u8,
+                ((p >> 8) & 255) as u8,
+                (p & 255) as u8,
+            ]
+        };
+        // 135 pixels square (three quarters of 180), in the middle.
+        let (x0, y0, side) = (92, 22, 135);
+        let cover_s = |p: [u8; 3]| p[2].abs_diff(128) <= 3;
+        let blur = |p: [u8; 3]| p[2] < 70;
+        let (mx, my) = (x0 + side / 2, y0 + side / 2);
+        // The middle: the cover's, as it is.
+        let middle = at(mx, my);
+        assert!(
+            cover_s(middle) && middle[0].abs_diff(126) < 6,
+            "srgb={srgb} {middle:?}"
+        );
+        assert!(middle[1].abs_diff(126) < 6, "srgb={srgb} {middle:?}");
+        // Its sides on the expected pixels: the cover's own first and last
+        // columns and rows just inside (whole: its darkest and brightest
+        // red and green), the blur just outside.
+        let (left, right) = (at(x0, my), at(x0 + side - 1, my));
+        assert!(cover_s(left) && left[0] < 12, "srgb={srgb} {left:?}");
+        assert!(cover_s(right) && right[0] > 240, "srgb={srgb} {right:?}");
+        let (top, bottom) = (at(mx, y0), at(mx, y0 + side - 1));
+        assert!(cover_s(top) && top[1] < 12, "srgb={srgb} {top:?}");
+        assert!(cover_s(bottom) && bottom[1] > 240, "srgb={srgb} {bottom:?}");
+        for p in [
+            at(x0 - 1, my),
+            at(x0 + side, my),
+            at(mx, y0 - 1),
+            at(mx, y0 + side),
+        ] {
+            assert!(blur(p), "srgb={srgb} {p:?}");
+        }
+        // The window's corners: the blurred cover, shaded, as the game-off
+        // ground has it.
+        let small = ground::small(Some(&cover), WINDOW);
+        let (sw, sh) = small.dimensions();
+        let corners = [(0, 0), (319, 0), (0, 179), (319, 179)];
+        let small_corners = [(0, 0), (sw - 1, 0), (0, sh - 1), (sw - 1, sh - 1)];
+        for ((x, y), (sx, sy)) in corners.into_iter().zip(small_corners) {
+            let (p, s) = (at(x, y), small.get_pixel(sx, sy).0);
+            assert!(blur(p), "srgb={srgb} {p:?}");
+            assert!(
+                (0..3).all(|i| p[i].abs_diff(s[i]) < 12),
+                "srgb={srgb} corner ({x},{y}): {p:?} vs {s:?}"
+            );
+        }
+        // Resizing (including tiny windows) reuses the cover texture cleanly.
+        for tiny in [(1, 1), (2, 2), (4, 3), (160, 90)] {
+            let resized = vis.step(&waiting, tiny, DT);
+            gpu.set_backdrop(Some(&resized), tiny.0, tiny.1);
+            let out = gpu.show_frame(tiny.0, tiny.1).expect("tiny frame");
+            assert_eq!(out.len(), (tiny.0 * tiny.1) as usize);
+        }
     }
 }
 

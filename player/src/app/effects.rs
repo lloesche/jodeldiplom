@@ -362,6 +362,15 @@ impl App {
     fn choose_mic(&mut self, pick: &core::mics::MicPick) {
         let mixer = self.engine.as_ref().map(|e| &e.mixer);
         match self.mic.choose(pick, &mut self.state, mixer) {
+            super::mic::ChooseOutcome::Chosen(name) => self.mic_picked(Ok(name)),
+            super::mic::ChooseOutcome::Pending => {}
+        }
+    }
+
+    /// Applies the outcome of a microphone selection (either immediate from
+    /// the list, or returned asynchronously by [`core::mics::MicPick::Next`]).
+    pub(super) fn mic_picked(&mut self, result: Result<String, String>) {
+        match result {
             Ok(name) => {
                 self.run(Effect::SaveConfig);
                 self.mic_turn();
@@ -371,7 +380,10 @@ impl App {
                     until_ms: self.state.now_ms + core::MESSAGE_MS,
                 });
             }
-            Err(why) => self.dispatch(Action::Failed(why)),
+            Err(why) => {
+                self.mic_turn();
+                self.dispatch(Action::Failed(why));
+            }
         }
     }
 

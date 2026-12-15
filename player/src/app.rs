@@ -480,7 +480,7 @@ impl App {
                 options.mics.clone(),
                 options.songs.as_ref(),
                 shine_asker,
-                options.notify.clone(),
+                outbox.clone(),
             ),
             art: ArtWorker::new(options.notify.clone()),
             outbox,
@@ -840,7 +840,11 @@ impl App {
             self.dispatch(action);
         }
         let mixer = self.engine.as_ref().map(|e| &e.mixer);
-        any |= self.mic.pump(&mut self.state, mixer);
+        let mic = self.mic.pump(&mut self.state, mixer);
+        any |= mic.any;
+        if let Some(picked) = mic.picked {
+            self.mic_picked(picked);
+        }
         any |= self.pump_previews();
         // A device that refused the microphone's tap is told, each time.
         if let Some(why) = self.engine.as_mut().and_then(Engine::mic_refused) {
@@ -1037,8 +1041,11 @@ impl App {
         }
     }
 
-    /// Saves the session, and stops playback and the workers.
+    /// Saves any in-progress singing take and the session, and stops playback
+    /// and the workers cleanly.
     pub fn shutdown(&mut self) {
+        self.mic.save_kept(&self.state, true);
+        self.mic.shutdown();
         self.session.save(&self.state);
         self.cancel_search();
         self.generation.fetch_add(1, Ordering::SeqCst);
@@ -1048,10 +1055,6 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
-        // The singing of a song cut short by quitting, kept all the same.
-        if let Some(said) = self.mic.save_kept(&self.state, true) {
-            self.dispatch(said);
-        }
         self.shutdown();
     }
 }

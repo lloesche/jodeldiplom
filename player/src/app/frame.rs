@@ -117,9 +117,7 @@ impl App {
             .map(|(_, learnt, delay)| (learnt, delay.map(f64::from)));
         core::lag::follow(&mut self.state, echo, ms as f64 / 1000.0);
         self.mic.sing(&mut self.state);
-        if let Some(said) = self.mic.save_kept(&self.state, false) {
-            self.dispatch(said);
-        }
+        self.mic.save_kept(&self.state, false);
         if let Some(said) = self.mic.echo_recorded() {
             self.dispatch(said);
         }

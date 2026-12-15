@@ -10,8 +10,8 @@
 //! else a built-in picture, cropped to the screen's shape ([`still`],
 //! [`super::Shows::Still`]). The mode's while it waits to start a song is
 //! that song's cover whole, sharp and framed in the middle of the screen
-//! over itself blurred, made at the screen's size ([`framed`],
-//! [`super::Shows::Waiting`]).
+//! over itself blurred, composited on the GPU from the raw cover texture
+//! ([`framed_layout`], [`super::gpu`], [`super::Shows::Waiting`]).
 
 use image::imageops::{self, FilterType};
 use image::RgbImage;
@@ -20,7 +20,7 @@ use crate::view::palette;
 use crate::work::art::Art;
 
 /// How dark the layer over the blurred cover is (0 clear, 1 black).
-const SHADE: f32 = 0.55;
+pub(super) const SHADE: f32 = 0.55;
 /// The long side of the cover before it is blurred, in pixels: the blur
 /// is done small and scaled up, so it is cheap at any screen size.
 const SMALL: u32 = 48;
@@ -75,7 +75,7 @@ pub fn calm(art: &Art, (width, height): (u32, u32)) -> RgbImage {
 }
 
 /// The share of the screen's height (and at most of its width) the framed
-/// cover takes ([`framed`]).
+/// cover takes ([`framed_layout`]).
 const FRAMED: f64 = 0.75;
 /// The framed cover's corners' radius, as a share of its short side.
 const CORNER: f64 = 0.015;
@@ -84,84 +84,70 @@ const CORNER: f64 = 0.015;
 /// shares of the screen's height.
 const SHADOW: (f64, f64, f64) = (0.5, 0.035, 0.012);
 
-/// The mode's ground while it waits to start a song with `art`, on a
-/// screen of `width` × `height`, at the screen's size: the cover whole
-/// (never cropped, its shape kept) and sharp in the middle, about
-/// [`FRAMED`] of the screen's height, its corners slightly rounded and a
-/// soft shadow under it, over the cover blurred and shaded filling the
-/// screen (as [`small`], scaled up smoothly).
-pub fn framed(art: &Art, (width, height): (u32, u32)) -> RgbImage {
-    let (w, h) = (width.max(1), height.max(1));
-    let fits = |side: u32| ((f64::from(side) * FRAMED).round() as u32).max(1);
-    // The blur scaled up to the screen and the cover to its frame, side by
-    // side (each a large share of the time on a 4K screen).
-    let (mut ground, (cover, _, _)) = std::thread::scope(|s| {
-        let cover = s.spawn(|| crate::work::art::fit(&art.image, fits(w), fits(h)));
-        let ground = imageops::resize(&small(Some(art), (w, h)), w, h, FilterType::Gaussian);
-        (ground, cover.join().expect("the cover scaled"))
-    });
-    let (cw, ch) = cover.dimensions();
-    let (x0, y0) = ((w - cw) / 2, (h - ch) / 2);
-    let half = (f64::from(cw) / 2.0, f64::from(ch) / 2.0);
-    let centre = (f64::from(x0) + half.0, f64::from(y0) + half.1);
-    let radius = f64::from(cw.min(ch)) * CORNER;
-    let (dark, reach, down) = (SHADOW.0, SHADOW.1 * f64::from(h), SHADOW.2 * f64::from(h));
-    // Pixel by pixel only the shadow's reach around the cover and its
-    // rounded corners; the rest of the cover is copied as it is, row by
-    // row (its span on its `row`, from its left).
-    let corner = (radius.ceil() as u32 + 1).min(cw / 2);
-    let span = |row: u32| {
-        let rounded = row < corner || row + corner >= ch;
-        if rounded {
-            (corner, cw - corner)
-        } else {
-            (0, cw)
-        }
-    };
-    let solid = |x: u32, y: u32| {
-        let (across, row) = (x.wrapping_sub(x0), y.wrapping_sub(y0));
-        row < ch && (span(row).0..span(row).1).contains(&across)
-    };
-    let around = (reach + down).ceil() as u32;
-    let (left, top) = (x0.saturating_sub(around), y0.saturating_sub(around));
-    let (right, bottom) = ((x0 + cw + around).min(w), (y0 + ch + around).min(h));
-    for y in top..bottom {
-        for x in (left..right).filter(|&x| !solid(x, y)) {
-            let p = (f64::from(x) + 0.5 - centre.0, f64::from(y) + 0.5 - centre.1);
-            let shadow =
-                1.0 - (rounded_box((p.0, p.1 - down), half, radius) / reach).clamp(0.0, 1.0);
-            let shade = dark * shadow * shadow;
-            let over = (0.5 - rounded_box(p, half, radius)).clamp(0.0, 1.0);
-            let under = ground.get_pixel(x, y).0;
-            let lit = under.map(|v| f64::from(v) * (1.0 - shade));
-            let pixel = if over > 0.0 {
-                let c = cover
-                    .get_pixel((x - x0).min(cw - 1), (y - y0).min(ch - 1))
-                    .0;
-                [0, 1, 2].map(|i| f64::from(c[i]) * over + lit[i] * (1.0 - over))
-            } else {
-                lit
-            };
-            ground.put_pixel(x, y, image::Rgb(pixel.map(|v| v.round() as u8)));
-        }
-    }
-    let (into, from) = (w as usize * 3, cw as usize * 3);
-    for row in 0..ch {
-        let (a, b) = span(row);
-        let to = (y0 + row) as usize * into + (x0 + a) as usize * 3;
-        let at = row as usize * from + a as usize * 3;
-        let n = (b - a) as usize * 3;
-        ground.as_mut()[to..to + n].copy_from_slice(&cover.as_raw()[at..at + n]);
-    }
-    ground
+/// Pixel geometry of the framed waiting cover on a target of `(w, h)`,
+/// consumed by the GPU framed-cover shader ([`super::gpu`]) with zero CPU
+/// blur or SDF compositing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FramedLayout {
+    /// Top-left corner of the framed cover in target pixels.
+    pub origin: [f32; 2],
+    /// Width and height of the framed cover in target pixels (`>= 1`).
+    pub size: [f32; 2],
+    /// Centre of the framed cover in target pixels.
+    pub centre: [f32; 2],
+    /// Half-size of the framed cover in target pixels (`>= 0.5`).
+    pub half: [f32; 2],
+    /// Rounded corner radius in target pixels.
+    pub radius: f32,
+    /// Shadow `(dark, reach, down)` in target pixels (`reach > 0`).
+    pub shadow: [f32; 3],
+    /// Cropped background UV rect `(min_u, min_v, max_u, max_v)` inside `[0, 1]^2`.
+    pub bg_crop: [f32; 4],
 }
 
-/// How far `p` is outside a box of `half` its size around the origin with
-/// corners rounded by `radius` (inside: less than 0), in pixels.
-fn rounded_box(p: (f64, f64), half: (f64, f64), radius: f64) -> f64 {
-    let q = (p.0.abs() - half.0 + radius, p.1.abs() - half.1 + radius);
-    let outside = q.0.max(0.0).hypot(q.1.max(0.0));
-    outside + q.0.max(q.1).min(0.0) - radius
+/// Computes the GPU framed-cover layout for a cover of `cover` texels on a
+/// target of `window` pixels. Safe for any dimensions (including zero or
+/// 1×1) without integer underflow or division by zero.
+pub fn framed_layout(cover: (u32, u32), window: (u32, u32)) -> FramedLayout {
+    let (w, h) = (window.0.max(1), window.1.max(1));
+    let (iw, ih) = (cover.0.max(1), cover.1.max(1));
+    let fits = |side: u32| ((f64::from(side) * FRAMED).round() as u32).clamp(1, side);
+    let (fw_max, fh_max) = (fits(w), fits(h));
+    let scale = (f64::from(fw_max) / f64::from(iw)).min(f64::from(fh_max) / f64::from(ih));
+    let cw = ((f64::from(iw) * scale).round() as u32).clamp(1, fw_max);
+    let ch = ((f64::from(ih) * scale).round() as u32).clamp(1, fh_max);
+    let x0 = w.saturating_sub(cw) / 2;
+    let y0 = h.saturating_sub(ch) / 2;
+    let half = [cw as f32 * 0.5, ch as f32 * 0.5];
+    let centre = [x0 as f32 + half[0], y0 as f32 + half[1]];
+    let radius = ((f64::from(cw.min(ch)) * CORNER) as f32).min(half[0].min(half[1]));
+    let shadow = [
+        SHADOW.0 as f32,
+        ((SHADOW.1 * f64::from(h)) as f32).max(1e-4),
+        (SHADOW.2 * f64::from(h)) as f32,
+    ];
+    let screen = f64::from(w) / f64::from(h);
+    let cover_aspect = f64::from(iw) / f64::from(ih);
+    let (u_scale, v_scale) = if cover_aspect > screen {
+        ((screen / cover_aspect).clamp(1e-4, 1.0) as f32, 1.0f32)
+    } else {
+        (1.0f32, (cover_aspect / screen).clamp(1e-4, 1.0) as f32)
+    };
+    let bg_crop = [
+        0.5 - 0.5 * u_scale,
+        0.5 - 0.5 * v_scale,
+        0.5 + 0.5 * u_scale,
+        0.5 + 0.5 * v_scale,
+    ];
+    FramedLayout {
+        origin: [x0 as f32, y0 as f32],
+        size: [cw as f32, ch as f32],
+        centre,
+        half,
+        radius,
+        shadow,
+        bg_crop,
+    }
 }
 
 /// The size the cover is blurred at for a screen of `w` × `h`.
@@ -270,5 +256,26 @@ mod tests {
         let plain = small(None, (320, 180));
         assert_eq!(plain.dimensions(), (48, 27));
         assert!(plain.get_pixel(0, 13).0[0] > plain.get_pixel(0, 0).0[0]);
+    }
+
+    #[test]
+    fn framed_layout_centres_cover_and_handles_tiny_dimensions_without_underflow() {
+        let layout = framed_layout((64, 64), (320, 180));
+        assert_eq!(layout.origin, [92.0, 22.0]);
+        assert_eq!(layout.size, [135.0, 135.0]);
+        assert_eq!(layout.centre, [159.5, 89.5]);
+        assert!(layout.radius > 0.0 && layout.shadow[1] > 0.0);
+
+        // Tiny / degenerate dimensions must never underflow or produce NaN/zero divisors.
+        for window in [(0, 0), (1, 1), (2, 2), (3, 1), (1, 1000), (1000, 1)] {
+            for cover in [(0, 0), (1, 1), (64, 64), (400, 100), (100, 400)] {
+                let l = framed_layout(cover, window);
+                assert!(l.size[0] >= 1.0 && l.size[1] >= 1.0, "{cover:?} {window:?}");
+                assert!(l.origin[0] >= 0.0 && l.origin[1] >= 0.0);
+                assert!(l.shadow[1] > 0.0 && l.shadow[1].is_finite());
+                assert!(l.radius >= 0.0 && l.radius <= l.half[0].min(l.half[1]));
+                assert!(l.bg_crop[0] < l.bg_crop[2] && l.bg_crop[1] < l.bg_crop[3]);
+            }
+        }
     }
 }

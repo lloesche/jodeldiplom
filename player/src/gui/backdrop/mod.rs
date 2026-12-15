@@ -23,7 +23,7 @@
 //! and the lyrics their dark outline. The game switched mid-song cuts from
 //! one to the other. While the mode waits to start a song, the game on or
 //! off, that song's cover shows whole and sharp, framed in the middle of
-//! the window over itself blurred ([`Shows::Waiting`], [`ground::framed`]),
+//! the window over itself blurred ([`Shows::Waiting`], [`ground::framed_layout`]),
 //! and as it starts the backdrop fades from it through black ([`FADE`]) to
 //! what shows for it then. The Shader tab shows the song's story's scenes
 //! as the mode does wherever the song has them (the game on or off); without
@@ -89,8 +89,8 @@ pub enum Shows {
     Story(Option<Arc<scenes::Showing>>, Option<Art>),
     /// The cover sharp and still.
     Still(Option<Art>),
-    /// The cover of the song the mode waits to start, framed
-    /// ([`crate::core::karaoke::awaited`], [`ground::framed`]); once it
+    /// The cover of the song the mode waits to start, framed on the GPU
+    /// ([`crate::core::karaoke::awaited`], [`ground::framed_layout`]); once it
     /// starts, the backdrop fades from it through black to what shows then
     /// ([`FADE`]).
     Waiting(Option<Art>),
@@ -154,14 +154,17 @@ impl Shows {
         }
     }
 
-    /// Its ground's pixels for a `window` ([`ground`]).
-    fn ground(&self, window: (u32, u32)) -> RgbImage {
+    /// Its ground's pixels for a `window` ([`ground`]). For [`Shows::Waiting`]
+    /// this shares the raw cover image directly so the GPU shader composites
+    /// the blurred backdrop, shadow and rounded cover with zero CPU work on
+    /// resize.
+    fn ground(&self, window: (u32, u32)) -> Arc<RgbImage> {
         match self {
-            Shows::Blur(art) => ground::small(art.as_ref(), window),
-            Shows::Story(_, None) | Shows::Waiting(None) => ground::small(None, window),
-            Shows::Story(_, Some(art)) => ground::calm(art, window),
-            Shows::Still(art) => ground::still(art.as_ref(), window),
-            Shows::Waiting(Some(art)) => ground::framed(art, window),
+            Shows::Blur(art) => Arc::new(ground::small(art.as_ref(), window)),
+            Shows::Story(_, None) | Shows::Waiting(None) => Arc::new(ground::small(None, window)),
+            Shows::Story(_, Some(art)) => Arc::new(ground::calm(art, window)),
+            Shows::Still(art) => Arc::new(ground::still(art.as_ref(), window)),
+            Shows::Waiting(Some(art)) => Arc::clone(&art.image),
         }
     }
 }
@@ -194,8 +197,8 @@ pub(crate) enum Source {
     /// The cover of this id, sharp and a little shaded: the loading
     /// screen's ([`ground::calm`]).
     Calm(u64),
-    /// The cover of this id, framed whole over itself blurred, at the
-    /// window's size ([`ground::framed`]).
+    /// The cover of this id, framed whole over itself blurred on the GPU at
+    /// the window's size ([`ground::framed_layout`]).
     Framed(u64),
     /// The built-in picture.
     BuiltIn,
@@ -280,7 +283,7 @@ impl BackdropFrame {
     pub fn picture(&self, window: (u32, u32)) -> Option<((f32, f32), (u32, u32))> {
         let picture = match (&self.scene, self.ground.of.0) {
             (Some(scene), _) => scene.picture(),
-            (None, Source::Framed(_)) => self.ground.image.dimensions(),
+            (None, Source::Framed(_)) => (window.0.max(1), window.1.max(1)),
             (None, _) => return None,
         };
         Some(((window.0 as f32, window.1 as f32), picture))
@@ -546,7 +549,7 @@ impl Visualiser {
             Some(g) if g.of == of => g,
             _ => Ground {
                 of,
-                image: Arc::new(cue.shows.ground(window)),
+                image: cue.shows.ground(window),
             },
         };
         self.ground = Some(ground.clone());

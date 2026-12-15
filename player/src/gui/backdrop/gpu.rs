@@ -400,13 +400,234 @@ pub(super) fn texture(
     texture
 }
 
+/// The framed waiting-cover pass: renders the blurred shaded backdrop, soft
+/// drop shadow, and sharp rounded-corner cover in a single GPU pass from the
+/// mipmapped raw cover texture.
+const FRAMED_WGSL: &str = r"
+struct FramedUniform {
+    rect: vec4<f32>,
+    box_xy: vec4<f32>,
+    style: vec4<f32>,
+    bg_crop: vec4<f32>,
+    params: vec4<f32>,
+    blur_step: vec4<f32>,
+};
+
+@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var soft: sampler;
+@group(0) @binding(2) var<uniform> u: FramedUniform;
+
+fn rounded_box(p: vec2<f32>, half: vec2<f32>, radius: f32) -> f32 {
+    let q = abs(p) - half + vec2<f32>(radius);
+    return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+}
+
+@fragment
+fn fs_framed(o: Out) -> @location(0) vec4<f32> {
+    let crop_min = u.bg_crop.xy;
+    let crop_max = u.bg_crop.zw;
+    let bg_uv = mix(crop_min, crop_max, o.uv);
+    let step = u.blur_step.xy;
+    let lv = u.params.y;
+    let c0 = clamp(bg_uv + vec2<f32>(-step.x, -step.y), crop_min, crop_max);
+    let c1 = clamp(bg_uv + vec2<f32>(    0.0, -step.y), crop_min, crop_max);
+    let c2 = clamp(bg_uv + vec2<f32>( step.x, -step.y), crop_min, crop_max);
+    let c3 = clamp(bg_uv + vec2<f32>(-step.x,     0.0), crop_min, crop_max);
+    let c4 = clamp(bg_uv,                               crop_min, crop_max);
+    let c5 = clamp(bg_uv + vec2<f32>( step.x,     0.0), crop_min, crop_max);
+    let c6 = clamp(bg_uv + vec2<f32>(-step.x,  step.y), crop_min, crop_max);
+    let c7 = clamp(bg_uv + vec2<f32>(    0.0,  step.y), crop_min, crop_max);
+    let c8 = clamp(bg_uv + vec2<f32>( step.x,  step.y), crop_min, crop_max);
+    let bg = (textureSampleLevel(src, soft, c0, lv)
+        + 2.0 * textureSampleLevel(src, soft, c1, lv)
+        + textureSampleLevel(src, soft, c2, lv)
+        + 2.0 * textureSampleLevel(src, soft, c3, lv)
+        + 4.0 * textureSampleLevel(src, soft, c4, lv)
+        + 2.0 * textureSampleLevel(src, soft, c5, lv)
+        + textureSampleLevel(src, soft, c6, lv)
+        + 2.0 * textureSampleLevel(src, soft, c7, lv)
+        + textureSampleLevel(src, soft, c8, lv)) * (1.0 / 16.0);
+
+    let pos = o.pos.xy;
+    let p = pos - u.box_xy.xy;
+    let half = u.box_xy.zw;
+    let radius = u.style.x;
+    let shadow_d = rounded_box(p - vec2<f32>(0.0, u.style.w), half, radius);
+    let shadow = 1.0 - clamp(shadow_d / u.style.z, 0.0, 1.0);
+    let shade = u.style.y * shadow * shadow;
+    let sh_factor = select(1.0 - shade, pow(max(1.0 - shade, 1e-6), 2.2), u.params.w > 0.5);
+    let lit = bg.rgb * (u.params.x * sh_factor);
+
+    let over = clamp(0.5 - rounded_box(p, half, radius), 0.0, 1.0);
+    let cover_uv = clamp((pos - u.rect.xy) / u.rect.zw, vec2<f32>(0.0), vec2<f32>(1.0));
+    let cover = textureSampleLevel(src, soft, cover_uv, u.params.z).rgb;
+    return vec4<f32>(mix(lit, cover, over), 1.0);
+}
+";
+
+/// Uniforms for [`FRAMED_WGSL`].
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct FramedUniform {
+    rect: [f32; 4],
+    box_xy: [f32; 4],
+    style: [f32; 4],
+    bg_crop: [f32; 4],
+    params: [f32; 4],
+    blur_step: [f32; 4],
+}
+
+impl FramedUniform {
+    fn of(cover: (u32, u32), levels: u32, target: (u32, u32), linear: bool) -> FramedUniform {
+        let layout = super::ground::framed_layout(cover, target);
+        let (w, h) = (target.0.max(1) as f32, target.1.max(1) as f32);
+        let (iw, ih) = (cover.0.max(1) as f32, cover.1.max(1) as f32);
+        let max_lv = levels.saturating_sub(1) as f32;
+        let u_scale = (layout.bg_crop[2] - layout.bg_crop[0]).max(1e-4);
+        let v_scale = (layout.bg_crop[3] - layout.bg_crop[1]).max(1e-4);
+        let crop_long = (iw * u_scale).max(ih * v_scale);
+        let blur_level = (crop_long / 16.0).max(1.0).log2().clamp(0.0, max_lv);
+        let ratio = (iw / layout.size[0]).max(ih / layout.size[1]);
+        let cover_lod = if ratio > 1.0 {
+            ratio.log2().clamp(0.0, max_lv)
+        } else {
+            0.0
+        };
+        let bg_shade = if linear {
+            (1.0 - super::ground::SHADE).powf(2.2)
+        } else {
+            1.0 - super::ground::SHADE
+        };
+        let win_long = w.max(h);
+        let du = 0.045 * (win_long / w) * u_scale;
+        let dv = 0.045 * (win_long / h) * v_scale;
+        FramedUniform {
+            rect: [
+                layout.origin[0],
+                layout.origin[1],
+                layout.size[0],
+                layout.size[1],
+            ],
+            box_xy: [
+                layout.centre[0],
+                layout.centre[1],
+                layout.half[0],
+                layout.half[1],
+            ],
+            style: [
+                layout.radius,
+                layout.shadow[0],
+                layout.shadow[1],
+                layout.shadow[2],
+            ],
+            bg_crop: layout.bg_crop,
+            params: [
+                bg_shade,
+                blur_level,
+                cover_lod,
+                if linear { 1.0 } else { 0.0 },
+            ],
+            blur_step: [du, dv, 0.0, 0.0],
+        }
+    }
+}
+
+/// GPU pipeline and uniform buffer for rendering [`Source::Framed`] covers.
+struct FramedPass {
+    layout: wgpu::BindGroupLayout,
+    pipeline: wgpu::RenderPipeline,
+    sampler: wgpu::Sampler,
+    uniforms: wgpu::Buffer,
+}
+
+impl FramedPass {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> FramedPass {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("jodeldiplom backdrop framed"),
+            entries: &[
+                texture_entry(0),
+                sampler_entry(1),
+                uniform_entry(2, wgpu::ShaderStages::FRAGMENT),
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("jodeldiplom backdrop framed"),
+            bind_group_layouts: &[Some(&layout)],
+            ..Default::default()
+        });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("jodeldiplom backdrop framed"),
+            source: wgpu::ShaderSource::Wgsl(
+                format!("{}{FRAMED_WGSL}", super::look::SCREEN).into(),
+            ),
+        });
+        let pipeline = full_screen(
+            device,
+            (&pipeline_layout, &module),
+            (format, "fs_framed"),
+            None,
+            "jodeldiplom backdrop framed",
+        );
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("jodeldiplom backdrop framed"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let uniforms = buffer(
+            device,
+            "jodeldiplom backdrop framed uniforms",
+            std::mem::size_of::<FramedUniform>() as u64,
+            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        );
+        FramedPass {
+            layout,
+            pipeline,
+            sampler,
+            uniforms,
+        }
+    }
+
+    fn bind(&self, device: &wgpu::Device, view: &wgpu::TextureView) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("jodeldiplom backdrop framed"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                buffer_binding(2, &self.uniforms),
+            ],
+        })
+    }
+}
+
 /// The ground on the GPU: which it is, its texture and what reads it.
 struct GroundTexture {
     of: (Source, (u32, u32)),
     /// Its texels.
     size: (u32, u32),
+    /// Mip levels in the uploaded texture.
+    levels: u32,
     _texture: wgpu::Texture,
     bind: wgpu::BindGroup,
+    framed_bind: Option<wgpu::BindGroup>,
+}
+
+impl GroundTexture {
+    fn matches(&self, ground: &Ground) -> bool {
+        match (self.of.0, ground.of.0) {
+            // Raw cover texture for Framed is window-independent: reuse across resizes.
+            (Source::Framed(a), Source::Framed(b)) => a == b,
+            _ => self.of == ground.of,
+        }
+    }
 }
 
 /// The texture the backdrop is drawn into, and its view.
@@ -454,6 +675,8 @@ pub struct BackdropPass {
     /// scene as much as the blend constant says.
     smooth: wgpu::RenderPipeline,
     veil: wgpu::RenderPipeline,
+    /// Renders [`Source::Framed`] waiting covers on the GPU.
+    framed: FramedPass,
     ground: Option<GroundTexture>,
     /// The story's scenes.
     scenes: super::scenes::gpu::ScenePass,
@@ -493,6 +716,7 @@ impl BackdropPass {
             alpha: VEIL,
         };
         let veil = stretch.stretching(device, (format, "fs_smooth"), Some(veil));
+        let framed = FramedPass::new(device, format);
         let mut encoder = device.create_command_encoder(&Default::default());
         let black = Upload {
             format,
@@ -507,6 +731,7 @@ impl BackdropPass {
             stretch,
             smooth,
             veil,
+            framed,
             ground: None,
             scenes: super::scenes::gpu::ScenePass::new((device, queue), format, linear),
             themes: super::theme_shader::ThemePass::new(device, format, linear),
@@ -619,10 +844,11 @@ impl BackdropPass {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("jodeldiplom backdrop"),
         });
-        let ground = match self.ground.take() {
-            Some(g) if g.of == frame.ground.of => g,
+        let mut ground = match self.ground.take() {
+            Some(g) if g.matches(&frame.ground) => g,
             _ => self.ground_texture((device, queue), &mut encoder, &frame.ground),
         };
+        ground.of = frame.ground.of;
         let scene = self.scenes.set(
             (device, queue),
             (&mut encoder, &mut self.stretch),
@@ -649,9 +875,17 @@ impl BackdropPass {
         };
         let now = (drawn, frame.theme, size);
         if self.drawn.as_ref() != Some(&now) {
-            // A ground made at the target's size (the framed cover) is
-            // drawn texel for texel, sharp; a small one stretched smoothly.
-            let sharp = (ground.size == size).then(|| self.stretch.pipeline(device, self.format));
+            let is_framed = matches!(now.0, Drawn::Ground((Source::Framed(_), _)));
+            if is_framed {
+                let uniform =
+                    FramedUniform::of(ground.size, ground.levels, size, self.format.is_srgb());
+                queue.write_buffer(&self.framed.uniforms, 0, bytemuck::bytes_of(&uniform));
+            }
+            // A ground made at the target's size is drawn texel for texel,
+            // sharp; a small one stretched smoothly; a framed cover composited
+            // by the GPU framed pass.
+            let sharp = (!is_framed && ground.size == size)
+                .then(|| self.stretch.pipeline(device, self.format));
             let theme = (now.1.as_ref()).map(|t| self.themes.set((device, queue), t, size));
             let mut pass = begin(&mut encoder, &target.view);
             match &now.0 {
@@ -671,9 +905,17 @@ impl BackdropPass {
                     }
                 }
                 Drawn::Ground(_) => {
-                    pass.set_pipeline(sharp.map_or(&self.smooth, |k| &self.stretch.pipelines[k].1));
-                    pass.set_bind_group(0, &ground.bind, &[]);
-                    pass.draw(0..3, 0..1);
+                    if let (true, Some(bind)) = (is_framed, ground.framed_bind.as_ref()) {
+                        pass.set_pipeline(&self.framed.pipeline);
+                        pass.set_bind_group(0, bind, &[]);
+                        pass.draw(0..3, 0..1);
+                    } else {
+                        pass.set_pipeline(
+                            sharp.map_or(&self.smooth, |k| &self.stretch.pipelines[k].1),
+                        );
+                        pass.set_bind_group(0, &ground.bind, &[]);
+                        pass.draw(0..3, 0..1);
+                    }
                 }
             }
             if let Some(k) = theme {
@@ -695,18 +937,29 @@ impl BackdropPass {
         ground: &Ground,
     ) -> GroundTexture {
         let bytes = crate::work::picture::rgba(&ground.image);
+        let dims = ground.image.dimensions();
+        let is_framed = matches!(ground.of.0, Source::Framed(_));
+        let mip_levels = if is_framed { levels(dims) } else { 1 };
         let texels = Upload {
             format: self.format,
             texel: 4,
-            size: ground.image.dimensions(),
+            size: dims,
             bytes: &bytes,
         };
-        let texture = texture((device, queue), (encoder, &mut self.stretch), &texels, 1);
+        let texture = texture(
+            (device, queue),
+            (encoder, &mut self.stretch),
+            &texels,
+            mip_levels,
+        );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let framed_bind = is_framed.then(|| self.framed.bind(device, &view));
         GroundTexture {
             of: ground.of,
-            size: ground.image.dimensions(),
+            size: dims,
+            levels: mip_levels,
             bind: self.stretch.bind(device, &view),
+            framed_bind,
             _texture: texture,
         }
     }

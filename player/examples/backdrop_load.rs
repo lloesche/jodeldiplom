@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use jodeldiplom::core::karaoke::Backdrop;
 use jodeldiplom::gui::backdrop::scenes::Showing;
-use jodeldiplom::gui::backdrop::{ground, Cue, Shows, Visualiser};
+use jodeldiplom::gui::backdrop::{Cue, Shows, Visualiser};
 use jodeldiplom::gui::present::Offscreen;
 use jodeldiplom::work::art::Art;
 use jodeldiplom::work::scenes::clouds::Clouds;
@@ -90,14 +90,21 @@ fn main() {
         ms(started.elapsed())
     );
 
-    // The cover of the song waited for, framed at the window's size.
+    // The cover of the song waited for, framed on the GPU at the window's size.
     let art = Art::new(1, picture(1200, 1200, 3));
+    let mut framed_vis = Visualiser::default();
+    let waiting = Cue {
+        shows: Shows::Waiting(Some(art)),
+        ..Cue::default()
+    };
     let started = Instant::now();
-    let framed = ground::framed(&art, window);
+    let framed = framed_vis.step(&waiting, window, 1.0 / 60.0);
+    gpu.set_backdrop(Some(&framed), window.0, window.1);
+    let _ = gpu.show_frame(16, 16);
     println!(
-        "the cover framed at {} × {}: {:.1} ms",
-        framed.width(),
-        framed.height(),
+        "the cover framed on GPU at {} × {}: {:.1} ms",
+        window.0,
+        window.1,
         ms(started.elapsed())
     );
 

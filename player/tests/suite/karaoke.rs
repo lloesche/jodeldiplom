@@ -1210,11 +1210,11 @@ fn a_microphone_chosen_from_the_list_is_kept_as_i_keeps_one() {
     assert!(app.state.karaoke.mic_list.is_none());
     // `i` goes on from the one chosen, round to the first.
     app.dispatch(Action::Op(Op::MicNext));
-    assert_eq!(app.state.config.karaoke_mic_device.as_deref(), Some("a"));
     // Not while it opens; once open, leaving the tab closes the list.
     app.dispatch(Action::MicList);
     assert!(app.state.karaoke.mic_list.is_none());
     assert!(open(&mut app));
+    assert_eq!(app.state.config.karaoke_mic_device.as_deref(), Some("a"));
     app.dispatch(Action::MicList);
     assert!(app.state.karaoke.mic_list.is_some());
     app.dispatch(Action::ShowSide(Side::Browser));
