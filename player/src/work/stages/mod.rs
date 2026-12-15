@@ -74,6 +74,7 @@ mod tests;
 use std::cell::Cell;
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use jodel_gpu::memory::Budget;
@@ -174,6 +175,16 @@ struct Inner {
     /// The cuts of the jobs running, by ticket ([`Stages::sing`] asks them
     /// all).
     cuts: Vec<(u64, Cut)>,
+    /// The planner's thread asked to exit ([`Stages`] dropped).
+    stopped: bool,
+}
+
+/// The state shared between [`Stages`] and its planner thread.
+struct Core {
+    inner: Mutex<Inner>,
+    changed: Condvar,
+    clock: AppClock,
+    memory: Box<dyn Fn() -> Option<Budget> + Send + Sync>,
 }
 
 /// The GPU's stages (see the module's doc): their queues, and the models
@@ -181,10 +192,9 @@ struct Inner {
 /// its own on a stepped clock and a budget of its own, and plans it by
 /// hand (`plan_once`), or has it planned ([`Stages::planned`]).
 pub struct Stages {
-    inner: Mutex<Inner>,
-    changed: Condvar,
-    clock: AppClock,
-    memory: Box<dyn Fn() -> Option<Budget> + Send + Sync>,
+    core: Arc<Core>,
+    planner: Option<JoinHandle<()>>,
+    footprints: Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl Stages {
@@ -195,17 +205,22 @@ impl Stages {
         memory: impl Fn() -> Option<Budget> + Send + Sync + 'static,
     ) -> Stages {
         Stages {
-            inner: Mutex::new(Inner {
-                plan: Plan::default(),
-                models: Default::default(),
-                singers: 0,
-                dirty: false,
-                started: Vec::new(),
-                cuts: Vec::new(),
+            core: Arc::new(Core {
+                inner: Mutex::new(Inner {
+                    plan: Plan::default(),
+                    models: Default::default(),
+                    singers: 0,
+                    dirty: false,
+                    started: Vec::new(),
+                    cuts: Vec::new(),
+                    stopped: false,
+                }),
+                changed: Condvar::new(),
+                clock,
+                memory: Box::new(memory),
             }),
-            changed: Condvar::new(),
-            clock,
-            memory: Box::new(memory),
+            planner: None,
+            footprints: Mutex::new(Vec::new()),
         }
     }
 
@@ -216,32 +231,34 @@ impl Stages {
     /// Where the planner's thread cannot be made (then on every call until
     /// one can, so that no job waits for a planner that is not there).
     pub fn global() -> &'static Stages {
-        static STAGES: OnceLock<&'static Stages> = OnceLock::new();
+        static STAGES: OnceLock<Stages> = OnceLock::new();
         STAGES.get_or_init(|| Stages::planned(AppClock::default(), jodel_gpu::memory::budget))
     }
 
-    /// Stages timed by `clock`, the card's budget read by `memory`, kept
-    /// for the rest of the process and planned by a thread of their own
-    /// (the planner: `plan_once` each time it is told of a change, or once
-    /// the idle deadline is due): the process's ([`Stages::global`]), or a
-    /// test's own, whose turns wait for no other test's.
+    /// Stages timed by `clock`, the card's budget read by `memory`, planned
+    /// by a thread of their own (the planner: `plan_once` each time it is
+    /// told of a change, or once the idle deadline is due), joined when
+    /// dropped: the process's ([`Stages::global`]), or a test's own, whose
+    /// turns wait for no other test's.
     ///
     /// # Panics
     /// Where the planner's thread cannot be made.
     pub fn planned(
         clock: AppClock,
         memory: impl Fn() -> Option<Budget> + Send + Sync + 'static,
-    ) -> &'static Stages {
-        let stages: &'static Stages = Box::leak(Box::new(Stages::new(clock, memory)));
-        std::thread::Builder::new()
+    ) -> Stages {
+        let mut stages = Stages::new(clock, memory);
+        let core = Arc::clone(&stages.core);
+        let handle = std::thread::Builder::new()
             .name("gpu stages".into())
-            .spawn(move || stages.plan_for_ever())
+            .spawn(move || core.plan_for_ever())
             .expect("a thread for the GPU's stages");
+        stages.planner = Some(handle);
         stages
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+        self.core.lock()
     }
 
     /// `model` is `stage`'s from now on, in place of one registered
@@ -260,10 +277,23 @@ impl Stages {
                     crate::trace::note(format_args!("stages: {stage:?}'s footprint panicked"));
                 }
             });
-        if warmed.is_err() {
-            crate::trace::note(format_args!(
+        let mut footprints = self
+            .footprints
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut i = 0;
+        while i < footprints.len() {
+            if footprints[i].is_finished() {
+                let _ = footprints.swap_remove(i).join();
+            } else {
+                i += 1;
+            }
+        }
+        match warmed {
+            Ok(handle) => footprints.push(handle),
+            Err(_) => crate::trace::note(format_args!(
                 "stages: {stage:?}'s footprint left to the plan"
-            ));
+            )),
         }
     }
 
@@ -304,10 +334,11 @@ impl Stages {
     /// once where Karaoke mode took the card just after the grant: no job
     /// runs in it).
     fn granted(&self, ticket: u64, (stages, what): (&[Stage], &str)) -> (Turn<'_>, Cut) {
-        let queued = self.clock.now();
+        let queued = self.core.clock.now();
         let mut inner = self.lock();
         while !inner.started.contains(&ticket) {
             inner = self
+                .core
                 .changed
                 .wait(inner)
                 .unwrap_or_else(PoisonError::into_inner);
@@ -325,7 +356,7 @@ impl Stages {
             ticket,
             ended: false,
         };
-        let waited = self.clock.since(queued);
+        let waited = self.core.clock.since(queued);
         if waited >= Duration::from_secs(1) {
             crate::trace::note(format_args!(
                 "stages: {stages:?} for {what} waited {:.1} s for its turn",
@@ -364,6 +395,7 @@ impl Stages {
         let mut inner = self.lock();
         while inner.singers > 0 {
             inner = self
+                .core
                 .changed
                 .wait(inner)
                 .unwrap_or_else(PoisonError::into_inner);
@@ -385,7 +417,41 @@ impl Stages {
     /// The planner told of a change.
     fn tell(&self, inner: &mut Inner) {
         inner.dirty = true;
-        self.changed.notify_all();
+        self.core.changed.notify_all();
+    }
+
+    /// Plans once by hand (for tests without a planner thread).
+    #[cfg(test)]
+    fn plan_once(&self) {
+        self.core.plan_once();
+    }
+}
+
+impl Drop for Stages {
+    fn drop(&mut self) {
+        {
+            let mut inner = self.core.lock();
+            inner.stopped = true;
+            self.core.changed.notify_all();
+        }
+        if let Some(planner) = self.planner.take() {
+            let _ = planner.join();
+        }
+        let footprints = std::mem::take(
+            &mut *self
+                .footprints
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+        for handle in footprints {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Core {
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The plan made once: every model's footprint and the card's budget
@@ -440,11 +506,14 @@ impl Stages {
     }
 
     /// The planner's loop: plans whenever told of a change, or once the
-    /// idle deadline is due.
+    /// idle deadline is due, until stopped.
     fn plan_for_ever(&self) {
         loop {
             let mut inner = self.lock();
             loop {
+                if inner.stopped {
+                    return;
+                }
                 let now = self.clock.now();
                 let due = inner.plan.deadline();
                 if inner.dirty || due.is_some_and(|d| now >= d) {
@@ -516,7 +585,7 @@ impl Turn<'_> {
         let stages = self.stages;
         let mut inner = stages.lock();
         inner.cuts.retain(|(t, _)| *t != self.ticket);
-        let now = stages.clock.now();
+        let now = stages.core.clock.now();
         if again {
             inner.plan.again(self.ticket, now);
         } else {

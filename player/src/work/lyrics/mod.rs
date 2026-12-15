@@ -187,7 +187,7 @@ pub struct Options {
     pub shone: Option<Arc<Shone>>,
     /// The GPU's stages whose Karaoke mode the shine's preparation waits
     /// out (none: the process's, [`crate::work::stages::Stages::global`]).
-    pub stages: Option<&'static crate::work::stages::Stages>,
+    pub stages: Option<Arc<crate::work::stages::Stages>>,
 }
 
 /// Told that a song's shine's yardstick was kept.

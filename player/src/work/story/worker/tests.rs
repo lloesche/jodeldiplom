@@ -56,7 +56,7 @@ type Log = Arc<Mutex<Vec<String>>>;
 /// their first turn, with no card to plan by), so that a test's turns wait
 /// for no other test's.
 struct Fakes {
-    stages: OnceLock<&'static Stages>,
+    stages: OnceLock<Stages>,
     log: Log,
     split: Mutex<String>,
     board: Mutex<String>,

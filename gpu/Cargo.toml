@@ -31,8 +31,6 @@ ash = "0.38.0"
 objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "MTLDevice"] }
 
 [dev-dependencies]
-# Every file the tests and examples write: whole or not at all, made durable.
-durable = { path = "../durable" }
 hound = "3.5"
 # The picture example's PNGs (references in, pictures out).
 image = { version = "0.25.10", default-features = false, features = ["png"] }

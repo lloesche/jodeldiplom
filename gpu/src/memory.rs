@@ -121,7 +121,11 @@ fn vulkan(adapter: &wgpu::Adapter) -> Option<Budget> {
     // through the call.
     unsafe { instance.get_physical_device_memory_properties2(device, &mut memory) };
     let base = memory.memory_properties;
-    let heaps: Vec<Heap> = (0..base.memory_heap_count as usize)
+    let count = (base.memory_heap_count as usize)
+        .min(base.memory_heaps.len())
+        .min(budget.heap_budget.len())
+        .min(budget.heap_usage.len());
+    let heaps: Vec<Heap> = (0..count)
         .map(|k| Heap {
             local: base.memory_heaps[k]
                 .flags

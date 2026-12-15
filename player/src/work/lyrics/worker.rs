@@ -405,10 +405,14 @@ impl LyricsWorker {
         if let Some(songs) = options.songs.clone() {
             let queue = Arc::clone(&queue);
             let shone = (options.shone.clone()).unwrap_or_else(|| Arc::new(|_| {}));
-            let stages = (options.stages).unwrap_or_else(crate::work::stages::Stages::global);
-            let spawned = thread::Builder::new()
-                .name(SHINER.into())
-                .spawn(move || prepare_shines(&queue, &songs, &*shone, stages));
+            let custom_stages = options.stages.clone();
+            let spawned = thread::Builder::new().name(SHINER.into()).spawn(move || {
+                let stages = match custom_stages.as_deref() {
+                    Some(s) => s,
+                    None => crate::work::stages::Stages::global(),
+                };
+                prepare_shines(&queue, &songs, &*shone, stages);
+            });
             if let Err(e) = spawned {
                 crate::trace::note(format_args!(
                     "lyrics: the shine's preparation thread not started: {e}"

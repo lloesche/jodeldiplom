@@ -366,6 +366,15 @@ pub(crate) fn read_after(
     read_when(device, staging, count, poll)
 }
 
+/// Unmaps a mapped buffer on drop (normal return, error or panic).
+struct Mapped<'a>(&'a wgpu::Buffer);
+
+impl Drop for Mapped<'_> {
+    fn drop(&mut self) {
+        self.0.unmap();
+    }
+}
+
 /// [`read_back`]'s values, the device polled as `poll` says until they
 /// can be read.
 fn read_when(
@@ -383,14 +392,17 @@ fn read_when(
     rx.recv()
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
-    let out = slice
-        .get_mapped_range()
-        .map_err(|e| e.to_string())?
+    // Declared before `view` so `BufferView` always drops before `unmap()`,
+    // including when returning an error or unwinding from a panic.
+    let _mapped = Mapped(staging);
+    let view = slice.get_mapped_range().map_err(|e| e.to_string())?;
+    let out = view
         .as_chunks()
         .0
         .iter()
         .map(|&b| f32::from_le_bytes(b))
         .collect();
-    staging.unmap();
+    drop(view);
+    drop(_mapped);
     Ok(out)
 }

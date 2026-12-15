@@ -1,6 +1,7 @@
 //! A network on a device of its own, planned once per input size
 //! ([`Model`]).
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -55,8 +56,8 @@ impl<K: Kernels, B: Copy + Eq + Hash + Debug> Model<K, B> {
         read: usize,
         pieces: Pieces,
     ) -> Result<Model<K, B>, String> {
-        let written: Vec<(B, Vec<u8>)> = writes.iter().map(|&(b, v)| (b, bytes(v))).collect();
-        let writes: Vec<(B, &[u8])> = written.iter().map(|(b, v)| (*b, &v[..])).collect();
+        let written: Vec<(B, Cow<'_, [u8]>)> = writes.iter().map(|&(b, v)| (b, bytes(v))).collect();
+        let writes: Vec<(B, &[u8])> = written.iter().map(|(b, v)| (*b, v.as_ref())).collect();
         let buffers = program.room(sizes, &writes)?;
         let staging = program.staging(read);
         Ok(Model {

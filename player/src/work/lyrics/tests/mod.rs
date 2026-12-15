@@ -1127,7 +1127,7 @@ mod pieces;
 struct Gathering {
     timed: std::sync::atomic::AtomicUsize,
     asked: Mutex<mpsc::Sender<PathBuf>>,
-    stages: Option<&'static crate::work::stages::Stages>,
+    stages: Option<Arc<crate::work::stages::Stages>>,
     keep: Option<Songs>,
     threads: Mutex<Vec<String>>,
     /// How many times it was asked to hear a song.
@@ -1178,7 +1178,7 @@ impl WordTimer for Gathering {
             capture: super::tracks::tests::capture(),
             complete: true,
         };
-        let kept = match self.stages {
+        let kept = match &self.stages {
             Some(stages) => stages.run(&[crate::work::stages::Stage::Hearing], "a test's", heard),
             None => heard(),
         };
@@ -1197,7 +1197,7 @@ impl WordTimer for Gathering {
 fn gathering(
     dir: &Path,
     song: &Path,
-    (stages, lyrics, keep): (Option<&'static crate::work::stages::Stages>, bool, bool),
+    (stages, lyrics, keep): (Option<Arc<crate::work::stages::Stages>>, bool, bool),
 ) -> (
     LyricsWorker,
     Arc<Gathering>,
@@ -1353,12 +1353,16 @@ fn the_inspector_only_reads_and_asks_preparation_for_what_is_missing() {
             usage: 0,
         })
     };
-    let stages = crate::work::stages::Stages::planned(AppClock::default(), budget);
+    let stages = Arc::new(crate::work::stages::Stages::planned(
+        AppClock::default(),
+        budget,
+    ));
     let dir = jodel_testkit::TempDir::new("lyrics-inspected");
     let song = dir.join("song.flac");
     // No lyrics: looked up (known by its key), heard, nothing found, and so
     // nothing of its voice gathered by its preparation.
-    let (worker, timer, answers, gathered) = gathering(&dir, &song, (Some(stages), false, true));
+    let (worker, timer, answers, gathered) =
+        gathering(&dir, &song, (Some(Arc::clone(&stages)), false, true));
     let wait = Duration::from_secs(10);
     worker.want(vec![song.clone()]);
     assert_eq!(answers.recv_timeout(wait).unwrap(), Answer::NotFound);

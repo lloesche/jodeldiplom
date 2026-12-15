@@ -34,6 +34,7 @@ mod program;
 mod retrying;
 mod shared;
 
+use std::borrow::Cow;
 use std::hash::Hash;
 
 pub use kept::{Kept, OnDevice, SetUp, UNKNOWN};
@@ -114,25 +115,44 @@ pub(crate) struct Dispatch<K> {
 }
 
 /// A value the kernels read as 32 bits.
-pub(crate) trait Word: Copy {
+///
+/// # Safety
+/// Every value is 4 initialised bytes with no padding (`size_of::<Self>() == 4`),
+/// so on little-endian targets a `&[Self]` may be viewed directly as `&[u8]`.
+pub(crate) unsafe trait Word: Copy {
+    #[cfg_attr(target_endian = "little", allow(dead_code))]
     fn le(self) -> [u8; 4];
 }
 
-impl Word for f32 {
+// SAFETY: `f32` is 4 initialised bytes with no padding.
+unsafe impl Word for f32 {
     fn le(self) -> [u8; 4] {
         self.to_le_bytes()
     }
 }
 
-impl Word for u32 {
+// SAFETY: `u32` is 4 initialised bytes with no padding.
+unsafe impl Word for u32 {
     fn le(self) -> [u8; 4] {
         self.to_le_bytes()
     }
 }
 
-/// `values` as little-endian bytes.
-pub(crate) fn bytes<T: Word>(values: &[T]) -> Vec<u8> {
-    values.iter().flat_map(|v| v.le()).collect()
+/// `values` as little-endian bytes (zero-copy on little-endian hosts).
+pub(crate) fn bytes<T: Word>(values: &[T]) -> Cow<'_, [u8]> {
+    #[cfg(target_endian = "little")]
+    {
+        const { assert!(std::mem::size_of::<T>() == 4) };
+        let len = std::mem::size_of_val(values);
+        // SAFETY: `T: Word` has 4 initialised bytes and no padding, `u8` has
+        // alignment 1, and `values` is valid for `len` bytes for its lifetime.
+        let slice = unsafe { std::slice::from_raw_parts(values.as_ptr().cast::<u8>(), len) };
+        Cow::Borrowed(slice)
+    }
+    #[cfg(not(target_endian = "little"))]
+    {
+        Cow::Owned(values.iter().flat_map(|v| v.le()).collect())
+    }
 }
 
 /// Groups for `count` invocations of 256, spread over x and y.
@@ -350,5 +370,27 @@ mod tests {
                 ],
             );
         }
+    }
+
+    #[test]
+    fn bytes_matches_little_endian_without_copying_on_little_endian() {
+        let floats = [1.0f32, -2.5, 0.0, f32::from_bits(0x3f80_0001)];
+        let got = super::bytes(&floats);
+        let expected: Vec<u8> = floats.iter().flat_map(|v| v.to_le_bytes()).collect();
+        assert_eq!(&*got, expected.as_slice());
+        #[cfg(target_endian = "little")]
+        assert!(
+            matches!(got, std::borrow::Cow::Borrowed(s) if s.as_ptr() == floats.as_ptr().cast())
+        );
+
+        let words = [0x0102_0304u32, 0xdead_beef];
+        let got_words = super::bytes(&words);
+        let expected_words: Vec<u8> = words.iter().flat_map(|v| v.to_le_bytes()).collect();
+        assert_eq!(&*got_words, expected_words.as_slice());
+        #[cfg(target_endian = "little")]
+        assert!(matches!(got_words, std::borrow::Cow::Borrowed(_)));
+
+        let empty: &[f32] = &[];
+        assert!(super::bytes(empty).is_empty());
     }
 }

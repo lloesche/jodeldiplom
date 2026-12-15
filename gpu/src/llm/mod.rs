@@ -584,7 +584,8 @@ impl Inner {
         let room = ContextPlan::new(&self.layout, context)?;
         // The context zeroed and the rotary tables put up, paced (the cache
         // is gigabytes on a large card).
-        let rope = bytes(&room.sizes.rope());
+        let rope_values = room.sizes.rope();
+        let rope = bytes(&rope_values);
         let buffers = (self.program).room(&room.sizes.buffers(), &[(Buf::Rope, &rope)])?;
         let mut steps = self.record(&buffers, &self.plan(&room).step())?;
         steps.repeat(STEPS_A_READ);

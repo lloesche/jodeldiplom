@@ -391,6 +391,7 @@ const GUARD: Duration = Duration::from_secs(20);
 fn until_waiting(stages: &Stages, stage: Stage, n: usize) {
     let inner = stages.lock();
     let (inner, timeout) = stages
+        .core
         .changed
         .wait_timeout_while(inner, GUARD, |i| i.plan.waiting(stage) != n)
         .unwrap();
@@ -664,4 +665,53 @@ fn the_process_planner_plans_on_its_own() {
     .join()
     .unwrap();
     assert_eq!(counted.load(Ordering::SeqCst), 1);
+}
+
+/// Dropping planned stages stops and joins both the planner thread and any
+/// in-flight `"gpu footprint"` threads promptly.
+#[test]
+fn dropping_planned_stages_joins_planner_and_footprint_threads() {
+    use std::sync::atomic::AtomicBool;
+
+    struct SlowFootprint {
+        entered: Mutex<Option<mpsc::Sender<()>>>,
+        finished: Arc<AtomicBool>,
+    }
+
+    impl Resident for SlowFootprint {
+        fn footprint(&self) -> Footprint {
+            if let Some(tx) = self.entered.lock().unwrap().take() {
+                let _ = tx.send(());
+            }
+            thread::sleep(Duration::from_millis(30));
+            self.finished.store(true, Ordering::SeqCst);
+            model(1)
+        }
+
+        fn release(&self) {}
+    }
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let finished = Arc::new(AtomicBool::new(false));
+    let stages = Stages::planned(AppClock::default(), || None);
+    stages.register(
+        Stage::Stems,
+        Arc::new(SlowFootprint {
+            entered: Mutex::new(Some(entered_tx)),
+            finished: Arc::clone(&finished),
+        }),
+    );
+    entered_rx.recv_timeout(GUARD).unwrap();
+    // Run one job so an idle deadline is armed before drop.
+    stages.run(&[Stage::Stems], "a job", || ());
+    let begun = Instant::now();
+    drop(stages);
+    assert!(
+        finished.load(Ordering::SeqCst),
+        "drop must join the footprint thread"
+    );
+    assert!(
+        begun.elapsed() < Duration::from_secs(5),
+        "drop must wake the planner immediately instead of waiting for IDLE"
+    );
 }

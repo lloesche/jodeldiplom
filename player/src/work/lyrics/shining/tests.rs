@@ -460,10 +460,7 @@ fn the_lyrics_worker_measures_what_the_karaoke_and_the_analysis_ask_for() {
     let mut options = super::super::Options::new(false);
     options.songs = Some(song.songs.clone());
     // Stages of its own: no other test's Karaoke mode holds it up.
-    let stages: &'static Stages = Box::leak(Box::new(Stages::new(
-        crate::clock::AppClock::default(),
-        || None,
-    )));
+    let stages = Arc::new(Stages::new(crate::clock::AppClock::default(), || None));
     options.stages = Some(stages);
     options.shone = Some(Arc::new(move |p: &Path| {
         let _ = tx.send(p.to_owned());
