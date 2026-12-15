@@ -48,11 +48,25 @@ pub struct Format {
 pub const HEADER: usize = 44;
 
 /// The plain header (a 16-byte `fmt ` chunk) of a file in `format` that
-/// holds `samples` samples, every channel's counted.
-pub fn header(format: Format, samples: usize) -> Vec<u8> {
+/// holds `samples` samples, every channel's counted. Fails if the data or
+/// header fields exceed the 32-bit WAV limits (4 GiB).
+pub fn header(format: Format, samples: usize) -> Result<Vec<u8>, &'static str> {
     let bytes = format.encoding.bytes();
-    let data = (samples * usize::from(bytes)) as u32;
-    let block = bytes * format.channels;
+    let data_len = samples
+        .checked_mul(usize::from(bytes))
+        .ok_or("WAV data exceeds 4 GiB limit")?;
+    let max_data = (u32::MAX - (HEADER as u32 - 8)) as usize;
+    if data_len > max_data {
+        return Err("WAV data exceeds 4 GiB limit");
+    }
+    let data = data_len as u32;
+    let block = bytes
+        .checked_mul(format.channels)
+        .ok_or("WAV block align overflows u16")?;
+    let byte_rate = format
+        .rate
+        .checked_mul(u32::from(block))
+        .ok_or("WAV byte rate overflows u32")?;
     let mut h = Vec::with_capacity(HEADER);
     h.extend_from_slice(b"RIFF");
     h.extend_from_slice(&(36 + data).to_le_bytes());
@@ -61,12 +75,12 @@ pub fn header(format: Format, samples: usize) -> Vec<u8> {
     h.extend_from_slice(&format.encoding.tag().to_le_bytes());
     h.extend_from_slice(&format.channels.to_le_bytes());
     h.extend_from_slice(&format.rate.to_le_bytes());
-    h.extend_from_slice(&(format.rate * u32::from(block)).to_le_bytes());
+    h.extend_from_slice(&byte_rate.to_le_bytes());
     h.extend_from_slice(&block.to_le_bytes());
     h.extend_from_slice(&(8 * bytes).to_le_bytes());
     h.extend_from_slice(b"data");
     h.extend_from_slice(&data.to_le_bytes());
-    h
+    Ok(h)
 }
 
 /// A whole file of 16-bit `samples`, `channels` interleaved, at `rate`.
@@ -76,7 +90,7 @@ pub fn pcm16(rate: u32, channels: u16, samples: &[i16]) -> Vec<u8> {
         channels,
         encoding: Encoding::Pcm16,
     };
-    let mut out = header(format, samples.len());
+    let mut out = header(format, samples.len()).expect("WAV payload exceeds 4 GiB limit");
     out.reserve(2 * samples.len());
     for s in samples {
         out.extend_from_slice(&s.to_le_bytes());
@@ -92,7 +106,7 @@ pub fn pcm24(rate: u32, channels: u16, samples: &[i32]) -> Vec<u8> {
         channels,
         encoding: Encoding::Pcm24,
     };
-    let mut out = header(format, samples.len());
+    let mut out = header(format, samples.len()).expect("WAV payload exceeds 4 GiB limit");
     out.reserve(3 * samples.len());
     for s in samples {
         out.extend_from_slice(&s.to_le_bytes()[..3]);
@@ -108,7 +122,7 @@ pub fn float32(rate: u32, channels: u16, samples: &[f32]) -> Vec<u8> {
         channels,
         encoding: Encoding::Float32,
     };
-    let mut out = header(format, samples.len());
+    let mut out = header(format, samples.len()).expect("WAV payload exceeds 4 GiB limit");
     out.reserve(4 * samples.len());
     for s in samples {
         out.extend_from_slice(&s.to_le_bytes());
@@ -132,7 +146,9 @@ pub fn float_header(channels: u16, speakers: u32, rate: u32, frames: u64) -> Vec
         0x71,
     ];
     let block = u32::from(channels) * 4;
-    let data = (frames * u64::from(block)).min(u64::from(u32::MAX - FLOAT_HEADER as u32)) as u32;
+    let data = frames
+        .saturating_mul(u64::from(block))
+        .min(u64::from(u32::MAX - FLOAT_HEADER as u32)) as u32;
     let mut h = Vec::with_capacity(FLOAT_HEADER);
     h.extend_from_slice(b"RIFF");
     h.extend_from_slice(&(FLOAT_HEADER as u32 - 8 + data).to_le_bytes());
@@ -203,13 +219,19 @@ pub fn parse(bytes: &[u8]) -> Option<Wav<'_>> {
     let u32_at = |i: usize| Some(u32::from_le_bytes(bytes.get(i..i + 4)?.try_into().ok()?));
     let mut format = None;
     let mut at = 12;
-    while at + 8 <= bytes.len() {
+    while bytes.len().saturating_sub(at) >= 8 {
         let id = &bytes[at..at + 4];
         let len = u32_at(at + 4)? as usize;
         let body = at + 8;
         if id == b"fmt " {
+            if len < 16 || len > bytes.len().saturating_sub(body) {
+                return None;
+            }
             let mut tag = u16_at(body)?;
             if tag == 0xFFFE {
+                if len < 40 {
+                    return None;
+                }
                 // The sub-format's first two bytes are the plain tag.
                 tag = u16_at(body + 24)?;
             }
@@ -269,7 +291,8 @@ mod tests {
                 encoding: Encoding::Pcm24,
             },
             10,
-        );
+        )
+        .unwrap();
         assert_eq!(h.len(), HEADER);
         assert_eq!(&h[..4], b"RIFF");
         assert_eq!(u32::from_le_bytes(h[4..8].try_into().unwrap()), 36 + 30);
@@ -305,5 +328,56 @@ mod tests {
     fn other_files_are_not_read() {
         assert!(parse(b"RIFF\0\0\0\0WAVE").is_none());
         assert!(parse(b"FORM\0\0\0\0AIFF").is_none());
+    }
+
+    #[test]
+    fn header_rejects_over_four_gib_payload() {
+        let fmt = Format {
+            rate: 48_000,
+            channels: 2,
+            encoding: Encoding::Pcm16,
+        };
+        let max_samples = ((u32::MAX - 36) as usize) / 2;
+        assert!(header(fmt, max_samples).is_ok());
+        assert!(header(fmt, max_samples + 1).is_err());
+        assert!(header(fmt, usize::MAX).is_err());
+        let fmt24 = Format {
+            encoding: Encoding::Pcm24,
+            ..fmt
+        };
+        assert!(header(fmt24, ((u32::MAX - 36) as usize) / 3 + 1).is_err());
+    }
+
+    #[test]
+    fn parse_rejects_short_fmt_chunk() {
+        // A 12-byte `fmt ` chunk followed by a `data` chunk: must not read
+        // past `fmt ` into `data`.
+        let mut short_fmt = Vec::new();
+        short_fmt.extend_from_slice(b"RIFF");
+        short_fmt.extend_from_slice(&36u32.to_le_bytes());
+        short_fmt.extend_from_slice(b"WAVEfmt ");
+        short_fmt.extend_from_slice(&12u32.to_le_bytes());
+        short_fmt.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        short_fmt.extend_from_slice(&2u16.to_le_bytes()); // channels
+        short_fmt.extend_from_slice(&44_100u32.to_le_bytes()); // rate
+        short_fmt.extend_from_slice(&176_400u32.to_le_bytes()); // byte rate
+        short_fmt.extend_from_slice(b"data");
+        short_fmt.extend_from_slice(&4u32.to_le_bytes());
+        short_fmt.extend_from_slice(&[0u8; 4]);
+        assert!(parse(&short_fmt).is_none());
+
+        // An extensible (0xFFFE) `fmt ` chunk shorter than 40 bytes.
+        let mut short_ext = header(
+            Format {
+                rate: 48_000,
+                channels: 2,
+                encoding: Encoding::Float32,
+            },
+            4,
+        )
+        .unwrap();
+        short_ext[20..22].copy_from_slice(&0xFFFEu16.to_le_bytes());
+        short_ext.extend_from_slice(&[0u8; 16]);
+        assert!(parse(&short_ext).is_none());
     }
 }

@@ -117,9 +117,15 @@ impl StemWriter {
     }
 
     /// Adds the next frames: each stem's left and right channel, all the
-    /// same length.
+    /// same length. Returns `InvalidInput` if any channel length differs.
     pub fn push(&mut self, stems: PerStem<[&[f32]; 2]>) -> io::Result<()> {
         let n = stems.0[0][0].len();
+        if stems.0.iter().flatten().any(|ch| ch.len() != n) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "stem channels must have equal lengths",
+            ));
+        }
         let mut done = 0;
         while done < n {
             let room = BLOCK - self.pending[0].len();
@@ -1023,5 +1029,23 @@ mod tests {
                 .unwrap_or_else(|| panic!("order {order}: expected read error"));
             assert_eq!(err.kind(), io::ErrorKind::InvalidData);
         }
+    }
+
+    #[test]
+    fn writer_rejects_mismatched_channel_lengths() {
+        let dir = temp("mismatch-channels");
+        let path = dir.join("track.stems");
+        let mut writer = StemWriter::create(&path, RATE, "test").unwrap();
+        let long = vec![0.0f32; 16];
+        let short = vec![0.0f32; 8];
+        let err = writer
+            .push(PerStem([
+                [&long, &short],
+                [&long, &long],
+                [&long, &long],
+                [&long, &long],
+            ]))
+            .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
     }
 }

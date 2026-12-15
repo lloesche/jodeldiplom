@@ -32,7 +32,12 @@ pub fn local_bpm(beats: &[f64]) -> Vec<f64> {
             let lo = i.saturating_sub(SPAN);
             let hi = (i + SPAN).min(intervals.len());
             let mut near: Vec<f64> = intervals[lo..hi].to_vec();
-            60.0 / median(&mut near).expect("intervals near every beat")
+            let med = median(&mut near).unwrap_or(0.0);
+            if med.is_finite() && med > 0.0 {
+                60.0 / med
+            } else {
+                0.0
+            }
         })
         .collect()
 }
@@ -49,7 +54,7 @@ pub fn summarize(beats: &[f64], local: &[f64], trusted: &[bool]) -> Option<Summa
     let mut sorted: Vec<f64> = local
         .iter()
         .zip(trusted)
-        .filter(|(_, &t)| t)
+        .filter(|(&l, &t)| t && l.is_finite() && l > 0.0)
         .map(|(&l, _)| l)
         .collect();
     if sorted.len() < 8 {
@@ -77,8 +82,9 @@ pub fn summarize(beats: &[f64], local: &[f64], trusted: &[bool]) -> Option<Summa
         }
         start = end;
     }
-    let bpm = if steady && total > 0.0 {
-        60.0 / (weighted / total)
+    let mean_slope = if total > 0.0 { weighted / total } else { 0.0 };
+    let bpm = if steady && total > 0.0 && mean_slope.is_finite() && mean_slope > 0.0 {
+        60.0 / mean_slope
     } else {
         mid
     };
@@ -101,7 +107,11 @@ fn slope(beats: &[f64]) -> f64 {
         num += di * (t - mean_t);
         den += di * di;
     }
-    num / den
+    if den == 0.0 {
+        0.0
+    } else {
+        num / den
+    }
 }
 
 #[cfg(test)]

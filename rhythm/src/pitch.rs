@@ -29,7 +29,7 @@
 //! song goes through in windows of [`WINDOW`] frames with [`HALO`] more at
 //! each side: the same values as at once, in a few megabytes.
 
-use jodel_dsp::mel::{hz_to_mel, mel_to_hz};
+use jodel_dsp::mel::filterbank;
 use jodel_dsp::window::hann;
 use jodel_tensors::kernels::{par_chunks, sigmoid, threads};
 use std::sync::OnceLock;
@@ -92,24 +92,7 @@ impl Pitch {
 /// librosa's mel filters for 16 kHz, 1024-point frames, 128 bands from 0
 /// to 8 kHz, Slaney-normalised: `(bin, weight)` pairs a band.
 fn bank() -> Vec<Vec<(usize, f32)>> {
-    let bins = FRAME / 2 + 1;
-    let top = hz_to_mel(8000.0);
-    let points: Vec<f64> = (0..BANDS + 2)
-        .map(|i| mel_to_hz(top * i as f64 / (BANDS + 1) as f64))
-        .collect();
-    (0..BANDS)
-        .map(|b| {
-            let (lo, mid, hi) = (points[b], points[b + 1], points[b + 2]);
-            let norm = 2.0 / (hi - lo);
-            (0..bins)
-                .filter_map(|k| {
-                    let hz = 8000.0 * k as f64 / (bins - 1) as f64;
-                    let w = ((hz - lo) / (mid - lo)).min((hi - hz) / (hi - mid));
-                    (w > 0.0).then_some((k, (w * norm) as f32))
-                })
-                .collect()
-        })
-        .collect()
+    filterbank(FRAME / 2 + 1, 8000.0, BANDS, 0.0, 8000.0, true)
 }
 
 /// The log-mel spectrogram of `samples` (16 kHz mono), frame-major

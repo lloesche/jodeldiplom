@@ -31,6 +31,9 @@ impl Default for Stft {
 
 /// Sample `j` of `x` mirrored by half a frame at both ends.
 fn mirrored(x: &[f32], j: usize) -> f32 {
+    if x.is_empty() {
+        return 0.0;
+    }
     let half = N_FFT / 2;
     let len = x.len() as isize;
     let mut i = j as isize - half as isize;
@@ -46,6 +49,10 @@ fn mirrored(x: &[f32], j: usize) -> f32 {
 impl Stft {
     /// The tables.
     pub fn new() -> Stft {
+        const {
+            assert!(N_FFT.is_power_of_two() && N_FFT >= 2);
+            assert!(HOP > 0);
+        }
         Stft {
             window: hann(N_FFT).into_iter().map(|w| w as f32).collect(),
             fft: RealFft::new(N_FFT),
@@ -76,10 +83,13 @@ impl Stft {
     /// of [`BINS`] bins).
     pub fn inverse(&mut self, spectrum: &[Complex<f32>], len: usize) -> Vec<f32> {
         let frames = spectrum.len() / BINS;
+        if frames == 0 || len == 0 {
+            return vec![0.0; len];
+        }
         let padded = (frames - 1) * HOP + N_FFT;
         let mut sum = vec![0.0f32; padded];
         let mut envelope = vec![0.0f32; padded];
-        for (t, bins) in spectrum.chunks(BINS).enumerate() {
+        for (t, bins) in spectrum.as_chunks::<BINS>().0.iter().enumerate() {
             self.fft.inverse(bins, &mut self.frame);
             let start = t * HOP;
             for (n, (&v, &w)) in self.frame.iter().zip(&self.window).enumerate() {
@@ -137,5 +147,15 @@ mod tests {
         assert_eq!(peak, 100);
         // A periodic Hann window sums to N/2, so a full-scale cosine reads N/4.
         assert!((frame[100].norm() - N_FFT as f32 / 4.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn empty_inputs_do_not_panic() {
+        let mut stft = Stft::new();
+        let spec = stft.forward(&[]);
+        assert_eq!(spec.len(), BINS);
+        assert_eq!(stft.inverse(&[], 16), vec![0.0; 16]);
+        assert_eq!(stft.inverse(&spec[..BINS - 1], 8), vec![0.0; 8]);
+        assert!(stft.inverse(&spec, 0).is_empty());
     }
 }

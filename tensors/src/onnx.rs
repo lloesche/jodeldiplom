@@ -14,10 +14,10 @@
 //! the bytes left, so a cut or crafted file is an error, never a panic.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::Path;
 
-use crate::half::{bf16_to_f32, f16_to_f32};
-use crate::{DType, Tensors};
+use crate::{decode_f32, Bytes, DType, Tensors};
 
 /// One node of the graph: its operator (`Conv`, `Relu`, ...) and the names
 /// of the values it takes and gives, in order.
@@ -28,49 +28,63 @@ pub struct Node {
     pub outputs: Vec<String>,
 }
 
+/// Where an initializer's bytes live: borrowed directly from the mapped file
+/// (`raw_data` field) or assembled from repeated protobuf numeric fields.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Data {
+    Mapped(Range<usize>),
+    Owned(Vec<u8>),
+}
+
 /// One initializer: its type, shape and values' bytes (little-endian).
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Initializer {
     dtype: DType,
     shape: Vec<usize>,
-    bytes: Vec<u8>,
+    data: Data,
 }
 
 /// An ONNX model's nodes and initializers.
 pub struct OnnxFile {
+    bytes: Bytes,
     nodes: Vec<Node>,
     initializers: HashMap<String, Initializer>,
 }
 
 impl OnnxFile {
-    /// The model at `path`.
+    /// The model at `path`, mapped while this lives ([`Bytes`]).
     pub fn open(path: &Path) -> Result<OnnxFile, String> {
-        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        OnnxFile::parse(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+        let bytes = Bytes::model(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        OnnxFile::parse_bytes(bytes).map_err(|e| format!("{}: {e}", path.display()))
     }
 
     /// The model in `bytes`.
     pub fn parse(bytes: &[u8]) -> Result<OnnxFile, String> {
+        OnnxFile::parse_bytes(Bytes::from(bytes.to_vec()))
+    }
+
+    fn parse_bytes(bytes: Bytes) -> Result<OnnxFile, String> {
         let mut graph = None;
-        for field in Fields::new(bytes) {
-            if let (7, Value::Bytes(b)) = field? {
-                graph = Some(b);
+        for field in Fields::new(&bytes, 0) {
+            if let (7, Value::Bytes(b, off)) = field? {
+                graph = Some((b, off));
             }
         }
-        let graph = graph.ok_or("not an ONNX model: no graph")?;
+        let (graph, graph_off) = graph.ok_or("not an ONNX model: no graph")?;
         let mut nodes = Vec::new();
         let mut initializers = HashMap::new();
-        for field in Fields::new(graph) {
+        for field in Fields::new(graph, graph_off) {
             match field? {
-                (1, Value::Bytes(b)) => nodes.push(node(b)?),
-                (5, Value::Bytes(b)) => {
-                    let (name, t) = tensor(b)?;
+                (1, Value::Bytes(b, off)) => nodes.push(node(b, off)?),
+                (5, Value::Bytes(b, off)) => {
+                    let (name, t) = tensor(b, off)?;
                     initializers.insert(name, t);
                 }
                 _ => {}
             }
         }
         Ok(OnnxFile {
+            bytes,
             nodes,
             initializers,
         })
@@ -95,7 +109,14 @@ impl OnnxFile {
 impl Tensors for OnnxFile {
     fn raw(&self, name: &str) -> Result<(&DType, &[usize], &[u8]), String> {
         let t = (self.initializers.get(name)).ok_or(format!("no initializer {name}"))?;
-        Ok((&t.dtype, &t.shape, &t.bytes))
+        let slice = match &t.data {
+            Data::Mapped(range) => self
+                .bytes
+                .get(range.clone())
+                .ok_or_else(|| format!("{name}: data range outside file"))?,
+            Data::Owned(bytes) => bytes.as_slice(),
+        };
+        Ok((&t.dtype, &t.shape, slice))
     }
 
     fn get(&self, name: &str, shape: &[usize]) -> Result<Vec<f32>, String> {
@@ -103,37 +124,28 @@ impl Tensors for OnnxFile {
         if have != shape {
             return Err(format!("{name} is {have:?}, not {shape:?}"));
         }
-        fn bits(b: &[u8]) -> u16 {
-            u16::from_le_bytes([b[0], b[1]])
-        }
-        let (size, value): (usize, fn(&[u8]) -> f32) = match dtype {
-            DType::F32 => (4, |b| f32::from_le_bytes(b.try_into().unwrap())),
-            DType::Bf16 => (2, |b| bf16_to_f32(bits(b))),
-            DType::F16 => (2, |b| f16_to_f32(bits(b))),
-            other => return Err(format!("{name} is {other:?}, not f32, bf16 or f16")),
-        };
-        let count = shape.iter().try_fold(1usize, |n, &d| n.checked_mul(d));
-        if count.and_then(|n| n.checked_mul(size)) != Some(raw.len()) {
-            return Err(format!(
-                "{name} has the wrong length (its data outside the file?)"
-            ));
-        }
-        Ok(raw.chunks_exact(size).map(value).collect())
+        decode_f32(name, dtype, shape, raw).map_err(|e| {
+            if e.ends_with("has the wrong length") {
+                format!("{name} has the wrong length (its data outside the file?)")
+            } else {
+                e
+            }
+        })
     }
 }
 
 /// A node from its message.
-fn node(b: &[u8]) -> Result<Node, String> {
+fn node(b: &[u8], off: usize) -> Result<Node, String> {
     let mut n = Node {
         op: String::new(),
         inputs: Vec::new(),
         outputs: Vec::new(),
     };
-    for field in Fields::new(b) {
+    for field in Fields::new(b, off) {
         match field? {
-            (1, Value::Bytes(s)) => n.inputs.push(text(s)?),
-            (2, Value::Bytes(s)) => n.outputs.push(text(s)?),
-            (4, Value::Bytes(s)) => n.op = text(s)?,
+            (1, Value::Bytes(s, _)) => n.inputs.push(text(s)?),
+            (2, Value::Bytes(s, _)) => n.outputs.push(text(s)?),
+            (4, Value::Bytes(s, _)) => n.op = text(s)?,
             _ => {}
         }
     }
@@ -142,25 +154,25 @@ fn node(b: &[u8]) -> Result<Node, String> {
 
 /// A tensor's name and values from its message. Its values are its raw
 /// bytes where it has them, else its floats or 64-bit integers.
-fn tensor(b: &[u8]) -> Result<(String, Initializer), String> {
+fn tensor(b: &[u8], off: usize) -> Result<(String, Initializer), String> {
     let mut name = String::new();
     let mut shape = Vec::new();
     let mut kind = 0;
-    let mut raw = None;
+    let mut raw: Option<Range<usize>> = None;
     let mut floats = Vec::new();
     let mut longs = Vec::new();
     let dim = |v: u64| usize::try_from(v).map_err(|_| "a dimension past what fits".to_owned());
-    for field in Fields::new(b) {
+    for field in Fields::new(b, off) {
         match field? {
             (1, Value::Int(v)) => shape.push(dim(v)?),
-            (1, Value::Bytes(packed)) => {
+            (1, Value::Bytes(packed, _)) => {
                 let mut at = 0;
                 while at < packed.len() {
                     shape.push(dim(varint(packed, &mut at)?)?);
                 }
             }
             (2, Value::Int(v)) => kind = v,
-            (4, Value::Bytes(packed)) => {
+            (4, Value::Bytes(packed, _)) => {
                 if packed.len() % 4 != 0 {
                     return Err("packed floats that are not whole".into());
                 }
@@ -168,14 +180,19 @@ fn tensor(b: &[u8]) -> Result<(String, Initializer), String> {
             }
             (4, Value::Fixed32(f)) => floats.extend_from_slice(&f),
             (7, Value::Int(v)) => longs.extend_from_slice(&v.to_le_bytes()),
-            (7, Value::Bytes(packed)) => {
+            (7, Value::Bytes(packed, _)) => {
                 let mut at = 0;
                 while at < packed.len() {
                     longs.extend_from_slice(&varint(packed, &mut at)?.to_le_bytes());
                 }
             }
-            (8, Value::Bytes(s)) => name = text(s)?,
-            (9, Value::Bytes(r)) => raw = Some(r.to_vec()),
+            (8, Value::Bytes(s, _)) => name = text(s)?,
+            (9, Value::Bytes(r, r_off)) => {
+                let end = r_off
+                    .checked_add(r.len())
+                    .ok_or("a raw tensor offset past what fits")?;
+                raw = Some(r_off..end);
+            }
             _ => {}
         }
     }
@@ -188,15 +205,11 @@ fn tensor(b: &[u8]) -> Result<(String, Initializer), String> {
         11 => DType::Other("F64".into()),
         other => DType::Other(format!("ONNX type {other}")),
     };
-    let bytes = raw.unwrap_or(if dtype == DType::F32 { floats } else { longs });
-    Ok((
-        name,
-        Initializer {
-            dtype,
-            shape,
-            bytes,
-        },
-    ))
+    let data = match raw {
+        Some(range) => Data::Mapped(range),
+        None => Data::Owned(if dtype == DType::F32 { floats } else { longs }),
+    };
+    Ok((name, Initializer { dtype, shape, data }))
 }
 
 fn text(b: &[u8]) -> Result<String, String> {
@@ -211,8 +224,8 @@ enum Value<'a> {
     Fixed64,
     /// Four bytes.
     Fixed32([u8; 4]),
-    /// A length and that many bytes.
-    Bytes(&'a [u8]),
+    /// A length and that many bytes, with its byte offset in the root buffer.
+    Bytes(&'a [u8], usize),
 }
 
 /// The varint at `at` in `b`, `at` moved past it.
@@ -221,6 +234,9 @@ fn varint(b: &[u8], at: &mut usize) -> Result<u64, String> {
     for shift in (0..64).step_by(7) {
         let c = *b.get(*at).ok_or("a message cut short")?;
         *at += 1;
+        if shift == 63 && c > 1 {
+            return Err("a varint overflows u64".into());
+        }
         v |= u64::from(c & 0x7f) << shift;
         if c < 0x80 {
             return Ok(v);
@@ -232,19 +248,24 @@ fn varint(b: &[u8], at: &mut usize) -> Result<u64, String> {
 /// A message's fields in order: each one's number and value.
 struct Fields<'a> {
     b: &'a [u8],
+    base: usize,
     at: usize,
 }
 
 impl<'a> Fields<'a> {
-    fn new(b: &'a [u8]) -> Fields<'a> {
-        Fields { b, at: 0 }
+    fn new(b: &'a [u8], base: usize) -> Fields<'a> {
+        Fields { b, base, at: 0 }
     }
 
-    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
+    fn take(&mut self, n: usize) -> Result<(&'a [u8], usize), String> {
+        let off = self
+            .base
+            .checked_add(self.at)
+            .ok_or("a message offset past what fits")?;
         let end = self.at.checked_add(n).filter(|&e| e <= self.b.len());
         let s = &self.b[self.at..end.ok_or("a message cut short")?];
         self.at += n;
-        Ok(s)
+        Ok((s, off))
     }
 
     fn field(&mut self) -> Result<(u64, Value<'a>), String> {
@@ -258,9 +279,10 @@ impl<'a> Fields<'a> {
             2 => {
                 let n = varint(self.b, &mut self.at)?;
                 let n = usize::try_from(n).map_err(|_| "a length past what fits")?;
-                Value::Bytes(self.take(n)?)
+                let (slice, off) = self.take(n)?;
+                Value::Bytes(slice, off)
             }
-            5 => Value::Fixed32(self.take(4)?.try_into().unwrap()),
+            5 => Value::Fixed32(self.take(4)?.0.try_into().unwrap()),
             wire => return Err(format!("a field of wire type {wire}, not read here")),
         };
         Ok((key >> 3, value))
@@ -395,5 +417,20 @@ mod tests {
         assert!(OnnxFile::parse(&[0x08, 0x08]).is_err());
         // A wire type that is not read.
         assert!(OnnxFile::parse(&[0x0b]).is_err());
+        // A 10-byte varint whose 10th byte overflows u64 (> 1).
+        let mut overflow = vec![0x08];
+        overflow.extend([0x80; 9]);
+        overflow.push(0x02);
+        assert!(OnnxFile::parse(&overflow).is_err());
+    }
+
+    #[test]
+    fn a_mapped_onnx_file_reads_as_parsed() {
+        let dir = jodel_testkit::TempDir::new("onnx-mapped");
+        let path = dir.join("m.onnx");
+        durable::write_atomic(&path, &model()).unwrap();
+        let m = OnnxFile::open(&path).unwrap();
+        assert_eq!(m.get("w", &[2, 2]).unwrap(), [1.5, -2.0, 0.25, 4.0]);
+        assert_eq!(m.get("b", &[2]).unwrap(), [1.5, -2.0]);
     }
 }

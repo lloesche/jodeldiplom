@@ -240,7 +240,10 @@ struct Pulses {
 
 impl Pulses {
     fn new(grid: &[f64], cues: &Cues) -> Pulses {
-        let usual = median_interval(grid).unwrap_or(0.5);
+        const MAX_GAP_STEPS: usize = 10_000;
+        let usual = median_interval(grid)
+            .filter(|&u| u.is_finite() && u > 0.0)
+            .unwrap_or(0.5);
         let (mut times, mut real, mut first) = (Vec::new(), Vec::new(), Vec::new());
         for (i, &b) in grid.iter().enumerate() {
             first.push(times.len());
@@ -249,10 +252,15 @@ impl Pulses {
                 real.push(true);
                 break;
             };
-            let steps = ((next - b) / usual).round().max(1.0) as usize;
+            let gap = next - b;
+            let steps = if gap.is_finite() && gap > 0.0 {
+                ((gap / usual).round().clamp(1.0, MAX_GAP_STEPS as f64)) as usize
+            } else {
+                1
+            };
             let count = 2 * steps;
             for k in 0..count {
-                times.push(b + (next - b) * k as f64 / count as f64);
+                times.push(b + gap * k as f64 / count as f64);
                 real.push(steps <= FILL || k == 0);
             }
         }

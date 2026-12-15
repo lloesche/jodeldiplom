@@ -312,7 +312,15 @@ impl StemRun {
 
     /// The run frame after the last one kept.
     pub(crate) fn kept_end(&self) -> u64 {
-        self.kept_from + self.kept[Stem::Bass][0].len() as u64
+        let len = self
+            .kept
+            .0
+            .iter()
+            .flatten()
+            .map(Vec::len)
+            .min()
+            .unwrap_or(0) as u64;
+        self.kept_from + len
     }
 
     /// Every stem has come from the thread: nothing past
@@ -391,10 +399,16 @@ impl StemRun {
             wait = Duration::ZERO;
             match message {
                 Message::Stems(s) => {
-                    self.served = Some(s.served);
-                    for (kept, [l, r]) in self.kept.0.iter_mut().zip(s.stems.0) {
-                        kept[0].extend_from_slice(&l);
-                        kept[1].extend_from_slice(&r);
+                    let n = s.stems[Stem::Bass][0].len();
+                    if s.stems.0.iter().flatten().any(|ch| ch.len() != n) {
+                        self.received = true;
+                        self.failed = Some("stem channels had mismatched lengths".into());
+                    } else {
+                        self.served = Some(s.served);
+                        for (kept, [l, r]) in self.kept.0.iter_mut().zip(s.stems.0) {
+                            kept[0].extend_from_slice(&l);
+                            kept[1].extend_from_slice(&r);
+                        }
                     }
                 }
                 Message::End => self.received = true,
@@ -414,7 +428,14 @@ impl StemRun {
     /// next (a second at a time).
     fn trim(&mut self) {
         let from = self.mixed.saturating_sub(self.keep.0);
-        let len = self.kept[Stem::Bass][0].len() as u64;
+        let len = self
+            .kept
+            .0
+            .iter()
+            .flatten()
+            .map(Vec::len)
+            .min()
+            .unwrap_or(0) as u64;
         let drop = from.saturating_sub(self.kept_from).min(len);
         // In steps of a quarter of what is kept behind (a second at
         // least): each moves all that is kept.
@@ -567,9 +588,9 @@ fn whole(
         if stopped() {
             return;
         }
-        let n = left.len();
+        let n = left.len().min(right.len());
         let mut stems = Stems::from_fn(|_| [vec![0.0; n], vec![0.0; n]]);
-        stems[Stem::Other] = [left, right];
+        stems[Stem::Other] = [left[..n].to_vec(), right[..n].to_vec()];
         let piece = Separated {
             stems,
             served: Served::Whole,

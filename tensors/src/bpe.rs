@@ -118,6 +118,10 @@ pub fn byte_chars() -> [char; 256] {
     out
 }
 
+/// Largest token id accepted by [`Pieces::put`], capping table allocation
+/// on corrupt or hostile inputs.
+pub const MAX_TOKEN_ID: usize = 1_000_000;
+
 /// A vocabulary's pieces by id, for reading ids back as text: each one's
 /// bytes, and whether it is special (left out of text).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -128,14 +132,18 @@ pub struct Pieces {
 
 impl Pieces {
     /// Piece `id` as `bytes`, special or not (any ids before it that are
-    /// not there yet empty).
-    pub fn put(&mut self, id: usize, bytes: Vec<u8>, special: bool) {
+    /// not there yet empty). Fails if `id` exceeds [`MAX_TOKEN_ID`].
+    pub fn put(&mut self, id: usize, bytes: Vec<u8>, special: bool) -> Result<(), String> {
+        if id > MAX_TOKEN_ID {
+            return Err(format!("token id {id} exceeds maximum {MAX_TOKEN_ID}"));
+        }
         if self.bytes.len() <= id {
             self.bytes.resize(id + 1, Vec::new());
             self.special.resize(id + 1, false);
         }
         self.bytes[id] = bytes;
         self.special[id] = special;
+        Ok(())
     }
 
     /// Each piece in the order of the ids: its bytes, and whether it is
@@ -254,14 +262,22 @@ mod tests {
     #[test]
     fn pieces_read_ids_back_without_the_special_ones() {
         let mut p = Pieces::default();
-        p.put(2, b"!".to_vec(), false);
-        p.put(0, b"Hi".to_vec(), false);
-        p.put(3, b"<end>".to_vec(), true);
+        p.put(2, b"!".to_vec(), false).unwrap();
+        p.put(0, b"Hi".to_vec(), false).unwrap();
+        p.put(3, b"<end>".to_vec(), true).unwrap();
         assert_eq!(p.decode(&[0, 2, 3, 1, 9]), "Hi!");
         assert_eq!((p.len(), p.text(3), p.text(2)), (4, &b""[..], &b"!"[..]));
         let listed: Vec<(&[u8], bool)> = p.iter().collect();
         assert_eq!(listed[1], (&b""[..], false));
         assert_eq!(listed[3], (&b"<end>"[..], true));
+    }
+
+    #[test]
+    fn hostile_token_ids_are_rejected() {
+        let mut p = Pieces::default();
+        assert!(p.put(MAX_TOKEN_ID + 1, b"x".to_vec(), false).is_err());
+        assert!(p.put(usize::MAX, b"x".to_vec(), false).is_err());
+        assert!(p.is_empty());
     }
 
     #[test]

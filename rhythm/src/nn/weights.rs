@@ -136,8 +136,14 @@ impl Weights {
         let mut tensors = HashMap::new();
         for _ in 0..count {
             let (name, shape) = c.head()?;
-            let n: usize = shape.iter().product();
-            let raw = c.take(n * width)?;
+            let n: usize = shape
+                .iter()
+                .try_fold(1usize, |acc, &d| acc.checked_mul(d))
+                .ok_or_else(|| format!("{name}: shape overflows"))?;
+            let byte_len = n
+                .checked_mul(width)
+                .ok_or_else(|| format!("{name}: byte length overflows"))?;
+            let raw = c.take(byte_len)?;
             let data = if width == 2 {
                 halves(raw)
             } else {
@@ -154,7 +160,10 @@ impl Weights {
         let mut tensors = HashMap::new();
         for _ in 0..count {
             let (name, shape) = c.head()?;
-            let n: usize = shape.iter().product();
+            let n: usize = shape
+                .iter()
+                .try_fold(1usize, |acc, &d| acc.checked_mul(d))
+                .ok_or_else(|| format!("{name}: shape overflows"))?;
             let byte = c.take(1)?[0];
             let kind = Kind::of(byte).ok_or_else(|| format!("{name}: unknown kind {byte}"))?;
             let bytes = c.u32()? as usize;
@@ -171,8 +180,14 @@ impl Weights {
                 quant::dequantize(raw, bits)
             } else {
                 match kind {
-                    Kind::F32 => singles(raw),
-                    Kind::F16 => halves(raw),
+                    Kind::F32 => {
+                        whole(4)?;
+                        singles(raw)
+                    }
+                    Kind::F16 => {
+                        whole(2)?;
+                        halves(raw)
+                    }
                     Kind::Q8 => {
                         whole(quant::Q8_BLOCK_BYTES)?;
                         quant::dequantize_q8(raw)
@@ -251,7 +266,11 @@ pub fn encode(tensors: &[Named], width: u32) -> Result<Vec<u8>, String> {
     let count = u32::try_from(tensors.len()).map_err(|_| "too many tensors")?;
     out.extend(count.to_le_bytes());
     for t in tensors {
-        let len = t.shape.iter().product::<usize>();
+        let len = t
+            .shape
+            .iter()
+            .try_fold(1usize, |acc, &d| acc.checked_mul(d))
+            .ok_or_else(|| format!("{}: shape overflows", t.name))?;
         if len != t.values.len() {
             return Err(format!(
                 "{}: {} values for {:?}",
@@ -269,7 +288,7 @@ pub fn encode(tensors: &[Named], width: u32) -> Result<Vec<u8>, String> {
             let d = u32::try_from(d).map_err(|_| format!("{}: a dimension of {d}", t.name))?;
             out.extend(d.to_le_bytes());
         }
-        out.reserve(len * width as usize);
+        out.reserve(len.saturating_mul(width as usize));
         for &v in &t.values {
             if width == 2 {
                 out.extend(jodel_tensors::half::f64_to_f16(v).to_le_bytes());
@@ -399,5 +418,24 @@ mod tests {
             let err = Weights::parse(&file).err().unwrap();
             assert!(err.contains(why), "{err}");
         }
+        // Overflowing shape product in BTW1 header.
+        let mut overflow = b"BTW1".to_vec();
+        overflow.extend(4u32.to_le_bytes());
+        overflow.extend(1u32.to_le_bytes());
+        overflow.extend(1u16.to_le_bytes());
+        overflow.push(b'x');
+        overflow.push(3u8);
+        overflow.extend((1u32 << 30).to_le_bytes());
+        overflow.extend((1u32 << 30).to_le_bytes());
+        overflow.extend((1u32 << 30).to_le_bytes());
+        assert!(Weights::parse(&overflow)
+            .err()
+            .unwrap()
+            .contains("overflow"));
+        // Trailing partial byte in BTQ1 F32 payload.
+        assert!(Weights::parse(&packed(&[("a", &[1], 0, vec![0; 5])]))
+            .err()
+            .unwrap()
+            .contains("not whole blocks"));
     }
 }

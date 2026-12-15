@@ -673,8 +673,8 @@ impl WavWriter {
             channels,
             encoding: wav::Encoding::Pcm16,
         };
-        out.write_all(&wav::header(format, 0))
-            .map_err(|e| e.to_string())?;
+        let header = wav::header(format, 0).map_err(str::to_owned)?;
+        out.write_all(&header).map_err(|e| e.to_string())?;
         Ok(WavWriter {
             out,
             format,
@@ -699,8 +699,8 @@ impl WavWriter {
         use std::io::{Seek, SeekFrom};
         let mut file = self.out;
         file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
-        file.write_all(&wav::header(self.format, self.samples))
-            .map_err(|e| e.to_string())?;
+        let header = wav::header(self.format, self.samples).map_err(str::to_owned)?;
+        file.write_all(&header).map_err(|e| e.to_string())?;
         file.commit().map_err(|e| e.to_string())
     }
 }

@@ -193,10 +193,10 @@ impl Tokenizer {
                     Err(_) => piece.clone(),
                 },
             };
-            text.put(i, bytes, false);
+            text.put(i, bytes, false)?;
         }
         for &i in &specials {
-            text.put(i as usize, pieces[i as usize].clone(), true);
+            text.put(i as usize, pieces[i as usize].clone(), true)?;
         }
         let specials = Specials::new(
             specials

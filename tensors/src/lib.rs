@@ -24,7 +24,7 @@ pub mod kernels;
 pub mod onnx;
 pub mod torch;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 pub use bytes::Bytes;
@@ -88,20 +88,27 @@ impl Shards {
     ) -> Result<Shards, String> {
         let at = dir.join(index);
         let text = std::fs::read_to_string(&at).map_err(|e| format!("{}: {e}", at.display()))?;
-        let map = Json::parse(&text)
-            .and_then(|j| j.get("weight_map").cloned())
-            .ok_or("no weight map in the index")?;
+        let Some(Json::Object(entries)) =
+            Json::parse(&text).and_then(|j| j.get("weight_map").cloned())
+        else {
+            return Err("no weight map in the index".into());
+        };
+        let mut weight_map: HashMap<&str, Option<&str>> = HashMap::with_capacity(entries.len());
+        for (k, v) in &entries {
+            weight_map.entry(k.as_str()).or_insert_with(|| v.as_str());
+        }
+        let allowed: HashSet<&str> = files.iter().copied().collect();
         let mut held: Vec<&str> = names
             .iter()
             .map(|n| {
-                let file = map
-                    .get(n)
-                    .and_then(Json::as_str)
-                    .ok_or_else(|| format!("{n} is in no file of the index"))?;
-                files
-                    .iter()
+                let file = weight_map
+                    .get(n.as_str())
                     .copied()
-                    .find(|&f| f == file)
+                    .flatten()
+                    .ok_or_else(|| format!("{n} is in no file of the index"))?;
+                allowed
+                    .get(file)
+                    .copied()
                     .ok_or_else(|| format!("{n} is in {file}, not a file of the checkpoint"))
             })
             .collect::<Result<_, String>>()?;
@@ -210,25 +217,36 @@ impl SafeTensors {
     /// Tensor `name` with `shape`, as f32 (stored as f32, bf16 or f16).
     pub fn get(&self, name: &str, shape: &[usize]) -> Result<Vec<f32>, String> {
         let t = self.entries.get(name).ok_or(format!("no tensor {name}"))?;
-        fn bits(b: &[u8]) -> u16 {
-            u16::from_le_bytes([b[0], b[1]])
-        }
-        let (size, value): (usize, fn(&[u8]) -> f32) = match &t.dtype {
-            DType::F32 => (4, |b| f32::from_le_bytes(b.try_into().unwrap())),
-            DType::Bf16 => (2, |b| bf16_to_f32(bits(b))),
-            DType::F16 => (2, |b| f16_to_f32(bits(b))),
-            other => return Err(format!("{name} is {other:?}, not f32, bf16 or f16")),
-        };
         if t.shape != shape {
             return Err(format!("{name} is {:?}, not {shape:?}", t.shape));
         }
         let raw = &self.bytes[t.bytes.clone()];
-        let count = shape.iter().try_fold(1usize, |n, &d| n.checked_mul(d));
-        if count.and_then(|n| n.checked_mul(size)) != Some(raw.len()) {
-            return Err(format!("{name} has the wrong length"));
-        }
-        Ok(raw.chunks_exact(size).map(value).collect())
+        decode_f32(name, &t.dtype, shape, raw)
     }
+}
+
+/// Decodes contiguous little-endian `raw` bytes of `dtype` and `shape` into
+/// `f32` values, checking that `raw.len()` matches `shape.product() * width`.
+pub(crate) fn decode_f32(
+    name: &str,
+    dtype: &DType,
+    shape: &[usize],
+    raw: &[u8],
+) -> Result<Vec<f32>, String> {
+    fn bits(b: &[u8]) -> u16 {
+        u16::from_le_bytes([b[0], b[1]])
+    }
+    let (size, value): (usize, fn(&[u8]) -> f32) = match dtype {
+        DType::F32 => (4, |b| f32::from_le_bytes(b.try_into().unwrap())),
+        DType::Bf16 => (2, |b| bf16_to_f32(bits(b))),
+        DType::F16 => (2, |b| f16_to_f32(bits(b))),
+        other => return Err(format!("{name} is {other:?}, not f32, bf16 or f16")),
+    };
+    let count = shape.iter().try_fold(1usize, |n, &d| n.checked_mul(d));
+    if count.and_then(|n| n.checked_mul(size)) != Some(raw.len()) {
+        return Err(format!("{name} has the wrong length"));
+    }
+    Ok(raw.chunks_exact(size).map(value).collect())
 }
 
 /// The header's tensors, their data from `data_start` in a file of `len`

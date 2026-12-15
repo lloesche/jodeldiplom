@@ -233,18 +233,43 @@ impl Reader<'_> {
 
     fn number(&mut self) -> Option<Json> {
         let start = self.at;
-        while self
-            .bytes
-            .get(self.at)
-            .is_some_and(|b| matches!(b, b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E'))
-        {
+        if self.bytes.get(self.at) == Some(&b'-') {
             self.at += 1;
         }
-        let text = std::str::from_utf8(&self.bytes[start..self.at]).ok()?;
-        if text.is_empty() {
-            return None;
+        match *self.bytes.get(self.at)? {
+            b'0' => self.at += 1,
+            b'1'..=b'9' => {
+                self.at += 1;
+                while self.bytes.get(self.at).is_some_and(u8::is_ascii_digit) {
+                    self.at += 1;
+                }
+            }
+            _ => return None,
         }
-        text.parse().ok().map(Json::Number)
+        if self.bytes.get(self.at) == Some(&b'.') {
+            self.at += 1;
+            if !self.bytes.get(self.at).is_some_and(u8::is_ascii_digit) {
+                return None;
+            }
+            while self.bytes.get(self.at).is_some_and(u8::is_ascii_digit) {
+                self.at += 1;
+            }
+        }
+        if matches!(self.bytes.get(self.at), Some(b'e' | b'E')) {
+            self.at += 1;
+            if matches!(self.bytes.get(self.at), Some(b'+' | b'-')) {
+                self.at += 1;
+            }
+            if !self.bytes.get(self.at).is_some_and(u8::is_ascii_digit) {
+                return None;
+            }
+            while self.bytes.get(self.at).is_some_and(u8::is_ascii_digit) {
+                self.at += 1;
+            }
+        }
+        let text = std::str::from_utf8(&self.bytes[start..self.at]).ok()?;
+        let n: f64 = text.parse().ok()?;
+        n.is_finite().then_some(Json::Number(n))
     }
 }
 
@@ -288,6 +313,15 @@ mod tests {
             "[1] 2",
             "\"\\x\"",
             "\"\\ud800\"",
+            "1e999",
+            "-1e999",
+            "+1",
+            ".5",
+            "1.",
+            "01",
+            "1e",
+            "NaN",
+            "Infinity",
         ] {
             assert_eq!(Json::parse(text), None, "{text}");
         }

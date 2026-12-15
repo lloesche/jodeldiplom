@@ -6,7 +6,7 @@
 //! 30 Hz to 11 kHz on the Slaney mel scale, not area-normalised; then
 //! ln(1 + 1000·x). This is the spectrogram the network was trained on.
 
-use jodel_dsp::mel::{hz_to_mel, mel_to_hz};
+use jodel_dsp::mel::filterbank;
 use jodel_dsp::window::hann;
 
 use crate::SAMPLE_RATE;
@@ -59,24 +59,14 @@ impl Default for NetFrontend {
 /// The band filters: `(bin, weight)` pairs, each band a triangle from its
 /// lower to its upper neighbour's centre, peaking at 1.
 pub(crate) fn filters() -> Vec<Vec<(usize, f32)>> {
-    let bins = FRAME / 2 + 1;
-    let nyquist = f64::from(SAMPLE_RATE / 2);
-    let (low, high) = (hz_to_mel(LOW_HZ), hz_to_mel(HIGH_HZ));
-    let points: Vec<f64> = (0..BANDS + 2)
-        .map(|i| mel_to_hz(low + (high - low) * i as f64 / (BANDS + 1) as f64))
-        .collect();
-    (0..BANDS)
-        .map(|b| {
-            let (lo, mid, hi) = (points[b], points[b + 1], points[b + 2]);
-            (0..bins)
-                .filter_map(|k| {
-                    let hz = nyquist * k as f64 / (bins - 1) as f64;
-                    let w = ((hz - lo) / (mid - lo)).min((hi - hz) / (hi - mid));
-                    (w > 0.0).then_some((k, w as f32))
-                })
-                .collect()
-        })
-        .collect()
+    filterbank(
+        FRAME / 2 + 1,
+        f64::from(SAMPLE_RATE / 2),
+        BANDS,
+        LOW_HZ,
+        HIGH_HZ,
+        false,
+    )
 }
 
 impl NetFrontend {
@@ -103,7 +93,7 @@ impl NetFrontend {
             .extend_from_slice(&samples[..room.min(samples.len())]);
         self.buffer.extend_from_slice(samples);
         let total = self.base + self.buffer.len();
-        while self.next * HOP + FRAME / 2 <= total {
+        while self.next * HOP + FRAME / 2 < total {
             self.compute(None);
         }
         // Keep what the next frame (and a mirror at the end) may need.
@@ -177,7 +167,7 @@ mod tests {
         for band in &f {
             assert!(band.iter().all(|&(_, w)| w > 0.0 && w <= 1.0));
         }
-        assert!((hz_to_mel(mel_to_hz(30.0)) - 30.0).abs() < 1e-9);
+        assert!((jodel_dsp::mel::hz_to_mel(jodel_dsp::mel::mel_to_hz(30.0)) - 30.0).abs() < 1e-9);
     }
 
     #[test]
@@ -196,5 +186,13 @@ mod tests {
             whole.push(&signal);
             assert_eq!(whole.finish().data, mel.data);
         }
+        // Chunk boundary right at FRAME/2 (512 samples) matches whole-signal push.
+        let signal: Vec<f32> = (0..1024).map(|i| ((i as f32) * 0.05).sin()).collect();
+        let mut chunked = NetFrontend::new();
+        chunked.push(&signal[..FRAME / 2]);
+        chunked.push(&signal[FRAME / 2..]);
+        let mut whole = NetFrontend::new();
+        whole.push(&signal);
+        assert_eq!(chunked.finish().data, whole.finish().data);
     }
 }

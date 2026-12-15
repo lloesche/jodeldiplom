@@ -55,6 +55,15 @@ pub const DESIGN_DB: f64 = 166.0;
 const LANES: usize = 8;
 /// Designs kept for reuse (a seek reopens the resampler).
 const CACHED_DESIGNS: usize = 4;
+/// Upper bound on filter half-width (in input frames), bounding `taps` on
+/// extreme downsampling ratios.
+const MAX_HALF: usize = 16_384;
+/// Upper bound on `f64` entries in a design's coefficient table (4 MiB).
+/// Standard audio rate pairs fit below this exactly; co-prime / extreme
+/// ratios fall back to a fixed-size linearly interpolated phase table.
+const MAX_TABLE_ENTRIES: usize = (4 << 20) / std::mem::size_of::<f64>();
+/// Target phase resolution for the interpolated fallback table.
+const INTERP_PHASES: usize = 1024;
 /// The greatest common divisor of `a` and `b`, at least 1.
 pub(crate) fn gcd(mut a: u64, mut b: u64) -> u64 {
     while b != 0 {
@@ -98,6 +107,8 @@ pub struct FilterDesign {
     to: u32,
     up: usize,
     down: usize,
+    phases: usize,
+    interpolated: bool,
     half: usize,
     taps: usize,
     lead: usize,
@@ -126,36 +137,70 @@ impl FilterDesign {
         let beta = 0.1102 * (DESIGN_DB - 8.7);
         let transition = 2.0 * std::f64::consts::PI * (stopband - passband) / proto_rate;
         let length = (DESIGN_DB - 7.95) / (2.285 * transition) + 1.0;
-        let half = ((length / 2.0) / up as f64).ceil().max(1.0) as usize;
+        let half = ((length / 2.0) / up as f64)
+            .ceil()
+            .clamp(1.0, MAX_HALF as f64) as usize;
         let span = 2 * half + 1;
         let taps = span.div_ceil(LANES) * LANES;
         let lead = taps - span;
 
-        let reach = (half * up) as f64;
-        let cutoff = (passband + stopband) / proto_rate; // 2 · fc / fs
         let i0_beta = bessel_i0(beta);
-        let tap = |n: i64| -> f64 {
-            let n = n as f64;
-            if n.abs() > reach {
-                return 0.0;
+        let exact = up
+            .checked_mul(taps)
+            .is_some_and(|entries| entries <= MAX_TABLE_ENTRIES);
+        let (phases, interpolated, coefficients) = if exact {
+            let reach = (half * up) as f64;
+            let cutoff = (passband + stopband) / proto_rate; // 2 · fc / fs
+            let tap = |n: i64| -> f64 {
+                let n = n as f64;
+                if n.abs() > reach {
+                    return 0.0;
+                }
+                let r = n / reach;
+                let window = bessel_i0(beta * (1.0 - r * r).max(0.0).sqrt()) / i0_beta;
+                up as f64 * cutoff * sinc(cutoff * n) * window
+            };
+            let mut coefficients = vec![0.0; up * taps];
+            for p in 0..up {
+                let row = &mut coefficients[p * taps..(p + 1) * taps];
+                for (m, c) in row.iter_mut().enumerate().skip(lead) {
+                    let q = (half + lead) as i64 - m as i64;
+                    *c = tap(p as i64 + up as i64 * q);
+                }
             }
-            let r = n / reach;
-            let window = bessel_i0(beta * (1.0 - r * r).max(0.0).sqrt()) / i0_beta;
-            up as f64 * cutoff * sinc(cutoff * n) * window
+            (up, false, coefficients)
+        } else {
+            let phases = (MAX_TABLE_ENTRIES / taps)
+                .saturating_sub(1)
+                .clamp(1, INTERP_PHASES);
+            let cutoff_in = (passband + stopband) / f64::from(from);
+            let half_f = half as f64;
+            let tap_at = |x: f64| -> f64 {
+                if x.abs() > half_f {
+                    return 0.0;
+                }
+                let r = x / half_f;
+                let window = bessel_i0(beta * (1.0 - r * r).max(0.0).sqrt()) / i0_beta;
+                cutoff_in * sinc(cutoff_in * x) * window
+            };
+            let mut coefficients = vec![0.0; (phases + 1) * taps];
+            for s in 0..=phases {
+                let u = s as f64 / phases as f64;
+                let row = &mut coefficients[s * taps..(s + 1) * taps];
+                for (m, c) in row.iter_mut().enumerate().skip(lead) {
+                    let q = (half + lead) as i64 - m as i64;
+                    *c = tap_at(u + q as f64);
+                }
+            }
+            (phases, true, coefficients)
         };
-        let mut coefficients = vec![0.0; up * taps];
-        for p in 0..up {
-            let row = &mut coefficients[p * taps..(p + 1) * taps];
-            for (m, c) in row.iter_mut().enumerate().skip(lead) {
-                let q = (half + lead) as i64 - m as i64;
-                *c = tap(p as i64 + up as i64 * q);
-            }
-        }
         FilterDesign {
             from,
             to,
             up,
             down,
+            phases,
+            interpolated,
             half,
             taps,
             lead,
@@ -244,12 +289,27 @@ impl FilterDesign {
         let reach = self.half * self.up;
         let mut out = vec![0.0; 2 * reach + 1];
         for p in 0..self.up {
-            let row = &self.coefficients[p * self.taps..(p + 1) * self.taps];
-            for (m, &c) in row.iter().enumerate().skip(self.lead) {
-                let q = (self.half + self.lead) as i64 - m as i64;
-                let n = p as i64 + self.up as i64 * q;
-                if n.unsigned_abs() as usize <= reach {
-                    out[(n + reach as i64) as usize] = c;
+            if self.interpolated {
+                let pos = p as f64 * self.phases as f64 / self.up as f64;
+                let idx = (pos as usize).min(self.phases - 1);
+                let frac = pos - idx as f64;
+                let r0 = self.phase(idx);
+                let r1 = self.phase(idx + 1);
+                for m in self.lead..self.taps {
+                    let q = (self.half + self.lead) as i64 - m as i64;
+                    let n = p as i64 + self.up as i64 * q;
+                    if n.unsigned_abs() as usize <= reach {
+                        out[(n + reach as i64) as usize] = r0[m] + frac * (r1[m] - r0[m]);
+                    }
+                }
+            } else {
+                let row = self.phase(p);
+                for (m, &c) in row.iter().enumerate().skip(self.lead) {
+                    let q = (self.half + self.lead) as i64 - m as i64;
+                    let n = p as i64 + self.up as i64 * q;
+                    if n.unsigned_abs() as usize <= reach {
+                        out[(n + reach as i64) as usize] = c;
+                    }
                 }
             }
         }
@@ -512,9 +572,23 @@ impl Resampler {
         let half = design.half as i64;
         while self.produced < limit && self.index + half < available {
             let start = (self.index - reach - self.base) as usize;
-            let coefficients = design.phase(self.phase);
-            for channel in &self.history {
-                out.push(dot(coefficients, &channel[start..start + design.taps]));
+            if design.interpolated {
+                let pos = self.phase as f64 * design.phases as f64 / up as f64;
+                let idx = (pos as usize).min(design.phases - 1);
+                let frac = pos - idx as f64;
+                let c0 = design.phase(idx);
+                let c1 = design.phase(idx + 1);
+                for channel in &self.history {
+                    let window = &channel[start..start + design.taps];
+                    let y0 = dot(c0, window);
+                    let y1 = dot(c1, window);
+                    out.push(y0 + frac * (y1 - y0));
+                }
+            } else {
+                let coefficients = design.phase(self.phase);
+                for channel in &self.history {
+                    out.push(dot(coefficients, &channel[start..start + design.taps]));
+                }
             }
             self.produced += 1;
             self.phase += down;
@@ -625,6 +699,34 @@ mod tests {
             assert_eq!(longer[..whole.len()], whole[..]);
             let shorter = run(Some(frames - 3));
             assert_eq!(shorter[..], whole[..2 * (frames - 3) as usize]);
+        }
+    }
+
+    #[test]
+    fn extreme_coprime_ratios_cap_table_size_and_resample_accurately() {
+        for (from, to) in [(44_100, 48_001), (44_100, 999_983), (1_000_000, 1)] {
+            let d = FilterDesign::new(from, to);
+            assert!(
+                d.table_bytes() <= 4 << 20,
+                "{from}->{to} table {} bytes exceeds 4 MiB cap",
+                d.table_bytes()
+            );
+        }
+        // Resample a 1 kHz sine across co-prime rates 44,100 -> 48,001.
+        let (from, to) = (44_100u32, 48_001u32);
+        let n = 4410usize;
+        let input: Vec<f64> = (0..n)
+            .map(|i| (2.0 * std::f64::consts::PI * 1000.0 * i as f64 / f64::from(from)).sin())
+            .collect();
+        let mut r = Resampler::new(from, to, 1);
+        let mut out = Vec::new();
+        r.process_f64(&input, &mut out);
+        r.finish_f64(&mut out);
+        assert_eq!(out.len() as u64, output_frames(from, to, n as u64));
+        // Middle of the signal (away from filter edge transients) matches exact sine.
+        for (k, &y) in out.iter().enumerate().skip(400).take(out.len() - 800) {
+            let want = (2.0 * std::f64::consts::PI * 1000.0 * k as f64 / f64::from(to)).sin();
+            assert!((y - want).abs() < 1e-4, "frame {k}: {y} vs {want}");
         }
     }
 }

@@ -38,8 +38,15 @@ pub(crate) struct Shift {
 }
 
 impl Shift {
-    /// `channels` channels at `rate` Hz shifted by `semitones`.
-    pub(crate) fn new(semitones: i8, channels: usize, rate: u32) -> Shift {
+    /// `channels` channels at `rate` Hz shifted by `semitones`. Fails if
+    /// `channels` or `rate` is 0.
+    pub(crate) fn new(semitones: i8, channels: usize, rate: u32) -> Result<Shift, &'static str> {
+        if channels == 0 {
+            return Err("shift requires at least one channel");
+        }
+        if rate == 0 {
+            return Err("shift requires a non-zero sample rate");
+        }
         let ratio = ratio_of(semitones);
         let stretchers = (0..channels)
             .map(|_| {
@@ -48,7 +55,7 @@ impl Shift {
                 s
             })
             .collect();
-        Shift {
+        Ok(Shift {
             ratio,
             stretchers,
             reader: VarResampler::new(channels),
@@ -57,7 +64,7 @@ impl Shift {
             interleaved: Vec::new(),
             pushed: 0,
             drained: false,
-        }
+        })
     }
 
     /// Output frames made so far.
@@ -78,7 +85,13 @@ impl Shift {
         position: impl Fn(u64) -> f64,
         out: &mut Vec<f64>,
     ) {
-        let ch = self.stretchers.len().max(1);
+        let ch = self.stretchers.len();
+        if ch == 0 {
+            return;
+        }
+        // Only consume whole interleaved frames so every channel stays aligned.
+        let frames = input.len() / ch;
+        let input = &input[..frames * ch];
         for (c, stretcher) in self.stretchers.iter_mut().enumerate() {
             self.channel.clear();
             self.channel
@@ -89,7 +102,7 @@ impl Shift {
             }
             stretcher.set_speed(speed / self.ratio);
         }
-        self.pushed += (input.len() / ch) as u64;
+        self.pushed += frames as u64;
         // A frame's length of stretched frames at a time, then what the
         // reader can make of them: its positions are looked up while the
         // stretchers still hold the frame centres around them.
@@ -189,7 +202,7 @@ mod tests {
 
     /// Shifted along the identity map in pieces: as long as it went in.
     fn shifted(x: &[f64], semitones: i8) -> Vec<f64> {
-        let mut shift = Shift::new(semitones, 1, RATE);
+        let mut shift = Shift::new(semitones, 1, RATE).unwrap();
         let mut out = Vec::new();
         let chunks: Vec<&[f64]> = x.chunks(4096).collect();
         for (i, chunk) in chunks.iter().enumerate() {
@@ -304,5 +317,20 @@ mod tests {
             );
             assert_eq!(made, frames, "{semitones}: as long");
         }
+    }
+
+    #[test]
+    fn rejects_zero_channels_and_ignores_incomplete_interleaved_tail() {
+        assert!(Shift::new(2, 0, RATE).is_err());
+        assert!(Shift::new(2, 2, 0).is_err());
+
+        // Stereo input with 1 trailing sample (incomplete frame): both
+        // channels receive the exact same frame count and output stays whole.
+        let mut shift = Shift::new(0, 2, RATE).unwrap();
+        let mut input = vec![0.25f64; 2 * 512];
+        input.push(0.99); // stray sample from mismatched channel length
+        let mut out = Vec::new();
+        shift.read(&input, true, 1.0, |k| k as f64, &mut out);
+        assert_eq!(out.len(), 2 * 512);
     }
 }

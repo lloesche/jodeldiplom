@@ -73,7 +73,7 @@ impl Cues {
 pub fn change(mel: &Mel) -> Curve {
     let (frames, bands) = (mel.frames(), mel.bands);
     let fps = mel.fps;
-    if frames == 0 {
+    if frames == 0 || bands == 0 || !fps.is_finite() || fps <= 0.0 {
         return Curve {
             values: Vec::new(),
             fps,
@@ -99,11 +99,11 @@ pub fn change(mel: &Mel) -> Curve {
             if t > span {
                 add(&mut before, t - 1 - span, -1.0);
             }
-            if t + span <= frames {
+            if t.saturating_add(span) <= frames {
                 add(&mut after, t + span - 1, 1.0);
             }
         }
-        let (lo, hi) = (t.saturating_sub(span), (t + span).min(frames));
+        let (lo, hi) = (t.saturating_sub(span), t.saturating_add(span).min(frames));
         if lo == t || hi == t {
             continue;
         }

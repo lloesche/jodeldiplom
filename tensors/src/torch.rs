@@ -48,14 +48,28 @@ impl Entry {
         }
     }
 
+    /// Number of elements in the tensor, or `None` on overflow.
+    fn count(&self) -> Option<usize> {
+        self.shape.iter().try_fold(1usize, |n, &d| n.checked_mul(d))
+    }
+
     /// Whether its values lie one after another, in order.
     fn contiguous(&self) -> bool {
-        let mut want = 1;
+        if self.shape.len() != self.strides.len() {
+            return false;
+        }
+        if self.shape.contains(&0) {
+            return true;
+        }
+        let mut want = 1usize;
         for (&d, &s) in self.shape.iter().zip(&self.strides).rev() {
             if d != 1 && s != want {
                 return false;
             }
-            want *= d;
+            let Some(next) = want.checked_mul(d) else {
+                return false;
+            };
+            want = next;
         }
         true
     }
@@ -136,12 +150,17 @@ impl Tensors for TorchFile {
             return Err(format!("{name}: its values are not in order"));
         }
         let size = t.size().ok_or(format!("{name} is {:?}", t.dtype))?;
-        let len = t.shape.iter().product::<usize>() * size;
-        Ok((
-            &t.dtype,
-            &t.shape,
-            &self.bytes[t.bytes.start..t.bytes.start + len],
-        ))
+        let len = t
+            .count()
+            .and_then(|n| n.checked_mul(size))
+            .ok_or_else(|| format!("{name}: byte length overflows"))?;
+        let end = t
+            .bytes
+            .start
+            .checked_add(len)
+            .filter(|&e| e <= t.bytes.end && e <= self.bytes.len())
+            .ok_or_else(|| format!("{name}: it reaches past its storage"))?;
+        Ok((&t.dtype, &t.shape, &self.bytes[t.bytes.start..end]))
     }
 
     fn get(&self, name: &str, shape: &[usize]) -> Result<Vec<f32>, String> {
@@ -158,17 +177,38 @@ impl Tensors for TorchFile {
             DType::F16 => (2, |b| f16_to_f32(bits(b))),
             other => return Err(format!("{name} is {other:?}, not f32, bf16 or f16")),
         };
-        let raw = &self.bytes[t.bytes.clone()];
-        let count: usize = shape.iter().product();
+        let raw = self
+            .bytes
+            .get(t.bytes.clone())
+            .ok_or_else(|| format!("{name}: it reaches past its storage"))?;
+        let count = t
+            .count()
+            .ok_or_else(|| format!("{name}: shape overflows"))?;
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        let byte_len = count
+            .checked_mul(size)
+            .ok_or_else(|| format!("{name}: byte length overflows"))?;
         if t.contiguous() {
-            return Ok(raw[..count * size].chunks_exact(size).map(value).collect());
+            let slice = raw
+                .get(..byte_len)
+                .ok_or_else(|| format!("{name}: it reaches past its storage"))?;
+            return Ok(slice.chunks_exact(size).map(value).collect());
         }
         // Gathered value by value, the last dimension fastest.
         let mut out = Vec::with_capacity(count);
         let mut index = vec![0usize; shape.len()];
         for _ in 0..count {
-            let at: usize = index.iter().zip(&t.strides).map(|(i, s)| i * s).sum();
-            out.push(value(&raw[at * size..at * size + size]));
+            let cell = index
+                .iter()
+                .zip(&t.strides)
+                .try_fold(0usize, |acc, (&i, &s)| acc.checked_add(i.checked_mul(s)?))
+                .and_then(|idx| idx.checked_mul(size))
+                .and_then(|off| off.checked_add(size).map(|end| off..end))
+                .and_then(|range| raw.get(range))
+                .ok_or_else(|| format!("{name}: it reaches past its storage"))?;
+            out.push(value(cell));
             for d in (0..shape.len()).rev() {
                 index[d] += 1;
                 if index[d] < shape[d] {
@@ -208,12 +248,34 @@ fn place(
         .filter(|&o| o <= data.end)
         .ok_or_else(|| format!("{name}: its offset is past its storage"))?;
     entry.bytes = from..data.end;
-    // The last value it reaches must lie in its storage.
-    if entry.shape.iter().all(|&d| d > 0) {
+    if entry.shape.len() != entry.strides.len() {
+        return Err(format!("{name}: shape and strides differ in rank"));
+    }
+    let count = entry
+        .count()
+        .ok_or_else(|| format!("{name}: shape overflows"))?;
+    let total_bytes = count
+        .checked_mul(size)
+        .ok_or_else(|| format!("{name}: byte length overflows"))?;
+    // Reject zero-stride broadcast views on dimensions > 1 (could expand a
+    // tiny storage into an unbounded allocation) and verify the last value it
+    // reaches lies in its storage.
+    if count > 0 {
+        if entry
+            .shape
+            .iter()
+            .zip(&entry.strides)
+            .any(|(&d, &s)| d > 1 && s == 0)
+        {
+            return Err(format!("{name}: zero stride on dimension > 1"));
+        }
         let last = (entry.shape.iter().zip(&entry.strides))
             .try_fold(0usize, |a, (&d, &s)| a.checked_add((d - 1).checked_mul(s)?))
             .and_then(|l| l.checked_add(1)?.checked_mul(size));
         if last.is_none_or(|l| l > entry.bytes.len()) {
+            return Err(format!("{name}: it reaches past its storage"));
+        }
+        if entry.contiguous() && total_bytes > entry.bytes.len() {
             return Err(format!("{name}: it reaches past its storage"));
         }
     }
@@ -1093,5 +1155,85 @@ mod tests {
         assert_eq!(span(b"abc", usize::MAX, 2), None);
         assert_eq!(u64_at(b"abc", usize::MAX - 1), None);
         assert!(plus(usize::MAX, 1).is_err());
+    }
+
+    /// A tensor with 32-bit integer dimensions and strides (`BININT` `J`).
+    fn tensor_i32(key: &str, class: &str, offset: u8, sizes: &[i32], strides: &[i32]) -> Vec<u8> {
+        let mut p = b"ctorch._utils\n_rebuild_tensor_v2\n(".to_vec();
+        p.push(b'(');
+        p.extend(text("storage"));
+        p.extend(format!("ctorch\n{class}\n").as_bytes());
+        p.extend(text(key));
+        p.extend(text("cpu"));
+        p.extend([b'K', 1, b't', b'Q']);
+        p.extend([b'K', offset]);
+        p.push(b'(');
+        for &s in sizes {
+            p.push(b'J');
+            p.extend(s.to_le_bytes());
+        }
+        p.push(b't');
+        p.push(b'(');
+        for &s in strides {
+            p.push(b'J');
+            p.extend(s.to_le_bytes());
+        }
+        p.push(b't');
+        p.push(0x89);
+        p.extend(b"ccollections\nOrderedDict\n)R");
+        p.extend(b"tR");
+        p
+    }
+
+    #[test]
+    fn overflow_shape_zero_stride_and_zero_dim_are_handled_safely() {
+        let one = 1.0f32.to_le_bytes();
+        // Overflowing shape product: [2^30, 2^30, 2^30] with zero strides.
+        let big = 1i32 << 30;
+        let p = [vec![0x80, 2, b'}', b'('], text("w")]
+            .concat()
+            .into_iter()
+            .chain(tensor_i32(
+                "0",
+                "FloatStorage",
+                0,
+                &[big, big, big],
+                &[0, 0, 0],
+            ))
+            .chain(*b"u.")
+            .collect::<Vec<u8>>();
+        let err = TorchFile::parse(zip(&[("a/data.pkl", &p), ("a/data/0", &one)]))
+            .err()
+            .unwrap();
+        assert!(err.contains("overflow"), "{err}");
+
+        // Zero-stride broadcast on dim > 1 (could OOM from a 4-byte storage).
+        let p = [vec![0x80, 2, b'}', b'('], text("w")]
+            .concat()
+            .into_iter()
+            .chain(tensor_i32(
+                "0",
+                "FloatStorage",
+                0,
+                &[10_000, 10_000],
+                &[0, 0],
+            ))
+            .chain(*b"u.")
+            .collect::<Vec<u8>>();
+        let err = TorchFile::parse(zip(&[("a/data.pkl", &p), ("a/data/0", &one)]))
+            .err()
+            .unwrap();
+        assert!(err.contains("zero stride"), "{err}");
+
+        // Zero-sized dimension is valid and returns an empty slice / Vec.
+        let p = [vec![0x80, 2, b'}', b'('], text("empty")]
+            .concat()
+            .into_iter()
+            .chain(tensor("0", "FloatStorage", 0, &[0, 3], &[3, 1]))
+            .chain(*b"u.")
+            .collect::<Vec<u8>>();
+        let t = TorchFile::parse(zip(&[("a/data.pkl", &p), ("a/data/0", &[])])).unwrap();
+        assert_eq!(t.raw("empty").unwrap().2, &[]);
+        assert_eq!(t.get("empty", &[0, 3]).unwrap(), Vec::<f32>::new());
     }
 }

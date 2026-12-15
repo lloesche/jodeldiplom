@@ -98,7 +98,7 @@ impl Vocab {
                 id,
                 b.ok_or(format!("token {id} has a character outside the table"))?,
                 false,
-            );
+            )?;
         }
         let config = Json::parse(config_json).ok_or("tokenizer_config.json is broken")?;
         if let Some(Json::Object(added)) = config.get("added_tokens_decoder") {
@@ -109,7 +109,7 @@ impl Vocab {
                 }
                 let content = t.get("content").and_then(Json::as_str).unwrap_or("");
                 let s = t.get("special").and_then(Json::as_bool).unwrap_or(false);
-                pieces.put(id, content.as_bytes().to_vec(), s);
+                pieces.put(id, content.as_bytes().to_vec(), s)?;
             }
         }
         Ok(Vocab { pieces })
@@ -140,7 +140,7 @@ impl Vocab {
             let len = usize::from(u16::from_le_bytes([head[0], head[1]]));
             let body_end = head_end.checked_add(len).ok_or("a broken vocabulary")?;
             let bytes = data.get(head_end..body_end).ok_or("a broken vocabulary")?;
-            pieces.put(id, bytes.to_vec(), head[2] != 0);
+            pieces.put(id, bytes.to_vec(), head[2] != 0)?;
             (at, id) = (body_end, id + 1);
         }
         Ok(Vocab { pieces })

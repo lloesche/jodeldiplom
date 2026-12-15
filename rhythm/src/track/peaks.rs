@@ -36,14 +36,17 @@ impl Tracker for Peaks {
 
     fn track(&self, curve: &Curve) -> Vec<f64> {
         let v = &curve.values;
+        if v.len() < 3 || !curve.fps.is_finite() || curve.fps <= 0.0 {
+            return Vec::new();
+        }
         let reach = (self.window * curve.fps).round().max(1.0) as usize;
         // A peak needs a frame on both sides: at the ends the curve may
         // still be rising.
-        let mut frames: Vec<usize> = (1..v.len().saturating_sub(1))
+        let mut frames: Vec<usize> = (1..v.len() - 1)
             .filter(|&i| {
                 let lo = i.saturating_sub(reach);
-                let hi = (i + reach + 1).min(v.len());
-                v[i] > self.threshold && v[lo..hi].iter().all(|&x| x <= v[i])
+                let hi = i.saturating_add(reach).saturating_add(1).min(v.len());
+                v[i].is_finite() && v[i] > self.threshold && v[lo..hi].iter().all(|&x| x <= v[i])
             })
             .collect();
         // Neighbouring frames of one flat top: keep the first, at their mean.
@@ -82,6 +85,34 @@ mod tests {
         assert_eq!(beats.len(), want.len(), "{beats:?}");
         for (b, w) in beats.iter().zip(want) {
             assert!((b - w).abs() < 1e-9, "{beats:?}");
+        }
+    }
+
+    #[test]
+    fn degenerate_curves_produce_no_peaks_and_never_panic() {
+        for curve in [
+            Curve {
+                values: vec![],
+                fps: 50.0,
+            },
+            Curve {
+                values: vec![0.9],
+                fps: 50.0,
+            },
+            Curve {
+                values: vec![0.9, 0.9],
+                fps: 50.0,
+            },
+            Curve {
+                values: vec![0.1, 0.9, 0.1],
+                fps: 0.0,
+            },
+            Curve {
+                values: vec![0.1, f32::NAN, 0.1],
+                fps: 50.0,
+            },
+        ] {
+            assert!(Peaks::default().track(&curve).is_empty());
         }
     }
 }

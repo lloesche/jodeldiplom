@@ -42,7 +42,7 @@ pub fn par_chunks<T: Send>(
     std::thread::scope(|s| {
         for _ in 0..threads {
             s.spawn(|| loop {
-                let next = queue.lock().unwrap().next();
+                let next = queue.lock().unwrap_or_else(|e| e.into_inner()).next();
                 match next {
                     Some((i, piece)) => work(i, piece),
                     None => break,

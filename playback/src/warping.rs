@@ -227,7 +227,8 @@ impl Warping {
             groups.push(group(kept, reader));
         }
         if !shifted.is_empty() {
-            let shift = Box::new(Shift::new(key, shifted.len(), RATE));
+            let shift =
+                Box::new(Shift::new(key, shifted.len(), RATE).expect("non-empty shifted channels"));
             groups.push(group(shifted, Reader::Shift(shift, tempo)));
         }
         Warping {

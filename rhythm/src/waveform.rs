@@ -31,7 +31,7 @@ pub struct Lane {
 
 /// A magnitude (full scale 1) as a byte on the dB scale.
 fn level(magnitude: f64) -> u8 {
-    if magnitude <= 0.0 {
+    if !magnitude.is_finite() || magnitude <= 0.0 {
         return 0;
     }
     let db = 20.0 * magnitude.log10();
@@ -82,7 +82,12 @@ impl Lane {
     /// The highest RMS over `start..end` seconds, likewise.
     pub fn rms_between(&self, start: f64, end: f64) -> f32 {
         let r = self.frames(start, end);
-        f32::from(self.rms[r].iter().copied().max().unwrap_or(0)) / 255.0
+        f32::from(
+            self.rms
+                .get(r)
+                .and_then(|s| s.iter().copied().max())
+                .unwrap_or(0),
+        ) / 255.0
     }
 }
 
@@ -103,12 +108,13 @@ pub struct LaneBuilder {
 impl LaneBuilder {
     /// An empty lane of samples at `rate` hertz.
     pub fn new(rate: u32) -> LaneBuilder {
+        let rate = rate.max(1);
         LaneBuilder {
             rate: f64::from(rate),
             lane: Lane::default(),
             taken: 0,
             filled: 0,
-            next_end: (f64::from(rate) / FPS).round() as u64,
+            next_end: ((f64::from(rate) / FPS).round() as u64).max(1),
             peak: 0.0,
             sum: 0.0,
         }
@@ -126,6 +132,7 @@ impl LaneBuilder {
 
     /// Takes one sample (full scale ±1).
     pub fn push_one(&mut self, x: f32) {
+        let x = if x.is_finite() { x } else { 0.0 };
         self.peak = self.peak.max(x.abs());
         self.sum += f64::from(x) * f64::from(x);
         self.filled += 1;

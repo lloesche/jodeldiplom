@@ -50,7 +50,7 @@ pub(crate) fn refine(values: &[f32], frame: usize) -> f64 {
         f64::from(values[frame + 1]),
     );
     let denominator = a - 2.0 * b + c;
-    if denominator >= 0.0 {
+    if !denominator.is_finite() || denominator >= 0.0 {
         return frame as f64;
     }
     frame as f64 + (0.5 * (a - c) / denominator).clamp(-0.5, 0.5)

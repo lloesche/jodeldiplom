@@ -231,6 +231,9 @@ impl Analysis {
 
     /// The region around `time`, if one covers it.
     pub fn region_at(&self, time: f64) -> Option<&Region> {
+        if !time.is_finite() {
+            return None;
+        }
         let i = self
             .regions
             .partition_point(|r| r.start <= time)
@@ -239,7 +242,13 @@ impl Analysis {
         // Up to the next region's start, or a beat past the last one's end.
         let end = match self.regions.get(i + 1) {
             Some(next) => next.start,
-            None => region.end + 60.0 / self.bpm_at(region.end).unwrap_or(60.0),
+            None => {
+                let bpm = self
+                    .bpm_at(region.end)
+                    .filter(|&b| b.is_finite() && b > 0.0)
+                    .unwrap_or(60.0);
+                region.end + 60.0 / bpm
+            }
         };
         (time < end).then_some(region)
     }

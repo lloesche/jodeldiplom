@@ -181,23 +181,37 @@ const SILENT_PER_BAND: f32 = 0.002;
 /// (at least 5 % of the peak, and ten times `silent`); 0 throughout where
 /// its peak is at most `silent`.
 pub(crate) fn normalised(raw: &[f32], fps: f64, silent: f32) -> Curve {
-    let mean = moving_mean(raw, (0.5 * fps).round() as usize);
+    let fps_pos = if fps.is_finite() && fps > 0.0 {
+        fps
+    } else {
+        0.0
+    };
+    let mean = moving_mean(raw, (0.5 * fps_pos).round() as usize);
     let lifted: Vec<f32> = raw
         .iter()
         .zip(&mean)
-        .map(|(r, m)| (r - m).max(0.0))
+        .map(
+            |(&r, &m)| {
+                if r.is_finite() {
+                    (r - m).max(0.0)
+                } else {
+                    0.0
+                }
+            },
+        )
         .collect();
     let peak = lifted.iter().copied().fold(0.0, f32::max);
     let floor = (0.05 * peak).max(10.0 * silent);
-    let local = sliding_max(&lifted, (3.0 * fps).round() as usize);
+    let local = sliding_max(&lifted, (3.0 * fps_pos).round() as usize);
     let values = lifted
         .iter()
         .zip(&local)
         .map(|(&v, &m)| {
-            if peak <= silent {
+            let denom = m.max(floor);
+            if peak <= silent || !denom.is_finite() || denom <= 0.0 {
                 0.0
             } else {
-                (v / m.max(floor)).min(1.0)
+                (v / denom).min(1.0)
             }
         })
         .collect();
@@ -206,15 +220,19 @@ pub(crate) fn normalised(raw: &[f32], fps: f64, silent: f32) -> Curve {
 
 /// The mean over `±radius` frames (fewer at the ends).
 pub(crate) fn moving_mean(values: &[f32], radius: usize) -> Vec<f32> {
+    if values.is_empty() {
+        return Vec::new();
+    }
     let mut prefix = Vec::with_capacity(values.len() + 1);
     prefix.push(0.0f64);
     for &v in values {
-        prefix.push(prefix.last().unwrap() + f64::from(v));
+        let clean = if v.is_finite() { f64::from(v) } else { 0.0 };
+        prefix.push(prefix.last().unwrap() + clean);
     }
     (0..values.len())
         .map(|i| {
             let lo = i.saturating_sub(radius);
-            let hi = (i + radius + 1).min(values.len());
+            let hi = i.saturating_add(radius).saturating_add(1).min(values.len());
             ((prefix[hi] - prefix[lo]) / (hi - lo) as f64) as f32
         })
         .collect()
