@@ -549,13 +549,21 @@ fn whole(
 ) -> Result<(), String> {
     let gone = Cell::new(false);
     let stopped = || gone.get() || cancel.load(Ordering::Relaxed);
-    let mut put = |left: Vec<f32>, right: Vec<f32>| {
+    let mut put = |mut left: Vec<f32>, mut right: Vec<f32>| {
         if stopped() {
             return;
         }
         let n = left.len().min(right.len());
-        let mut stems = Stems::from_fn(|_| [vec![0.0; n], vec![0.0; n]]);
-        stems[Stem::Other] = [left[..n].to_vec(), right[..n].to_vec()];
+        left.truncate(n);
+        right.truncate(n);
+        let mut stems = Stems::from_fn(|s| {
+            if s == Stem::Other {
+                [Vec::new(), Vec::new()]
+            } else {
+                [vec![0.0; n], vec![0.0; n]]
+            }
+        });
+        stems[Stem::Other] = [left, right];
         let piece = Separated {
             stems,
             served: Served::Whole,

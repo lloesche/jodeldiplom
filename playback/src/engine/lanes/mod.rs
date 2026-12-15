@@ -153,12 +153,6 @@ pub(super) struct Followed {
     failed: Option<String>,
 }
 
-/// What [`StemLanes::make_to`] did: whether it made parts.
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct Making {
-    pub(super) made: bool,
-}
-
 /// Why a run has no more stems for its track.
 enum Stopped {
     Failed(String),
@@ -420,7 +414,7 @@ impl StemLanes {
                 self.give_up(want.track, head);
                 Ok(false)
             }
-            Ok(making) => Ok(making.made),
+            Ok(made) => Ok(made),
         }
     }
 
@@ -541,17 +535,17 @@ impl StemLanes {
 
     /// Makes parts until they reach output frame `target`, or the run has
     /// no more yet: `pieces` at most, the first waiting up to `wait` for its
-    /// stems. Returns what it did, or why the run has none, when it has
-    /// none for the track.
+    /// stems. Returns whether it made parts, or why the run has none, when it
+    /// has none for the track.
     fn make_to(
         &mut self,
         want: &Want,
         target: u64,
         (wait, pieces): (Duration, usize),
-    ) -> Result<Making, Stopped> {
-        let mut making = Making::default();
+    ) -> Result<bool, Stopped> {
+        let mut made = false;
         let (Some(stream), Some(run)) = (self.stream.as_mut(), self.run.as_mut()) else {
-            return Ok(making);
+            return Ok(false);
         };
         run.set_keep(want.ask.keep.0, want.ask.keep.1);
         let buffer = &mut self.buffer;
@@ -559,14 +553,14 @@ impl StemLanes {
         while buffer.end() < target && left > 0 {
             left -= 1;
             match stream.make(run, wait, &mut |frame, parts| buffer.push(frame, parts)) {
-                Made::Frames => (wait, making.made) = (Duration::ZERO, true),
+                Made::Frames => (wait, made) = (Duration::ZERO, true),
                 Made::Waiting => break,
                 Made::Done => break,
                 Made::Failed(why) => return Err(Stopped::Failed(why)),
                 Made::Missing => return Err(Stopped::Missing),
             }
         }
-        Ok(making)
+        Ok(made)
     }
 
     /// The next track's run, started once this one's file is read (or its

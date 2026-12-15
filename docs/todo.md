@@ -31,13 +31,15 @@ Work agreed on but not started, roughly in the order it was raised.
   Where it is outdated or missing Edit Mode treats the song as
   edited and keeps writing its edits, so nothing is lost, but it cannot
   tell. Keep the base text inside `lyric-edits.txt` (a version bump of
-  `LYRIC_EDITS`, the record's, that still reads every older version) so it never depends on the
+  `LYRIC_EDITS` from v4 that keeps reading v4 and refuses newer versions
+  cleanly; retired v1–v3 formats are no longer read) so it never depends on the
   cache.
 - **Reading the stanza breaks** (`jodel_lyrics::Line::stanza`, kept since
   2026-12-02 from the text's blank lines; nothing reads them yet), for
   the story's scene cuts or the karaoke: the first reader must carry the
   flag through the edits (`LYRIC_EDITS`, the user's own data: a version
-  bump of the record that still reads every older version), decide what happens when a stanza's
+  bump of the record from v4 that keeps reading v4; retired v1–v3 formats are
+  no longer read), decide what happens when a stanza's
   first line is deleted in Edit Mode (the next line starts it, or
   the stanza joins the one before), and know that the found and timed
   lyrics kept before the breaks (`lyrics` 3, `lyrics-timed` 5, read as

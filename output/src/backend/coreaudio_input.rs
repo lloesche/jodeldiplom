@@ -292,10 +292,6 @@ struct Running {
     listener: Option<Listener>,
 }
 
-// SAFETY: the HAL calls used here are thread-safe; `ctx` is an `Arc` kept
-// alive until after the IOProc is destroyed in `Drop`.
-unsafe impl Send for Running {}
-
 impl Drop for Running {
     fn drop(&mut self) {
         self.ctx.alive.store(false, Ordering::Release);

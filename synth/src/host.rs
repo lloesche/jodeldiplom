@@ -696,8 +696,8 @@ impl Synth {
             engines: &self.engines,
         };
         let patch = &play.patches[usize::from(patch_id)];
-        let angle =
-            (dsp::finite_clamp(cue.note.pan, -1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
+        let angle = (dsp::finite_or(cue.note.pan, 0.0).clamp(-1.0, 1.0) + 1.0)
+            * std::f32::consts::FRAC_PI_4;
         let pan = [maths::cos(angle), maths::sin(angle)];
         self.serial += 1;
         let own = if patch.mono {

@@ -18,7 +18,6 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
-use crate::half::{bf16_to_f32, f16_to_f32};
 use crate::{Bytes, DType, Tensors};
 
 /// One tensor: its type, shape and strides (in values), and where its
@@ -168,15 +167,7 @@ impl Tensors for TorchFile {
         if t.shape != shape {
             return Err(format!("{name} is {:?}, not {shape:?}", t.shape));
         }
-        fn bits(b: &[u8]) -> u16 {
-            u16::from_le_bytes([b[0], b[1]])
-        }
-        let (size, value): (usize, fn(&[u8]) -> f32) = match &t.dtype {
-            DType::F32 => (4, |b| f32::from_le_bytes(b.try_into().unwrap())),
-            DType::Bf16 => (2, |b| bf16_to_f32(bits(b))),
-            DType::F16 => (2, |b| f16_to_f32(bits(b))),
-            other => return Err(format!("{name} is {other:?}, not f32, bf16 or f16")),
-        };
+        let (size, value) = crate::f32_decoder(name, &t.dtype)?;
         let raw = self
             .bytes
             .get(t.bytes.clone())
@@ -194,7 +185,7 @@ impl Tensors for TorchFile {
             let slice = raw
                 .get(..byte_len)
                 .ok_or_else(|| format!("{name}: it reaches past its storage"))?;
-            return Ok(slice.chunks_exact(size).map(value).collect());
+            return crate::decode_f32(name, &t.dtype, shape, slice);
         }
         // Gathered value by value, the last dimension fastest.
         let mut out = Vec::with_capacity(count);
@@ -257,9 +248,10 @@ fn place(
     let total_bytes = count
         .checked_mul(size)
         .ok_or_else(|| format!("{name}: byte length overflows"))?;
-    // Reject zero-stride broadcast views on dimensions > 1 (could expand a
-    // tiny storage into an unbounded allocation) and verify the last value it
-    // reaches lies in its storage.
+    // Reject zero-stride broadcast views on dimensions > 1 and overlapping
+    // strided views whose logical element count exceeds the backing storage
+    // (either could expand a tiny storage into an unbounded allocation), and
+    // verify the last value reached lies in its storage.
     if count > 0 {
         if entry
             .shape
@@ -272,10 +264,7 @@ fn place(
         let last = (entry.shape.iter().zip(&entry.strides))
             .try_fold(0usize, |a, (&d, &s)| a.checked_add((d - 1).checked_mul(s)?))
             .and_then(|l| l.checked_add(1)?.checked_mul(size));
-        if last.is_none_or(|l| l > entry.bytes.len()) {
-            return Err(format!("{name}: it reaches past its storage"));
-        }
-        if entry.contiguous() && total_bytes > entry.bytes.len() {
+        if last.is_none_or(|l| l > entry.bytes.len()) || total_bytes > entry.bytes.len() {
             return Err(format!("{name}: it reaches past its storage"));
         }
     }
@@ -1224,6 +1213,26 @@ mod tests {
             .err()
             .unwrap();
         assert!(err.contains("zero stride"), "{err}");
+
+        // Overlapping non-zero strides that expand a small storage into a huge
+        // logical tensor (shape [1000, 1000, 1000], strides [1, 1, 1] over 12 KiB).
+        let small = vec![0u8; 12_000];
+        let p = [vec![0x80, 2, b'}', b'('], text("w")]
+            .concat()
+            .into_iter()
+            .chain(tensor_i32(
+                "0",
+                "FloatStorage",
+                0,
+                &[1000, 1000, 1000],
+                &[1, 1, 1],
+            ))
+            .chain(*b"u.")
+            .collect::<Vec<u8>>();
+        let err = TorchFile::parse(zip(&[("a/data.pkl", &p), ("a/data/0", &small)]))
+            .err()
+            .unwrap();
+        assert!(err.contains("past its storage"), "{err}");
 
         // Zero-sized dimension is valid and returns an empty slice / Vec.
         let p = [vec![0x80, 2, b'}', b'('], text("empty")]

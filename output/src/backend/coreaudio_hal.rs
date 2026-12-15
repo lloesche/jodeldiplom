@@ -16,7 +16,6 @@ use objc2_core_foundation::{CFRetained, CFString};
 use std::mem::size_of;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr::{null, NonNull};
-use std::sync::Arc;
 
 pub(super) const GLOBAL: u32 = kAudioObjectPropertyScopeGlobal;
 pub(super) const OUTPUT: u32 = kAudioObjectPropertyScopeOutput;
@@ -170,11 +169,12 @@ type Notice = dyn Fn(u32, NonNull<AudioObjectPropertyAddress>);
 /// on itself).
 pub(super) struct Listener {
     queue: DispatchRetained<DispatchQueue>,
-    added: Vec<(AudioObjectID, AudioObjectPropertyAddress, RcBlock<Notice>)>,
+    block: RcBlock<Notice>,
+    added: Vec<(AudioObjectID, AudioObjectPropertyAddress)>,
 }
 
-// SAFETY: the blocks are called only by the HAL, on `queue`, and released
-// on drop after the HAL let them go and the queue is drained; the queue is
+// SAFETY: `block` is called only by the HAL, on `queue`, and released on
+// drop after the HAL lets it go and the queue is drained; the queue is
 // thread-safe and the captured closure is `Send + Sync + 'static`.
 unsafe impl Send for Listener {}
 
@@ -185,16 +185,14 @@ impl Listener {
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Listener {
         let queue = DispatchQueue::new("jodel.coreaudio.listener", DispatchQueueAttr::SERIAL);
-        let on_change = Arc::new(on_change);
+        let block: RcBlock<Notice> = RcBlock::new(
+            move |_count: u32, _addresses: NonNull<AudioObjectPropertyAddress>| {
+                let _ = catch_unwind(AssertUnwindSafe(|| on_change()));
+            },
+        );
         let added = on
             .iter()
             .filter_map(|&(object, address)| {
-                let on_change = Arc::clone(&on_change);
-                let block: RcBlock<Notice> = RcBlock::new(
-                    move |_count: u32, _addresses: NonNull<AudioObjectPropertyAddress>| {
-                        let _ = catch_unwind(AssertUnwindSafe(|| on_change()));
-                    },
-                );
                 // SAFETY: registers the block on our queue; removed on drop.
                 let status = unsafe {
                     AudioObjectAddPropertyListenerBlock(
@@ -204,16 +202,20 @@ impl Listener {
                         RcBlock::as_ptr(&block),
                     )
                 };
-                (status == 0).then_some((object, address, block))
+                (status == 0).then_some((object, address))
             })
             .collect();
-        Listener { queue, added }
+        Listener {
+            queue,
+            block,
+            added,
+        }
     }
 }
 
 impl Drop for Listener {
     fn drop(&mut self) {
-        for (object, address, block) in &self.added {
+        for (object, address) in &self.added {
             // SAFETY: removes what `add` registered, with the same queue and
             // block.
             unsafe {
@@ -221,7 +223,7 @@ impl Drop for Listener {
                     *object,
                     NonNull::from(address),
                     Some(&self.queue),
-                    RcBlock::as_ptr(block),
+                    RcBlock::as_ptr(&self.block),
                 );
             }
         }

@@ -441,6 +441,20 @@ impl AtomicFile {
             .expect("an AtomicFile is used after commit")
     }
 
+    fn sync_file(&mut self) -> io::Result<fs::File> {
+        let file = self.file.take().expect("committed once");
+        let file = file.into_inner().map_err(|e| e.into_error())?;
+        file.sync_all()?;
+        Ok(file)
+    }
+
+    fn finish_commit(mut self) -> io::Result<()> {
+        make_replaceable(&self.path);
+        rename_patiently(&self.part, &self.path)?;
+        self.committed = true;
+        sync_both(&self.part, &self.path)
+    }
+
     /// Done: its bytes made durable, then `before_rename` called with the
     /// synced temporary file's metadata, then its name (over a file there,
     /// made replaceable first), then the folder. If `before_rename` returns
@@ -449,24 +463,21 @@ impl AtomicFile {
         mut self,
         before_rename: impl FnOnce(&fs::Metadata) -> io::Result<()>,
     ) -> io::Result<()> {
-        let file = self.file.take().expect("committed once");
-        let file = file.into_inner().map_err(|e| e.into_error())?;
-        file.sync_all()?;
+        let file = self.sync_file()?;
+        let meta = file.metadata()?;
         drop(file);
-        let meta = fs::metadata(&self.part)?;
         before_rename(&meta)?;
-        make_replaceable(&self.path);
-        rename_patiently(&self.part, &self.path)?;
-        self.committed = true;
-        sync_both(&self.part, &self.path)
+        self.finish_commit()
     }
 
     /// Done: its bytes made durable, then its name (over a file there, made
     /// replaceable first), then the folder. A rename refused for a while (a
     /// scanner holding the file) is tried again for a couple of seconds
     /// before it fails; failed before the name, the temporary goes.
-    pub fn commit(self) -> io::Result<()> {
-        self.commit_with(|_| Ok(()))
+    pub fn commit(mut self) -> io::Result<()> {
+        let file = self.sync_file()?;
+        drop(file);
+        self.finish_commit()
     }
 }
 

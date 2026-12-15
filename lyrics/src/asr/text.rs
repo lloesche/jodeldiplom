@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use jodel_tensors::bpe::{byte_chars, Pieces};
+use jodel_tensors::bpe::{byte_chars, Pieces, MAX_TOKEN_ID};
 use jodel_tensors::json::Json;
 
 /// `<|endoftext|>`.
@@ -60,10 +60,6 @@ fn byte_of_char() -> std::collections::HashMap<char, u8> {
     (0..=255u8).zip(byte_chars()).map(|(b, c)| (c, b)).collect()
 }
 
-/// Upper bound on a vocabulary token id, preventing unbounded `Vec::resize`
-/// allocations from hostile or corrupt tokenizer files.
-const MAX_TOKEN_ID: usize = 1_000_000;
-
 /// The vocabulary: each token's bytes, and whether it is special (left out
 /// of text).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,9 +100,6 @@ impl Vocab {
         if let Some(Json::Object(added)) = config.get("added_tokens_decoder") {
             for (id, t) in added {
                 let id: usize = id.parse().map_err(|_| "an added token's id")?;
-                if id > MAX_TOKEN_ID {
-                    return Err(format!("added token id {id} is out of range"));
-                }
                 let content = t.get("content").and_then(Json::as_str).unwrap_or("");
                 let s = t.get("special").and_then(Json::as_bool).unwrap_or(false);
                 pieces.put(id, content.as_bytes().to_vec(), s)?;
@@ -132,9 +125,6 @@ impl Vocab {
         let mut pieces = Pieces::default();
         let (mut at, mut id) = (0usize, 0usize);
         while at < data.len() {
-            if id > MAX_TOKEN_ID {
-                return Err("a broken vocabulary".into());
-            }
             let head_end = at.checked_add(3).ok_or("a broken vocabulary")?;
             let head = data.get(at..head_end).ok_or("a broken vocabulary")?;
             let len = usize::from(u16::from_le_bytes([head[0], head[1]]));

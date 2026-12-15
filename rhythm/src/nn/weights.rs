@@ -124,35 +124,17 @@ impl Weights {
     pub fn parse(bytes: &[u8]) -> Result<Weights, String> {
         let mut c = Cursor { bytes, at: 0 };
         match c.take(4)? {
-            b"BTW1" => {}
-            b"BTQ1" => return Weights::parse_packed(c),
-            _ => return Err("not a weights file".into()),
+            b"BTW1" => {
+                let mut tensors = HashMap::new();
+                Weights::stream(bytes, |name, shape, values| {
+                    tensors.insert(name.to_owned(), (shape.to_vec(), values.to_vec()));
+                    Ok(())
+                })?;
+                Ok(Weights { tensors })
+            }
+            b"BTQ1" => Weights::parse_packed(c),
+            _ => Err("not a weights file".into()),
         }
-        let width = c.u32()? as usize;
-        if width != 2 && width != 4 {
-            return Err(format!("elements of {width} bytes"));
-        }
-        let count = c.u32()?;
-        let mut tensors = HashMap::new();
-        for _ in 0..count {
-            let (name, shape) = c.head()?;
-            let n: usize = shape
-                .iter()
-                .try_fold(1usize, |acc, &d| acc.checked_mul(d))
-                .ok_or_else(|| format!("{name}: shape overflows"))?;
-            let byte_len = n
-                .checked_mul(width)
-                .ok_or_else(|| format!("{name}: byte length overflows"))?;
-            let raw = c.take(byte_len)?;
-            let data = if width == 2 {
-                halves(raw)
-            } else {
-                singles(raw)
-            };
-            tensors.insert(name, (shape, data));
-        }
-        c.end()?;
-        Ok(Weights { tensors })
     }
 
     /// Reads a `BTW1` weights file one tensor at a time, reusing one scratch

@@ -225,6 +225,22 @@ impl SafeTensors {
     }
 }
 
+/// Single-element little-endian decoder from raw bytes to `f32`.
+pub(crate) type ElementDecoder = fn(&[u8]) -> f32;
+
+/// Element byte width and single-element little-endian decoder for `dtype`.
+pub(crate) fn f32_decoder(name: &str, dtype: &DType) -> Result<(usize, ElementDecoder), String> {
+    fn bits(b: &[u8]) -> u16 {
+        u16::from_le_bytes([b[0], b[1]])
+    }
+    match dtype {
+        DType::F32 => Ok((4, |b| f32::from_le_bytes(b.try_into().unwrap()))),
+        DType::Bf16 => Ok((2, |b| bf16_to_f32(bits(b)))),
+        DType::F16 => Ok((2, |b| f16_to_f32(bits(b)))),
+        other => Err(format!("{name} is {other:?}, not f32, bf16 or f16")),
+    }
+}
+
 /// Decodes contiguous little-endian `raw` bytes of `dtype` and `shape` into
 /// `f32` values, checking that `raw.len()` matches `shape.product() * width`.
 pub(crate) fn decode_f32(
@@ -233,15 +249,7 @@ pub(crate) fn decode_f32(
     shape: &[usize],
     raw: &[u8],
 ) -> Result<Vec<f32>, String> {
-    fn bits(b: &[u8]) -> u16 {
-        u16::from_le_bytes([b[0], b[1]])
-    }
-    let (size, value): (usize, fn(&[u8]) -> f32) = match dtype {
-        DType::F32 => (4, |b| f32::from_le_bytes(b.try_into().unwrap())),
-        DType::Bf16 => (2, |b| bf16_to_f32(bits(b))),
-        DType::F16 => (2, |b| f16_to_f32(bits(b))),
-        other => return Err(format!("{name} is {other:?}, not f32, bf16 or f16")),
-    };
+    let (size, value) = f32_decoder(name, dtype)?;
     let count = shape.iter().try_fold(1usize, |n, &d| n.checked_mul(d));
     if count.and_then(|n| n.checked_mul(size)) != Some(raw.len()) {
         return Err(format!("{name} has the wrong length"));

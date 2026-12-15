@@ -12,7 +12,7 @@ use super::super::segment::SegStart;
 use super::super::track::{HeardWarp, Track};
 use super::super::PREROLL_RESAMPLE;
 use super::stream::{Line, Stream};
-use super::{Making, StemLanes, Stopped, Want};
+use super::{StemLanes, Stopped, Want};
 
 /// Seconds of stems before the map's first read position (the reader's
 /// interpolation reaches back into them).
@@ -107,25 +107,25 @@ impl StemLanes {
     /// The parts of a head read along a map made until they reach output
     /// frame `target`, the first piece waiting up to `wait` for its stems;
     /// on the line of `want.track`, started for it when it is not the one
-    /// made. What was made, or why its stems failed, when they just did
-    /// (the next piece reads the whole mix).
+    /// made. Returns why its stems failed, when they just did (the next piece
+    /// reads the whole mix).
     pub(in crate::engine) fn make_along(
         &mut self,
         want: &Want,
         target: u64,
         wait: Duration,
-    ) -> Result<Making, String> {
+    ) -> Result<(), String> {
         let line = Line::of(want.track);
         if !self.stream.as_ref().is_some_and(|s| s.line.same(&line)) {
             self.start(line, want, Unkept::Whole);
         }
         match self.make_to(want, target, (wait, usize::MAX)) {
-            Ok(making) => Ok(making),
+            Ok(_) => Ok(()),
             Err(stopped) => {
                 self.give_up(want.track, want.ask.from);
                 match stopped {
                     Stopped::Failed(why) => Err(why),
-                    Stopped::Missing => Ok(Making::default()),
+                    Stopped::Missing => Ok(()),
                 }
             }
         }

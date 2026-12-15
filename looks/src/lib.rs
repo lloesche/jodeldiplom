@@ -363,7 +363,7 @@ impl Moment {
 /// A checked look's passes resolved for one frame (at most
 /// [`guard::MOST_LAYERS`]), kept on the stack so drawing a frame never
 /// allocates on the heap.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Frame {
     passes: [(&'static Pass, Ctx); guard::MOST_LAYERS],
     len: usize,
@@ -386,6 +386,12 @@ impl Frame {
     /// The resolved passes as a mutable slice.
     pub fn as_mut_slice(&mut self) -> &mut [(&'static Pass, Ctx)] {
         &mut self.passes[..self.len]
+    }
+}
+
+impl std::fmt::Debug for Frame {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Frame").field(&self.as_slice()).finish()
     }
 }
 

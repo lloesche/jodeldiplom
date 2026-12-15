@@ -40,6 +40,11 @@ use crate::dsp::{finite_or, Rate};
 use crate::maths;
 use crate::BLOCK;
 
+/// Safe finite dB bounds so `db_gain` never overflows to `+inf` (which would
+/// turn `0.0 * inf` into `NaN` on silence).
+const DB_MIN: f32 = -120.0;
+const DB_MAX: f32 = 120.0;
+
 /// The compressor's settings.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CompressorSettings {
@@ -115,7 +120,7 @@ impl Compressor {
     /// would be at that level and the signal comes out `db` from there, as
     /// a level after the compressor would put it. Not finite: as 0.
     pub fn hear_at(&mut self, db: f32) {
-        self.at = if db.is_finite() { db } else { 0.0 };
+        self.at = finite_or(db, 0.0).clamp(DB_MIN, DB_MAX);
     }
 
     /// Its settings now.
@@ -127,12 +132,12 @@ impl Compressor {
     pub fn set(&mut self, s: CompressorSettings) {
         let d = CompressorSettings::default();
         self.settings = CompressorSettings {
-            threshold: finite_or(s.threshold, d.threshold),
+            threshold: finite_or(s.threshold, d.threshold).clamp(DB_MIN, DB_MAX),
             ratio: finite_or(s.ratio, d.ratio).max(1.0),
             knee: finite_or(s.knee, d.knee).max(0.0),
             attack: finite_or(s.attack, d.attack).max(0.0),
             release: finite_or(s.release, d.release).max(0.0),
-            makeup: finite_or(s.makeup, d.makeup),
+            makeup: finite_or(s.makeup, d.makeup).clamp(DB_MIN, DB_MAX),
         };
         self.attack = keep(self.settings.attack, self.rate);
         self.release = keep(self.settings.release, self.rate);
@@ -171,9 +176,9 @@ impl Compressor {
             let want = level - self.curve(level);
             self.held = want.max(r * self.held + (1.0 - r) * want);
             self.reduction = a * self.reduction + (1.0 - a) * self.held;
-            let gain = maths::db_gain(makeup - self.reduction);
-            *l = il * gain;
-            *rr = ir * gain;
+            let gain = finite_or(maths::db_gain(makeup - self.reduction), 0.0);
+            *l = finite_or(il * gain, 0.0);
+            *rr = finite_or(ir * gain, 0.0);
         }
     }
 }
@@ -219,8 +224,9 @@ impl Level {
         if !db.is_finite() {
             return;
         }
+        let db = db.clamp(DB_MIN, DB_MAX);
         self.db = db;
-        self.to = maths::db_gain(db);
+        self.to = finite_or(maths::db_gain(db), 0.0);
         self.step = (self.to - self.gain).abs() / (LEVEL_GLIDE * self.rate);
     }
 
@@ -418,5 +424,44 @@ impl Limiter {
             *r = if or.is_finite() { or.clamp(-c, c) } else { 0.0 };
             self.n += 1;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extreme_finite_db_stays_finite_on_silence() {
+        let rate = Rate::new(48_000);
+        let mut comp = Compressor::new(rate);
+        comp.set(CompressorSettings {
+            threshold: -1000.0,
+            makeup: 1000.0,
+            ..CompressorSettings::default()
+        });
+        comp.hear_at(-1000.0);
+        let mut left = [0.0f32; BLOCK];
+        let mut right = [0.0f32; BLOCK];
+        comp.process(&mut left, &mut right);
+        assert!(left
+            .iter()
+            .chain(&right)
+            .all(|&s| s.is_finite() && s == 0.0));
+
+        let mut level = Level::new(rate);
+        level.glide(1000.0);
+        level.process(&mut left, &mut right);
+        assert!(left
+            .iter()
+            .chain(&right)
+            .all(|&s| s.is_finite() && s == 0.0));
+
+        level.set(1000.0);
+        level.process(&mut left, &mut right);
+        assert!(left
+            .iter()
+            .chain(&right)
+            .all(|&s| s.is_finite() && s == 0.0));
     }
 }

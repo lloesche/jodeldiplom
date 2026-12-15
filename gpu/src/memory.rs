@@ -46,12 +46,6 @@ pub fn of(adapter: &wgpu::Adapter) -> Option<Budget> {
     }
 }
 
-/// The total video memory of the process's GPU ([`crate::chosen`]), in
-/// bytes; `None` without a GPU or where its backend does not tell.
-pub fn total() -> Option<u64> {
-    total_of(crate::chosen().adapter.as_ref().ok()?)
-}
-
 /// The total video memory of `adapter` in bytes (the largest device-local
 /// heap on Vulkan, the recommended working set on Metal); `None` where its
 /// backend does not tell.
@@ -199,7 +193,8 @@ fn metal(adapter: &wgpu::Adapter) -> Option<Budget> {
 }
 
 /// The memory's line of the diagnostic report ([`crate::report`]): the
-/// budget and usage of the process's GPU.
+/// budget and usage of the process's GPU, or its total video memory when
+/// `VK_EXT_memory_budget` is absent.
 pub(crate) fn report() -> Vec<String> {
     let mb = |bytes: u64| bytes / (1024 * 1024);
     let line = |adapter: &wgpu::Adapter| {
@@ -213,10 +208,18 @@ pub(crate) fn report() -> Vec<String> {
                 mb(b.usage),
                 mb(b.free())
             ),
-            None => format!(
-                "memory [{:?}] {}: its backend does not tell",
-                info.backend, info.name
-            ),
+            None => match total_of(adapter) {
+                Some(total) => format!(
+                    "memory [{:?}] {}: total {} MB (no budget extension)",
+                    info.backend,
+                    info.name,
+                    mb(total)
+                ),
+                None => format!(
+                    "memory [{:?}] {}: its backend does not tell",
+                    info.backend, info.name
+                ),
+            },
         }
     };
     match &crate::chosen().adapter {

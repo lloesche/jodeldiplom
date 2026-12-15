@@ -319,9 +319,7 @@ fn words_of(text: &str) -> Line {
             }
             line.words.push(word);
         }
-        if !segment.is_empty() {
-            previous_text = segment;
-        }
+        previous_text = segment;
     }
     for w in &mut line.words {
         if w.is_timed() {
@@ -864,6 +862,31 @@ mod tests {
             spans(1),
             [(None, None), (Some(3.0), Some(3.5)), (None, None)]
         );
+    }
+
+    #[test]
+    fn back_to_back_word_tags_keep_word_boundary_and_start_time() {
+        let with_space = parse(
+            "[00:01.00]<00:01.00>Hello<00:01.40><00:02.00> world<00:02.50>\n",
+            Source::Sidecar,
+        );
+        let w = &with_space.lines[0].words;
+        assert_eq!(w.len(), 2);
+        assert_eq!(w[0].text, "Hello");
+        assert_eq!((w[0].start, w[0].end), (Some(1.0), Some(1.4)));
+        assert_eq!(w[1].text, "world");
+        assert_eq!((w[1].start, w[1].end), (Some(2.0), Some(2.5)));
+
+        let glued = parse(
+            "[00:01.00]<00:01.00>Hello<00:01.40><00:02.00>world<00:02.50>\n",
+            Source::Sidecar,
+        );
+        let w = &glued.lines[0].words;
+        assert_eq!(w.len(), 2);
+        assert_eq!(w[0].text, "Hello");
+        assert_eq!((w[0].start, w[0].end), (Some(1.0), Some(1.4)));
+        assert_eq!(w[1].text, "world");
+        assert_eq!((w[1].start, w[1].end), (Some(2.0), Some(2.5)));
     }
 
     #[test]

@@ -145,55 +145,37 @@ impl FilterDesign {
         let lead = taps - span;
 
         let i0_beta = bessel_i0(beta);
+        let cutoff_in = (passband + stopband) / f64::from(from);
+        let half_f = half as f64;
+        let tap_at = |x: f64| -> f64 {
+            if x.abs() > half_f {
+                return 0.0;
+            }
+            let r = x / half_f;
+            let window = bessel_i0(beta * (1.0 - r * r).max(0.0).sqrt()) / i0_beta;
+            cutoff_in * sinc(cutoff_in * x) * window
+        };
         let exact = up
             .checked_mul(taps)
             .is_some_and(|entries| entries <= MAX_TABLE_ENTRIES);
-        let (phases, interpolated, coefficients) = if exact {
-            let reach = (half * up) as f64;
-            let cutoff = (passband + stopband) / proto_rate; // 2 · fc / fs
-            let tap = |n: i64| -> f64 {
-                let n = n as f64;
-                if n.abs() > reach {
-                    return 0.0;
-                }
-                let r = n / reach;
-                let window = bessel_i0(beta * (1.0 - r * r).max(0.0).sqrt()) / i0_beta;
-                up as f64 * cutoff * sinc(cutoff * n) * window
-            };
-            let mut coefficients = vec![0.0; up * taps];
-            for p in 0..up {
-                let row = &mut coefficients[p * taps..(p + 1) * taps];
-                for (m, c) in row.iter_mut().enumerate().skip(lead) {
-                    let q = (half + lead) as i64 - m as i64;
-                    *c = tap(p as i64 + up as i64 * q);
-                }
-            }
-            (up, false, coefficients)
+        let (phases, interpolated, rows) = if exact {
+            (up, false, up)
         } else {
             let phases = (MAX_TABLE_ENTRIES / taps)
                 .saturating_sub(1)
                 .clamp(1, INTERP_PHASES);
-            let cutoff_in = (passband + stopband) / f64::from(from);
-            let half_f = half as f64;
-            let tap_at = |x: f64| -> f64 {
-                if x.abs() > half_f {
-                    return 0.0;
-                }
-                let r = x / half_f;
-                let window = bessel_i0(beta * (1.0 - r * r).max(0.0).sqrt()) / i0_beta;
-                cutoff_in * sinc(cutoff_in * x) * window
-            };
-            let mut coefficients = vec![0.0; (phases + 1) * taps];
-            for s in 0..=phases {
-                let u = s as f64 / phases as f64;
-                let row = &mut coefficients[s * taps..(s + 1) * taps];
-                for (m, c) in row.iter_mut().enumerate().skip(lead) {
-                    let q = (half + lead) as i64 - m as i64;
-                    *c = tap_at(u + q as f64);
-                }
-            }
-            (phases, true, coefficients)
+            (phases, true, phases + 1)
         };
+        let mut coefficients = vec![0.0; rows * taps];
+        for p in 0..rows {
+            let row = &mut coefficients[p * taps..(p + 1) * taps];
+            for (m, c) in row.iter_mut().enumerate().skip(lead) {
+                let q = (half + lead) as i64 - m as i64;
+                // Integer numerator keeps `+n` and `-n` bit-exact symmetric.
+                let x = (p as i64 + phases as i64 * q) as f64 / phases as f64;
+                *c = tap_at(x);
+            }
+        }
         FilterDesign {
             from,
             to,

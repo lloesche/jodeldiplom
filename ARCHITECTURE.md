@@ -364,7 +364,7 @@ Real-time rules, and what holds them:
 | The desk's strips, inputs, gains and rings | the `jodel-mixer` thread | handles (`Strip`, `Fader`, `Effects`); read back as `DeskView` and meters |
 | The engine, the mixer and the game's sounds | `desk_wiring::Engine` (inside `App`), with `sfx::Sfx` and its conductor | `App`, as effects come |
 | The settings | `config.toml` in the settings folder, read into `Config` (in `State`) | the Settings screen and the keys, saved by `Effect::SaveConfig` |
-| The user's own records | the settings folder: the session and saved queues, grids fixed by hand, the singer's delays, kept singing (`recordings/`), the data move's journal | their stores; every older version of them is still read |
+| The user's own records | the settings folder: the session and saved queues, grids fixed by hand, the singer's delays, kept singing (`recordings/`), the data move's journal; and per-song `lyric-edits.txt` in the data folder | their stores; legacy v1–v3 lyric-edit versions were retired (only current v4 is read, and newer versions are refused cleanly without overwriting) |
 | What can be made again | the data folder: the models, and a folder a song (`songs/ab/cd/<key>`, the key the xxh3 of the file's bytes) with its content-addressed pieces (`player/src/store/pieces/`, `docs/song-pieces.md`: analysis, waveforms, stems, outlines, lyrics, voice evidence, shine, loudness, moods, story, scenes, scene parts and 3D Gaussians) plus precomputed `look-strengths.txt`; the best scores | the workers, through `durable`; read only in the schema version written (`player/src/store/cache.rs`); legacy migration shims (`rekey`, pre-manifest adoption) are retired |
 
 Two folders, decided once at the start (`store::dirs::Folders`) and handed to

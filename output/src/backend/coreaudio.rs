@@ -401,10 +401,6 @@ struct HalDriver {
     closed: bool,
 }
 
-// SAFETY: the HAL calls used here are thread-safe; `ctx` is an `Arc` kept
-// alive until after the IOProc is destroyed in `close`/`Drop`.
-unsafe impl Send for HalDriver {}
-
 impl HalDriver {
     fn stop(&mut self) -> Result<(), Error> {
         if self.running {

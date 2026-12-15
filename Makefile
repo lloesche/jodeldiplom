@@ -130,7 +130,7 @@ test:
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-looks --lib || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom --lib --test fast || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-looks --test main -- --test-threads=1 || failed=1; } && \
-	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu -- --test-threads=1 || failed=1; } && \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu --features dev-tools -- --test-threads=1 || failed=1; } && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodeldiplom --test gpu --test gpu_fonts -- --test-threads=1 || failed=1; } && \
 	echo && \
 	if [ -s "$(SKIPS)" ]; then \

@@ -176,14 +176,24 @@ echo "== Architecture doc paths"
 if [ ! -f ARCHITECTURE.md ]; then
     fail "ARCHITECTURE.md is missing"
 else
-    missing=$(awk '
+    if refs=$(awk '
+        {
+            sub(/\r$/, "")
+        }
+        /^[[:space:]]*```/ {
+            fence = !fence
+            next
+        }
+        fence {
+            next
+        }
         {
             line = $0
             while (match(line, /`[^`]+`/)) {
                 tok = substr(line, RSTART + 1, RLENGTH - 2)
                 line = substr(line, RSTART + RLENGTH)
                 if (tok ~ /^(player|playback|gpu|lyrics|rhythm|output|synth|looks|dsp|tensors|durable|testkit|docs|scripts|tests)\// &&
-                    tok !~ /[[:space:]\*<>\?\(\)]/) {
+                    tok !~ /[[:space:]*<>?()]/) {
                     print NR "\t" tok
                 }
             }
@@ -191,20 +201,29 @@ else
             while (match(line, /\]\([^)#]+/)) {
                 link = substr(line, RSTART + 2, RLENGTH - 2)
                 line = substr(line, RSTART + RLENGTH)
-                if (link !~ /^(https?:|mailto:|#)/ &&
-                    link !~ /[[:space:]\*<>\?]/) {
+                sub(/[[:space:]].*$/, "", link)
+                if (link != "" &&
+                    link !~ /^(https?:|mailto:|#)/ &&
+                    link !~ /[[:space:]*<>?]/) {
                     print NR "\t" link
                 }
             }
         }
-    ' ARCHITECTURE.md | while IFS="$(printf '\t')" read -r ln path; do
-        if [ ! -e "$path" ]; then
-            printf 'ARCHITECTURE.md:%s: %s\n' "$ln" "$path"
+    ' ARCHITECTURE.md); then
+        missing=""
+        if [ -n "$refs" ]; then
+            missing=$(printf '%s\n' "$refs" | while IFS="$(printf '\t')" read -r ln path; do
+                if [ ! -e "$path" ]; then
+                    printf 'ARCHITECTURE.md:%s: %s\n' "$ln" "$path"
+                fi
+            done)
         fi
-    done)
-    if [ -n "$missing" ]; then
-        printf '%s\n' "$missing"
-        fail "ARCHITECTURE.md cites paths that do not exist"
+        if [ -n "$missing" ]; then
+            printf '%s\n' "$missing"
+            fail "ARCHITECTURE.md cites paths that do not exist"
+        fi
+    else
+        fail "awk failed while checking ARCHITECTURE.md paths"
     fi
 fi
 
