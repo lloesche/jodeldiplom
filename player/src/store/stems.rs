@@ -321,18 +321,12 @@ pub fn open_waiting(song: &Path, path: &Path) -> Option<StemFile> {
 
 /// The stems kept in the song's folder `song`, opened (and marked as
 /// used).
-#[expect(
-    clippy::disallowed_methods,
-    reason = "marks the kept stems as used: their modified time only, no bytes written"
-)]
 pub fn open(song: &Path) -> Option<StemFile> {
     // Where it is now: while the data folder moves, not yet moved is where
     // it was.
     let file = crate::store::mover::locate(&file_in(song));
     let opened = StemFile::open(&file).ok()?;
-    if let Ok(f) = fs::OpenOptions::new().write(true).open(&file) {
-        let _ = f.set_modified(SystemTime::now());
-    }
+    let _ = commit::mark_new(&file);
     Some(opened)
 }
 
@@ -505,5 +499,40 @@ mod tests {
         );
         drop(keeping);
         assert_eq!(rx.recv_timeout(GUARD), Ok(false), "woken, nothing kept");
+    }
+
+    /// Opening kept stems updates their modified time (for LRU pruning)
+    /// without requesting write-data access while the `StemFile` handle is open.
+    #[test]
+    fn opening_stems_updates_mtime_while_file_is_open() {
+        let dir = jodel_testkit::TempDir::new("stems-touch");
+        let track = dir.join("song.flac");
+        fs::write(&track, b"a track").unwrap();
+        let song = Songs::open(dir.join("songs")).folder(&track).unwrap();
+        let mut keeping = Keeping::create(&writing(&song), &track, 44_100, "a test").expect("made");
+        let frames = vec![0.25f32; 4096];
+        let stem = [&frames[..], &frames[..]];
+        keeping
+            .push(jodel_playback::stems::PerStem([stem; 4]))
+            .unwrap();
+        keeping.finish().unwrap();
+
+        let file = file_in(&song);
+        let past = SystemTime::now() - std::time::Duration::from_secs(3600);
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(past)
+            .unwrap();
+        let before = fs::metadata(&file).unwrap().modified().unwrap();
+
+        let opened = open(&song).expect("stems opened");
+        let after = fs::metadata(&file).unwrap().modified().unwrap();
+        assert!(
+            after > before,
+            "stems::open should refresh mtime: before={before:?}, after={after:?}"
+        );
+        drop(opened);
     }
 }

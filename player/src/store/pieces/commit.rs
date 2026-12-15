@@ -116,11 +116,110 @@ pub fn read(song: &Path, id: PieceId) -> io::Result<Option<Manifest>> {
     Ok(Some(m))
 }
 
-/// A file's hash as checked, with its length and time then.
-type Checked = HashMap<PathBuf, (u64, SystemTime, Hash)>;
+/// Maximum number of file hashes kept in [`CHECKED`] so long sessions
+/// cannot grow memory without bound.
+const CHECKED_CAP: usize = 4_096;
+
+/// Chunk size for streaming file hashing in [`hashed`].
+const HASH_CHUNK: usize = 64 * 1024;
+
+#[derive(Clone, Copy)]
+struct CheckedEntry {
+    len: u64,
+    time: SystemTime,
+    hash: Hash,
+    used: u64,
+}
+
+/// Bounded LRU cache of file hashes checked this run, keyed by path.
+struct Checked {
+    entries: HashMap<PathBuf, CheckedEntry>,
+    clock: u64,
+    cap: usize,
+}
+
+impl Checked {
+    fn new(cap: usize) -> Checked {
+        Checked {
+            entries: HashMap::new(),
+            clock: 0,
+            cap,
+        }
+    }
+
+    fn tick(&mut self) -> u64 {
+        self.clock = self.clock.wrapping_add(1);
+        self.clock
+    }
+
+    fn get(&mut self, path: &Path) -> Option<(u64, SystemTime, Hash)> {
+        let tick = self.tick();
+        let entry = self.entries.get_mut(path)?;
+        entry.used = tick;
+        Some((entry.len, entry.time, entry.hash))
+    }
+
+    fn insert(&mut self, path: PathBuf, len: u64, time: SystemTime, hash: Hash) {
+        if self.cap == 0 {
+            return;
+        }
+        let tick = self.tick();
+        if let Some(entry) = self.entries.get_mut(&path) {
+            entry.len = len;
+            entry.time = time;
+            entry.hash = hash;
+            entry.used = tick;
+            return;
+        }
+        if self.entries.len() >= self.cap {
+            // Evict the least recently used quarter (at least 1) in O(N) via
+            // selection so eviction stays amortized O(1) while retaining hot
+            // entries.
+            let drop_count = (self.cap / 4).max(1);
+            let mut order: Vec<u64> = self.entries.values().map(|e| e.used).collect();
+            let nth = drop_count.saturating_sub(1).min(order.len() - 1);
+            let (_, &mut cutoff, _) = order.select_nth_unstable(nth);
+            self.entries.retain(|_, e| e.used > cutoff);
+        }
+        self.entries.insert(
+            path,
+            CheckedEntry {
+                len,
+                time,
+                hash,
+                used: tick,
+            },
+        );
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+}
 
 /// The hashes checked this run, by file.
 static CHECKED: Mutex<Option<Checked>> = Mutex::new(None);
+
+/// Streams `path` in [`HASH_CHUNK`]-byte pieces and returns its length and
+/// XXH3-128 hash without loading the whole file into memory.
+fn stream_hash(path: &Path) -> io::Result<(u64, Hash)> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = xxhash_rust::xxh3::Xxh3::new();
+    let mut buf = vec![0u8; HASH_CHUNK];
+    let mut len = 0u64;
+    loop {
+        let n = match file.read(&mut buf) {
+            Ok(0) => return Ok((len, Hash(hasher.digest128()))),
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        hasher.update(&buf[..n]);
+        len += n as u64;
+    }
+}
 
 /// Whether the file `path` names (wherever it is now) is `bytes` long and
 /// hashes to `hash`: not where it is not there; an error where it could not
@@ -145,44 +244,63 @@ fn hashed(path: &Path, bytes: Option<u64>) -> io::Result<Option<(u64, Hash)>> {
     }
     let time = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
     {
-        let checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(&(was, when, h)) = checked.as_ref().and_then(|c| c.get(&at)) {
+        let mut checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((was, when, h)) = checked.as_mut().and_then(|c| c.get(&at)) {
             if (was, when) == (len, time) {
                 return Ok(Some((len, h)));
             }
         }
     }
-    let h = Hash::of(&std::fs::read(&at)?);
-    remember(at, len, time, h);
-    Ok(Some((len, h)))
+    let (actual_len, h) = stream_hash(&at)?;
+    if bytes.is_some_and(|b| b != actual_len) {
+        return Ok(None);
+    }
+    if actual_len == len {
+        remember(at, len, time, h);
+    }
+    Ok(Some((actual_len, h)))
 }
 
 /// Notes the hash `h` of the file at `at`, `len` long, of `time`.
 fn remember(at: PathBuf, len: u64, time: SystemTime, h: Hash) {
     let mut checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
     checked
-        .get_or_insert_with(HashMap::new)
-        .insert(at, (len, time, h));
+        .get_or_insert_with(|| Checked::new(CHECKED_CAP))
+        .insert(at, len, time, h);
+}
+
+/// Opens `path` with the minimal access needed to update its modified time
+/// and read its metadata, without requesting write-data access.
+fn open_for_mtime(path: &Path) -> io::Result<std::fs::File> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_READ_ATTRIBUTES: u32 = 0x0000_0080;
+        const FILE_WRITE_ATTRIBUTES: u32 = 0x0000_0100;
+        std::fs::OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES)
+            .open(path)
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::File::open(path)
+    }
 }
 
 /// Marks the file `path` names (wherever it is now) as written now: an
 /// output already there whole, taken again, is no leftover for the sweep.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "an output taken again marked new: its modified time only, no bytes written"
-)]
 fn touch(path: &Path) -> io::Result<()> {
     let at = mover::locate(path);
-    let file = std::fs::OpenOptions::new().write(true).open(&at)?;
+    let file = open_for_mtime(&at)?;
     let now = SystemTime::now();
     file.set_modified(now)?;
     // Its hash stays: noted with its new time, so it is not read again.
     let hash = {
-        let checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
+        let mut checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
         checked
-            .as_ref()
+            .as_mut()
             .and_then(|c| c.get(&at))
-            .map(|&(len, _, h)| (len, h))
+            .map(|(len, _, h)| (len, h))
     };
     if let (Some((len, h)), Ok(time)) = (hash, file.metadata().and_then(|m| m.modified())) {
         remember(at, len, time, h);
@@ -788,5 +906,137 @@ mod tests {
             assert!(!scenes.join(name(1, m)).exists(), "{}", name(1, m));
             assert!(scenes.join(name(0, m)).is_file(), "{}", name(0, m));
         }
+    }
+
+    /// `hashed()` streams files in 64 KB chunks and matches `Hash::of` across
+    /// empty, exact-chunk-multiple, and multi-chunk files.
+    #[test]
+    fn hashed_streams_multi_chunk_files_accurately() {
+        let dir = jodel_testkit::TempDir::new("pieces-stream-hash");
+        let cases: &[(&str, Vec<u8>)] = &[
+            ("empty.bin", Vec::new()),
+            ("exact.bin", vec![0x5Au8; HASH_CHUNK * 2]),
+            (
+                "multi.bin",
+                (0..(HASH_CHUNK * 3 + 12_345))
+                    .map(|i| ((i * 29 + 13) & 0xff) as u8)
+                    .collect(),
+            ),
+        ];
+        for (name, payload) in cases {
+            let path = dir.join(name);
+            durable::write_atomic(&path, payload).unwrap();
+            let expected = Hash::of(payload);
+            assert_eq!(
+                hashed(&path, None).unwrap(),
+                Some((payload.len() as u64, expected)),
+                "{name}"
+            );
+            assert_eq!(
+                hashed(&path, Some(payload.len() as u64)).unwrap(),
+                Some((payload.len() as u64, expected)),
+                "{name} with length"
+            );
+            assert_eq!(
+                hashed(&path, Some(payload.len() as u64 + 1)).unwrap(),
+                None,
+                "{name} mismatched length"
+            );
+        }
+        assert_eq!(hashed(&dir.join("missing.bin"), None).unwrap(), None);
+    }
+
+    /// `touch()` updates modified time without requesting write-data access,
+    /// working even on read-only files and (on Windows) files held open for
+    /// shared reading without write sharing.
+    #[test]
+    fn touch_updates_mtime_without_write_data_access() {
+        let dir = jodel_testkit::TempDir::new("pieces-touch");
+        let path = dir.join("output.bin");
+        durable::write_atomic(&path, b"payload").unwrap();
+        // Prime CHECKED so we also verify touch keeps the cached entry fresh.
+        let expected = Hash::of(b"payload");
+        assert_eq!(hashed(&path, None).unwrap(), Some((7, expected)));
+
+        age(&path, Duration::from_secs(3600));
+        let aged = std::fs::metadata(&path).unwrap().modified().unwrap();
+
+        {
+            #[cfg(windows)]
+            let _reader = {
+                use std::os::windows::fs::OpenOptionsExt;
+                const FILE_SHARE_READ: u32 = 1;
+                std::fs::OpenOptions::new()
+                    .read(true)
+                    .share_mode(FILE_SHARE_READ)
+                    .open(&path)
+                    .unwrap()
+            };
+
+            mark_new(&path).unwrap();
+        }
+        let after = std::fs::metadata(&path).unwrap().modified().unwrap();
+        assert!(
+            after > aged,
+            "mtime should advance after touch: aged={aged:?}, after={after:?}"
+        );
+
+        // Also works on a read-only file.
+        age(&path, Duration::from_secs(3600));
+        let aged_ro = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let mut perms = std::fs::metadata(&path).unwrap().permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&path, perms).unwrap();
+        mark_new(&path).unwrap();
+        let after_ro = std::fs::metadata(&path).unwrap().modified().unwrap();
+        assert!(
+            after_ro > aged_ro,
+            "mtime should advance on read-only file: aged={aged_ro:?}, after={after_ro:?}"
+        );
+        // Clean up readonly flag so TempDir removal succeeds on Windows.
+        durable::make_replaceable(&path);
+    }
+
+    /// `Checked` evicts least-recently-used entries and never exceeds its cap.
+    #[test]
+    fn checked_cache_is_bounded_and_evicts_lru() {
+        let now = SystemTime::UNIX_EPOCH;
+        let h = Hash::of(b"x");
+        let mut cache = Checked::new(4);
+        for i in 0..4 {
+            cache.insert(PathBuf::from(format!("p{i}")), 1, now, h);
+        }
+        assert_eq!(cache.len(), 4);
+        // Touch p0 so p1 becomes the least recently used entry.
+        assert!(cache.get(Path::new("p0")).is_some());
+        cache.insert(PathBuf::from("p4"), 1, now, h);
+        assert_eq!(cache.len(), 4);
+        assert!(cache.get(Path::new("p0")).is_some(), "hot entry kept");
+        assert!(cache.get(Path::new("p1")).is_none(), "LRU entry evicted");
+
+        // Stress above cap: size never exceeds cap.
+        for i in 0..500 {
+            cache.insert(PathBuf::from(format!("stress-{i}")), i, now, h);
+            assert!(cache.len() <= 4);
+        }
+
+        // Also verify the global CHECKED static respects CHECKED_CAP.
+        for i in 0..(CHECKED_CAP + 256) {
+            remember(
+                PathBuf::from(format!("/bounded-test/{i}")),
+                i as u64,
+                now,
+                h,
+            );
+        }
+        let len = CHECKED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map_or(0, Checked::len);
+        assert!(
+            len <= CHECKED_CAP,
+            "global CHECKED exceeded cap: {len} > {CHECKED_CAP}"
+        );
     }
 }

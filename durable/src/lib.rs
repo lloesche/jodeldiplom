@@ -131,12 +131,10 @@ pub fn temporary(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// Whether `name` is a temporary of [`temporary`]'s, or one of the
-/// player's copies under way that do not go through here yet: a moved
-/// file's `.moving`. A [`Resumable`]'s `.partial` is not one: it is kept on
-/// purpose, to be gone on from.
+/// Whether `name` is a temporary of [`temporary`]'s. A [`Resumable`]'s
+/// `.partial` is not one: it is kept on purpose, to be gone on from.
 pub fn is_temporary(name: &str) -> bool {
-    name.ends_with(TEMPORARY) || name.ends_with(".moving")
+    name.ends_with(TEMPORARY)
 }
 
 /// Removes the temporaries in `dir` (not below it) last written more than
@@ -443,19 +441,32 @@ impl AtomicFile {
             .expect("an AtomicFile is used after commit")
     }
 
-    /// Done: its bytes made durable, then its name (over a file there, made
-    /// replaceable first), then the folder. A rename refused for a while (a
-    /// scanner holding the file) is tried again for a couple of seconds
-    /// before it fails; failed before the name, the temporary goes.
-    pub fn commit(mut self) -> io::Result<()> {
+    /// Done: its bytes made durable, then `before_rename` called with the
+    /// synced temporary file's metadata, then its name (over a file there,
+    /// made replaceable first), then the folder. If `before_rename` returns
+    /// an error, the rename is skipped and the temporary goes on drop.
+    pub fn commit_with(
+        mut self,
+        before_rename: impl FnOnce(&fs::Metadata) -> io::Result<()>,
+    ) -> io::Result<()> {
         let file = self.file.take().expect("committed once");
         let file = file.into_inner().map_err(|e| e.into_error())?;
         file.sync_all()?;
         drop(file);
+        let meta = fs::metadata(&self.part)?;
+        before_rename(&meta)?;
         make_replaceable(&self.path);
         rename_patiently(&self.part, &self.path)?;
         self.committed = true;
         sync_both(&self.part, &self.path)
+    }
+
+    /// Done: its bytes made durable, then its name (over a file there, made
+    /// replaceable first), then the folder. A rename refused for a while (a
+    /// scanner holding the file) is tried again for a couple of seconds
+    /// before it fails; failed before the name, the temporary goes.
+    pub fn commit(self) -> io::Result<()> {
+        self.commit_with(|_| Ok(()))
     }
 }
 
@@ -679,10 +690,9 @@ mod tests {
 
     #[test]
     fn temporaries_are_told_apart_and_old_ones_swept() {
-        for name in ["a.flac.1234-0.tmp", "y.stems.moving"] {
-            assert!(is_temporary(name), "{name}");
-        }
-        // A resumable download's is kept on purpose.
+        assert!(is_temporary("a.flac.1234-0.tmp"));
+        // A resumable download's is kept on purpose; old `.moving` names
+        // are no longer produced (moves go through `AtomicFile`).
         for name in [
             "song.stems",
             "lyrics.txt",
@@ -690,6 +700,7 @@ mod tests {
             "temp",
             "x.tmpdir",
             "x.partial",
+            "y.stems.moving",
         ] {
             assert!(!is_temporary(name), "{name}");
         }
@@ -884,5 +895,35 @@ mod tests {
             .flatten()
             .collect();
         assert!(left.is_empty(), "no temporary left: {left:?}");
+    }
+
+    #[test]
+    fn atomic_file_commit_with_aborts_cleanly_on_error() {
+        let dir = temp("commit-with");
+        let path = dir.join("out.bin");
+
+        let mut file = AtomicFile::create(&path).unwrap();
+        file.write_all(b"partial").unwrap();
+        let part = file.temporary_path().to_path_buf();
+        let err = file
+            .commit_with(|meta| {
+                assert_eq!(meta.len(), 7);
+                Err(io::Error::other("rejected"))
+            })
+            .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::Other);
+        assert!(!path.exists(), "target must not appear when hook rejects");
+        assert!(!part.exists(), "temporary must be cleaned up on hook error");
+
+        let mut file = AtomicFile::create(&path).unwrap();
+        file.write_all(b"complete").unwrap();
+        let mut seen_len = 0;
+        file.commit_with(|meta| {
+            seen_len = meta.len();
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(seen_len, 8);
+        assert_eq!(fs::read(&path).unwrap(), b"complete");
     }
 }

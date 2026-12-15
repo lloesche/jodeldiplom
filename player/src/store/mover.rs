@@ -8,9 +8,9 @@
 //! 1. A file already where it goes is the newer (the player writes only
 //!    there once a move has begun): the old copy is dropped.
 //! 2. Else it is renamed, where both places are on one disk (at once).
-//! 3. Else it is copied to a `.moving` file beside where it goes, made
-//!    durable, checked whole (its length the one it had when opened),
-//!    renamed to its name, and only then removed where it was.
+//! 3. Else it is copied through [`durable::AtomicFile`] beside where it
+//!    goes (made durable, checked whole: its length the one it had when
+//!    opened, then renamed to its name), and only then removed where it was.
 //!
 //! A model setup has checked (stamped in its store, the data folder's
 //! `models`: [`crate::setup::Carry`]) keeps its stamp: just before it lands
@@ -46,6 +46,7 @@
 //! A file removed goes from both places ([`remove`]): left where it was, it
 //! would come over again.
 
+use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -83,15 +84,66 @@ fn register(from: &Path, to: &Path) {
     }
 }
 
-/// Where `path` is to be written: under the folder it was moved to, if it
-/// is under one being (or that was) moved.
-pub fn current(path: &Path) -> PathBuf {
-    for (from, to) in moves() {
-        if let Ok(rest) = path.strip_prefix(&from) {
-            return to.join(rest);
+/// Follows `moves` iteratively from `path` (`A -> B -> C`), guarding against
+/// cycles and repeated edge applications.
+fn resolve_current(path: &Path, moves: &[(PathBuf, PathBuf)]) -> PathBuf {
+    let mut cur = path.to_path_buf();
+    let mut seen = HashSet::new();
+    seen.insert(cur.clone());
+    let mut used = vec![false; moves.len()];
+    for _ in 0..moves.len() {
+        let next = moves.iter().enumerate().rev().find_map(|(i, (from, to))| {
+            if used[i] || (to.starts_with(from) && cur.starts_with(to)) {
+                return None;
+            }
+            let rest = cur.strip_prefix(from).ok()?;
+            Some((i, to.join(rest)))
+        });
+        let Some((i, candidate)) = next else {
+            break;
+        };
+        used[i] = true;
+        if !seen.insert(candidate.clone()) {
+            break;
+        }
+        cur = candidate;
+    }
+    cur
+}
+
+/// Walks `moves` backwards from `resolve_current(path, moves)` in
+/// breadth-first order (most recent predecessor first), guarding against
+/// cycles and repeated edge applications.
+fn resolve_old_places(path: &Path, moves: &[(PathBuf, PathBuf)]) -> Vec<PathBuf> {
+    let now = resolve_current(path, moves);
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    seen.insert(now.clone());
+    let mut queue = VecDeque::new();
+    queue.push_back(now);
+    let mut used = vec![false; moves.len()];
+    while let Some(cur) = queue.pop_front() {
+        for (i, (from, to)) in moves.iter().enumerate().rev() {
+            if used[i] {
+                continue;
+            }
+            if let Ok(rest) = cur.strip_prefix(to) {
+                used[i] = true;
+                let prev = from.join(rest);
+                if seen.insert(prev.clone()) {
+                    out.push(prev.clone());
+                    queue.push_back(prev);
+                }
+            }
         }
     }
-    path.to_path_buf()
+    out
+}
+
+/// Where `path` is to be written: under the folder it was moved to, if it
+/// is under one being (or that was) moved (following move chains).
+pub fn current(path: &Path) -> PathBuf {
+    resolve_current(path, &moves())
 }
 
 /// Where `path` is to be read: where it goes ([`current`]) when it is
@@ -108,13 +160,9 @@ pub fn locate(path: &Path) -> PathBuf {
 }
 
 /// Where `path` was before the moves: each place a copy not yet moved may
-/// still be.
+/// still be (following move chains backwards, newest first).
 fn old_places(path: &Path) -> Vec<PathBuf> {
-    let now = current(path);
-    moves()
-        .into_iter()
-        .filter_map(|(from, to)| Some(from.join(now.strip_prefix(&to).ok()?)))
-        .collect()
+    resolve_old_places(path, &moves())
 }
 
 /// The bytes of the file `path` names, wherever it is now: where it goes,
@@ -632,18 +680,16 @@ fn full(e: &io::Error) -> bool {
     ) || e.raw_os_error() == Some(if cfg!(windows) { 112 } else { 28 })
 }
 
+/// Chunk size for cross-disk streaming copies.
+const COPY_CHUNK: usize = 64 * 1024;
+
 /// Moves one file (see the module's steps), its stamp noted in the
 /// journal in `settings` and carried over with it, telling `progress` the
 /// bytes copied so far.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "debt (W-B): the data move's rename on one disk, and across two its copy (fsync, then rename); to move onto durable"
-)]
 fn move_one(item: &Item, settings: &Path, progress: &mut dyn FnMut(u64)) -> Moved {
     if gone(&item.from) {
         return Moved::Done;
     }
-    use durable::sync_dir;
     let from_dir = item.from.parent().unwrap_or(Path::new("."));
     let to_dir = item.to.parent().unwrap_or(Path::new("."));
     let there = match fs::symlink_metadata(&item.to) {
@@ -653,65 +699,74 @@ fn move_one(item: &Item, settings: &Path, progress: &mut dyn FnMut(u64)) -> Move
         Err(_) => return Moved::Later,
     };
     if there {
-        return match fs::remove_file(&item.from) {
-            Ok(()) => {
-                let _ = sync_dir(from_dir);
-                Moved::Done
-            }
+        return match durable::remove_durable(&item.from) {
+            Ok(()) => Moved::Done,
             Err(_) => Moved::Later,
         };
     }
     if let Err(e) = durable::create_dir_all(to_dir) {
         return Moved::Stop(format!("{}: {e}", to_dir.display()));
     }
-    // One disk: renamed (atomic, the file as it was), the new name then
-    // the old one's going made durable.
+    // One disk: renamed (atomic, the file as it was), both folders made
+    // durable.
     if copied_as(&item.to).is_none() {
         let was = fs::metadata(&item.from).ok();
         let carry = was.and_then(|was| note(settings, item, &was, &was));
-        if fs::rename(&item.from, &item.to).is_ok() {
-            let _ = sync_dir(to_dir);
+        if durable::rename_durable(&item.from, &item.to).is_ok() {
             if let Some(carry) = carry {
                 carry.land();
             }
-            let _ = sync_dir(from_dir);
             progress(item.bytes);
             return Moved::Done;
         }
     }
-    let mut name = item.to.file_name().unwrap_or_default().to_os_string();
-    name.push(".moving");
-    let part = item.to.with_file_name(name);
     let copied = (|| -> io::Result<Option<Carry>> {
         let mut src = fs::File::open(&item.from)?;
         let was = src.metadata()?;
-        let mut dst = fs::File::create(&part)?;
-        let mut buf = vec![0u8; 1 << 20];
+        let mut dst = durable::AtomicFile::create(&item.to)?;
+        let mut buf = vec![0u8; COPY_CHUNK];
         let mut done = 0u64;
+        let short = copied_as(&item.to) == Some(true);
+        let limit = was.len().saturating_sub(1);
         loop {
-            let n = src.read(&mut buf)?;
-            if n == 0 {
+            let n = match src.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            };
+            let take = if short {
+                n.min(limit.saturating_sub(done) as usize)
+            } else {
+                n
+            };
+            if take > 0 {
+                dst.write_all(&buf[..take])?;
+                done += take as u64;
+                progress(done);
+            }
+            if short && take < n {
                 break;
             }
-            dst.write_all(&buf[..n])?;
-            done += n as u64;
-            progress(done);
         }
-        if copied_as(&item.to) == Some(true) {
-            dst.set_len(done.saturating_sub(1))?;
-        }
-        // The copy's bytes on the disk, then its name: only once both are
-        // there may the old one go.
-        dst.sync_all()?;
-        drop(dst);
-        // Whole, or not taken: the length it had when opened.
-        let will = fs::metadata(&part)?;
-        if done != was.len() || will.len() != was.len() {
-            return Err(io::Error::other("the copy came up short"));
-        }
-        let carry = note(settings, item, &was, &will);
-        fs::rename(&part, &item.to)?;
-        sync_dir(to_dir)?;
+        drop(src);
+        let mut carry = None;
+        // The copy's bytes on the disk, verified whole, then its stamp
+        // noted, then its name: only once all of that holds may the old
+        // copy go.
+        dst.commit_with(|will| {
+            if !gone(&item.to) {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "a newer copy landed meanwhile",
+                ));
+            }
+            if done != was.len() || will.len() != was.len() {
+                return Err(io::Error::other("the copy came up short"));
+            }
+            carry = note(settings, item, &was, will);
+            Ok(())
+        })?;
         Ok(carry)
     })();
     match copied {
@@ -724,14 +779,13 @@ fn move_one(item: &Item, settings: &Path, progress: &mut dyn FnMut(u64)) -> Move
             }
             match removed {
                 Ok(()) => {
-                    let _ = sync_dir(from_dir);
+                    let _ = durable::sync_dir(from_dir);
                     Moved::Done
                 }
                 Err(_) => Moved::Later,
             }
         }
         Err(e) => {
-            let _ = fs::remove_file(&part);
             if full(&e) {
                 Moved::Stop(format!(
                     "The disk {} is on is full.",
@@ -926,7 +980,7 @@ mod tests {
         // player wrote a newer "two" since.
         fs::rename(from.join("one"), to.join("one")).unwrap();
         fs::write(to.join("two"), b"newer").unwrap();
-        fs::write(to.join("three.moving"), b"thr").unwrap();
+        fs::write(durable::temporary(&to.join("three")), b"thr").unwrap();
         let (mover, told) = start(&settings);
         let s = settle(&mover, &told);
         assert!(s.finished, "{s:?}");
@@ -948,7 +1002,7 @@ mod tests {
     }
 
     /// Between two disks a file is copied: whole, its bytes as they were,
-    /// the old one removed only after; nothing `.moving` left.
+    /// the old one removed only after; no durable temporary left.
     #[test]
     fn between_disks_a_file_is_copied_whole_then_removed() {
         let dir = temp("copy");
@@ -968,12 +1022,14 @@ mod tests {
         assert_eq!(fs::read(to.join("small.txt")).unwrap(), b"s");
         assert!(!from.join("deep/er/big.stems").exists());
         assert!(seen.contains(&3_000_000), "the bytes copied told");
-        let moving = items.iter().any(|i| {
-            let mut n = i.to.file_name().unwrap().to_os_string();
-            n.push(".moving");
-            i.to.with_file_name(n).exists()
-        });
-        assert!(!moving, "no half copy left");
+        for folder in [&to, &to.join("deep/er")] {
+            let leftovers: Vec<_> = fs::read_dir(folder)
+                .unwrap()
+                .flatten()
+                .filter(|e| durable::is_temporary(&e.file_name().to_string_lossy()))
+                .collect();
+            assert!(leftovers.is_empty(), "no temporary left: {leftovers:?}");
+        }
     }
 
     /// Only "not found" is gone: a file or folder that cannot be looked at
@@ -1069,5 +1125,111 @@ mod tests {
         )
         .unwrap();
         assert!(journal(&dir.join("settings")).is_empty());
+    }
+
+    /// Chained moves (`A -> B -> C`) resolve all the way to `C` for writes
+    /// (`current`) and search backwards (`B`, then `A`) for reads, removals,
+    /// and directory listings.
+    #[test]
+    fn chained_moves_follow_all_hops() {
+        let dir = temp("chain");
+        let settings = dir.join("settings");
+        let (a, b, c) = (dir.join("a"), dir.join("b"), dir.join("c"));
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        fs::create_dir_all(&c).unwrap();
+        fs::write(a.join("only_a.txt"), b"from-a").unwrap();
+        fs::write(a.join("a_and_b.txt"), b"stale-a").unwrap();
+        fs::write(b.join("a_and_b.txt"), b"newer-b").unwrap();
+        fs::write(c.join("in_c.txt"), b"in-c").unwrap();
+
+        begin(&settings, &[(a.clone(), b.clone())]).unwrap();
+        begin(&settings, &[(b.clone(), c.clone())]).unwrap();
+
+        assert_eq!(current(&a.join("x.txt")), c.join("x.txt"));
+        assert_eq!(current(&b.join("x.txt")), c.join("x.txt"));
+        assert_eq!(current(&c.join("x.txt")), c.join("x.txt"));
+
+        assert_eq!(locate(&a.join("only_a.txt")), a.join("only_a.txt"));
+        assert_eq!(locate(&c.join("only_a.txt")), a.join("only_a.txt"));
+        assert_eq!(read(&c.join("only_a.txt")).unwrap(), b"from-a");
+        assert_eq!(read(&a.join("only_a.txt")).unwrap(), b"from-a");
+        // Newer intermediate copy in B beats older copy in A.
+        assert_eq!(locate(&a.join("a_and_b.txt")), b.join("a_and_b.txt"));
+        assert_eq!(read(&c.join("a_and_b.txt")).unwrap(), b"newer-b");
+        assert_eq!(read(&a.join("in_c.txt")).unwrap(), b"in-c");
+
+        assert_eq!(
+            names(&c),
+            vec![
+                "a_and_b.txt".to_string(),
+                "in_c.txt".to_string(),
+                "only_a.txt".to_string(),
+            ]
+        );
+
+        // Removing through any hop removes copies in A, B, and C.
+        remove(&c.join("a_and_b.txt")).unwrap();
+        assert!(!a.join("a_and_b.txt").exists());
+        assert!(!b.join("a_and_b.txt").exists());
+        assert!(!c.join("a_and_b.txt").exists());
+
+        // Also check reverse registration order (`B -> C` registered before `A -> B`).
+        let rev_moves = vec![(b.clone(), c.clone()), (a.clone(), b.clone())];
+        assert_eq!(resolve_current(&a.join("f"), &rev_moves), c.join("f"));
+        assert_eq!(
+            resolve_old_places(&a.join("f"), &rev_moves),
+            vec![b.join("f"), a.join("f")]
+        );
+    }
+
+    /// Cyclic or prefix-nested move graphs always terminate cleanly in both
+    /// `resolve_current` and `resolve_old_places`.
+    #[test]
+    fn move_resolution_guards_against_cycles_and_self_prefixes() {
+        let a = PathBuf::from("/root/a");
+        let b = PathBuf::from("/root/b");
+        let c = PathBuf::from("/root/c");
+
+        // 2-cycle: A <-> B
+        let two_cycle = vec![(a.clone(), b.clone()), (b.clone(), a.clone())];
+        assert_eq!(resolve_current(&a.join("x"), &two_cycle), b.join("x"));
+        assert_eq!(resolve_current(&b.join("x"), &two_cycle), a.join("x"));
+        assert_eq!(
+            resolve_old_places(&a.join("x"), &two_cycle),
+            vec![a.join("x")]
+        );
+        assert_eq!(
+            resolve_old_places(&b.join("x"), &two_cycle),
+            vec![b.join("x")]
+        );
+
+        // 3-cycle: A -> B -> C -> A
+        let three_cycle = vec![
+            (a.clone(), b.clone()),
+            (b.clone(), c.clone()),
+            (c.clone(), a.clone()),
+        ];
+        assert_eq!(resolve_current(&a.join("x"), &three_cycle), c.join("x"));
+        let olds = resolve_old_places(&a.join("x"), &three_cycle);
+        assert_eq!(olds, vec![b.join("x"), a.join("x")]);
+
+        // Self-nested prefix: A -> A/sub (would grow forever without per-edge guard,
+        // and paths already under A/sub must stay under A/sub).
+        let sub = a.join("sub");
+        let nested_fwd = vec![(a.clone(), sub.clone())];
+        assert_eq!(resolve_current(&a.join("x"), &nested_fwd), sub.join("x"));
+        assert_eq!(resolve_current(&sub.join("x"), &nested_fwd), sub.join("x"));
+        assert_eq!(
+            resolve_old_places(&sub.join("x"), &nested_fwd),
+            vec![a.join("x")]
+        );
+
+        let nested_rev = vec![(sub.clone(), a.clone())];
+        assert_eq!(resolve_current(&sub.join("x"), &nested_rev), a.join("x"));
+        assert_eq!(
+            resolve_old_places(&a.join("x"), &nested_rev),
+            vec![sub.join("x")]
+        );
     }
 }
