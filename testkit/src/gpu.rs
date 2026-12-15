@@ -15,10 +15,27 @@ impl Input for [f32; 4] {
     const WGSL: &'static str = "vec4<f32>";
 }
 
+/// A device and queue on the window's GPU, holding this process's
+/// [`crate::GpuTurn`] until dropped (the device and queue drop before the
+/// turn is released).
+pub struct Gpu {
+    pair: (wgpu::Device, wgpu::Queue),
+    _turn: crate::GpuTurn,
+}
+
+impl std::ops::Deref for Gpu {
+    type Target = (wgpu::Device, wgpu::Queue);
+
+    fn deref(&self) -> &Self::Target {
+        &self.pair
+    }
+}
+
 /// A device on the window's GPU (the one the player chooses, set up in
 /// its turn), none without one (or a failure: [`crate::needs::no_gpu`]).
-pub fn gpu() -> Option<(wgpu::Device, wgpu::Queue)> {
-    let _turn = jodel_gpu::setting_up();
+pub fn gpu() -> Option<Gpu> {
+    let turn = crate::gpu_turn();
+    let _setup = jodel_gpu::setting_up();
     let opened = jodel_gpu::chosen().adapter.clone().and_then(|adapter| {
         let limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
@@ -29,8 +46,10 @@ pub fn gpu() -> Option<(wgpu::Device, wgpu::Queue)> {
         .map_err(|e| format!("{}: {e}", adapter.get_info().name))
     });
     match opened {
-        Ok(opened) => Some(opened),
+        Ok(pair) => Some(Gpu { pair, _turn: turn }),
         Err(e) => {
+            drop(_setup);
+            drop(turn);
             crate::needs::no_gpu(e);
             None
         }
@@ -90,10 +109,13 @@ pub fn run_reading<T: Input>(
     });
     let bytes: &[u8] = bytemuck::cast_slice(ins);
     let size = (n * per * 16) as u64;
+    if size == 0 {
+        return Vec::new();
+    }
     let buffer = |size: u64, usage| {
         device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("jodeldiplom shader check"),
-            size,
+            size: size.max(4),
             usage,
             mapped_at_creation: false,
         })
@@ -102,7 +124,9 @@ pub fn run_reading<T: Input>(
     let input = buffer(bytes.len() as u64, U::STORAGE | U::COPY_DST);
     let output = buffer(size, U::STORAGE | U::COPY_SRC);
     let back = buffer(size, U::MAP_READ | U::COPY_DST);
-    queue.write_buffer(&input, 0, bytes);
+    if !bytes.is_empty() {
+        queue.write_buffer(&input, 0, bytes);
+    }
     let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("jodeldiplom shader check"),
         layout: &pipeline.get_bind_group_layout(1),

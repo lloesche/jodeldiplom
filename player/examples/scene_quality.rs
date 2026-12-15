@@ -203,10 +203,11 @@ fn main() {
     let scenes = Scenes::read(&folder.join(SCENES)).expect("the song's scenes");
     let store = SceneStore::new(Songs::open(&out));
     let story = prepare(&scenes, &store).expect("the scenes made ready");
-    let (device, queue) = jodel_testkit::gpu::gpu().expect("a GPU");
-    let gpu = (&device, &queue);
-    let mut stage = SplatStage::new(&device, &queue);
-    let mut measurer = Measurer::new(&device, &queue);
+    let held_gpu = jodel_testkit::gpu::gpu().expect("a GPU");
+    let (device, queue) = &*held_gpu;
+    let gpu = (device, queue);
+    let mut stage = SplatStage::new(device, queue);
+    let mut measurer = Measurer::new(device, queue);
     println!(
         "{}: {} scenes, {}'s Gaussians; a limit where the bad share rises {THRESHOLD} over the picture's own camera's (moved in {dolly:+.2} for every move but the move in)",
         folder.display(),
@@ -226,12 +227,12 @@ fn main() {
             continue;
         };
         let subjects = &story.scenes[index].subjects;
-        let Some(mut held) = stage.hold(&device, None, &cloud) else {
+        let Some(mut held) = stage.hold(device, None, &cloud) else {
             println!("scene {index}: the GPU refused its Gaussians");
             continue;
         };
         while !held.ready() {
-            held.send(&queue);
+            held.send(queue);
         }
         let mut score = |o: Orbit| measurer.score(gpu, (&held, &cloud), subjects, o);
         let rest = score(Orbit::default());

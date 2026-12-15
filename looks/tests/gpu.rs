@@ -235,9 +235,10 @@ fn every_look_pass_is_its_reference() {
 /// target of linear light and not.
 #[test]
 fn every_look_pass_s_pipeline_compiles() {
-    let Some((device, _queue)) = gpu() else {
+    let Some(gpu) = gpu() else {
         return;
     };
+    let (device, _queue) = &*gpu;
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     for pass in PASSES {
         for linear in [false, true] {

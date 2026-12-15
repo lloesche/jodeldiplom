@@ -246,6 +246,7 @@ fn keep(name: &str, frame: &[[f32; 3]]) {
 ///   picture's.
 #[test]
 fn the_picture_shows_as_it_is_and_each_theme_grades_it_with_its_contrast_kept() {
+    let _gpu = jodel_testkit::gpu_turn();
     for srgb in [false, true] {
         let mut gpu = match crate::gui::present::Offscreen::new(srgb) {
             Ok(gpu) => gpu,

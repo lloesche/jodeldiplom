@@ -439,11 +439,12 @@ mod tests {
     /// are not there.
     #[test]
     fn gaussians_the_device_refused_after_others_are_not_drawn() {
-        let Some((device, _queue)) = jodel_testkit::gpu::gpu() else {
+        let Some(gpu) = jodel_testkit::gpu::gpu() else {
             return;
         };
+        let (device, _queue) = &*gpu;
         let story = Story::new(&[], Vec::new());
-        let mut held = Held::new(&device, &story, 0);
+        let mut held = Held::new(device, &story, 0);
         let cloud = Arc::new(Cloud {
             focal: [1.0; 2],
             middle: 1.0,

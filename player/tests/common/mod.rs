@@ -9,11 +9,9 @@
 #![allow(dead_code)]
 
 use std::fs;
-use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
-use std::thread::ThreadId;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use iced::window;
@@ -171,48 +169,7 @@ pub fn fitted_app(options: jodeldiplom::app::AppOptions, cols: u16, rows: u16) -
 
 /// A window test's turn at the GPU ([`gpu`]): one thread's at a time, as
 /// many as it likes (two windows at once), until the last is dropped.
-pub struct Turn {
-    /// Dropped on the thread that took it.
-    _here: PhantomData<*const ()>,
-}
-
-/// Who has the GPU: a thread and how many turns it holds.
-static HELD: Mutex<Option<(ThreadId, usize)>> = Mutex::new(None);
-/// Told when the GPU is free again.
-static FREE: Condvar = Condvar::new();
-
-impl Turn {
-    /// Waits for the GPU to be this thread's, or takes another turn where
-    /// it already is.
-    fn take() -> Turn {
-        let me = std::thread::current().id();
-        let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
-        loop {
-            match held.as_mut() {
-                None => *held = Some((me, 1)),
-                Some((thread, n)) if *thread == me => *n += 1,
-                Some(_) => {
-                    held = FREE.wait(held).unwrap_or_else(|e| e.into_inner());
-                    continue;
-                }
-            }
-            return Turn { _here: PhantomData };
-        }
-    }
-}
-
-impl Drop for Turn {
-    fn drop(&mut self) {
-        let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_, n)) = held.as_mut() {
-            *n -= 1;
-            if *n == 0 {
-                *held = None;
-                FREE.notify_one();
-            }
-        }
-    }
-}
+pub type Turn = jodel_testkit::GpuTurn;
 
 /// A turn at the GPU for the headless renderers (iced's simulator, the
 /// shots' renderer), one test at a time: each makes a GPU device of its
@@ -236,7 +193,7 @@ impl Drop for Turn {
 pub fn gpu() -> Option<Turn> {
     use iced_test::core::renderer::{Headless, Settings};
     static FOUND: OnceLock<bool> = OnceLock::new();
-    let turn = Turn::take();
+    let turn = jodel_testkit::gpu_turn();
     let found = *FOUND.get_or_init(|| {
         let backend = std::env::var("ICED_TEST_BACKEND").ok();
         let renderer = pollster::block_on(<iced::Renderer as Headless>::new(

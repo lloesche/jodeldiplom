@@ -33,20 +33,21 @@ use jodel_testkit::gpu::{gpu, near, run, run_reading};
 /// without a fault.
 #[test]
 fn every_group_compiles() {
-    let Some((device, queue)) = gpu() else {
+    let Some(gpu) = gpu() else {
         return;
     };
+    let (device, queue) = &*gpu;
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let swatches = super::widgets::plate::gpu::Swatches::new(&device, &queue);
+    let swatches = super::widgets::plate::gpu::Swatches::new(device, queue);
     for (format, blend) in [
         (wgpu::TextureFormat::Bgra8Unorm, Blend::Over),
         (super::bloom::LIGHT, Blend::Add),
     ] {
-        let _stage = StagePass::with(&device, &swatches, (format, blend), &Group::all());
-        let _bursts = particles::ParticlePass::new(&device, format, blend);
+        let _stage = StagePass::with(device, &swatches, (format, blend), &Group::all());
+        let _bursts = particles::ParticlePass::new(device, format, blend);
     }
     let light = (super::bloom::LIGHT, Blend::Add);
-    let _light = StagePass::with(&device, &swatches, light, &Group::light());
+    let _light = StagePass::with(device, &swatches, light, &Group::light());
     let fault = pollster::block_on(scope.pop());
     assert!(fault.is_none(), "{fault:?}");
     assert!(Group::all().len() > 5 + 3, "the effects' groups too");
@@ -141,7 +142,7 @@ fn the_slam_s_taps_are_their_reference() {
     let Some(gpu) = gpu() else {
         return;
     };
-    let (device, queue) = &gpu;
+    let (device, queue) = &*gpu;
     const SIDE: u32 = 32;
     let byte = |x: u32, y: u32| -> u8 {
         if x >= 24 {
@@ -892,7 +893,7 @@ fn every_theme_s_shader_is_its_reference() {
     let mut held = 0;
     for shader in crate::theme::THEMES.iter().filter_map(|t| t.shader) {
         held += 1;
-        let (device, _) = &gpu;
+        let (device, _) = &*gpu;
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let _module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(shader.name),
@@ -936,7 +937,7 @@ fn the_backdrop_s_smooth_read_is_a_b_spline_of_its_texels() {
     let Some(gpu) = gpu() else {
         return;
     };
-    let (device, queue) = &gpu;
+    let (device, queue) = &*gpu;
     // Each texel a fifteenth (exact in a byte).
     let values: Vec<f32> = (0..16).map(|i| ((i * 7) % 16) as f32 / 15.0).collect();
     let bytes: Vec<u8> = values

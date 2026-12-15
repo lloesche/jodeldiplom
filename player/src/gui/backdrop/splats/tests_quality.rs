@@ -105,17 +105,18 @@ fn half(h: u16) -> f32 {
 /// still covers whole drawn by slivers (none facing it).
 #[test]
 fn a_wall_facing_scores_good_and_edge_on_bad() {
-    let Some((device, queue)) = jodel_testkit::gpu::gpu() else {
+    let Some(held_gpu) = jodel_testkit::gpu::gpu() else {
         return;
     };
+    let (device, queue) = &*held_gpu;
     let cloud = wall();
-    let mut stage = SplatStage::new(&device, &queue);
-    let mut scene = stage.hold(&device, None, &cloud).expect("held");
+    let mut stage = SplatStage::new(device, queue);
+    let mut scene = stage.hold(device, None, &cloud).expect("held");
     while !scene.ready() {
-        scene.send(&queue);
+        scene.send(queue);
     }
-    let mut measurer = Measurer::new(&device, &queue);
-    let gpu = (&device, &queue);
+    let mut measurer = Measurer::new(device, queue);
+    let gpu = (device, queue);
     let subjects = [[0.5, 0.5]];
     let score = |m: &mut Measurer, yaw: f32| {
         let o = Orbit {
@@ -138,12 +139,12 @@ fn a_wall_facing_scores_good_and_edge_on_bad() {
             yaw,
             ..Orbit::default()
         };
-        let mut stage = SplatStage::new(&device, &queue);
-        stage.fit(&device, &scene);
+        let mut stage = SplatStage::new(device, queue);
+        stage.fit(device, &scene);
         let mut encoder = device.create_command_encoder(&Default::default());
         stage.render(gpu, &mut encoder, &scene, &quality::camera(&cloud, o));
         queue.submit([encoder.finish()]);
-        read(&device, &queue, stage.sums_texture().expect("drawn"))
+        read(device, queue, stage.sums_texture().expect("drawn"))
     };
     let (flat, grazed) = (slivered(&sums(0.0)), slivered(&sums(80.0)));
     assert!(flat < 0.01, "facing: {flat}");
@@ -157,16 +158,17 @@ fn a_wall_facing_scores_good_and_edge_on_bad() {
 /// frame the holes show through (the magenta's share) is the same in both.
 #[test]
 fn the_viewer_and_the_measure_see_the_same_holes() {
-    let Some((device, queue)) = jodel_testkit::gpu::gpu() else {
+    let Some(held_gpu) = jodel_testkit::gpu::gpu() else {
         return;
     };
+    let (device, queue) = &*held_gpu;
     let cloud = wall_of(90);
-    let mut stage = SplatStage::new(&device, &queue);
-    let mut scene = stage.hold(&device, None, &cloud).expect("held");
+    let mut stage = SplatStage::new(device, queue);
+    let mut scene = stage.hold(device, None, &cloud).expect("held");
     while !scene.ready() {
-        scene.send(&queue);
+        scene.send(queue);
     }
-    let gpu = (&device, &queue);
+    let gpu = (device, queue);
     let o = Orbit {
         yaw: 20.0,
         pitch: -3.0,
@@ -175,17 +177,17 @@ fn the_viewer_and_the_measure_see_the_same_holes() {
     let shown = |t: &[[f32; 4]]| -> f32 {
         t.iter().map(|s| 1.0 - s[3].clamp(0.0, 1.0)).sum::<f32>() / t.len() as f32
     };
-    let mut viewer = SplatStage::new(&device, &queue);
-    viewer.fit(&device, &scene);
+    let mut viewer = SplatStage::new(device, queue);
+    viewer.fit(device, &scene);
     let mut encoder = device.create_command_encoder(&Default::default());
     let camera = free_shot(&cloud, quality::free_of(o), ([1.0; 2], (900, 525)));
     viewer.render(gpu, &mut encoder, &scene, &camera);
     queue.submit([encoder.finish()]);
-    let seen = shown(&read(&device, &queue, viewer.texture().expect("drawn")));
-    let mut measurer = Measurer::new(&device, &queue);
+    let seen = shown(&read(device, queue, viewer.texture().expect("drawn")));
+    let mut measurer = Measurer::new(device, queue);
     let bad = measurer.score(gpu, (&scene, &cloud), &[], o);
     let [_, sums, _] = measurer.drawn().expect("drawn");
-    let measured = shown(&read(&device, &queue, sums));
+    let measured = shown(&read(device, queue, sums));
     assert!(seen > 0.05, "the turn shows holes: {seen}");
     assert!(
         (seen - measured).abs() < 0.02,

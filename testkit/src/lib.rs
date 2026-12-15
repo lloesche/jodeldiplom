@@ -11,9 +11,11 @@ pub mod gpu;
 pub mod needs;
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Condvar, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::thread::ThreadId;
 
 /// Held by a test that plays on a device in real time (a simulated clock
 /// that plays a period every period of wall-clock time) for as long as it
@@ -33,6 +35,49 @@ pub fn heavy() -> RwLockReadGuard<'static, ()> {
 }
 
 static REAL_TIME: RwLock<()> = RwLock::new(());
+
+/// One test's turn at the GPU within this process: re-entrant on the thread
+/// that holds it, mutually exclusive across threads, and dropped on the
+/// thread that took it. Keeps concurrent tests in the same binary from
+/// opening or tearing down GPU devices at the same time (which can lock up
+/// or OOM a graphics driver).
+pub struct GpuTurn {
+    _here: PhantomData<*const ()>,
+}
+
+static GPU_HELD: Mutex<Option<(ThreadId, usize)>> = Mutex::new(None);
+static GPU_FREE: Condvar = Condvar::new();
+
+/// Waits for the GPU to be this thread's, or takes another nested turn when
+/// this thread already holds it.
+pub fn gpu_turn() -> GpuTurn {
+    let me = std::thread::current().id();
+    let mut held = GPU_HELD.lock().unwrap_or_else(|e| e.into_inner());
+    loop {
+        match held.as_mut() {
+            None => *held = Some((me, 1)),
+            Some((thread, n)) if *thread == me => *n += 1,
+            Some(_) => {
+                held = GPU_FREE.wait(held).unwrap_or_else(|e| e.into_inner());
+                continue;
+            }
+        }
+        return GpuTurn { _here: PhantomData };
+    }
+}
+
+impl Drop for GpuTurn {
+    fn drop(&mut self) {
+        let mut held = GPU_HELD.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, n)) = held.as_mut() {
+            *n -= 1;
+            if *n == 0 {
+                *held = None;
+                GPU_FREE.notify_one();
+            }
+        }
+    }
+}
 
 /// A file of the repository's PCM fixtures (`tests/fixtures/pcm`).
 pub fn fixture(name: &str) -> PathBuf {
@@ -227,5 +272,27 @@ mod tests {
     #[test]
     fn the_fixtures_are_there() {
         assert!(fixture("ramp-44100-16bit.flac").is_file());
+    }
+
+    #[test]
+    fn gpu_turn_is_reentrant_and_excludes_other_threads() {
+        let outer = gpu_turn();
+        let inner = gpu_turn();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let other = std::thread::spawn(move || {
+            let _t = gpu_turn();
+            tx.send(()).unwrap();
+        });
+        assert!(rx
+            .recv_timeout(std::time::Duration::from_millis(25))
+            .is_err());
+        drop(inner);
+        assert!(rx
+            .recv_timeout(std::time::Duration::from_millis(25))
+            .is_err());
+        drop(outer);
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+            .expect("released");
+        other.join().unwrap();
     }
 }

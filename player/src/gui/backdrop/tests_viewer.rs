@@ -17,12 +17,39 @@ use crate::work::scenes::cloud::Cloud;
 use crate::work::scenes::splats::{Maker, Splats};
 use crate::work::scenes::{Ready, Story};
 
+/// An offscreen GPU paired with its process-level [`jodel_testkit::GpuTurn`]
+/// (dropped after the GPU).
+pub(super) struct HeldOffscreen {
+    gpu: Offscreen,
+    _turn: jodel_testkit::GpuTurn,
+}
+
+impl std::ops::Deref for HeldOffscreen {
+    type Target = Offscreen;
+
+    fn deref(&self) -> &Offscreen {
+        &self.gpu
+    }
+}
+
+impl std::ops::DerefMut for HeldOffscreen {
+    fn deref_mut(&mut self) -> &mut Offscreen {
+        &mut self.gpu
+    }
+}
+
 /// The GPU drawing offscreen (none: skipped, or failed where
 /// `JODEL_REQUIRE_GPU=1` asks for one).
-pub(super) fn offscreen() -> Option<Offscreen> {
-    Offscreen::new(false)
-        .inspect_err(|e| jodel_testkit::needs::no_gpu(e))
-        .ok()
+pub(super) fn offscreen() -> Option<HeldOffscreen> {
+    let turn = jodel_testkit::gpu_turn();
+    match Offscreen::new(false) {
+        Ok(gpu) => Some(HeldOffscreen { gpu, _turn: turn }),
+        Err(e) => {
+            drop(turn);
+            jodel_testkit::needs::no_gpu(e);
+            None
+        }
+    }
 }
 
 /// A real song's story with every maker's Gaussians kept for one of its

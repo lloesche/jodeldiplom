@@ -18,7 +18,7 @@ use crate::work::scenes::splats::Maker;
 
 /// A device on the GPU (none: skipped, or failed where `JODEL_REQUIRE_GPU=1`
 /// asks for one).
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+fn device() -> Option<jodel_testkit::gpu::Gpu> {
     jodel_testkit::gpu::gpu()
 }
 
@@ -596,10 +596,11 @@ fn rng(seed: &mut u64) -> u32 {
 /// leaves alone, a count not a whole number of blocks.
 #[test]
 fn the_depth_sort_sorts_stably() {
-    let Some((device, queue)) = device() else {
+    let Some(gpu) = device() else {
         return;
     };
-    let sorter = Sorter::new(&device);
+    let (device, queue) = &*gpu;
+    let sorter = Sorter::new(device);
     for (n, spread) in [
         (100_003u32, 5000u32),
         (4096, 1 << 24),
@@ -615,10 +616,10 @@ fn the_depth_sort_sorts_stably() {
                 ]
             })
             .collect();
-        let sorting = sorter.sorting(&device, n);
+        let sorting = sorter.sorting(device, n);
         queue.write_buffer(sorting.start(), 0, bytemuck::cast_slice(&pairs));
         let mut encoder = device.create_command_encoder(&Default::default());
-        sorter.sort(&queue, &mut encoder, &sorting, n);
+        sorter.sort(queue, &mut encoder, &sorting, n);
         let out = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: u64::from(n) * 8,
@@ -627,7 +628,7 @@ fn the_depth_sort_sorts_stably() {
         });
         encoder.copy_buffer_to_buffer(sorting.sorted(), 0, &out, 0, u64::from(n) * 8);
         queue.submit([encoder.finish()]);
-        let got: Vec<[u32; 2]> = bytemuck::cast_slice(&map(&device, &out)).to_vec();
+        let got: Vec<[u32; 2]> = bytemuck::cast_slice(&map(device, &out)).to_vec();
         let mut want = pairs.clone();
         want.sort_by_key(|p| p[0] & 0xff_ffff);
         assert!(got == want, "{n} pairs not sorted as they should be");
