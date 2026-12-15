@@ -99,17 +99,42 @@ pub fn iced_settings() -> iced::Settings {
     }
 }
 
+/// The minimum video memory the player requires on its GPU (8 GB).
+pub const MIN_GPU_MEMORY: u64 = 8_000_000_000;
+
 /// The player's answer on a machine without a usable GPU: it does not
 /// start.
-pub const NO_GPU: &str =
-    "Jodeldiplom needs a graphics card (Vulkan, or Metal on a Mac) and found none it can use";
+pub const NO_GPU: &str = "Jodeldiplom needs a graphics card with at least 8 GB of video memory \
+    (Vulkan, or Metal on a Mac) and found none it can use";
 
-/// Runs the player in a window until it is closed; without a usable GPU
-/// it does not start ([`NO_GPU`]).
-pub fn run(args: &Args) -> Result<(), String> {
-    if let Err(e) = &jodel_gpu::chosen().adapter {
-        return Err(format!("{NO_GPU}: {e}"));
+/// Checks the chosen GPU against the player's startup requirement (a usable
+/// graphics card with at least [`MIN_GPU_MEMORY`] of video memory).
+pub fn check_gpu(adapter: Result<&str, &str>, memory: Option<u64>) -> Result<String, String> {
+    let name = adapter.map_err(|e| format!("{NO_GPU}: {e}"))?;
+    if let Some(bytes) = memory {
+        if bytes < MIN_GPU_MEMORY {
+            return Err(format!(
+                "Jodeldiplom needs a graphics card with at least 8 GB of video memory; \
+                 {name} has {}",
+                crate::setup::size(bytes)
+            ));
+        }
     }
+    Ok(name.to_owned())
+}
+
+/// Checks this machine's chosen GPU against the startup requirement.
+pub fn check_system_gpu() -> Result<String, String> {
+    let adapter = jodel_gpu::chosen().adapter.as_ref();
+    let name = adapter.map(|a| a.get_info().name);
+    let memory = adapter.ok().and_then(jodel_gpu::memory::total_of);
+    check_gpu(name.as_deref().map_err(|e| e.as_str()), memory)
+}
+
+/// Runs the player in a window until it is closed; without a usable GPU of
+/// at least 8 GB it does not start ([`check_gpu`]).
+pub fn run(args: &Args) -> Result<(), String> {
+    check_system_gpu()?;
     // The installed fonts a missing glyph may come from, read before one
     // is drawn.
     fonts::system::start();
@@ -149,4 +174,37 @@ pub fn run(args: &Args) -> Result<(), String> {
         .map_err(|e| format!("the window failed ({NO_GPU}?): {e}"))?;
     let error = error.lock().ok().and_then(|mut e| e.take());
     error.map_or(Ok(()), Err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gpu_requirement_rejects_missing_and_under_8gb_cards() {
+        let missing = check_gpu(Err("only Basic Render, a software renderer"), None).unwrap_err();
+        assert!(missing.contains("at least 8 GB"), "{missing}");
+        assert!(missing.contains("Basic Render"), "{missing}");
+
+        let small = check_gpu(Ok("GeForce GTX 1660"), Some(6_442_450_944)).unwrap_err();
+        assert!(small.contains("at least 8 GB"), "{small}");
+        assert!(small.contains("GeForce GTX 1660"), "{small}");
+        assert!(small.contains("6.44 GB"), "{small}");
+
+        let mac_8gb = check_gpu(Ok("Apple M2"), Some(5_726_623_061)).unwrap_err();
+        assert!(mac_8gb.contains("at least 8 GB"), "{mac_8gb}");
+
+        assert_eq!(
+            check_gpu(Ok("GeForce RTX 4060"), Some(8_589_934_592)),
+            Ok("GeForce RTX 4060".to_owned())
+        );
+        assert_eq!(
+            check_gpu(Ok("GeForce RTX 5080"), Some(17_179_869_184)),
+            Ok("GeForce RTX 5080".to_owned())
+        );
+        assert_eq!(
+            check_gpu(Ok("Driver Without Memory Query"), None),
+            Ok("Driver Without Memory Query".to_owned())
+        );
+    }
 }

@@ -1354,11 +1354,11 @@ fn all() -> Vec<Method> {
     Method::ALL.to_vec()
 }
 
-/// `methods` without stems (the tests have no GPU).
+/// `methods` with stems (the default when the GPU is present).
 fn recipe(methods: Vec<Method>) -> RhythmRecipe {
     RhythmRecipe {
         methods,
-        stems: false,
+        stems: true,
     }
 }
 
@@ -1744,21 +1744,19 @@ fn the_transition_preset_and_tempo_are_remembered() {
 
 #[test]
 fn stems_need_a_gpu_and_change_the_recipe() {
-    let mut state = common::playing_state(120, 36);
-    let paths = state.queue.paths.clone();
-    // No GPU: the row cannot be switched, and the cues listen to the mix.
-    step_row(&mut state, SettingsRow::Stems);
-    assert!(state.config.stems);
-    assert!(!state.rhythm_recipe.stems);
-    // Still looking: nothing is asked for while stems are on.
+    // Still looking: the row cannot be switched yet, and nothing is asked for
+    // while stems are on.
     let mut looking = common::playing_state(120, 36);
+    let paths = looking.queue.paths.clone();
     looking.gpu = Gpu::Looking;
     looking.rhythm_wanted.clear();
     looking.rhythm.clear();
+    step_row(&mut looking, SettingsRow::Stems);
+    assert!(looking.config.stems);
     let fx = update(&mut looking, Action::Tick(1));
     assert!(!fx.iter().any(|e| matches!(e, Effect::WantRhythm(..))));
     // Found: asked for again with stems.
-    let fx = update(&mut looking, Action::Gpu(Ok("GPU".into())));
+    let fx = update(&mut looking, Action::Gpu("GPU".into()));
     assert!(fx.iter().any(|e| *e
         == Effect::WantRhythm(
             paths[1..4].to_vec(),
@@ -1771,9 +1769,14 @@ fn stems_need_a_gpu_and_change_the_recipe() {
     let fx = step_row(&mut looking, SettingsRow::Stems);
     assert!(!looking.config.stems);
     assert!(fx.contains(&Effect::SaveConfig));
-    assert!(fx
-        .iter()
-        .any(|e| *e == Effect::WantRhythm(paths[1..4].to_vec(), recipe(all()))));
+    assert!(fx.iter().any(|e| *e
+        == Effect::WantRhythm(
+            paths[1..4].to_vec(),
+            RhythmRecipe {
+                methods: all(),
+                stems: false
+            }
+        )));
 }
 
 #[test]
@@ -1854,7 +1857,7 @@ fn stems_switch_from_keys_and_buttons_with_a_gpu() {
     use jodel_playback::Stem;
     use jodeldiplom::core::desk::{DeskChange, StripKind};
     let mut state = listed();
-    state.gpu = Gpu::Absent("none here".into());
+    state.gpu = Gpu::Looking;
     let alt = |c| Key {
         code: KeyCode::Char(c),
         ctrl: false,
@@ -1877,7 +1880,8 @@ fn stems_switch_from_keys_and_buttons_with_a_gpu() {
             })
             .collect()
     };
-    // Without a GPU the drums' strip mutes all the same (kept stems play).
+    // While still looking for the GPU, the drums' strip mutes all the same
+    // (kept stems play).
     let fx = op(&mut state, Op::ToggleDrums);
     assert_eq!(desk(&fx), [DeskChange::Mute(StripKind::Drums, true)]);
     assert_eq!(
@@ -1885,7 +1889,12 @@ fn stems_switch_from_keys_and_buttons_with_a_gpu() {
         // A stem touched: the kept ones made.
         [Command::MakeStems(jodel_playback::MakeStems::Kept)]
     );
-    assert!(state.message.as_ref().unwrap().text.contains("no GPU"));
+    assert!(state
+        .message
+        .as_ref()
+        .unwrap()
+        .text
+        .contains("still looking for a GPU"));
     op(&mut state, Op::ToggleDrums);
     // The bottom bar's switches, at a width in points.
     let stem_buttons =
@@ -3123,17 +3132,20 @@ fn a_first_touch_lands_on_a_bar_its_stems_will_meet() {
     assert_eq!(bar(&state).unwrap().seconds, bars[k]);
     state.desk.parts_failed.clear();
     assert_eq!(bar(&state).unwrap().seconds, bars[k + 1]);
-    // Not kept and no GPU: they never come either, and the key says so.
-    state.gpu = Gpu::Absent("none here".into());
+    // Not kept and GPU still looked for: they wait, and the key says so.
+    state.gpu = Gpu::Looking;
     assert_eq!(bar(&state).unwrap().seconds, bars[k]);
     op(&mut state, Op::ToggleBass);
     let said = &state.message.as_ref().unwrap().text;
-    assert!(said.contains("no GPU: kept stems only"), "{said}");
+    assert!(
+        said.contains("still looking for a GPU: kept stems only"),
+        "{said}"
+    );
 }
 
 /// D7: the engine makes the stems while a stem's strip is touched or the
 /// Mixer, Karaoke or Transition tab (or the mode) shows, from the stems kept
-/// without a GPU; elsewhere none.
+/// while the GPU is still looked for; elsewhere none.
 #[test]
 fn the_stems_are_made_while_touched_or_a_tab_shows_them() {
     use jodel_playback::MakeStems;
@@ -3150,7 +3162,7 @@ fn the_stems_are_made_while_touched_or_a_tab_shows_them() {
     state.side = Side::Browser;
     state.desk.strips[StripKind::Vocals.index()].db = -3.0;
     assert_eq!(make_wanted(&state), MakeStems::Separate);
-    state.gpu = Gpu::Absent("none here".into());
+    state.gpu = Gpu::Looking;
     assert_eq!(make_wanted(&state), MakeStems::Kept);
     state.desk.strips[StripKind::Vocals.index()].db = 0.0;
     assert_eq!(make_wanted(&state), MakeStems::Never);

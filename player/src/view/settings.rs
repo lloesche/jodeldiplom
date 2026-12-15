@@ -42,7 +42,7 @@ pub enum Control {
     Switch {
         /// It is on.
         on: bool,
-        /// It can be turned on (stems cannot with no GPU).
+        /// It can be turned on (stems cannot while the GPU is still looked for).
         usable: bool,
     },
     /// One of the beat methods.
@@ -279,11 +279,6 @@ fn set(state: &State, row: SettingsRow) -> (Option<String>, Control) {
                     true,
                 ),
                 Gpu::Present(_) => ("the cues listen to the mix".to_owned(), false, true),
-                Gpu::Absent(_) => (
-                    "unavailable: no GPU, the cues listen to the mix".to_owned(),
-                    false,
-                    false,
-                ),
                 Gpu::Looking => ("looking for a GPU…".to_owned(), false, false),
             };
             (Some(about), Control::Switch { on, usable })

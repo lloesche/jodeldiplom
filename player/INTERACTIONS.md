@@ -64,9 +64,9 @@ stem keys are their mutes.
   - `main_through_a_lane_input_is_bit_exact_with_stems_made` (engine)
 - **S5.** The stems are made while a stem's strip is touched or the Mixer,
   Karaoke or Transition tab (or the mode) shows: from the stems kept,
-  else separated on the GPU; without one, only the kept ones. Otherwise
-  none are made. A track got ready plays its kept stems: nothing is
-  separated while it plays.
+  else separated on the GPU (only the kept ones while the GPU is still
+  looked for). Otherwise none are made. A track got ready plays its kept
+  stems: nothing is separated while it plays.
   - `the_stems_are_made_while_touched_or_a_tab_shows_them`
   - `kept_stems_play_without_a_separation` (engine)
 - **S6.** A transition with stems touched never jumps: each track's stems
@@ -389,15 +389,12 @@ really found, as its workers tell it: never a progress they did not tell.
   desk, over the VOCALS strip, which stays as set), moved at once, so what is heard, metered and
   recorded there is what the mode plays; leaving the tab, by any way, puts
   the lane back at full, and coming back plays the voice at its level
-  again. Without a GPU only songs whose stems are kept have it turned
-  down. `esc` on the tab does nothing.
+  again. `esc` on the tab does nothing.
   - `the_tab_plays_the_voice_at_its_level_and_esc_does_nothing_there`
-  - `without_a_gpu_the_voice_turns_down_the_kept_stems`
-- **K1b.** Karaoke needs a GPU: without one no song is sung by any way in
+- **K1b.** The player requires a GPU of at least 8 GB at startup; while
+  the GPU is still looked for at the start, no song is sung by any way in
   (the tab's button and its keys, the palette, Next), and the tab says
-  why in one line: karaoke needs a graphics card, and why none was found
-  (none on any backend, only a software renderer); while one is still
-  looked for at the start, it says that. With one, a song is sung only
+  that. Once found, a song is sung only
   once it is fully prepared: every job the queue's icons show for it done
   (Q5: its analysis and waveforms, and its stems where they are separated;
   its lyrics, found or heard from the voice, and timed, or found where
@@ -416,7 +413,7 @@ really found, as its workers tell it: never a progress they did not tell.
   song whose lyrics nothing reads in (further down the queue than the tab
   reads, or no karaoke showing) is as its lyrics were settled, never
   still being prepared.
-  - `no_karaoke_without_a_gpu`
+  - `no_karaoke_while_looking_for_a_gpu`
   - `no_karaoke_for_a_song_until_it_is_fully_prepared`
   - `no_karaoke_for_a_song_until_its_lyrics_are_ready`
   - `what_cannot_be_done_here_holds_no_song_up`

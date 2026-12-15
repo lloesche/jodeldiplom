@@ -90,7 +90,7 @@ pub struct SliderRow {
     pub focused: bool,
     /// The pointer holds it.
     pub held: bool,
-    /// It does nothing here (the voice without a GPU for its stems).
+    /// It does nothing here (the voice while the GPU is still looked for).
     pub dim: bool,
 }
 
@@ -336,7 +336,6 @@ fn notes(state: &State) -> Vec<&'static str> {
     let gpu = match state.gpu {
         Gpu::Present(_) => "Here and in the mode the voice plays at its level, the rest as it is.",
         Gpu::Looking => "Still looking for a GPU for the stems.",
-        Gpu::Absent(_) => "No GPU: the voice is turned down only where its stems are kept.",
     };
     vec![
         gpu,
@@ -476,7 +475,7 @@ mod tests {
     }
 
     /// The sync's row comes right after the delay's; the focused slider and
-    /// the one held are said; the voice is dim without a GPU.
+    /// the one held are said; the voice is dim while the GPU is looked for.
     #[test]
     fn the_sync_row_is_under_the_delay() {
         let mut state = State::new("/m".into(), crate::config::Config::default());

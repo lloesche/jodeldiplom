@@ -643,8 +643,10 @@ impl RhythmWorker {
             // Only the GPU's name for now: the separator is set up when
             // stems are first used.
             if let Some(lookup) = gpu {
-                if !outbox.send(Action::Gpu(lookup())) {
-                    return;
+                if let Ok(name) = lookup() {
+                    if !outbox.send(Action::Gpu(name)) {
+                        return;
+                    }
                 }
             }
             analyse_wanted(&worker, &outbox, cache.as_ref(), looks_dir.as_deref());
@@ -1186,7 +1188,7 @@ mod tests {
         let worker = RhythmWorker::new(
             Outbox::new(tx, Arc::new(|| {})),
             Some(cache.clone()),
-            Some(jodel_gpu::gpu_name),
+            Some(|| Ok("Test GPU".into())),
         );
         worker.prepare(vec![b.clone()], Some(recipe.clone()));
         let wait = Duration::from_secs(120);
@@ -1279,7 +1281,7 @@ mod tests {
         let worker = RhythmWorker::new(
             Outbox::new(tx, Arc::new(|| {})),
             None,
-            Some(jodel_gpu::gpu_name),
+            Some(|| Ok("Test GPU".into())),
         );
         // The analysing thread has told the GPU's name: it waits for work.
         assert!(matches!(

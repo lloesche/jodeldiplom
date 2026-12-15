@@ -103,22 +103,6 @@ fn the_tab_plays_the_voice_at_its_level_and_esc_does_nothing_there() {
     assert_eq!(voice_sent(&back), Some(voice_gain(20)));
 }
 
-/// Without a GPU the voice still sets its lane: a song whose stems are
-/// kept has them from the cache, and the engine is asked for those only.
-#[test]
-fn without_a_gpu_the_voice_turns_down_the_kept_stems() {
-    use jodel_playback::MakeStems;
-    use jodeldiplom::core::stems::make_wanted;
-    let mut state = tab();
-    state.gpu = jodeldiplom::core::Gpu::Absent("none here".into());
-    let fx = op(&mut state, Op::SliderUp);
-    assert_eq!(state.config.karaoke_voice, 21);
-    assert_eq!(voice_sent(&fx), Some(voice_gain(21)), "{fx:?}");
-    assert_eq!(make_wanted(&state), MakeStems::Kept);
-    state.gpu = jodeldiplom::core::Gpu::Present("a GPU".into());
-    assert_eq!(make_wanted(&state), MakeStems::Separate);
-}
-
 #[test]
 fn the_mode_plays_the_voice_at_its_level_and_esc_keeps_it_on_the_tab() {
     let mut state = tab();

@@ -407,15 +407,17 @@ fn microphones(chosen: Option<&str>) -> Vec<String> {
 
 fn gpu(config: &crate::config::Config) -> Vec<String> {
     let mut lines = jodel_gpu::report();
+    lines.push(match crate::gui::check_system_gpu() {
+        Ok(name) => format!("startup check: ok ({name})"),
+        Err(why) => format!("startup check: refused ({why})"),
+    });
     let separates = lines.iter().any(|l| l.starts_with("separator set up: yes"));
     lines.push(match (config.stems, separates) {
         (false, _) => "stems: off in the settings, so the beat analysis listens to the mix".into(),
         (true, true) => {
             "stems: on; the beat analysis listens to stems separated on this GPU".into()
         }
-        (true, false) => {
-            "stems: on, but no GPU separates them, so the beat analysis listens to the mix".into()
-        }
+        (true, false) => "stems: on, but the separator did not set up on this GPU".into(),
     });
     let network = lines
         .iter()
@@ -423,10 +425,7 @@ fn gpu(config: &crate::config::Config) -> Vec<String> {
     lines.push(if network {
         "beat network: on this GPU".into()
     } else {
-        format!(
-            "beat network: on the processor ({} threads)",
-            jodel_tensors::kernels::threads()
-        )
+        "beat network: did not set up on this GPU".into()
     });
     lines
 }

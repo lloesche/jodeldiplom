@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use crate::core::lanes::{self, Block, WordLines};
-use crate::core::{Gpu, Rhythmed, State};
+use crate::core::{Rhythmed, State};
 use crate::view::lanes::WavePlot;
 
 pub(crate) mod inspect;
@@ -57,10 +57,9 @@ pub fn voice_note(state: &State) -> Option<&'static str> {
     if playing.and_then(|i| voice_shown(state, i)).is_some() {
         return None;
     }
-    Some(match (&state.playing.track, &state.gpu) {
-        (None, _) => "The voice and its words show here while a song plays.",
-        (_, Gpu::Absent(_)) => "No GPU for the stems: the voice cannot be shown.",
-        _ => "The voice and its words show here once the song's stems are in.",
+    Some(match &state.playing.track {
+        None => "The voice and its words show here while a song plays.",
+        Some(_) => "The voice and its words show here once the song's stems are in.",
     })
 }
 /// Cells a second the voice's lane shows without lyrics to fit.

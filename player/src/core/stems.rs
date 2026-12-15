@@ -98,8 +98,8 @@ pub struct Bar {
 /// strip is touched (or a change of one waits for its bar), the Mixer,
 /// Karaoke or Transition tab (or the mode) shows, or a transition is armed
 /// or mixed (both its tracks' stems, each on its head, faded by its lanes);
-/// from the stems kept, else on the GPU (only kept ones without one, and
-/// while it is looked for).
+/// from the stems kept, else on the GPU (only kept ones while the GPU is
+/// still looked for).
 pub fn make_wanted(state: &State) -> MakeStems {
     let tab = state.screen == Screen::Main
         && matches!(state.side, Side::Mixer | Side::Karaoke | Side::Transition);
@@ -120,7 +120,7 @@ pub fn make_wanted(state: &State) -> MakeStems {
     }
     match state.gpu {
         Gpu::Present(_) => MakeStems::Separate,
-        Gpu::Looking | Gpu::Absent(_) => MakeStems::Kept,
+        Gpu::Looking => MakeStems::Kept,
     }
 }
 
@@ -359,7 +359,6 @@ fn told(state: &mut State, bar: Option<Bar>) {
     match state.gpu {
         Gpu::Present(_) => {}
         Gpu::Looking => what.push_str("; still looking for a GPU: kept stems only"),
-        Gpu::Absent(_) => what.push_str("; no GPU: kept stems only"),
     }
     state.info(what);
 }

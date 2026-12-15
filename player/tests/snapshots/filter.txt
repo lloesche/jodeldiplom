@@ -19,6 +19,10 @@
 [icon] pause
 [icon] next
 [icon] stop
+[chip] drums
+[chip] bass
+[chip] vocals
+[chip] other
 [dim] playing  ·  : commands  / filter  ? keys
 [button] Settings
 [button] Help

@@ -15,8 +15,8 @@
   [row] Beat This! network [x]
     a neural network, our own inference
 [section] Stems
-[row] Stems [switch unusable]
-  unavailable: no GPU, the cues listen to the mix
+[row] Stems [switch on]
+  the cues listen to stems, separated on Test GPU
 [row] Stem switching [choice] <on the next bar> | instantly
   stems go on and off on the beat
 [section] Next track
@@ -47,6 +47,10 @@
 [icon] pause
 [icon] next
 [icon] stop
+[chip] drums
+[chip] bass
+[chip] vocals
+[chip] other
 [dim] playing
 [button] Settings
 [button] Help

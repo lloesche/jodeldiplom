@@ -99,7 +99,6 @@ pub fn describe(
     ) {
         (_, Some(e), _) => format!("the mix (the stems failed: {e})"),
         (Some(gpu), None, true) => format!("stems separated on {gpu}"),
-        (None, None, _) if recipe.stems => "the mix (no GPU separates stems)".into(),
         _ => "the mix (stems off)".into(),
     };
     let _ = writeln!(s, "methods: {}; the cues heard {heard}", ids.join(", "));

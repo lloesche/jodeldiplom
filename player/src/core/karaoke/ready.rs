@@ -39,17 +39,13 @@ impl NotSingable {
     }
 }
 
-/// Why there is no karaoke here, for any song, if there is none: no
-/// graphics card (said with why none was found), or one still looked for.
+/// Why there is no karaoke yet, for any song, if the GPU is still looked for.
 pub fn no_karaoke(state: &State) -> Option<NotSingable> {
     match &state.gpu {
         Gpu::Present(_) => None,
         Gpu::Looking => Some(NotSingable::Gpu(
             "still looking for a graphics card (karaoke needs one)".into(),
         )),
-        Gpu::Absent(why) => Some(NotSingable::Gpu(format!(
-            "karaoke needs a graphics card: {why}"
-        ))),
     }
 }
 

@@ -640,8 +640,8 @@ pub enum Action {
         super::RhythmRecipe,
         Result<Arc<super::Rhythmed>, String>,
     ),
-    /// The GPU for stems, by name, or why there is none.
-    Gpu(Result<String, String>),
+    /// The GPU for stems, by name.
+    Gpu(String),
     /// What was found of a file's lyrics.
     Lyrics(PathBuf, crate::work::lyrics::Answer),
     /// What came of Edit Mode's write of a file's edits by hand.

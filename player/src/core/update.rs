@@ -186,10 +186,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         Action::Engine(event) => engine_event(state, event),
         Action::Rhythm(path, recipe, result) => work::rhythm(state, path, recipe, result),
         Action::Gpu(name) => {
-            state.gpu = match name {
-                Ok(name) => Gpu::Present(name),
-                Err(why) => Gpu::Absent(why),
-            };
+            state.gpu = Gpu::Present(name);
         }
         Action::Lyrics(path, answer) => karaoke::lyrics_arrived(state, path, answer, &mut fx),
         Action::LyricsWritten(path, ack) => karaoke::lyrics_written(state, &path, ack),

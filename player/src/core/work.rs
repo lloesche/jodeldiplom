@@ -95,14 +95,13 @@ fn rhythm_wanted(state: &State) -> Vec<PathBuf> {
     }
 }
 
-/// The recipe in force: the methods, and stems when they are on and there
-/// is a GPU; `None` while stems are on and the GPU is still being looked
-/// for, so nothing is analysed twice.
+/// The recipe in force: the methods, and stems when they are on; `None`
+/// while stems are on and the GPU is still being looked for, so nothing is
+/// analysed twice.
 fn rhythm_recipe(state: &State) -> Option<RhythmRecipe> {
     let stems = match state.gpu {
         _ if !state.config.stems => false,
         Gpu::Looking => return None,
-        Gpu::Absent(_) => false,
         Gpu::Present(_) => true,
     };
     Some(RhythmRecipe {

@@ -98,7 +98,7 @@ fn queued_songs_get_their_stories_made_in_the_background() {
     };
     let own = jodel_testkit::TempDir::new("story-data");
     let data = Data(own.to_path_buf());
-    let paths: jodeldiplom::setup::Paths = (jodeldiplom::setup::manifest_for(true).iter())
+    let paths: jodeldiplom::setup::Paths = (jodeldiplom::setup::manifest().iter())
         .map(|need| (need.file.clone(), need.at(&models)))
         .collect();
     let folder = songs[0].parent().expect("a folder").to_owned();

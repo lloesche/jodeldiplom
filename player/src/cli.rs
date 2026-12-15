@@ -453,29 +453,27 @@ mod tests {
 
     /// What setup gives (every needed model's path, in the manifest's
     /// order) sets the speech model, the timer, the scenes' and the
-    /// story's models, with or without the GPU's models.
+    /// story's models.
     #[test]
     fn the_models_setup_found_reach_the_app() {
-        use crate::setup::{manifest_for, Found};
+        use crate::setup::{manifest, Found};
         let dir = std::path::Path::new("/models");
-        for gpu in [true, false] {
-            let paths: crate::setup::Paths = manifest_for(gpu)
-                .iter()
-                .map(|n| (n.file.clone(), n.at(dir)))
-                .collect();
-            let mut options = AppOptions::new(PathBuf::from("."));
-            options.lyrics = Some(crate::work::lyrics::Options::new(false));
-            set_models(&mut options, &paths);
-            assert_eq!(
-                options.model,
-                Some(dir.join(crate::work::lyrics::models::MODEL_FILE))
-            );
-            assert!(options.lyrics.as_ref().unwrap().timer.is_some());
-            assert_eq!(options.scenes.is_some(), gpu);
-            assert_eq!(options.story.is_some(), gpu);
-            let found = Found::of(&paths).unwrap();
-            assert_eq!(found.asr, dir.join(crate::work::lyrics::models::ASR_FILE));
-        }
+        let paths: crate::setup::Paths = manifest()
+            .iter()
+            .map(|n| (n.file.clone(), n.at(dir)))
+            .collect();
+        let mut options = AppOptions::new(PathBuf::from("."));
+        options.lyrics = Some(crate::work::lyrics::Options::new(false));
+        set_models(&mut options, &paths);
+        assert_eq!(
+            options.model,
+            Some(dir.join(crate::work::lyrics::models::MODEL_FILE))
+        );
+        assert!(options.lyrics.as_ref().unwrap().timer.is_some());
+        assert!(options.scenes.is_some());
+        assert!(options.story.is_some());
+        let found = Found::of(&paths).unwrap();
+        assert_eq!(found.asr, dir.join(crate::work::lyrics::models::ASR_FILE));
     }
 
     #[test]

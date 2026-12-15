@@ -40,6 +40,7 @@
 
 use std::sync::OnceLock;
 
+use jodel_dsp::fft::{Complex, Fft};
 use jodel_tensors::half::f16_to_f32;
 use jodel_tensors::kernels::sigmoid;
 
@@ -51,6 +52,9 @@ pub const BINS: usize = N_FFT / 2 + 1;
 pub const DELAY: usize = HOP;
 
 const N_FFT: usize = 320;
+const HALF: usize = N_FFT / 2;
+const RADIX_5: usize = 5;
+const RADIX_32: usize = HALF / RADIX_5;
 const HOP: usize = 160;
 
 /// The weights, as the trainer's export (out of this repository) writes
@@ -145,13 +149,27 @@ impl Weights {
     }
 }
 
-/// The analysis window and the transform's cosines and sines, bin by bin.
+/// The analysis window and the 320-point real FFT's tables.
+///
+/// 320 = 2 × 160 = 2 × (5 × 32): a real frame is packed into 160 complex
+/// pairs, transformed by five 32-point radix-2 FFTs, twiddles, and thirty-two
+/// 5-point butterflies, then split into 161 one-sided bins (and joined back
+/// for the inverse). All scratch lives on the stack: zero allocations.
 struct Tables {
     window: [f32; N_FFT],
     /// `window[n]² + window[n + HOP]²`: the overlap-add's sum of squares.
     envelope: [f32; HOP],
-    cos: Vec<f32>,
-    sin: Vec<f32>,
+    /// The 32-point complex FFT.
+    fft32: Fft<f32>,
+    /// `e^(-2π i j1 k2 / 160)` for `j1` in `1..5` and `k2` in `0..32`.
+    twiddle: [[Complex<f32>; RADIX_32]; RADIX_5 - 1],
+    /// `e^(-2π i k / 320)` for the real split/join pass, `k` in `0..=160`.
+    split: [Complex<f32>; BINS],
+    /// Cosine and sine constants for the 5-point DFT: `cos/sin(2π/5)` and `cos/sin(4π/5)`.
+    c1: f32,
+    s1: f32,
+    c2: f32,
+    s2: f32,
 }
 
 impl Tables {
@@ -166,22 +184,118 @@ impl Tables {
             for (n, e) in envelope.iter_mut().enumerate() {
                 *e = window[n] * window[n] + window[n + HOP] * window[n + HOP];
             }
-            let mut cos = vec![0.0f32; BINS * N_FFT];
-            let mut sin = vec![0.0f32; BINS * N_FFT];
-            for k in 0..BINS {
-                for n in 0..N_FFT {
-                    let a = std::f64::consts::TAU * ((k * n) % N_FFT) as f64 / N_FFT as f64;
-                    cos[k * N_FFT + n] = a.cos() as f32;
-                    sin[k * N_FFT + n] = a.sin() as f32;
+            let tau = std::f64::consts::TAU;
+            let mut twiddle = [[Complex::default(); RADIX_32]; RADIX_5 - 1];
+            for (row, tw) in twiddle.iter_mut().enumerate() {
+                let j1 = row + 1;
+                for (k2, z) in tw.iter_mut().enumerate() {
+                    *z = Complex::unit(-tau * (j1 * k2) as f64 / HALF as f64);
                 }
             }
+            let mut split = [Complex::default(); BINS];
+            for (k, z) in split.iter_mut().enumerate() {
+                *z = Complex::unit(-tau * k as f64 / N_FFT as f64);
+            }
+            let a1 = tau / 5.0;
+            let a2 = 2.0 * a1;
             Tables {
                 window,
                 envelope,
-                cos,
-                sin,
+                fft32: Fft::new(RADIX_32),
+                twiddle,
+                split,
+                c1: a1.cos() as f32,
+                s1: a1.sin() as f32,
+                c2: a2.cos() as f32,
+                s2: a2.sin() as f32,
             }
         })
+    }
+
+    /// In-place 160-point complex forward FFT (`160 = 5 × 32`).
+    fn fft160_forward(&self, data: &mut [Complex<f32>; HALF]) {
+        let mut work = [[Complex::default(); RADIX_32]; RADIX_5];
+        for (j1, row) in work.iter_mut().enumerate() {
+            for (j2, slot) in row.iter_mut().enumerate() {
+                *slot = data[RADIX_5 * j2 + j1];
+            }
+            self.fft32.forward(row);
+            if j1 > 0 {
+                let tw = &self.twiddle[j1 - 1];
+                for (z, &w) in row.iter_mut().zip(tw) {
+                    *z = *z * w;
+                }
+            }
+        }
+        let (c1, s1, c2, s2) = (self.c1, self.s1, self.c2, self.s2);
+        for k2 in 0..RADIX_32 {
+            let x0 = work[0][k2];
+            let x1 = work[1][k2];
+            let x2 = work[2][k2];
+            let x3 = work[3][k2];
+            let x4 = work[4][k2];
+            let t1 = x1 + x4;
+            let t2 = x2 + x3;
+            let t3 = x1 - x4;
+            let t4 = x2 - x3;
+            let m1 = x0 + t1.scale(c1) + t2.scale(c2);
+            let m2 = x0 + t1.scale(c2) + t2.scale(c1);
+            let u1 = t3.scale(s1) + t4.scale(s2);
+            let u2 = t3.scale(s2) - t4.scale(s1);
+            let i_u1 = Complex::new(u1.im, -u1.re);
+            let i_u2 = Complex::new(u2.im, -u2.re);
+            data[k2] = x0 + t1 + t2;
+            data[RADIX_32 + k2] = m1 + i_u1;
+            data[2 * RADIX_32 + k2] = m2 + i_u2;
+            data[3 * RADIX_32 + k2] = m2 - i_u2;
+            data[4 * RADIX_32 + k2] = m1 - i_u1;
+        }
+    }
+
+    /// 320-point real forward FFT: writes bins `0..=160` to `out`.
+    fn rfft_forward(&self, input: &[f32; N_FFT], out: &mut [Complex<f32>; BINS]) {
+        let mut buf = [Complex::default(); HALF];
+        for (j, z) in buf.iter_mut().enumerate() {
+            *z = Complex::new(input[2 * j], input[2 * j + 1]);
+        }
+        self.fft160_forward(&mut buf);
+        for (k, slot) in out.iter_mut().enumerate() {
+            let zk = buf[if k == HALF { 0 } else { k }];
+            let zm = buf[if k == 0 { 0 } else { HALF - k }].conj();
+            let even = (zk + zm).scale(0.5);
+            let d = zk - zm;
+            let odd = Complex::new(d.im, -d.re).scale(0.5);
+            *slot = even + self.split[k] * odd;
+        }
+    }
+
+    /// 320-point real inverse FFT from one-sided bins `0..=160` (imaginary
+    /// parts of DC and Nyquist ignored).
+    fn rfft_inverse(&self, spectrum: &[Complex<f32>; BINS], out: &mut [f32; N_FFT]) {
+        let mut buf = [Complex::default(); HALF];
+        for (k, slot) in buf.iter_mut().enumerate() {
+            let xk = if k == 0 {
+                Complex::new(spectrum[0].re, 0.0)
+            } else {
+                spectrum[k]
+            };
+            let xm = if k == 0 {
+                Complex::new(spectrum[HALF].re, 0.0)
+            } else {
+                spectrum[HALF - k].conj()
+            };
+            let even = (xk + xm).scale(0.5);
+            let odd = self.split[k].conj() * (xk - xm).scale(0.5);
+            let z = even + Complex::new(-odd.im, odd.re);
+            *slot = z.conj();
+        }
+        self.fft160_forward(&mut buf);
+        let scale = 1.0 / HALF as f32;
+        for (j, z) in buf.iter().enumerate() {
+            let z = z.conj().scale(scale);
+            out[2 * j] = z.re;
+            out[2 * j + 1] = z.im;
+        }
     }
 }
 
@@ -222,8 +336,7 @@ pub struct Isolator {
     gains: [f32; BINS],
     presence: f32,
     // Scratch.
-    re: [f32; BINS],
-    im: [f32; BINS],
+    spectrum: [Complex<f32>; BINS],
     feature: [f32; BINS],
     hidden: Vec<f32>,
     gi: Vec<f32>,
@@ -252,8 +365,7 @@ impl Isolator {
             overlap: [0.0; N_FFT],
             gains: [0.0; BINS],
             presence: 0.0,
-            re: [0.0; BINS],
-            im: [0.0; BINS],
+            spectrum: [Complex::default(); BINS],
             feature: [0.0; BINS],
             hidden: vec![0.0; h],
             gi: vec![0.0; 3 * h],
@@ -315,12 +427,10 @@ impl Isolator {
         for ((o, x), win) in windowed.iter_mut().zip(&self.frame).zip(&t.window) {
             *o = x * win;
         }
+        t.rfft_forward(&windowed, &mut self.spectrum);
         let mut level = 0.0f32;
-        for k in 0..BINS {
-            let row = k * N_FFT..(k + 1) * N_FFT;
-            self.re[k] = dot(&windowed, &t.cos[row.clone()]);
-            self.im[k] = -dot(&windowed, &t.sin[row]);
-            let f = (self.re[k] * self.re[k] + self.im[k] * self.im[k] + 1e-10).log10() / 5.0;
+        for (k, z) in self.spectrum.iter().enumerate() {
+            let f = (z.re * z.re + z.im * z.im + 1e-10).log10() / 5.0;
             self.feature[k] = f;
             level += f;
         }
@@ -351,20 +461,13 @@ impl Isolator {
             *g = sigmoid(*g);
         }
         self.presence = sigmoid(dot(&w.voice_w, &self.hidden) + w.voice_b);
-        // Back to samples: the inverse of a one-sided spectrum (DC and the
-        // top bin once, the others twice), windowed again and overlapped.
-        let mut time = [0.0f32; N_FFT];
-        for k in 0..BINS {
-            let scale = if k == 0 || k == BINS - 1 { 1.0 } else { 2.0 } / N_FFT as f32;
-            let (a, b) = (
-                self.re[k] * self.gains[k] * scale,
-                self.im[k] * self.gains[k] * scale,
-            );
-            let row = k * N_FFT..(k + 1) * N_FFT;
-            for ((y, c), s) in time.iter_mut().zip(&t.cos[row.clone()]).zip(&t.sin[row]) {
-                *y += a * c - b * s;
-            }
+        // Back to samples: the inverse of a one-sided spectrum, windowed
+        // again and overlapped.
+        for (z, &g) in self.spectrum.iter_mut().zip(&self.gains) {
+            *z = z.scale(g);
         }
+        let mut time = [0.0f32; N_FFT];
+        t.rfft_inverse(&self.spectrum, &mut time);
         for ((o, y), win) in self.overlap.iter_mut().zip(&time).zip(&t.window) {
             *o += y * win;
         }
@@ -495,6 +598,65 @@ mod tests {
             .chunks_exact(4)
             .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
             .collect()
+    }
+
+    #[test]
+    fn fft_320_matches_direct_dft_and_idft() {
+        let t = Tables::get();
+        let mut state: u32 = 0x51a7_c0de;
+        let mut input = [0.0f32; N_FFT];
+        for (n, x) in input.iter_mut().enumerate() {
+            jodel_dsp::xorshift32(&mut state);
+            let noise = f64::from(state >> 8) / 16_777_216.0 - 0.5;
+            let tone = (std::f64::consts::TAU * 3.0 * n as f64 / N_FFT as f64).sin();
+            *x = (0.3 + 0.5 * tone + 0.4 * noise) as f32;
+        }
+        let mut spectrum = [Complex::default(); BINS];
+        t.rfft_forward(&input, &mut spectrum);
+        let tau = std::f64::consts::TAU;
+        let mut worst_fwd = 0.0f64;
+        for (k, z) in spectrum.iter().enumerate() {
+            let (mut re, mut im) = (0.0f64, 0.0f64);
+            for (n, &x) in input.iter().enumerate() {
+                let a = tau * (k * n) as f64 / N_FFT as f64;
+                re += f64::from(x) * a.cos();
+                im -= f64::from(x) * a.sin();
+            }
+            worst_fwd = worst_fwd
+                .max((f64::from(z.re) - re).abs())
+                .max((f64::from(z.im) - im).abs());
+        }
+        assert!(worst_fwd < 1e-5, "forward FFT off by {worst_fwd}");
+
+        // Apply arbitrary per-bin gains and compare inverse against direct IDFT.
+        let mut shaped = [Complex::default(); BINS];
+        for (k, (dst, &src)) in shaped.iter_mut().zip(&spectrum).enumerate() {
+            let g = 0.25 + 0.75 * (k as f32 / (BINS - 1) as f32);
+            *dst = src.scale(g);
+        }
+        let mut back = [0.0f32; N_FFT];
+        t.rfft_inverse(&shaped, &mut back);
+        let mut worst_inv = 0.0f64;
+        for (n, &got) in back.iter().enumerate() {
+            let mut want = 0.0f64;
+            for (k, z) in shaped.iter().enumerate() {
+                let scale = if k == 0 || k == BINS - 1 { 1.0 } else { 2.0 } / N_FFT as f64;
+                let a = tau * (k * n) as f64 / N_FFT as f64;
+                want += (f64::from(z.re) * a.cos() - f64::from(z.im) * a.sin()) * scale;
+            }
+            worst_inv = worst_inv.max((f64::from(got) - want).abs());
+        }
+        assert!(worst_inv < 1e-5, "inverse FFT off by {worst_inv}");
+
+        // Unmodified spectrum round-trips to the original samples.
+        let mut roundtrip = [0.0f32; N_FFT];
+        t.rfft_inverse(&spectrum, &mut roundtrip);
+        let worst_rt = input
+            .iter()
+            .zip(&roundtrip)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(worst_rt < 1e-5, "roundtrip off by {worst_rt}");
     }
 
     #[test]

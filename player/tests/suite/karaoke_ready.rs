@@ -66,26 +66,18 @@ fn every_way_in_is_refused(state: &State) {
     }
 }
 
-/// K1b: without a GPU there is no karaoke at all, by any way in, and the
-/// tab says why in one line: karaoke needs a graphics card, and why none
-/// was found; while one is still looked for, it says so.
+/// K1b: while the GPU is still looked for at the start, there is no karaoke
+/// yet by any way in and the tab says so; once found, karaoke enters.
 #[test]
-fn no_karaoke_without_a_gpu() {
+fn no_karaoke_while_looking_for_a_gpu() {
     let mut state = prepared_tab();
-    state.gpu = Gpu::Absent("only Basic Render, a software renderer".into());
-    let why = Tab::of(&state).enter.why;
+    state.gpu = Gpu::Looking;
     assert_eq!(
-        why.as_deref(),
-        Some("karaoke needs a graphics card: only Basic Render, a software renderer")
+        Tab::of(&state).enter.why.as_deref(),
+        Some("still looking for a graphics card (karaoke needs one)")
     );
     every_way_in_is_refused(&state);
-    let mut tried = state.clone();
-    op(&mut tried, Op::KaraokeEnter);
-    assert_eq!(
-        said(&tried),
-        "No karaoke: karaoke needs a graphics card: only Basic Render, a software renderer"
-    );
-    // Nothing queued: still no karaoke, still said.
+    // Nothing queued: still refused while looking for the GPU.
     let mut empty = state.clone();
     empty.queue.paths.clear();
     empty.queue.current = None;
@@ -94,15 +86,8 @@ fn no_karaoke_without_a_gpu() {
     assert!(Tab::of(&empty).enter.why.is_some());
     op(&mut empty, Op::KaraokeEnter);
     assert_eq!(empty.screen, Screen::Main);
-    // Still looked for at the start: the tab says so.
-    state.gpu = Gpu::Looking;
-    assert_eq!(
-        Tab::of(&state).enter.why.as_deref(),
-        Some("still looking for a graphics card (karaoke needs one)")
-    );
-    every_way_in_is_refused(&state);
     // Found: in.
-    update(&mut state, Action::Gpu(Ok("Test GPU".into())));
+    update(&mut state, Action::Gpu("Test GPU".into()));
     assert_eq!(Tab::of(&state).enter.why, None);
     op(&mut state, Op::KaraokeEnter);
     assert_eq!(state.screen, Screen::Karaoke);

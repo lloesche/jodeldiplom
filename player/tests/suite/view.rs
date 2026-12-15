@@ -175,9 +175,13 @@ fn queue_side() {
     // As the app: lyrics are got ready too, the track playing's done.
     state.preparing.push(jodeldiplom::core::Job::Lyrics);
     let playing = state.queue.paths[1].clone();
-    state
-        .ready
-        .insert(playing, vec![jodeldiplom::core::Job::Lyrics]);
+    state.ready.insert(
+        playing,
+        vec![
+            jodeldiplom::core::Job::Rhythm,
+            jodeldiplom::core::Job::Lyrics,
+        ],
+    );
     update(&mut state, Action::ShowSide(Side::Queue));
     let text = draw(&state, (120, 36));
     has(&text, &["▶ 2 Morning Light", "playing 2 of 5"]);
@@ -273,7 +277,7 @@ fn settings_rows_show_their_controls() {
             "[row] Headroom [choice] <none> | 0.5 dB | 1 dB | 2 dB | 3 dB",
             "[row] Tempo and beats [switch on]",
             "  [row] Spectral flux [x]",
-            "[row] Stems [switch unusable]",
+            "[row] Stems [switch on]",
             "[row selected] Stem switching [choice] <on the next bar> | instantly",
             "[row] Next track (N) [choice] <cut> | mix in",
             "  [row] Its transition [choice] <the tab's> | fade | drums first",

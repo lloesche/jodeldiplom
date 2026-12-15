@@ -383,8 +383,7 @@ pub fn window(cols: u16, rows: u16) -> iced::Size {
 pub fn playing_state(cols: u16, rows: u16) -> State {
     use jodeldiplom::browser::{Details, Entry, EntryKind};
     let mut state = State::new("/music/Album".into(), Config::default());
-    // No GPU here: the cues listen to the mix.
-    state.gpu = jodeldiplom::core::Gpu::Absent("none here".into());
+    state.gpu = jodeldiplom::core::Gpu::Present("Test GPU".into());
     state.browser.loading = false;
     let mut entries = vec![Entry {
         name: "..".into(),
@@ -461,7 +460,7 @@ pub fn playing_state(cols: u16, rows: u16) -> State {
     state.rhythm_wanted = state.queue.paths[1..4].to_vec();
     state.rhythm_recipe = jodeldiplom::core::RhythmRecipe {
         methods: state.config.methods_in_force(),
-        stems: false,
+        stems: true,
     };
     // The queue already asked to be got ready, from the playing track.
     let p = &state.queue.paths;

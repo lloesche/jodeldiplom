@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use jodeldiplom::setup::{manifest_for, Fault, Part, Places, Setup, Status, Work};
+use jodeldiplom::setup::{manifest, Fault, Part, Places, Setup, Status, Work};
 
 /// What the made-up web does after its first download.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,13 +80,7 @@ pub fn start(web: Web, dir: &Path) -> (Setup, Arc<Made>) {
         web,
         downloads: AtomicUsize::new(0),
     });
-    let setup = Setup::start(
-        || manifest_for(true),
-        places,
-        made.clone(),
-        Arc::new(|| {}),
-        None,
-    );
+    let setup = Setup::start(manifest, places, made.clone(), Arc::new(|| {}), None);
     (setup, made)
 }
 

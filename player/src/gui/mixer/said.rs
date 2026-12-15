@@ -258,7 +258,7 @@ pub(super) fn stems_said(state: &State) -> (bool, &'static str) {
     match state.gpu {
         _ if track.is_none() => (false, "—"),
         crate::core::Gpu::Present(_) => (false, "separating…"),
-        _ => {
+        crate::core::Gpu::Looking => {
             let kept = track
                 .and_then(|t| state.facts.get(&t.info.path))
                 .and_then(|f| f.stems)

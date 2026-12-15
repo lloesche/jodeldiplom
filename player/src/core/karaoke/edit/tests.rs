@@ -1718,8 +1718,9 @@ fn next_rows_pages_round_the_rows_shown() {
 }
 
 /// A word heard on its own plays its stems at its levels where the song's
-/// are kept or the GPU separates them; with none kept and no GPU, the
-/// whole mix at unity, whatever the levels (never refused).
+/// are kept or the GPU separates them; while the GPU is still looked for
+/// and none are kept, the whole mix at unity, whatever the levels (never
+/// refused).
 #[test]
 fn audition_plays_the_whole_mix_without_stems() {
     use jodel_playback::MakeStems;
@@ -1727,7 +1728,7 @@ fn audition_plays_the_whole_mix_without_stems() {
     op(&mut s, Op::KaraokeEdit);
     s.config.karaoke_voice = 0;
     let w = song().lines[0].words[1].clone();
-    s.gpu = crate::core::Gpu::Absent("none".into());
+    s.gpu = crate::core::Gpu::Looking;
     let mix = Heard {
         word: Some(&w),
         hear: Hear::Mix,

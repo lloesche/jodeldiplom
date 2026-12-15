@@ -231,10 +231,7 @@ fn every_file(m: &[Need]) -> Vec<(PathBuf, &Part)> {
 
 #[test]
 fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
-    let without = manifest_for(false);
-    assert_eq!(without.len(), 2);
-    let m = manifest_for(true);
-    assert_eq!(m[..2], without[..], "the speech models everywhere");
+    let m = manifest();
     let files: Vec<&str> = m.iter().map(|n| n.file.as_str()).collect();
     assert_eq!(
         files,
@@ -309,37 +306,33 @@ fn the_built_in_manifest_names_the_models_at_fixed_revisions() {
 #[test]
 fn the_models_found_are_known_by_their_paths() {
     let store = Path::new("/data/models");
-    for gpu in [false, true] {
-        let paths: Paths = manifest_for(gpu)
-            .iter()
-            .map(|n| (n.file.clone(), n.at(store)))
-            .collect();
-        let found = Found::of(&paths).unwrap();
-        assert_eq!(found.speech, store.join(models::MODEL_FILE));
-        assert_eq!(found.scenes.is_some(), gpu);
-        assert_eq!(
-            found.story,
-            gpu.then(|| story::StoryModels {
-                language: store.join("story").join("gemma-4-E4B-it-Q4_K_M.gguf"),
-                transformer: store.join("story").join("flux2-klein-4b-fp8"),
-                style: store.join("story").join("felt-flux2-klein-4b.safetensors"),
-                pipeline: store.join("story").join("flux2-klein-4b"),
-                encoder: store.join("story").join("qwen3-4b-fp8"),
-                moods: store.join(crate::work::moods::MODEL_FILE),
-            })
-        );
-    }
+    let paths: Paths = manifest()
+        .iter()
+        .map(|n| (n.file.clone(), n.at(store)))
+        .collect();
+    let found = Found::of(&paths).unwrap();
+    assert_eq!(found.speech, store.join(models::MODEL_FILE));
+    assert!(found.scenes.is_some());
+    assert_eq!(
+        found.story,
+        Some(story::StoryModels {
+            language: store.join("story").join("gemma-4-E4B-it-Q4_K_M.gguf"),
+            transformer: store.join("story").join("flux2-klein-4b-fp8"),
+            style: store.join("story").join("felt-flux2-klein-4b.safetensors"),
+            pipeline: store.join("story").join("flux2-klein-4b"),
+            encoder: store.join("story").join("qwen3-4b-fp8"),
+            moods: store.join(crate::work::moods::MODEL_FILE),
+        })
+    );
 }
 
-/// With a GPU, the camera models come last, SHARP's then InfiniSplat's:
-/// each at a fixed revision from its authors, its licence named, found as
-/// the scenes' camera models; without a GPU, nothing of them.
+/// The camera models come last, SHARP's then InfiniSplat's: each at a fixed
+/// revision from its authors, its licence named, found as the scenes'
+/// camera models.
 #[test]
 fn the_camera_models_come_last_with_a_gpu() {
     use crate::work::scenes::camera::{CAMERAS, INFINISPLAT, SHARP};
-    let off = manifest_for(false);
-    assert!(off.iter().all(|n| CAMERAS.iter().all(|c| n.file != c.file)));
-    let on = manifest_for(true);
+    let on = manifest();
     let last = &on[on.len() - CAMERAS.len()..];
     let files: Vec<&str> = last.iter().map(|n| n.file.as_str()).collect();
     assert_eq!(files, ["sharp.pt", "infinisplat-rgb.ckpt"]);

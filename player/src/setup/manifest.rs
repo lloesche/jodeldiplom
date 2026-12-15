@@ -175,10 +175,13 @@ impl Need {
 }
 
 /// The models the player needs beside its executable, with their
-/// checksums: the speech models, and where this machine has a usable GPU
-/// (they run nowhere else) karaoke story mode's models and its scenes'.
+/// checksums: the speech models, karaoke story mode's models, its scenes'
+/// depth model, and the camera models last (Apple's SHARP, then
+/// InfiniSplat).
 pub fn manifest() -> Vec<Need> {
-    manifest_for(jodel_gpu::gpu_name().is_ok())
+    let mut needs = player_needs();
+    needs.extend(crate::work::scenes::camera::CAMERAS.map(camera_need));
+    needs
 }
 
 /// The models the player has found, by what they are ([`Found::of`]).
@@ -263,16 +266,6 @@ fn download(url: &str, bytes: u64, sha256: &str) -> Source {
     })
 }
 
-/// [`manifest`] for a machine with a usable GPU (`gpu`) or without: with
-/// one, the camera models last (Apple's SHARP, then InfiniSplat).
-pub fn manifest_for(gpu: bool) -> Vec<Need> {
-    let mut needs = player_needs(gpu);
-    if gpu {
-        needs.extend(crate::work::scenes::camera::CAMERAS.map(camera_need));
-    }
-    needs
-}
-
 /// A camera model (SHARP: research use only; InfiniSplat: its authors'
 /// registration licence): every story scene's Gaussians made by it, for the
 /// backdrop to show them in turn.
@@ -289,7 +282,7 @@ fn camera_need(model: &crate::work::scenes::camera::CameraModel) -> Need {
 }
 
 /// The player's own models, the camera models aside.
-fn player_needs(gpu: bool) -> Vec<Need> {
+fn player_needs() -> Vec<Need> {
     let need = |file: &str, title: &str, credit: &str, why: &str, source| Need {
         file: file.to_owned(),
         title: title.to_owned(),
@@ -319,9 +312,6 @@ fn player_needs(gpu: bool) -> Vec<Need> {
             },
         ),
     ];
-    if !gpu {
-        return needs;
-    }
     let folder = |base: &str, table: &[(&str, u64, &str)]| Source::Folder(parts(base, table));
     needs.extend([
         need(

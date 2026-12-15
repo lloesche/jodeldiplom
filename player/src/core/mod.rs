@@ -670,14 +670,13 @@ pub struct Prepared {
     pub stories: Vec<StorySong>,
 }
 
-/// The GPU: for stems, and for karaoke (none without one).
+/// The GPU: checked at startup (at least 8 GB of video memory), its name
+/// reported to the core once the background worker starts.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Gpu {
     /// Still being looked for.
     #[default]
     Looking,
-    /// There is none (or none that works), and why.
-    Absent(String),
     /// This one.
     Present(String),
 }

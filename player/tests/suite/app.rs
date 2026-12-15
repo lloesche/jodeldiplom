@@ -702,11 +702,7 @@ fn armed_transition(
     options.output = Output::Memory(MemoryOutput::new(caps, SimClock::Paced));
     options.devices = Arc::new(|| Ok(Vec::new()));
     options.separator = separator;
-    options.gpu = Some(if separator().is_some() {
-        || Ok("the quarter".into())
-    } else {
-        || Err("none here".into())
-    });
+    options.gpu = separator().is_some().then_some(|| Ok("the quarter".into()));
     let mut app = common::fitted_app(options, 120, 40);
     app.run(Effect::Engine(Command::Load(vec![a, b])));
     app.run(Effect::Engine(Command::Play(0)));

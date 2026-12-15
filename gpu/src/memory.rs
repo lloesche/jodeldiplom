@@ -46,6 +46,25 @@ pub fn of(adapter: &wgpu::Adapter) -> Option<Budget> {
     }
 }
 
+/// The total video memory of the process's GPU ([`crate::chosen`]), in
+/// bytes; `None` without a GPU or where its backend does not tell.
+pub fn total() -> Option<u64> {
+    total_of(crate::chosen().adapter.as_ref().ok()?)
+}
+
+/// The total video memory of `adapter` in bytes (the largest device-local
+/// heap on Vulkan, the recommended working set on Metal); `None` where its
+/// backend does not tell.
+pub fn total_of(adapter: &wgpu::Adapter) -> Option<u64> {
+    match adapter.get_info().backend {
+        #[cfg(not(target_vendor = "apple"))]
+        wgpu::Backend::Vulkan => vulkan_total(adapter),
+        #[cfg(target_vendor = "apple")]
+        wgpu::Backend::Metal => metal(adapter).map(|b| b.budget),
+        _ => None,
+    }
+}
+
 /// A memory heap as Vulkan tells it: whether it is the device's own, its
 /// size, and `VK_EXT_memory_budget`'s budget and usage of it.
 #[cfg(not(target_vendor = "apple"))]
@@ -136,6 +155,30 @@ fn vulkan(adapter: &wgpu::Adapter) -> Option<Budget> {
         })
         .collect();
     largest_local(&heaps)
+}
+
+/// The size of the largest device-local heap on Vulkan (core Vulkan 1.0,
+/// independent of `VK_EXT_memory_budget`).
+#[cfg(not(target_vendor = "apple"))]
+fn vulkan_total(adapter: &wgpu::Adapter) -> Option<u64> {
+    use ash::vk;
+    // SAFETY: `as_hal`'s contract: the hal adapter is used only while the
+    // guard lives (this call), and its physical device is only queried.
+    let hal = unsafe { adapter.as_hal::<wgpu::hal::api::Vulkan>() }?;
+    let instance = hal.shared_instance().raw_instance();
+    // SAFETY: the physical device is the instance's, alive through the
+    // call.
+    let props =
+        unsafe { instance.get_physical_device_memory_properties(hal.raw_physical_device()) };
+    let count = (props.memory_heap_count as usize).min(props.memory_heaps.len());
+    (0..count)
+        .filter(|&k| {
+            props.memory_heaps[k]
+                .flags
+                .contains(vk::MemoryHeapFlags::DEVICE_LOCAL)
+        })
+        .map(|k| props.memory_heaps[k].size)
+        .max()
 }
 
 /// The device's recommended working set (what it can hold without its
