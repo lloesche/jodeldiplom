@@ -13,8 +13,7 @@
 //!   through [`crate::library`] and [`crate::themes`], and written on one
 //!   thread ([`library`]).
 //! - Every song's folder, named by the hash of its bytes, and the index of
-//!   the songs known ([`song`]); the old layout, a folder a kind, taken to
-//!   it once ([`rekey`]).
+//!   the songs known ([`song`]).
 //! - What could be made again: the stems kept ([`stems`]). The workers
 //!   keep the rest of it ([`crate::work`]); a song's pieces, what each is
 //!   made from and when it is made again, in one registry ([`pieces`]).
@@ -31,7 +30,6 @@ pub mod looks;
 pub mod mover;
 pub mod names;
 pub mod pieces;
-pub mod rekey;
 pub mod scores;
 pub mod session;
 pub mod song;

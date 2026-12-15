@@ -2,7 +2,7 @@
 //! `stem-outlines`) on a short song and stems written for it (no GPU): a
 //! new beat analysis reads the stems kept, never separates them again, and
 //! leaves the waveforms and outlines as they are; new stems make the rest
-//! again; what was kept before manifests is taken over whole.
+//! again.
 #![expect(
     clippy::disallowed_methods,
     reason = "tests: a song and its files as an older player kept them"
@@ -167,123 +167,6 @@ fn separator_change_rebuilds_stems_analysis_outlines() {
     );
 }
 
-/// A song analysed before manifests (`stems.bin` whole, `beats.txt`,
-/// `beats.wave`, `stems.outlines.txt`): the first start's sweep leaves it;
-/// taken over whole, named by their hashes, nothing analysed nor separated
-/// again. Stems not whole are not taken over (made again, as before).
-#[test]
-fn stems_adopted_whole() {
-    let (_dir, track, song) = a_song("pieces-stems-before");
-    stems(&crate::store::stems::writing(&song), &track, 0.5);
-    analysed(&track, &song);
-    let before = [STEMS, WAVEFORMS, ANALYSIS, STEM_OUTLINES].map(|id| {
-        let m = commit::read(&song, id).unwrap().unwrap();
-        (m.outputs[0].name.clone(), m.outputs[0].hash)
-    });
-    let legacy = [
-        crate::store::song::STEMS,
-        crate::store::song::WAVE,
-        crate::store::song::BEATS,
-        crate::store::song::OUTLINES,
-    ];
-    for ((name, _), old) in before.iter().zip(legacy) {
-        std::fs::rename(song.join(name), song.join(old)).unwrap();
-    }
-    // The loudness measured as the stems were read, kept before manifests
-    // too.
-    let loudness = commit::read(&song, crate::store::pieces::registry::LOUDNESS)
-        .unwrap()
-        .unwrap();
-    std::fs::rename(
-        song.join(&loudness.outputs[0].name),
-        song.join(crate::store::song::LOUDNESS),
-    )
-    .unwrap();
-    std::fs::remove_dir_all(song.join(crate::store::song::PIECES)).unwrap();
-    assert_eq!(
-        commit::sweep(
-            &song,
-            &crate::store::pieces::PIECES,
-            std::time::Duration::ZERO
-        ),
-        0
-    );
-    assert!(
-        legacy.iter().all(|n| song.join(n).is_file()),
-        "nothing swept"
-    );
-    // Read as kept before manifests, nothing taken over by reading.
-    assert!(kept_now(&song).is_some());
-    assert!(!manifest_path(&song, STEMS).exists());
-    adopt(&song, &recipe()).unwrap();
-    assert!(crate::work::outlines::of(&song).is_some());
-    for ((name, hash), id) in before
-        .iter()
-        .zip([STEMS, WAVEFORMS, ANALYSIS, STEM_OUTLINES])
-    {
-        let m = commit::read(&song, id).unwrap().unwrap();
-        assert!(m.adopted.is_some(), "{}", id.0);
-        assert_eq!((&m.outputs[0].name, m.outputs[0].hash), (name, *hash));
-    }
-    assert!(
-        legacy.iter().all(|n| !song.join(n).exists()),
-        "the old names gone"
-    );
-    assert!(crate::store::stems::standing(&song).unwrap().is_some());
-    assert!(kept_now(&song).is_some());
-    // Stems cut off: not taken over.
-    let (_dir2, track2, cut) = a_song("pieces-stems-cut");
-    stems(&crate::store::stems::writing(&cut), &track2, 0.5);
-    let m = commit::read(&cut, STEMS).unwrap().unwrap();
-    let bytes = std::fs::read(cut.join(&m.outputs[0].name)).unwrap();
-    std::fs::remove_dir_all(cut.join(crate::store::song::PIECES)).unwrap();
-    std::fs::remove_file(cut.join(&m.outputs[0].name)).unwrap();
-    let legacy = cut.join(crate::store::song::STEMS);
-    std::fs::write(&legacy, &bytes[..bytes.len() / 2]).unwrap();
-    adopt(&cut, &recipe()).unwrap();
-    assert!(!manifest_path(&cut, STEMS).exists());
-    assert!(legacy.is_file(), "left as it was");
-}
-
-/// A taking over of stems kept before manifests cut short between their
-/// rename and their manifest: the stems, under their hash's name, are new
-/// (no leftover for the sweep, though the old file was a month old), and
-/// the next taking over commits them; never separated again.
-#[test]
-fn a_taking_over_cut_short_keeps_the_stems() {
-    const DAY: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
-    let (_dir, track, song) = a_song("pieces-stems-cut-short");
-    stems(&crate::store::stems::writing(&song), &track, 0.5);
-    let name = commit::read(&song, STEMS).unwrap().unwrap().outputs[0]
-        .name
-        .clone();
-    std::fs::remove_dir_all(song.join(crate::store::song::PIECES)).unwrap();
-    let legacy = song.join(crate::store::song::STEMS);
-    std::fs::rename(song.join(&name), &legacy).unwrap();
-    let old = std::fs::OpenOptions::new()
-        .write(true)
-        .open(&legacy)
-        .unwrap();
-    old.set_modified(std::time::SystemTime::now() - DAY * 30)
-        .unwrap();
-    drop(old);
-    crate::store::stems::crash_after_rename(true);
-    let cut = crate::store::stems::adopt(&song);
-    crate::store::stems::crash_after_rename(false);
-    assert!(cut.is_err());
-    assert!(song.join(&name).is_file() && !legacy.exists());
-    assert_eq!(commit::sweep(&song, &crate::store::pieces::PIECES, DAY), 0);
-    assert!(song.join(&name).is_file(), "not swept");
-    // Fresh: not taken over yet (it may be a separation just finishing).
-    crate::store::stems::adopt(&song).unwrap();
-    assert!(!manifest_path(&song, STEMS).exists());
-    settle(&song.join(&name));
-    crate::store::stems::adopt(&song).unwrap();
-    let m = commit::read(&song, STEMS).unwrap().unwrap();
-    assert_eq!(m.outputs[0].name, name);
-    assert!(crate::store::stems::standing(&song).unwrap().is_some());
-}
-
 /// The stems pruned for room (their manifest, then their file): the
 /// analysis, the waveforms and the loudness made of them still stand (an
 /// optional input gone is no change of what was made); nothing is
@@ -390,7 +273,7 @@ fn a_damaged_manifest_is_set_aside_and_its_stems_taken_over() {
     assert!(crate::store::stems::standing(&song).unwrap().is_none());
     assert!(commit::absent(&song, STEMS).unwrap());
     settle(&song.join(&name));
-    adopt(&song, &recipe()).unwrap();
+    adopt(&song).unwrap();
     let m = commit::read(&song, STEMS).unwrap().unwrap();
     assert_eq!(m.outputs[0].name, name, "the same stems, taken over");
     let mut aside = file.clone().into_os_string();

@@ -470,7 +470,6 @@ fn run(
         }
     };
     forget_partials(&manifest, places);
-    forget_retired(places);
     teller.set(true, |s| s.current = None);
     if let Some(then) = then {
         let repair = Repair::new(manifest, places.clone(), work);
@@ -509,31 +508,6 @@ fn forget_partials(manifest: &[Need], places: &Places) {
             }
         }
     }
-}
-
-/// Removes the files of the store an earlier player got and this one no
-/// longer reads ([`retired`]), where they are.
-fn forget_retired(places: &Places) {
-    for file in retired() {
-        let path = places.store.join(file);
-        if crate::store::mover::locate(&path).is_file() {
-            crate::trace::note(format_args!(
-                "setup: {} is no model's now: removed",
-                path.display()
-            ));
-            remove(&path);
-        }
-    }
-}
-
-/// The files of the store an earlier player got and this one no longer
-/// reads: the models retired ([`crate::work::story_models::RETIRED`]) and
-/// the packed recognisers not shipped
-/// ([`crate::work::lyrics::models::retired_recognisers`]).
-pub fn retired() -> Vec<&'static str> {
-    let mut all = crate::work::story_models::RETIRED.to_vec();
-    all.extend(crate::work::lyrics::models::retired_recognisers());
-    all
 }
 
 /// The player's own start, its steps (after the files') told as they go.

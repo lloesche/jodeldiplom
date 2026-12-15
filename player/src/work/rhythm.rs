@@ -706,10 +706,10 @@ fn rhythmed(analysis: Analysis, waveform: Waveform, song: Option<&Path>) -> Arc<
     })
 }
 
-/// What the song's folder `song` kept of its analysis before manifests
-/// taken over ([`adopt`]); an error where it cannot be read now.
-fn take_over(song: &Path, recipe: &RhythmRecipe) -> std::io::Result<()> {
-    adopt(song, recipe).inspect_err(|e| {
+/// Recovers whole orphaned stems in `song` ([`adopt`]); an error where it
+/// cannot be read now.
+fn take_over(song: &Path) -> std::io::Result<()> {
+    adopt(song).inspect_err(|e| {
         crate::trace::note(format_args!(
             "beats: {}: what was kept not taken over now: {e}",
             song.display()
@@ -743,7 +743,7 @@ fn load_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Songs>) {
         let song = song.as_deref();
         // What was kept before manifests taken over; what is not read now
         // is not analysed now either.
-        let read = song.map(|s| take_over(s, &recipe).and_then(|()| kept(s, &recipe)));
+        let read = song.map(|s| take_over(s).and_then(|()| kept(s, &recipe)));
         if let Some(Err(why)) = &read {
             let not_now = Err(format!("its analysis could not be read now: {why}"));
             if lane == Ask::Now && !outbox.send(Action::Rhythm(path.clone(), recipe, not_now)) {
@@ -900,9 +900,7 @@ fn analyse_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Songs>)
         let (song, input) = (song.as_deref(), input.unwrap_or_default());
         // What was kept before manifests taken over; what is not read now
         // is not analysed now either (nothing separated again for that).
-        if let Some(Err(why)) =
-            song.map(|s| take_over(s, &recipe).and_then(|()| stored_now(s, &recipe)))
-        {
+        if let Some(Err(why)) = song.map(|s| take_over(s).and_then(|()| stored_now(s, &recipe))) {
             drop(input);
             let not_now = Err(format!("its analysis could not be read now: {why}"));
             if !outbox.send(Action::Rhythm(path, recipe, not_now)) {

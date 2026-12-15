@@ -214,7 +214,7 @@ fn check(data: &Data) {
         assert!(!data.themes().join(theme).join(OLD).exists(), "{theme}");
     }
     assert!(!data.0.join(INSTRUMENTS_PLAN).exists());
-    let apart = data.0.join(crate::store::rekey::UNMATCHED).join("themes");
+    let apart = data.0.join(UNMATCHED).join("themes");
     let read = |p: PathBuf| std::fs::read_to_string(p).unwrap();
     assert_eq!(
         read(apart.join("fall").join(OLD).join("Wah.txt")),
@@ -430,7 +430,7 @@ fn check_layout(data: &Data) {
     assert_eq!(top("fall").unwrap().name, "phrase-diva");
     // The user's theme's own moment.
     assert!(jingles.get("Mine hum").is_some());
-    let apart = data.0.join(crate::store::rekey::UNMATCHED).join("themes");
+    let apart = data.0.join(UNMATCHED).join("themes");
     assert!(apart.join("mine").join("moments").join("odd.toml").exists());
     // Nothing of the old layout left.
     assert!(!data.0.join(layout::OLD_SOUNDS).exists());

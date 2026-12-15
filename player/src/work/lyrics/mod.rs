@@ -28,15 +28,12 @@
 //! - `lyrics.timed.lrc`: our own word times, as Enhanced LRC, with a header
 //!   naming the source and the aligner, kept by
 //!   [`store::Cache::store_timed`];
-//! - `lyrics.edited.lrc`: our word times of an older player's edits by
-//!   hand (only the times set by hand: [`edits::Kept::Pins`]), named by the
+//! - `lyrics.edited.lrc`: our word times of edits by hand, named by the
 //!   edits they were made with ([`store::store_edited`]).
 //!
 //! A song's lyrics confirmed by hand, saved or audited, are its record
 //! ([`edits`]): the lookup returns it as it is, never timed again,
-//! independent of the model and the cache. An older player's pin-only
-//! edits are timed around their pins, and taken over as a saved record
-//! once that timing is at hand. Explicit comparison takes live in
+//! independent of the model and the cache. Explicit comparison takes live in
 //! [`versions`].
 //!
 //! The modules: `finder` (a track's text looked up: [`Finder`]), `worker`

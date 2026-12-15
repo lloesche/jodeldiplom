@@ -37,6 +37,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::store::dirs::Data;
 
+/// Where files that cannot be taken over are kept apart, in the data folder.
+const UNMATCHED: &str = "unmatched";
+
 /// The plan an older player left of taking the themes' instruments into
 /// the sound library (its paths the old layout's): carried out, never
 /// made anew.
@@ -79,7 +82,7 @@ fn absolute(data: &Data, rel: &str) -> PathBuf {
 /// (`under` it: `themes/<theme>/moments`), under a name nothing there has
 /// (nor is planned to: `taken`).
 fn apart(data: &Data, under: &[&str], file: &Path, taken: &mut Vec<PathBuf>) -> PathBuf {
-    let mut dir = data.0.join(crate::store::rekey::UNMATCHED);
+    let mut dir = data.0.join(UNMATCHED);
     dir.extend(under);
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     let mut at = dir.join(&*name);

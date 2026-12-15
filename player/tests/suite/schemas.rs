@@ -97,8 +97,7 @@ fn headerless(text: &[u8]) -> String {
 /// Where each kind of file is kept in the data folder, a line a file
 /// (`<key>`: a song's key; `<picture>`: a scene's picture's name): pinned,
 /// so a file renamed or moved in a song's folder fails here until the
-/// layout's version is raised (and the data mover taught to take the old
-/// one over: `jodeldiplom::store::rekey`).
+/// layout's version is raised.
 #[test]
 fn the_layout_is_pinned() {
     use jodeldiplom::store::song;
@@ -395,108 +394,6 @@ fn lyric_edit_files_are_pinned_and_every_version_is_read() {
         edits::from_text(&kept, key),
         Ok(edits::Kept::Record(Box::new(back)))
     );
-    for version in 1..=cache::LYRIC_EDITS.version {
-        let text = std::fs::read_to_string(sample(&cache::LYRIC_EDITS, version, "txt")).unwrap();
-        assert!(edits::from_text(&text, key).is_ok(), "version {version}");
-    }
-}
-
-/// A version 3 audit as the player at 0aefa7cf wrote it (its whole lyrics
-/// as JSON, a word the aligner lost among them): taken over as an audited
-/// record, field by field, nothing lost: its audit made before the
-/// conventions were written down, when not known, its untimed sung word
-/// counted; its aligner known by its version alone; a mark of words heard
-/// missing dropped.
-#[test]
-fn a_version_3_audit_is_taken_over_field_by_field() {
-    use jodel_lyrics::{Hand, Maker, Source};
-    use record::{Audit, Line, Pitch, Proposal, When, Word};
-    let file =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/schemas/lyric-edits-3-audit.txt");
-    let text = std::fs::read_to_string(file).unwrap();
-    let key = "0123456789abcdef0123456789abcdef";
-    let Ok(edits::Kept::Record(r)) = edits::from_text(&text, key) else {
-        panic!("not taken over");
-    };
-    let word = |text: &str, span: Option<(f64, f64)>| Word {
-        text: text.into(),
-        start: span.map(|s| s.0),
-        end: span.map(|s| s.1),
-        backing: false,
-        not_sung: false,
-        pinned: false,
-        pitch: None,
-        voice_db: None,
-        letters: Vec::new(),
-    };
-    let lines = vec![
-        Line {
-            is_break: false,
-            words: vec![
-                Word {
-                    letters: vec![0.0, 0.125, 0.25, 0.375],
-                    ..word("Hold", Some((10.0, 10.5)))
-                },
-                Word {
-                    pinned: true,
-                    pitch: Some(Pitch {
-                        start: 6200.0,
-                        end: 6550.5,
-                    }),
-                    voice_db: Some(-3.0),
-                    ..word("me", Some((12.34, 12.9)))
-                },
-                Word {
-                    backing: true,
-                    not_sung: true,
-                    ..word("(close)", None)
-                },
-            ],
-        },
-        Line {
-            is_break: true,
-            words: Vec::new(),
-        },
-        Line {
-            is_break: false,
-            words: vec![
-                word("Never", Some((13.0, 13.5))),
-                word("let", Some((14.0, 14.5))),
-                word("go", None),
-            ],
-        },
-    ];
-    let player = "jodeldiplom 0.1.0";
-    let taken = When::TakenOver {
-        player: player.into(),
-    };
-    assert_eq!(r.version, cache::LYRIC_EDITS.version);
-    assert_eq!(r.audio.key, key);
-    assert_eq!((r.audio.duration, &r.audio.stems), (None, &None));
-    assert_eq!(r.source, Source::Transcribed(Maker::new("qwen3-asr", 2)));
-    assert_eq!(r.lines, lines);
-    assert_eq!(r.saved, taken);
-    assert_eq!(
-        r.audit,
-        Some(Audit {
-            lines,
-            at: taken,
-            conventions: None,
-            untimed: 1,
-        })
-    );
-    assert_eq!(r.status(), Hand::Audited);
-    assert!(r.labels.is_empty());
-    assert_eq!(
-        r.proposal,
-        Some(Proposal {
-            maker: None,
-            version: 44,
-            words: Vec::new(),
-        })
-    );
-    assert_eq!(r.player, player);
-    assert!(r.valid(key));
 }
 #[test]
 fn edited_lyrics_timed_are_pinned() {

@@ -1266,8 +1266,7 @@ really found, as its workers tell it: never a progress they did not tell.
     `the_karaoke_reads_what_preparation_kept_and_never_measures`,
     `nothing_the_karaoke_runs_measures_a_voice`,
     `a_shine_told_kept_is_read_in_again_for_the_song_sung`,
-    `a_measuring_cut_short_keeps_nothing`,
-    `shine_kept_before_manifests_is_taken_over_by_preparation`
+    `a_measuring_cut_short_keeps_nothing`
     (`work::shine`)
   - `songs_settled_timed_wait_for_their_words_in_their_lane`,
     `the_karaoke_asks_for_the_words_it_shows_and_the_analysis_for_those_waiting`,
@@ -1505,18 +1504,14 @@ really found, as its workers tell it: never a progress they did not tell.
     `keep_never_writes_over_a_file_it_cannot_read`,
     `revert_sets_the_record_aside_and_loses_none`,
     `records_under_earlier_conventions_stay_readable`,
-    `an_older_players_pins_read_as_they_were`,
-    `an_older_players_file_is_kept_before_it_is_written_over`,
     `a_damaged_record_is_not_read`,
     `a_save_carries_over_what_the_lyrics_do_not_hold`,
     `a_proposal_pairs_with_the_words_it_timed`,
     `a_proposal_known_by_its_version_finds_its_words`,
     `the_dataset_holds_every_audit_a_line` (`work::lyrics::edits`)
-  - `an_older_players_edits_are_timed_then_taken_over_as_a_saved_record`,
-    `hand_timed_words_survive_reload_with_a_different_timer_and_no_cache` (`work::lyrics`)
+  - `hand_timed_words_survive_reload_with_a_different_timer_and_no_cache` (`work::lyrics`)
   - `export_writes_every_audit_a_line_and_pairs_runs_by_recording_key` (alignment example)
-  - `lyric_edit_files_are_pinned_and_every_version_is_read`,
-    `a_version_3_audit_is_taken_over_field_by_field` (schemas)
+  - `lyric_edit_files_are_pinned_and_every_version_is_read` (schemas)
   - `a_timing_is_named_by_the_words_and_their_times_not_the_marks` (lyrics)
   - `clean_cache_forgets_every_cache_in_both_places` (`store::dirs`)
   - `a_word_set_by_hand_stays_and_its_neighbours_fit_around_it` (lyrics)
@@ -1939,8 +1934,6 @@ really found, as its workers tell it: never a progress they did not tell.
     (gui), `the_canvases_repaint_when_the_theme_changes` (gui),
     `every_themes_menus_are_legible` (`theme`)
   - `a_theme_saved_under_its_old_name_reads_as_it` (`config`)
-  - `the_old_patches_move_to_their_themes_instruments`
-    (`store::rekey`)
   - `a_theme_changed_mid_song_is_the_next_frame_s`
   - `a_theme_s_dress_reaches_the_lyric_treatment` (fx_looks)
   - `a_scene_is_graded_by_the_theme_of_its_frame` (`gui::backdrop`)

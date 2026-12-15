@@ -7,10 +7,9 @@
 //! cache. [`GridStore`] writes them on a thread of its own, one at a time
 //! and in order, so the last fix is the one kept.
 //!
-//! Version 1 was kept beside the settings ([`OLD`]), a file a track named
-//! by a hash of its path and size, the two on a key line; the start-up
-//! take-over moves each into its song's folder ([`crate::store::rekey`]),
-//! where its key line is read past.
+//! Version 1 was kept beside the settings, a file a track named
+//! by a hash of its path and size, the two on a key line; where its key
+//! line is read past.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -21,9 +20,6 @@ use crate::store::song::{self, Songs};
 use crate::store::writer::Writer;
 use crate::work::outbox::Outbox;
 use crate::work::rhythm::{beats_text, parse_beats};
-
-/// Where version 1 kept the grids, in the settings folder.
-pub const OLD: &str = "grids";
 
 /// A grid as its file's text, in [`cache::GRID`]'s version.
 pub fn to_text(grid: &Grid) -> String {

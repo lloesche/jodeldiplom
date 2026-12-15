@@ -2,7 +2,7 @@
 //! ([`StemOutlines`]): made once, by the analysis's thread, when its stems
 //! are kept and it has none (from the stems' levels its waveform keeps,
 //! else from the stems themselves), and kept in the song's folder
-//! ([`crate::store::song::OUTLINES`], [`STEM_OUTLINES`]), about 2.5 kB.
+//! ([`STEM_OUTLINES`]), about 2.5 kB.
 //! Nothing reads the audio for them again: what made them (their own
 //! version, and the size of the stems file they are of) is in the file,
 //! and ones of other stems are made again.
@@ -64,27 +64,17 @@ pub fn of(song: &Path) -> Option<StemOutlines> {
     let stems = crate::store::mover::locate(&crate::store::stems::file_in(song));
     let size = std::fs::metadata(&stems).ok()?.len();
     let piece = registry::piece(STEM_OUTLINES_PIECE);
-    let outlines = crate::store::song::OUTLINES;
     let world = SongWorld::of(song);
     // Kept: where they stand (made for these stems, of the waveforms as
     // they are now). Not read now: not made again for that.
-    let kept = single::standing(song, piece, &OUTLINES_FILE, outlines, &world).ok()?;
+    let kept = single::standing(song, piece, &OUTLINES_FILE, None, &world).ok()?;
     if let Some(kept) = kept {
         if let Some(found) = from_text(&String::from_utf8_lossy(&kept.bytes), size) {
-            // Kept before manifests: taken over as they are.
-            if kept.manifest.is_none() {
-                let how = "stems.outlines.txt kept before manifests";
-                let stands = |b: &[u8]| from_text(&String::from_utf8_lossy(b), size).is_some();
-                let file = (&OUTLINES_FILE, outlines);
-                if let Err(e) = single::adopt(song, piece, file, &world, stands, how) {
-                    crate::trace::note(format_args!("outlines: {}: {e}", song.display()));
-                }
-            }
             return Some(found);
         }
     }
     let digests = check::digests(piece, &world).ok()?;
-    let wave = single::read(song, WAVEFORMS, &WAVE_FILE, crate::store::song::WAVE).ok()?;
+    let wave = single::read(song, WAVEFORMS, &WAVE_FILE, None).ok()?;
     let from_wave = wave.and_then(|k| Waveform::from_bytes(&k.bytes));
     let made = match from_wave.as_ref().and_then(of_waveform) {
         Some(outlines) => outlines,
@@ -97,7 +87,7 @@ pub fn of(song: &Path) -> Option<StemOutlines> {
         &OUTLINES_FILE,
         &digests,
         bytes.as_bytes(),
-        (outlines, None),
+        (None, None),
     ) {
         crate::trace::note(format_args!("outlines: {}: {e}", song.display()));
     }
@@ -208,12 +198,25 @@ mod tests {
         let dir = jodel_testkit::TempDir::new("outlines");
         let song = dir.path().to_path_buf();
         durable::write_atomic(&crate::store::stems::file_in(&song), b"not read").unwrap();
-        let wave_file = song.join(crate::store::song::WAVE);
-        durable::write_atomic(&wave_file, &wave().to_bytes()).unwrap();
+        let world = SongWorld::of(&song);
+        let wave_piece = registry::piece(WAVEFORMS);
+        let digests = check::digests(wave_piece, &world).unwrap();
+        single::write(
+            &song,
+            wave_piece,
+            &WAVE_FILE,
+            &digests,
+            &wave().to_bytes(),
+            (None, None),
+        )
+        .unwrap();
         let made = of(&song).unwrap();
         let committed = crate::store::pieces::commit::read(&song, STEM_OUTLINES_PIECE).unwrap();
         assert!(committed.is_some_and(|m| song.join(&m.outputs[0].name).is_file()));
-        std::fs::remove_file(&wave_file).unwrap();
+        let wave_m = crate::store::pieces::commit::read(&song, WAVEFORMS)
+            .unwrap()
+            .unwrap();
+        std::fs::remove_file(song.join(&wave_m.outputs[0].name)).unwrap();
         assert_eq!(of(&song), Some(made), "read back, nothing made");
         // Other stems (another size): made again, here from nothing.
         durable::write_atomic(&crate::store::stems::file_in(&song), b"others").unwrap();

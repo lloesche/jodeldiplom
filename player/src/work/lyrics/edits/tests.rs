@@ -273,16 +273,20 @@ fn a_proposal_pairs_with_the_words_it_timed() {
     assert_eq!(places, [Some(0), None, Some(2), Some(3), None]);
 }
 
-/// A migrated audit's proposal, whose aligner's name was not kept, finds
-/// its words by the version alone, as the dataset is gathered (nothing
-/// written) and when it is next saved.
+/// A record's proposal whose aligner's name is not set finds its words by
+/// the version alone, as the dataset is gathered (nothing written).
 #[test]
 fn a_proposal_known_by_its_version_finds_its_words() {
     let dir = jodel_testkit::TempDir::new("proposal-version");
     let songs = dir.join("songs");
     let song = songs.join("01/23/0123456789abcdef0123456789abcdef");
-    let text = std::fs::read_to_string(sample_v3()).unwrap();
-    durable::write_atomic(&song.join(LYRIC_EDITS), text.as_bytes()).unwrap();
+    let mut record = keep(&song, &fixed(Hand::Audited), None, 1).unwrap();
+    record.proposal = Some(Proposal {
+        maker: None,
+        version: 44,
+        words: Vec::new(),
+    });
+    durable::write_atomic(&song.join(LYRIC_EDITS), to_text(&record).as_bytes()).unwrap();
     let found = Lyrics::parse_text("Hold me (close)\n♪\nNever let go\n", Source::Lrclib);
     let mut timed = found.clone();
     for (k, w) in timed
@@ -303,11 +307,6 @@ fn a_proposal_known_by_its_version_finds_its_words() {
     assert_eq!(proposal.words.len(), 6);
     assert_eq!(proposal.words[0].word, Some(0));
     assert_eq!(bytes(&song, LYRIC_EDITS), before, "nothing written");
-}
-
-/// The pinned version 3 audit, written by the player at 0aefa7cf.
-fn sample_v3() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/schemas/lyric-edits-3-audit.txt")
 }
 
 /// Records kept are found again, also while the data folder moves (where
@@ -421,65 +420,6 @@ fn records_under_earlier_conventions_stay_readable() {
     audit.audit.as_mut().unwrap().conventions = Some(later.version);
     assert!(!audit.valid("abcd") && audit.valid_under("abcd", &[older, later]));
 }
-/// A version 2 file (pins only) as an older player wrote it.
-const PINS: &str = "jodeldiplom-cache lyric-edits 2 by jodeldiplom 0.0.9\n\
-    key abcd\nsource lrclib\nline\nword - - - Hold\n\
-    word 12.340000 12.900000 pitch:6200>6550.5 me\nword - - not-sung (close)\n\
-    break\nline\nword 20.000000 20.500000 not-sung,voice:-3 Never\n\
-    word - - - let\nword - - - go\n";
-
-/// An older player's pin-only edits read as they were: the words, their
-/// marks, and only the times set by hand (the aligner times the rest);
-/// every version of them, the first without pitches too.
-#[test]
-fn an_older_players_pins_read_as_they_were() {
-    for version in 1..=3 {
-        let text = PINS.replace("edits 2", &format!("edits {version}"));
-        let Ok(Kept::Pins(pins)) = from_text(&text, "abcd") else {
-            panic!("version {version} not read");
-        };
-        assert_eq!(pins.timing.origin, Origin::Source);
-        let edits = sample(Hand::Saved).edits();
-        assert_eq!(pins.lines.len(), 3);
-        for (a, b) in pins.words().zip(edits.words()) {
-            assert_eq!((&a.1.text, a.1.edit), (&b.1.text, b.1.edit));
-            assert_eq!(a.1.backing, b.1.backing);
-        }
-        assert!(!pins.lines[0].words[0].is_timed());
-    }
-    // One written before songs had folders of their own: read all the same.
-    let older = PINS.replace("key abcd", "key /music/a.flac 1");
-    assert!(matches!(from_text(&older, "abcd"), Ok(Kept::Pins(_))));
-    // The first version: no pitches; a pitch that is no number is no file.
-    let first = "jodeldiplom-cache lyric-edits 1 by jodeldiplom x\nkey k\nsource lrclib\n\
-                 line\nword - - - Hold\nword 1.000000 1.500000 not-sung,voice:-3 me\n";
-    let Ok(Kept::Pins(edits)) = from_text(first, "k") else {
-        panic!("not read")
-    };
-    let me = &edits.lines[0].words[1];
-    assert_eq!(me.edit.pin, Some((1.0, 1.5)));
-    assert!(me.edit.not_sung && me.edit.pitch.is_none());
-    let bad = first.replace("voice:-3", "pitch:60>x");
-    assert_eq!(from_text(&bad, "k"), Err(Unread::Damaged));
-}
-
-/// An older player's file is kept beside the record as it was before it
-/// is first written over (taken over, or saved), and never written over
-/// itself.
-#[test]
-fn an_older_players_file_is_kept_before_it_is_written_over() {
-    let dir = jodel_testkit::TempDir::new("original-kept");
-    let song = folder(&dir, "abcd");
-    durable::write_atomic(&song.join(LYRIC_EDITS), PINS.as_bytes()).unwrap();
-    let mut timed = sample(Hand::Saved);
-    timed.timing.origin = Origin::Aligner(maker());
-    let record = take_over(&song, &timed, None, 5).unwrap();
-    assert_eq!(record.status(), Hand::Saved);
-    assert_eq!(bytes(&song, &original(2)), Some(PINS.as_bytes().to_vec()));
-    keep(&song, &fixed(Hand::Audited), None, 6).unwrap();
-    assert_eq!(bytes(&song, &original(2)), Some(PINS.as_bytes().to_vec()));
-    assert!(bytes(&song, &original(4)).is_none());
-}
 
 /// A record damaged (a time not in order, a word with white space, a
 /// pinned word with no times, an audit made now with a word untimed or no
@@ -534,8 +474,7 @@ fn a_damaged_record_is_not_read() {
 
 /// Every record with an audit in the songs' folder, in the order of their
 /// keys, a line each with its music file's path: one saved since its audit
-/// is in it (its audit the truth); saved records and older players' pins
-/// are not.
+/// is in it (its audit the truth); saved records without an audit are not.
 #[test]
 fn the_dataset_holds_every_audit_a_line() {
     let dir = jodel_testkit::TempDir::new("dataset");
@@ -558,7 +497,6 @@ fn the_dataset_holds_every_audit_a_line() {
         ..first
     };
     keep(&songs.join("45/67/4567"), &sample(Hand::Saved), None, 3).unwrap();
-    durable::write_atomic(&songs.join("89/ab/89ab").join(LYRIC_EDITS), PINS.as_bytes()).unwrap();
     durable::create_dir_all(&songs.join("cd/ef/cdef")).unwrap();
     let gathered = audits(&songs).unwrap();
     assert_eq!(gathered, [first.clone(), second]);

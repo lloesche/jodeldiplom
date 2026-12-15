@@ -17,7 +17,6 @@ use crate::store::pieces::registry::piece;
 use crate::store::pieces::registry::{ANALYSIS, BEATS_FILE, WAVEFORMS, WAVE_FILE};
 use crate::store::pieces::views::SongWorld;
 use crate::store::pieces::{check, single};
-use crate::store::song::{BEATS, WAVE};
 
 /// What made an analysis, `vVERSION METHODS`: the analysis version and the
 /// methods (and `+stems` where the cues listened to stems). Kept in the
@@ -107,11 +106,9 @@ pub fn from_text(key: &str, text: &str) -> Option<Analysis> {
     if lines.next()? != format!("jodel-rhythm {VERSION}") {
         return None;
     }
-    // A file kept before a song had a folder of its own has the file's
-    // path, size and time in front of what made it.
     let kept = lines.next()?.strip_prefix("key ")?;
     let key = key.replace('\n', " ");
-    if kept != key && !kept.ends_with(&format!(" {key}")) {
+    if kept != key {
         return None;
     }
     let mut a = Analysis::default();
@@ -197,7 +194,7 @@ pub fn from_text(key: &str, text: &str) -> Option<Analysis> {
 /// stands; an error where it cannot be read now.
 fn analysis_kept(song: &Path, recipe: &RhythmRecipe) -> io::Result<Option<Analysis>> {
     let world = SongWorld::of(song).recipe(recipe);
-    let Some(kept) = single::standing(song, piece(ANALYSIS), &BEATS_FILE, BEATS, &world)? else {
+    let Some(kept) = single::standing(song, piece(ANALYSIS), &BEATS_FILE, None, &world)? else {
         return Ok(None);
     };
     let key = cache_key(&recipe.methods, recipe.stems);
@@ -208,7 +205,7 @@ fn analysis_kept(song: &Path, recipe: &RhythmRecipe) -> io::Result<Option<Analys
 /// stand; an error where they cannot be read now.
 fn waveform_kept(song: &Path, recipe: &RhythmRecipe) -> io::Result<Option<Waveform>> {
     let world = SongWorld::of(song).recipe(recipe);
-    let Some(kept) = single::standing(song, piece(WAVEFORMS), &WAVE_FILE, WAVE, &world)? else {
+    let Some(kept) = single::standing(song, piece(WAVEFORMS), &WAVE_FILE, None, &world)? else {
         return Ok(None);
     };
     Ok(Waveform::from_bytes(&kept.bytes))
@@ -221,7 +218,7 @@ fn waveform_kept(song: &Path, recipe: &RhythmRecipe) -> io::Result<Option<Wavefo
 /// ([`crate::work::shine::prepare`]).
 pub fn waveform(song: &Path) -> io::Result<Option<Waveform>> {
     let world = SongWorld::of(song);
-    let Some(kept) = single::standing(song, piece(WAVEFORMS), &WAVE_FILE, WAVE, &world)? else {
+    let Some(kept) = single::standing(song, piece(WAVEFORMS), &WAVE_FILE, None, &world)? else {
         return Ok(None);
     };
     Ok(Waveform::from_bytes(&kept.bytes))
@@ -257,7 +254,7 @@ pub fn store(song: &Path, analysis: &Analysis, waveform: &Waveform) -> std::io::
         let digests = check::digests(piece(WAVEFORMS), &world)?;
         let bytes = waveform.to_bytes();
         let waveforms = piece(WAVEFORMS);
-        single::write(song, waveforms, &WAVE_FILE, &digests, &bytes, (WAVE, None))?;
+        single::write(song, waveforms, &WAVE_FILE, &digests, &bytes, (None, None))?;
     }
     let digests = check::digests(piece(ANALYSIS), &world)?;
     let text = to_text(&key, analysis);
@@ -268,7 +265,7 @@ pub fn store(song: &Path, analysis: &Analysis, waveform: &Waveform) -> std::io::
         &BEATS_FILE,
         &digests,
         text.as_bytes(),
-        (BEATS, None),
+        (None, None),
     )
 }
 
@@ -303,37 +300,10 @@ pub fn stored(song: &Path, recipe: &RhythmRecipe) -> Option<Analysis> {
     stored_now(song, recipe).ok().flatten()
 }
 
-/// Takes over what the song's folder `song` kept of its analysis before
-/// manifests, piece by piece where one has no manifest yet, as it is: its
-/// stems whole, its waveforms where they read, its analysis where it was
-/// made by `recipe` (its version included); nothing analysed nor separated
-/// again for them. The analysis's threads' alone.
-pub fn adopt(song: &Path, recipe: &RhythmRecipe) -> io::Result<()> {
-    crate::store::stems::adopt(song)?;
-    crate::work::loudness::adopt(song)?;
-    let world = SongWorld::of(song).recipe(recipe);
-    let reads = |b: &[u8]| Waveform::from_bytes(b).is_some();
-    let how = "beats.wave kept before manifests";
-    single::adopt(
-        song,
-        piece(WAVEFORMS),
-        (&WAVE_FILE, WAVE),
-        &world,
-        reads,
-        how,
-    )?;
-    let key = cache_key(&recipe.methods, recipe.stems);
-    let made = |b: &[u8]| from_text(&key, &String::from_utf8_lossy(b)).is_some();
-    let how = "beats.txt kept before manifests";
-    single::adopt(
-        song,
-        piece(ANALYSIS),
-        (&BEATS_FILE, BEATS),
-        &world,
-        made,
-        how,
-    )?;
-    Ok(())
+/// Recovers whole stems in `song` that no manifest names (e.g. after a
+/// crash or a damaged manifest), so they are not separated again.
+pub fn adopt(song: &Path) -> io::Result<()> {
+    crate::store::stems::adopt(song)
 }
 #[cfg(test)]
 #[expect(
@@ -500,20 +470,18 @@ mod tests {
         assert!(found(&old) && found(&new), "once it moved");
     }
 
-    /// What an analysis is kept under, byte for byte; one kept before a
-    /// song had a folder of its own (the file's path, size and time in
-    /// front) is read too.
+    /// What an analysis is kept under, byte for byte.
     #[test]
-    fn the_cache_key_is_pinned_and_an_older_files_is_read() {
+    fn the_cache_key_is_pinned() {
         let key = cache_key(&[Method::Flux, Method::Network], true);
         assert_eq!(key, format!("v{VERSION} flux+network+stems"));
         let a = Analysis {
             beats: vec![0.5, 1.0],
             ..Analysis::default()
         };
-        let older = to_text(&format!("/music/a.flac 123 456 {key}"), &a);
-        assert!(from_text(&key, &older).is_some());
+        let written = to_text(&key, &a);
+        assert!(from_text(&key, &written).is_some());
         let other = cache_key(&[Method::Flux], true);
-        assert!(from_text(&other, &older).is_none());
+        assert!(from_text(&other, &written).is_none());
     }
 }

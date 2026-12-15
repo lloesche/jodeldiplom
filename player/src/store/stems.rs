@@ -48,19 +48,6 @@ pub fn writing(song: &Path) -> PathBuf {
 /// taken over ([`adopt`]): a separation commits its own within a moment.
 pub const ORPHAN_SETTLE: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
-#[cfg(test)]
-thread_local! {
-    /// A crash between a stems file's rename and its manifest, for a test.
-    static CRASH_AFTER_RENAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Whether the stems committed on this thread crash between their rename
-/// and their manifest (a test's).
-#[cfg(test)]
-pub fn crash_after_rename(on: bool) {
-    CRASH_AFTER_RENAME.set(on);
-}
-
 /// The stems file in the song's folder `song` (whether or not it is
 /// there): as their manifest names it (the manifest read, the file not:
 /// it is checked whole as it is opened); where there is none, the file
@@ -143,38 +130,25 @@ fn commit_written(song: &Path, written: &Path, adopted: Option<&str>) -> io::Res
         commit::mark_new(written)?;
         durable::rename_durable(written, &to)?;
     }
-    #[cfg(test)]
-    if CRASH_AFTER_RENAME.get() {
-        return Err(io::Error::other("a crash, for a test"));
-    }
     let mut staging = commit::begin(song, registry::piece(STEMS), &digests);
     staging.take_hashed(&name, hash)?;
     if let Some(how) = adopted {
         staging.adopted(how);
     }
     staging.commit()?;
-    let legacy = song.join(crate::store::song::STEMS);
-    if crate::store::mover::locate(&legacy) != crate::store::mover::locate(&song.join(&name)) {
-        let _ = crate::store::mover::remove(&legacy);
-    }
     Ok(())
 }
 
 /// Takes over whole stems the song's folder `song` holds where they have no
-/// manifest: those kept before manifests (`stems.bin`), else a file of the
-/// piece's shape no manifest names (a separation or a taking over cut
-/// short before its manifest), the newest; named by their hash and
-/// committed (one rename, one read for the hash), never separated again.
-/// Left alone where their manifest is there (read or not).
+/// manifest: a file of the piece's shape no manifest names (a separation or
+/// a damaged manifest), the newest; named by their hash and committed (one
+/// rename, one read for the hash), never separated again. Left alone where
+/// their manifest is there (read or not).
 pub fn adopt(song: &Path) -> io::Result<()> {
     if !commit::absent(song, STEMS)? {
         return Ok(());
     }
     let whole = |at: &Path| at.is_file() && StemFile::open(at).is_ok();
-    let legacy = crate::store::mover::locate(&song.join(crate::store::song::STEMS));
-    if whole(&legacy) {
-        return commit_written(song, &legacy, Some("stems.bin kept before manifests"));
-    }
     let folder = crate::store::mover::locate(song);
     // Settled a while: never one a separation just finishing is renaming
     // to its hash's name and committing.

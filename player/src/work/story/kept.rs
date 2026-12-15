@@ -13,16 +13,12 @@
 //! Reading is apart from doing: [`judge`] only reads and says what is to
 //! be done ([`Judged`]); [`apply`] does it (the story's worker alone). A
 //! file that cannot be read now is an error, never a reason to plan again.
-//!
-//! A plan kept before manifests (`story.txt`) is taken over as it is where
-//! it still stands by the rule it was kept by (what it was asked, hashed);
-//! one left beside a manifest goes.
 
 use std::io;
 use std::path::Path;
 
 use crate::core::story::{same, Song};
-use crate::store::cache::{self, STORY_PLAN as SCHEMA};
+use crate::store::cache::STORY_PLAN as SCHEMA;
 use crate::store::mover;
 use crate::store::pieces::registry::{
     LYRICS_TEXT, PICTURES, SCENE_LAYERS, SCENE_SPANS, STORY_PLAN,
@@ -163,9 +159,9 @@ pub fn judge(folder: &Path, song: &Song) -> io::Result<Judged> {
     )
 }
 
-/// Where a plan with no manifest stands: a `story.txt` that stands by the
-/// rule it was kept by is taken over; else it is planned, the pictures on
-/// disk counted.
+/// Where a plan with no manifest stands: if its manifest was damaged, the
+/// newest plan file is taken over where it is still the song's; else it is
+/// planned, the pictures on disk counted.
 fn without_manifest(folder: &Path, song: &Song) -> io::Result<Judged> {
     // Its manifest damaged: the plan it named (the newest plan file) taken
     // over where it is still the song's, never planned again for that.
@@ -173,17 +169,6 @@ fn without_manifest(folder: &Path, song: &Song) -> io::Result<Judged> {
         if let Some(judged) = named_by_the_damaged(folder, song)? {
             return Ok(judged);
         }
-    }
-    match mover::read(&folder.join(crate::store::song::STORY)) {
-        Ok(bytes) => {
-            let text = String::from_utf8_lossy(&bytes);
-            if let Some(kept) = legacy_from_text(&text, &legacy_asked(song)) {
-                let how = "story.txt, made story 9";
-                return Ok(Judged::TakeOver { kept, how });
-            }
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
     }
     let scenes = folder.join(crate::store::song::SCENES);
     let orphans = (mover::names(&scenes).iter())
@@ -233,12 +218,7 @@ fn named_by_the_damaged(folder: &Path, song: &Song) -> io::Result<Option<Judged>
 /// it is to be planned.
 pub fn apply(folder: &Path, song: &Song, judged: Judged, name: &str) -> io::Result<Option<Kept>> {
     match judged {
-        Judged::Current(kept) => {
-            // A plan kept before manifests, left beside one: it goes, so
-            // nothing ever takes it over again.
-            let _ = mover::remove(&folder.join(crate::store::song::STORY));
-            Ok(Some(kept))
-        }
+        Judged::Current(kept) => Ok(Some(kept)),
         Judged::Carry { kept, likeness } => {
             keep(folder, song, &kept, None)?;
             let doubt = if likeness < same::DOUBTFUL {
@@ -316,8 +296,7 @@ pub fn read_kept(folder: &Path) -> io::Result<Option<(Vec<String>, Kept)>> {
 }
 
 /// Commits `kept`, made for `song`, as the song's plan in `folder` (taken
-/// over as `adopted` says, if it was); the plan kept before manifests goes
-/// once it is.
+/// over as `adopted` says, if it was).
 pub fn keep(folder: &Path, song: &Song, kept: &Kept, adopted: Option<&str>) -> io::Result<()> {
     let piece = crate::store::pieces::registry::piece(STORY_PLAN);
     let mut staging = commit::begin(folder, piece, &digests(folder, song)?);
@@ -329,7 +308,6 @@ pub fn keep(folder: &Path, song: &Song, kept: &Kept, adopted: Option<&str>) -> i
         staging.adopted(how);
     }
     staging.commit()?;
-    let _ = mover::remove(&folder.join(crate::store::song::STORY));
     Ok(())
 }
 
@@ -344,7 +322,6 @@ pub fn purge(folder: &Path) -> io::Result<()> {
     for id in gaussians.chain([SCENE_LAYERS, SCENE_SPANS, PICTURES, STORY_PLAN]) {
         commit::remove(folder, id)?;
     }
-    let _ = mover::remove(&folder.join(crate::store::song::STORY));
     let scenes = folder.join(crate::store::song::SCENES);
     let endings: Vec<String> = (["png", "parts"].into_iter())
         .chain(makers.iter().map(|m| m.extension()))
@@ -359,38 +336,4 @@ pub fn purge(folder: &Path) -> io::Result<()> {
         }
     }
     Ok(())
-}
-
-/// What a plan kept before manifests (`story.txt`, made by [`super::VERSION`]
-/// 9 and named by what it was asked) holds, where it was asked `asked`.
-pub fn legacy_from_text(text: &str, asked: &str) -> Option<Kept> {
-    let schema = cache::Schema::cache(SCHEMA.name, 9);
-    let body = schema.body(text)?;
-    let (made, rest) = body.split_once('\n')?;
-    let (was, rest) = rest.split_once('\n')?;
-    if made != "made story 9" || was != format!("asked {asked}") {
-        return None;
-    }
-    if let Some(json) = rest.strip_prefix("plan\n") {
-        let plan = crate::core::story::Plan::from_json(json).ok()?;
-        return Some(Kept::Plan(Box::new(plan)));
-    }
-    let why = rest.strip_prefix("none ")?;
-    Some(Kept::NoStory(why.trim_end_matches('\n').to_owned()))
-}
-
-/// What a plan kept before manifests was named by for `song`: the hash of
-/// step 1's words, step 2's before the scenes, the tries, the temperature,
-/// the most scenes and the rooms (the rule it was kept by).
-pub fn legacy_asked(song: &Song) -> String {
-    use crate::core::story::{ask, MOST_SCENES};
-    cache::name(&format!(
-        "{} {} {MOST_SCENES} {} {}\n{}\n{}",
-        super::TRIES,
-        super::TEMPERATURE,
-        super::MOST_THOUGHT,
-        super::MOST_ANSWER,
-        ask::split(song),
-        ask::BOARD,
-    ))
 }

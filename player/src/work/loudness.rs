@@ -2,7 +2,7 @@
 //! follow ([`crate::sfx::conductor::calibration`]): measured as the song is
 //! prepared, in the step that takes it apart (its stems, [`Heard::Stems`]
 //! told only once it is kept), and kept in the song's folder
-//! ([`crate::store::song::LOUDNESS`], [`crate::store::cache::LOUDNESS`]).
+//! ([`crate::store::cache::LOUDNESS`]).
 //! A song is ready to sing only once it is, so the karaoke reads it in as
 //! the song is sung ([`LoudnessReader`]) and never measures it there.
 //!
@@ -137,24 +137,21 @@ pub fn from_text(text: &str) -> Option<Measured> {
 }
 
 /// The loudness kept in the song's folder `song` where it stands by its
-/// manifest (its stems and voice level as now; one kept before manifests:
-/// by its own stamps, [`current`]), with whether it was kept before
-/// manifests (to be taken over); an error where it cannot be read now.
-fn kept(song: &Path) -> io::Result<Option<(Measured, bool)>> {
-    let before = crate::store::song::LOUDNESS;
+/// manifest (its stems and voice level as now); an error where it cannot be
+/// read now.
+fn kept(song: &Path) -> io::Result<Option<Measured>> {
     let world = SongWorld::of(song);
     let Some(kept) = single::standing(
         song,
         registry::piece(LOUDNESS),
         &LOUDNESS_FILE,
-        before,
+        None,
         &world,
     )?
     else {
         return Ok(None);
     };
-    let measured = from_text(&String::from_utf8_lossy(&kept.bytes));
-    Ok(measured.map(|m| (m, kept.manifest.is_none())))
+    Ok(from_text(&String::from_utf8_lossy(&kept.bytes)))
 }
 
 /// Whether `kept` still says what the karaoke plays of the song: measured
@@ -164,29 +161,10 @@ fn current(kept: &Measured) -> bool {
 }
 
 /// The loudness of the song in its folder `song` where one stands and
-/// still says what the karaoke plays ([`current`]; one kept before
-/// manifests too, only read: [`adopt`] takes it over); an error where it
+/// still says what the karaoke plays ([`current`]); an error where it
 /// cannot be read now (never measured again for that).
 pub fn standing(song: &Path) -> io::Result<Option<Measured>> {
-    Ok(kept(song)?.map(|(m, _)| m).filter(current))
-}
-
-/// The loudness of the song in its folder `song` kept before manifests
-/// taken over as it is, where it still says what the karaoke plays
-/// (never measured again for that); nothing else is written. The
-/// analysis's threads' alone, with the rest of what they take over.
-pub fn adopt(song: &Path) -> io::Result<()> {
-    let Some((measured, true)) = kept(song)? else {
-        return Ok(());
-    };
-    if !current(&measured) {
-        return Ok(());
-    }
-    let world = SongWorld::of(song);
-    let file = (&LOUDNESS_FILE, crate::store::song::LOUDNESS);
-    let how = "loudness.txt kept before manifests";
-    let reads = |b: &[u8]| from_text(&String::from_utf8_lossy(b)).is_some();
-    single::adopt(song, registry::piece(LOUDNESS), file, &world, reads, how).map(|_| ())
+    Ok(kept(song)?.filter(current))
 }
 
 /// `measured` kept in the song's folder `song`, durably: committed as the
@@ -200,7 +178,7 @@ pub fn store(song: &Path, measured: &Measured) -> io::Result<()> {
         &LOUDNESS_FILE,
         &digests,
         text.as_bytes(),
-        (crate::store::song::LOUDNESS, None),
+        (None, None),
     )
 }
 

@@ -507,7 +507,7 @@ fn read_body(body: &str, under: Option<Patch>, skip: impl Fn(&str) -> bool) -> O
 /// The patch in a plain instrument's file as the player kept them before
 /// there was a library, version 1's lines naming its theme and atom read
 /// past (and later versions' plain files as they are): for taking those
-/// files over ([`crate::store::rekey`], [`crate::themes::migrate`]). A
+/// files over ([`crate::themes::migrate`]). A
 /// file of one section (as plain ones are written since version 4) gives
 /// its section's patch.
 pub fn from_v1_text(text: &str, under: Option<Patch>) -> Option<Patch> {

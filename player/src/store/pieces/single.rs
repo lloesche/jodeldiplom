@@ -38,11 +38,17 @@ fn names(output: &Output, name: &str) -> bool {
 
 /// The file `output` of the piece `id` of the song's folder `song`: as its
 /// manifest names it (whole: its length and hash checked); where it has no
-/// manifest (or a damaged one), the file `legacy` kept before manifests.
+/// manifest (or a damaged one), what [`before`] finds (for a damaged
+/// manifest, the newest file of `output`'s shape; else `legacy` if named).
 /// None where there is neither, the manifest names another of its outputs,
 /// or its file is not whole; an error where a file cannot be read now or
 /// the manifest is a newer player's.
-pub fn read(song: &Path, id: PieceId, output: &Output, legacy: &str) -> io::Result<Option<Kept>> {
+pub fn read(
+    song: &Path,
+    id: PieceId,
+    output: &Output,
+    legacy: Option<&str>,
+) -> io::Result<Option<Kept>> {
     if commit::absent(song, id)? {
         return Ok(before(song, id, output, legacy)?.map(|bytes| Kept {
             bytes,
@@ -65,20 +71,22 @@ pub fn read(song: &Path, id: PieceId, output: &Output, legacy: &str) -> io::Resu
 /// keep to, is read from: where its manifest is damaged, the newest file of
 /// `output`'s shape (what that manifest named, most likely: never made
 /// again, fetched again nor timed again for a damaged manifest); else the
-/// file `legacy` kept before manifests. Its bytes; none where there is
-/// none.
+/// file `legacy` if named. Its bytes; none where there is none.
 pub fn before(
     song: &Path,
     id: PieceId,
     output: &Output,
-    legacy: &str,
+    legacy: Option<&str>,
 ) -> io::Result<Option<Vec<u8>>> {
     if matches!(commit::found(song, id), commit::Found::Damaged) {
         if let Some(name) = newest(song, output)? {
             return file(song, &name);
         }
     }
-    file(song, legacy)
+    match legacy {
+        Some(name) => file(song, name),
+        None => Ok(None),
+    }
 }
 
 /// The newest file of `output`'s shape in the song's folder `song`, as a
@@ -123,7 +131,7 @@ pub fn standing(
     song: &Path,
     piece: &Piece,
     output: &Output,
-    legacy: &str,
+    legacy: Option<&str>,
     world: &dyn check::World,
 ) -> io::Result<Option<Kept>> {
     let Some(kept) = read(song, piece.id, output, legacy)? else {
@@ -168,26 +176,34 @@ pub fn adopt_as(
     if !commit::absent(song, piece.id)? {
         return Ok(false);
     }
-    let Some(bytes) = before(song, piece.id, output, legacy)?.and_then(|b| made(&b)) else {
+    let Some(bytes) = before(song, piece.id, output, Some(legacy))?.and_then(|b| made(&b)) else {
         return Ok(false);
     };
     let digests = check::digests(piece, world)?;
-    write(song, piece, output, &digests, &bytes, (legacy, Some(how)))?;
+    write(
+        song,
+        piece,
+        output,
+        &digests,
+        &bytes,
+        (Some(legacy), Some(how)),
+    )?;
     Ok(true)
 }
 
 /// Commits `bytes` as the file `output` of `piece` of the song's folder
 /// `song`, made from its inputs' views `digests` (taken over as `adopted`
-/// says, if it was); the file `legacy` kept before manifests goes once it
-/// is. An error, nothing committed, where an input it needs is not to be
-/// had (`digests`), or the manifest there is not one this player reads.
+/// says, if it was); the file `legacy` kept before manifests, if named,
+/// goes once it is. An error, nothing committed, where an input it needs is
+/// not to be had (`digests`), or the manifest there is not one this player
+/// reads.
 pub fn write(
     song: &Path,
     piece: &Piece,
     output: &Output,
     digests: &[Option<Digest>],
     bytes: &[u8],
-    (legacy, adopted): (&str, Option<&str>),
+    (legacy, adopted): (Option<&str>, Option<&str>),
 ) -> io::Result<()> {
     if let Some(what) = check::wanting(piece, digests) {
         return Err(io::Error::other(format!(
@@ -201,6 +217,8 @@ pub fn write(
         staging.adopted(how);
     }
     staging.commit()?;
-    let _ = mover::remove(&song.join(legacy));
+    if let Some(legacy) = legacy {
+        let _ = mover::remove(&song.join(legacy));
+    }
     Ok(())
 }

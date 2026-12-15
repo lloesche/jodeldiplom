@@ -59,10 +59,7 @@
 //!   [`SCORES`], [`DELAYS`], [`LYRIC_EDITS`] or [`PATCH`] still reads every
 //!   older one, a file without a header (from before there were headers)
 //!   as version 1: each reader migrates through [`Schema::open`], which
-//!   gives the version a file was written in. Where an older one named a
-//!   song by its path (the scores' versions 1 and 2, the grids' version
-//!   1), the start-up take-over reads it and keys it by the song's hash
-//!   ([`crate::store::rekey`]).
+//!   gives the version a file was written in.
 //!
 //! What a file says may also depend on how it was made: an analysis on
 //! [`jodel_rhythm::VERSION`] and its recipe (in the file, compared when it
@@ -108,8 +105,7 @@ pub struct Schema {
 /// `loudness`, `shine`, `stories`, `scenes`, `scene-parts`), each file
 /// named by a hash of the song's path, size and time; version 2 keeps a
 /// folder a song, named by the hash of its bytes
-/// ([`crate::store::song`]). A version 1 folder is taken to version 2 once,
-/// at the start ([`crate::store::rekey`]). Version 3 adds each song's
+/// ([`crate::store::song`]). Version 3 adds each song's
 /// `info.txt` (its tags, for a person browsing: nothing to take over).
 /// Version 4 adds each song's `grid.txt`, its beat grid fixed by hand,
 /// kept beside the settings before (`grids/`, taken over at the start).
@@ -139,8 +135,7 @@ pub struct Schema {
 /// stems' outlines, the lyrics found and timed, the scenes' spans, the
 /// yardstick, the loudness), each named by its manifest; the files kept
 /// under the old names are read until each piece's worker takes them over.
-/// A data mover's plan (`crate::store::rekey`) written under 9 is read as
-/// it is: its text did not change. The instruments' `.layers` files were
+/// The instruments' `.layers` files were
 /// dropped from 10 in place (an instrument's layers are in its `.txt`
 /// now): nothing moves, the files are no longer read.
 /// Version 11 adds each song's copies of its edits file set aside
@@ -235,8 +230,7 @@ pub const GRID: Schema = Schema::user("grid", 2);
 
 /// The best scores sung ([`crate::store::scores`]), a song each by its key.
 /// Version 1 kept one a level (there were three); versions 1 and 2 named
-/// the song by its path (taken over at the start, hashed through the songs:
-/// [`crate::store::rekey`]).
+/// the song by its path.
 pub const SCORES: Schema = Schema::user("scores", 3);
 
 /// The original singer's phrases as the shine holds a singer to them

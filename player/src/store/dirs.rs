@@ -280,7 +280,7 @@ pub fn forget_diag(folders: &Folders) -> Vec<String> {
 )]
 mod tests {
     use super::*;
-    use crate::store::song::{SongKey, BEATS, GRID, LYRIC_EDITS, SCENES, SHINE};
+    use crate::store::song::{SongKey, BEATS, GRID, LYRIC_EDITS, SCENES};
 
     /// `--clean-cache` forgets every cache in every song's folder, the
     /// original singer's phrases too, in the data folder and in the one a
@@ -300,7 +300,7 @@ mod tests {
         for data in [&folders.data, &old] {
             let song = SongKey(1).folder(&data.songs());
             std::fs::create_dir_all(song.join(SCENES)).unwrap();
-            for name in [BEATS, SHINE] {
+            for name in [BEATS, "shine.0123456789abcdef.txt"] {
                 std::fs::write(song.join(name), b"made").unwrap();
                 made.push(song.join(name));
             }

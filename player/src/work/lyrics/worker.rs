@@ -13,7 +13,7 @@ use jodel_lyrics::Lyrics;
 
 use super::aligners;
 use super::edits::EditsWrite;
-use super::finder::{takes_over, Finder};
+use super::finder::Finder;
 use super::shining::{prepare_shines, Shining, SHINER};
 use super::store::now;
 use super::timing::{queue_comparing, time_words, Job, Sinks};
@@ -509,25 +509,8 @@ impl LyricsWorker {
                 };
                 // The song's edits are timed as they are; a text found may
                 // give way to a better fitting one.
-                let (mut answer, edits, audit) = asked.lookup(&track, now(), &wait, &fetching);
-                // An older player's edits with their timing at hand: taken
-                // over as a saved record, here alone (a look-up never writes).
+                let (answer, edits, audit) = asked.lookup(&track, now(), &wait, &fetching);
                 let song = finder.songs.as_ref().and_then(|s| s.folder(&path));
-                if let (Some(song), Some(timed)) = (&song, takes_over(&answer, edits)) {
-                    match super::edits::take_over(song, timed, track.duration, now()) {
-                        Ok(record) => {
-                            if let Answer::Found { lyrics, timed, .. } = &mut answer {
-                                *lyrics = record.lyrics();
-                                *timed = Some(record.lyrics());
-                            }
-                        }
-                        Err(e) => crate::trace::note(format_args!(
-                            "lyrics: {}: an older player's edits not taken over now: {}",
-                            path.display(),
-                            e.why
-                        )),
-                    }
-                }
                 if let (None, Some(saved)) = (&edited, audit) {
                     audited(&path, saved);
                 }

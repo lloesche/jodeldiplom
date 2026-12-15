@@ -141,14 +141,13 @@ impl SungSong {
         };
         let world = SongWorld::of(&self.folder);
         let digests = check::digests(piece(WAVEFORMS), &world).unwrap();
-        let wave = crate::store::song::WAVE;
         single::write(
             &self.folder,
             piece(WAVEFORMS),
             &WAVE_FILE,
             &digests,
             &waveform.to_bytes(),
-            (wave, None),
+            (None, None),
         )
         .unwrap();
     }
@@ -382,42 +381,4 @@ fn nothing_the_karaoke_runs_measures_a_voice() {
             assert!(!source.contains(never), "{name} names {never}");
         }
     }
-}
-
-/// A yardstick kept before manifests (`shine.txt`, measured for these
-/// words and melody) is read as it is, never measured again; only
-/// preparation takes it over under its hash's name; one measured for others
-/// is not read.
-#[test]
-fn shine_kept_before_manifests_is_taken_over_by_preparation() {
-    let song = sung_song("shine-before");
-    let key = key(&song.lyrics, &song.waveform());
-    let reference = crate::core::shine::Reference {
-        phrases: vec![None, None],
-    };
-    let legacy = song.folder.join(crate::store::song::SHINE);
-    durable::write_atomic(&legacy, to_text(&key, &reference).as_bytes()).unwrap();
-    assert_eq!(kept(&song.folder, "other").unwrap(), None);
-    let (_, before) = kept(&song.folder, &key).unwrap().unwrap();
-    assert!(before);
-    assert_eq!(
-        standing(&song.folder, &key).unwrap(),
-        Some(reference.clone())
-    );
-    assert!(
-        !commit::found(&song.folder, SHINE).is_parsed(),
-        "reading took nothing over"
-    );
-    assert_eq!(
-        prepare::keep(&song.folder, &song.lyrics, None, &|| false),
-        Ok(Kept::Stood)
-    );
-    let m = commit::read(&song.folder, SHINE).unwrap().unwrap();
-    assert!(m.adopted.is_some());
-    assert!(!legacy.exists());
-    assert_eq!(
-        kept(&song.folder, &key).unwrap().map(|(_, b)| b),
-        Some(false)
-    );
-    assert_eq!(standing(&song.folder, &key).unwrap(), Some(reference));
 }

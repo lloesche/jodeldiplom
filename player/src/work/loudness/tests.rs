@@ -194,10 +194,8 @@ fn the_stems_fed_as_separated_measure_as_kept() {
 fn an_old_or_file_loudness_is_measured_again() {
     let (_dir, _songs, track, song) = a_song("loudness-old");
     stems(&song, &track, [0.1, 0.0, 0.0, 0.0]);
-    let legacy = song.join(crate::store::song::LOUDNESS);
     let v1 = crate::store::cache::Schema::cache("loudness", 1);
-    durable::write_atomic(&legacy, v1.wrap("lufs -10.000\nfrom file\n").as_bytes()).unwrap();
-    assert!(!stands(&song));
+    assert_eq!(from_text(&v1.wrap("lufs -10.000\nfrom file\n")), None);
     let file = Measured {
         lufs: Some(-10.0),
         short: vec![-10.0; 3],
@@ -205,7 +203,7 @@ fn an_old_or_file_loudness_is_measured_again() {
     };
     let from = format!("from stems voice {}", default_voice_db());
     let text = to_text(&file).replace(&from, "from file");
-    durable::write_atomic(&legacy, text.as_bytes()).unwrap();
+    assert_eq!(from_text(&text), None);
     assert!(!stands(&song));
     let (m, _) = measured(&song);
     assert_ne!(m.lufs, Some(-10.0));
@@ -269,34 +267,6 @@ fn voice_level_remeasures_only_loudness() {
     assert!(crate::work::shine::standing(&folder, "k")
         .unwrap()
         .is_some());
-}
-
-/// A loudness kept before manifests that still says what plays stands as
-/// it is (not measured again), only read; taken over (by the analysis's
-/// threads) under its hash's name.
-#[test]
-fn loudness_kept_before_manifests_is_taken_over() {
-    use crate::store::pieces::commit;
-    use crate::store::pieces::registry::LOUDNESS as PIECE;
-    let (_dir, _songs, track, folder) = a_song("loudness-before");
-    stems(&folder, &track, [0.1, 0.0, 0.0, 0.0]);
-    let before = Measured {
-        lufs: Some(-10.0),
-        short: vec![-10.0; 3],
-        voice_db: default_voice_db(),
-    };
-    let legacy = folder.join(crate::store::song::LOUDNESS);
-    durable::write_atomic(&legacy, to_text(&before).as_bytes()).unwrap();
-    let m = standing(&folder).unwrap().unwrap();
-    assert_eq!(m.lufs, Some(-10.0), "not measured again");
-    assert!(legacy.exists(), "only read");
-    assert!(commit::read(&folder, PIECE).unwrap().is_none());
-    adopt(&folder).unwrap();
-    let kept = commit::read(&folder, PIECE).unwrap().unwrap();
-    assert!(kept.adopted.is_some());
-    assert!(!legacy.exists());
-    let read = standing(&folder).unwrap().map(|m| m.lufs);
-    assert_eq!(read, Some(Some(-10.0)));
 }
 
 /// The karaoke reads a song's loudness in as its course, by the index;

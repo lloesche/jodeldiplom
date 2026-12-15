@@ -10,7 +10,7 @@
 //! the player holds them ([`jodel_lyrics::Lyrics`]): a field added to
 //! those changes nothing here, and every field here is read back as
 //! written. A change to what a record holds is a new version of the
-//! schema, its older versions still read ([`super::legacy`]).
+//! schema.
 //!
 //! ```json
 //! {

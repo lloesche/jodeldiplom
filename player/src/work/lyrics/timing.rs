@@ -403,11 +403,9 @@ pub(super) fn time_words(
 
 /// Whether the song's folder `song` holds a record of its lyrics confirmed
 /// by hand, saved or audited ([`edits::Kept::Record`]), or edits not read now:
-/// its words are the user's, never timed nor heard again by anything (an
-/// older player's pin-only edits are no record: timed around their pins
-/// once, then taken over as one).
+/// its words are the user's, never timed nor heard again by anything.
 fn hand_kept(song: &Path) -> bool {
-    !matches!(edits::checked(song), Ok(None | Some(edits::Kept::Pins(_))))
+    !matches!(edits::checked(song), Ok(None))
 }
 
 /// The evidence of the song at `path` kept whole and current, with the

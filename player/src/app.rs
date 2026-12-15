@@ -247,8 +247,6 @@ pub struct App {
 /// setup screen tells them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Starting {
-    /// The data folder of an older player taken to a folder a song.
-    Songs,
     /// The workers started, the session and what is kept read.
     Session,
     /// The output device opened, the queue loaded on it.
@@ -257,12 +255,11 @@ pub enum Starting {
 
 impl Starting {
     /// Every step, in order.
-    pub const ALL: [Starting; 3] = [Starting::Songs, Starting::Session, Starting::Device];
+    pub const ALL: [Starting; 2] = [Starting::Session, Starting::Device];
 
     /// What it does, as the setup screen says it.
     pub fn title(self) -> &'static str {
         match self {
-            Starting::Songs => "Putting each song's data in a folder of its own",
             Starting::Session => "Loading the session",
             Starting::Device => "Opening the sound device",
         }
@@ -271,10 +268,6 @@ impl Starting {
     /// Why, as the setup screen says it.
     pub fn why(self) -> &'static str {
         match self {
-            Starting::Songs => {
-                "Once, for the data an older player kept: each song is read once to find its \
-                 folder."
-            }
             Starting::Session => "The queue and the browser come back as you left them.",
             Starting::Device => {
                 "It is opened once, shared with the system's other sounds, and stays open \

@@ -1,6 +1,6 @@
 //! The original singer's phrases (the reference vocal, measured:
 //! [`crate::core::shine::reference`]), the shine's yardstick, kept in the
-//! song's folder ([`crate::store::song::SHINE`], [`crate::store::cache::SHINE`])
+//! song's folder ([`crate::store::cache::SHINE`])
 //! with what they were measured for (a hash of its words as timed and its
 //! melody: [`key`]); read only for those, in the schema's version and the
 //! measuring's ([`from_text`]: one of another is measured again, its file
@@ -103,24 +103,14 @@ fn words_text(lyrics: &Lyrics) -> String {
     text
 }
 
-/// The reference measured for `key` kept in the song's folder `song` (its
-/// piece's file, else the one kept before manifests), where there is one
-/// of this version; and whether it was kept before manifests (to be taken
-/// over by its preparation: [`prepare::adopt`]). An error where it cannot
-/// be read now. Only read.
-fn kept(song: &Path, key: &str) -> io::Result<Option<(Reference, bool)>> {
-    let Some(kept) = single::read(song, SHINE, &SHINE_FILE, crate::store::song::SHINE)? else {
+/// The reference measured for `key` kept in the song's folder `song`, where
+/// there is one of this version; an error where it cannot be read now.
+/// Nothing is measured nor written.
+pub fn standing(song: &Path, key: &str) -> io::Result<Option<Reference>> {
+    let Some(kept) = single::read(song, SHINE, &SHINE_FILE, None)? else {
         return Ok(None);
     };
-    let reference = from_text(key, &String::from_utf8_lossy(&kept.bytes));
-    Ok(reference.map(|r| (r, kept.manifest.is_none())))
-}
-
-/// The reference measured for `key` kept in the song's folder `song`, where
-/// there is one of this version (one kept before manifests too, only read);
-/// an error where it cannot be read now. Nothing is measured nor written.
-pub fn standing(song: &Path, key: &str) -> io::Result<Option<Reference>> {
-    Ok(kept(song, key)?.map(|(r, _)| r))
+    Ok(from_text(key, &String::from_utf8_lossy(&kept.bytes)))
 }
 
 /// `reference`, measured for `key`, kept in the song's folder `song`,
@@ -128,14 +118,13 @@ pub fn standing(song: &Path, key: &str) -> io::Result<Option<Reference>> {
 pub fn store(song: &Path, key: &str, reference: &Reference) -> io::Result<()> {
     let digests = check::digests(registry::piece(SHINE), &SongWorld::of(song))?;
     let text = to_text(key, reference);
-    let before = (crate::store::song::SHINE, None);
     single::write(
         song,
         registry::piece(SHINE),
         &SHINE_FILE,
         &digests,
         text.as_bytes(),
-        before,
+        (None, None),
     )
 }
 

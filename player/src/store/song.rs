@@ -38,8 +38,6 @@ pub const BEATS: &str = "beats.txt";
 pub const WAVE: &str = "beats.wave";
 /// Its stems kept ([`crate::store::stems`]).
 pub const STEMS: &str = "stems.bin";
-/// Its stems' rough outlines ([`cache::STEM_OUTLINES`]).
-pub const OUTLINES: &str = "stems.outlines.txt";
 /// Its lyrics: as found `lyrics.lrc`, none found `lyrics.none`, timed by
 /// us `lyrics.timed.lrc`, timed as edited `lyrics.edited.lrc`
 /// ([`crate::work::lyrics::store`]).
@@ -51,13 +49,8 @@ pub const ALIGNMENTS: &str = "alignments";
 pub const LYRIC_EDITS: &str = "lyric-edits.txt";
 /// Its beat grid fixed by hand: the user's own ([`crate::store::grids`]).
 pub const GRID: &str = "grid.txt";
-/// Its loudness ([`crate::work::loudness`]).
-pub const LOUDNESS: &str = "loudness.txt";
-/// The original singer's phrases ([`crate::work::shine`]).
-pub const SHINE: &str = "shine.txt";
-/// Its story's plan as kept before its manifest (`story.<hash>.txt` now:
-/// [`crate::work::story::kept`]), and what its model logs are named after
-/// (`story.model.txt`, and the one before and the one being written).
+/// What its story's model logs are named after (`story.model.txt`, and the
+/// one before and the one being written).
 pub const STORY: &str = "story.txt";
 /// Its pieces' manifests, a folder ([`crate::store::pieces`]).
 pub const PIECES: &str = crate::store::pieces::manifest::DIR;

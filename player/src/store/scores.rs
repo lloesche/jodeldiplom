@@ -5,9 +5,7 @@
 //! After the header, a line a best score: the points, the words hit, the
 //! words scored, and the song (its key, [`SongKey`], in 32 hex figures),
 //! tab apart. Versions 1 and 2 named the song by its path (version 1 with
-//! a level in front: there were three); the start-up take-over hashes each
-//! path through the songs and writes the line under its key
-//! ([`crate::store::rekey`]); [`old_bests`] reads them.
+//! a level in front: there were three); [`old_bests`] reads them.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;

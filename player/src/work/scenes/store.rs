@@ -27,7 +27,7 @@ const MAGIC: &[u8; 4] = b"JDLS";
 
 /// What a song's pictures' seeds are drawn from where it is not its key,
 /// in its scenes' folder: the key its scenes were drawn under before songs
-/// had folders of their own ([`crate::store::rekey`]), so they are not
+/// had folders of their own, so they are not
 /// drawn again.
 pub const SEEDS: &str = "seeds.txt";
 

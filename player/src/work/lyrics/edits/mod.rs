@@ -10,17 +10,10 @@
 //! - a file that cannot be read now, is damaged, belongs to another song
 //!   or was written by a newer player is never written over ([`keep`]
 //!   refuses, the file left as it is);
-//! - an older player's file is kept beside the record before it is first
-//!   written over ([`ORIGINAL`]);
 //! - a save that fails leaves what it would have written beside the record
 //!   ([`UNSAVED`], one a failure: recovered by hand, K27);
 //! - Revert sets the record aside ([`REVERTED`], one a Revert), never
 //!   deletes it ([`forget`]).
-//!
-//! The files older players wrote are read and taken over ([`legacy`]): a
-//! version 3 audit as an audited record, the pin-only edits before it as
-//! they were ([`Kept::Pins`]), taken over as a saved record by the lyrics'
-//! worker once a timing of them is at hand ([`take_over`]).
 //!
 //! Every audit together is the user's hand-labelled dataset ([`audits`],
 //! one record a line: [`dataset_line`]).
@@ -34,7 +27,6 @@ use crate::store::cache;
 use crate::store::mover;
 use crate::store::song::LYRIC_EDITS;
 
-mod legacy;
 pub mod record;
 
 pub use record::Record;
@@ -118,40 +110,24 @@ fn aside(song: &Path, kind: &str, at: u64, bytes: &[u8]) -> io::Result<PathBuf> 
     }
 }
 
-/// Where an older player's edits file is kept, in the song's folder, as it
-/// was before it was first written over: `lyric-edits.v<version>.txt`.
-pub fn original(version: u32) -> String {
-    format!("lyric-edits.v{version}.txt")
-}
-
-/// The pattern of [`ORIGINAL`]'s names.
-pub const ORIGINAL: &str = "lyric-edits.v<version>.txt";
-
 /// What a song's edits file keeps.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kept {
     /// A record: the user's timing, shown as it is, never timed again.
     Record(Box<Record>),
-    /// An older player's edits (versions 1 to 3 without an audit): the
-    /// words and only what was set on them by hand. The aligner times the
-    /// other words around those whose times were set.
-    Pins(Lyrics),
 }
 
 impl Kept {
-    /// Its lyrics as the player holds them: a record's confirmed by hand
-    /// ([`Origin::Hand`]); an older player's edits as they are, to be
-    /// timed.
+    /// Its lyrics as the player holds them: confirmed by hand ([`Origin::Hand`]).
     pub fn lyrics(&self) -> Lyrics {
-        match self {
-            Kept::Record(r) => r.lyrics(),
-            Kept::Pins(l) => l.clone(),
-        }
+        let Kept::Record(r) = self;
+        r.lyrics()
     }
 
     /// Whether it is a record whose lines are audited.
     pub fn is_audited(&self) -> bool {
-        matches!(self, Kept::Record(r) if r.status() == Hand::Audited)
+        let Kept::Record(r) = self;
+        r.status() == Hand::Audited
     }
 }
 
@@ -185,29 +161,25 @@ pub fn to_text(record: &Record) -> String {
 }
 
 /// What a file's `text` keeps, of the song `key` (its folder's name), in
-/// any version of [`cache::LYRIC_EDITS`] up to this player's (the user's
-/// work is kept); why not where it is not read.
+/// [`record::VERSION`] of [`cache::LYRIC_EDITS`]; why not where it is not
+/// read.
 pub fn from_text(text: &str, key: &str) -> Result<Kept, Unread> {
     let (version, body) = cache::LYRIC_EDITS.open(text).ok_or(Unread::Damaged)?;
     if version > record::VERSION {
         return Err(Unread::Newer);
     }
-    if version == record::VERSION {
-        let record: Record = serde_json::from_str(body).map_err(|_| Unread::Damaged)?;
-        if record.audio.key != key {
-            return Err(Unread::OtherSong);
-        }
-        return if record.valid(key) {
-            Ok(Kept::Record(Box::new(record)))
-        } else {
-            Err(Unread::Damaged)
-        };
+    if version != record::VERSION {
+        return Err(Unread::Damaged);
     }
-    // The player that wrote it, as its header names it.
-    let player = (text.lines().next())
-        .and_then(|h| h.split_once(" by "))
-        .map_or("", |(_, p)| p.trim());
-    legacy::read(version, body, key, player).ok_or(Unread::Damaged)
+    let record: Record = serde_json::from_str(body).map_err(|_| Unread::Damaged)?;
+    if record.audio.key != key {
+        return Err(Unread::OtherSong);
+    }
+    if record.valid(key) {
+        Ok(Kept::Record(Box::new(record)))
+    } else {
+        Err(Unread::Damaged)
+    }
 }
 
 /// The key of the song whose folder is `song`: its folder's name.
@@ -319,7 +291,7 @@ pub fn keep_work(
     if let Some(labels) = &work.labels {
         record.labels.clone_from(labels);
     }
-    let written = kept.and_then(|kept| {
+    let written = kept.and_then(|_| {
         if *status == Hand::Audited && lyrics.untimed() > 0 {
             return Err(io::Error::other(
                 "an audit needs every sung word timed, or marked not to be sung",
@@ -330,9 +302,6 @@ pub fn keep_work(
                 "these lyrics do not make a readable record",
             ));
         }
-        if let Some((bytes, _)) = &kept {
-            keep_original(song, bytes)?;
-        }
         write(song, LYRIC_EDITS, &to_text(&record))
     });
     match written {
@@ -342,21 +311,6 @@ pub fn keep_work(
             rescued: aside(song, "unsaved", now, to_text(&record).as_bytes()).ok(),
         }),
     }
-}
-
-/// An older player's edits of the song whose folder is `song`, timed by
-/// the aligner around their pins as `timed`, taken over as its saved
-/// record (as [`keep`]): that timing as the user has seen it since,
-/// correcting the aligner that made it.
-pub fn take_over(
-    song: &Path,
-    timed: &Lyrics,
-    duration: Option<f64>,
-    now: u64,
-) -> Result<Record, NotKept> {
-    let mut saved = timed.clone();
-    saved.timing.origin = timed.timing.origin.confirmed(Hand::Saved);
-    keep(song, &saved, duration, now)
 }
 
 /// `lyrics` confirmed as `status`, correcting `corrected`, as the record of
@@ -405,22 +359,6 @@ fn write(song: &Path, name: &str, text: &str) -> io::Result<PathBuf> {
     let file = mover::current(&song.join(name));
     durable::write_atomic(&file, text.as_bytes())?;
     Ok(file)
-}
-
-/// The edits file of the song whose folder is `song`, `bytes`, kept beside
-/// it as it is ([`original`]) where an older player wrote it and it is not
-/// kept so yet: before it is first written over.
-fn keep_original(song: &Path, bytes: &[u8]) -> io::Result<()> {
-    let text = String::from_utf8_lossy(bytes);
-    let Some((version, _)) = cache::LYRIC_EDITS.open(&text) else {
-        return Ok(());
-    };
-    let name = original(version);
-    if version >= record::VERSION || mover::locate(&song.join(&name)).exists() {
-        return Ok(());
-    }
-    let file = mover::current(&song.join(name));
-    durable::write_atomic(&file, bytes)
 }
 
 /// Revert: the edits of the song whose folder is `song` forgotten at `now`

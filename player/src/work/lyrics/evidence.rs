@@ -189,7 +189,8 @@ pub fn from_bytes(bytes: &[u8]) -> Option<(Capture, bool)> {
 /// manifest is read once taken over ([`adopt`]).
 pub fn read(song: &Path) -> Option<KeptEvidence> {
     let p = piece(VOICE_EVIDENCE);
-    let kept = single::standing(song, p, &EVIDENCE_FILE, BEFORE, &SongWorld::of(song)).ok()??;
+    let kept =
+        single::standing(song, p, &EVIDENCE_FILE, Some(BEFORE), &SongWorld::of(song)).ok()??;
     kept.manifest.as_ref()?;
     let (capture, complete) = from_bytes(&kept.bytes)?;
     Some(KeptEvidence { capture, complete })
@@ -314,7 +315,14 @@ pub fn save(song: &Path, capture: &Capture, complete: bool) -> io::Result<()> {
     let p = piece(VOICE_EVIDENCE);
     let digests = check::digests(p, &SongWorld::of(song))?;
     let bytes = to_bytes(capture, complete);
-    single::write(song, p, &EVIDENCE_FILE, &digests, &bytes, (BEFORE, None))
+    single::write(
+        song,
+        p,
+        &EVIDENCE_FILE,
+        &digests,
+        &bytes,
+        (Some(BEFORE), None),
+    )
 }
 /// The error of bytes not of this format.
 fn bad() -> io::Error {

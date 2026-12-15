@@ -334,9 +334,9 @@ fn a_purge_takes_every_maker_s_gaussians() {
 
 /// Judging only reads: lyrics respelt are judged to be carried, another
 /// song's to be purged, and nothing is written or removed until it is
-/// applied; a plan kept before manifests left beside one goes once it is.
+/// applied.
 #[test]
-fn judging_reads_only_and_a_leftover_old_plan_goes() {
+fn judging_reads_only() {
     let dir = jodel_testkit::TempDir::new("story-judge");
     let (job, _) = planted(&dir);
     let manifest = crate::store::pieces::commit::manifest_path(
@@ -357,10 +357,7 @@ fn judging_reads_only_and_a_leftover_old_plan_goes() {
     assert_eq!(std::fs::read(&manifest).unwrap(), before, "nothing written");
     let scenes = dir.join(crate::store::song::SCENES);
     assert!(scenes.join("scene-00-x.png").is_file(), "nothing purged");
-    let old = dir.join(crate::store::song::STORY);
-    durable::write_atomic(&old, b"an older plan").unwrap();
     assert!(job.kept().unwrap().is_some());
-    assert!(!old.exists(), "the old plan beside a manifest goes");
 }
 
 /// A plan that cannot be read now (its manifest held, here a folder) is
@@ -379,41 +376,6 @@ fn a_plan_not_read_now_is_not_planned_again() {
     assert!(job.kept().is_err());
     let scenes = dir.join(crate::store::song::SCENES);
     assert!(scenes.join("scene-00-x.png").is_file());
-}
-
-/// A plan kept before manifests (`story.txt`) that still stands by the rule
-/// it was kept by is taken over, not planned again: committed with a
-/// manifest saying so, its old file gone. One of another ask is not.
-#[test]
-fn stale_story_is_adopted_not_planned_again() {
-    let dir = jodel_testkit::TempDir::new("story-adopt");
-    let job = StoryJob::new(dir.join("a.flac"), song(), dir.to_path_buf());
-    let plan = crate::core::story::plan(&[0, 6], vec!["a".into(), "b".into()]);
-    let legacy = |asked: &str| {
-        crate::store::cache::Schema::cache("story-plan", 9).wrap(&format!(
-            "made story 9\nasked {asked}\nplan\n{}\n",
-            plan.to_json()
-        ))
-    };
-    let old = dir.join(crate::store::song::STORY);
-    durable::write_atomic(&old, legacy("0123456789abcdef").as_bytes()).unwrap();
-    assert_eq!(job.kept().unwrap(), None, "another ask: planned again");
-    assert!(old.is_file());
-    let asked = kept::legacy_asked(job.song());
-    durable::write_atomic(&old, legacy(&asked).as_bytes()).unwrap();
-    assert_eq!(
-        job.kept().unwrap(),
-        Some(Kept::Plan(Box::new(plan.clone())))
-    );
-    assert!(!old.exists(), "taken over");
-    let m = crate::store::pieces::commit::read(
-        &dir,
-        crate::store::pieces::registry::piece(crate::store::pieces::registry::STORY_PLAN).id,
-    )
-    .unwrap()
-    .unwrap();
-    assert_eq!(m.adopted.as_deref(), Some("story.txt, made story 9"));
-    assert_eq!(job.kept().unwrap(), Some(Kept::Plan(Box::new(plan))));
 }
 
 /// The model's log is written as it goes as the plan's unfinished one;

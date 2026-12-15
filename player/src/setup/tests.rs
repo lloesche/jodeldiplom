@@ -1159,31 +1159,3 @@ fn downloads_cut_off_that_no_model_needs_are_removed() {
 
     assert!(dir.join("store/speech.bin").is_file());
 }
-
-/// A file an earlier player got and this one no longer reads (the story's
-/// vision tower, the scenes' matte model, the recogniser not shipped) is
-/// removed from the store after setup, read-only or not.
-#[test]
-fn a_retired_model_s_file_is_removed() {
-    let (manifest, work) = fake();
-    let (_dir, places, work) = set_up("retired", &manifest, work);
-    let shipped = crate::work::lyrics::models::SHIPPED.file;
-    let other = (crate::work::lyrics::models::RECOGNISERS.iter()).find(|r| r.file != shipped);
-    assert!(super::retired().contains(&other.unwrap().file));
-    assert!(!super::retired().contains(&shipped));
-    let retired: Vec<PathBuf> = (super::retired().iter())
-        .map(|f| places.store.join(f))
-        .collect();
-    for file in &retired {
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(file, b"a vision tower").unwrap();
-        let mut read_only = fs::metadata(file).unwrap().permissions();
-        read_only.set_readonly(true);
-        fs::set_permissions(file, read_only).unwrap();
-    }
-    let (setup, told) = start(manifest, places.clone(), work);
-    settle(&setup, &told).finished.expect("finished");
-    for file in &retired {
-        assert!(!file.exists(), "{}", file.display());
-    }
-}

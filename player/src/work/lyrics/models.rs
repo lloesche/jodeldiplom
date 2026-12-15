@@ -202,10 +202,6 @@ pub const QWEN3_ASR_17B: Recogniser = Recogniser {
     ],
 };
 
-/// Every recogniser a player got; those not [`SHIPPED`] are retired
-/// ([`retired_recognisers`]).
-pub const RECOGNISERS: [Recogniser; 2] = [QWEN3_ASR_06B, QWEN3_ASR_17B];
-
 /// The recogniser setup gets, which hears every song and which the songs'
 /// timings and heard texts name. The 1.7B: every song timed with the 0.6B
 /// is timed again (the recogniser heard again on its kept stems and its
@@ -215,14 +211,6 @@ pub const SHIPPED: Recogniser = QWEN3_ASR_17B;
 
 /// The speech recogniser's file: [`SHIPPED`]'s.
 pub const ASR_FILE: &str = SHIPPED.file;
-
-/// The packed files of the recognisers not shipped, which setup removes
-/// from the store.
-pub fn retired_recognisers() -> impl Iterator<Item = &'static str> {
-    (RECOGNISERS.iter())
-        .map(|r| r.file)
-        .filter(|&f| f != SHIPPED.file)
-}
 
 /// What setup's stamp records for a packed file found sound: its format's
 /// version, so a file of another one is checked again (and packed afresh).

@@ -60,9 +60,6 @@ pub const WINDOW: f64 = 10.0;
 /// The spacing of the windows' starts, in seconds.
 pub const HOP: f64 = 5.0;
 
-/// The name a moods file kept before manifests would have had: none was.
-const NONE_BEFORE: &str = "moods.txt";
-
 /// The model log's file in the song's folder.
 pub const LOG: &str = "moods.model.txt";
 
@@ -459,7 +456,7 @@ pub fn audio_of(song: Option<&Path>, path: &Path) -> Result<Vec<f32>, String> {
 pub fn kept(song: &Path) -> std::io::Result<Option<Moods>> {
     let world = SongWorld::of(song);
     let piece = registry::piece(MOODS);
-    let Some(kept) = single::standing(song, piece, &MOODS_FILE, NONE_BEFORE, &world)? else {
+    let Some(kept) = single::standing(song, piece, &MOODS_FILE, None, &world)? else {
         return Ok(None);
     };
     Ok(Moods::from_text(&String::from_utf8_lossy(&kept.bytes)))
@@ -481,7 +478,7 @@ pub fn store(song: &Path, moods: &Moods) -> std::io::Result<()> {
         &MOODS_FILE,
         &digests,
         text.as_bytes(),
-        (NONE_BEFORE, None),
+        (None, None),
     )
 }
 

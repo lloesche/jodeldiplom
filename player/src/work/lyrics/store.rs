@@ -97,7 +97,7 @@ fn found_in(text: &str) -> Option<Lyrics> {
 /// [`Kept::Outdated`], and left where it is.
 pub fn text(song: &Path) -> Kept {
     let output = Output::file("lyrics", "lrc");
-    let kept = match single::read(song, LYRICS_TEXT, &output, TEXT_BEFORE) {
+    let kept = match single::read(song, LYRICS_TEXT, &output, Some(TEXT_BEFORE)) {
         Ok(Some(kept)) => kept,
         Ok(None) => return Kept::Missing,
         Err(e) => return Kept::NotNow(format!("its lyrics kept could not be read: {e}")),
@@ -131,7 +131,7 @@ pub fn store_text_asked(song: &Path, lyrics: &Lyrics, track: Option<&Track>) -> 
         &output,
         &digests,
         text.as_bytes(),
-        (TEXT_BEFORE, None),
+        (Some(TEXT_BEFORE), None),
     )?;
     let _ = crate::store::mover::remove(&file(song, "none"));
     Ok(())
@@ -205,7 +205,7 @@ pub fn timing(
     timer: Option<&dyn WordTimer>,
 ) -> io::Result<Option<(Lyrics, bool)>> {
     let (id, output, before) = timing_file(edited);
-    let Some(kept) = single::read(song, id, &output, before)? else {
+    let Some(kept) = single::read(song, id, &output, Some(before))? else {
         return Ok(None);
     };
     let body = read_text(&kept.bytes);
@@ -246,7 +246,7 @@ pub fn timing(
 /// whatever text, where kept in this player's version (read only: one of
 /// another version stays until timed again).
 pub fn timed(song: &Path) -> Option<Lyrics> {
-    let kept = single::read(song, WORD_TIMING, &TIMED, TIMED_BEFORE).ok()??;
+    let kept = single::read(song, WORD_TIMING, &TIMED, Some(TIMED_BEFORE)).ok()??;
     timed_in(&read_text(&kept.bytes))
 }
 
@@ -282,7 +282,7 @@ pub fn detected(song: &Path, text: Kept) -> Result<Lyrics, String> {
 /// `song`, when kept in this player's version and made with these edits
 /// (read only).
 pub fn edited(song: &Path, edits: &Lyrics) -> Option<Lyrics> {
-    let kept = single::read(song, EDITED_TIMING, &EDITED, EDITED_BEFORE).ok()??;
+    let kept = single::read(song, EDITED_TIMING, &EDITED, Some(EDITED_BEFORE)).ok()??;
     edited_in(&read_text(&kept.bytes), edits)
 }
 
@@ -328,7 +328,14 @@ fn commit_timing(
     let (id, output, before) = timing_file(edited);
     let digests = timing_digests(song, text, id)?;
     let piece = piece(id);
-    single::write(song, piece, &output, &digests, bytes, (before, adopted))
+    single::write(
+        song,
+        piece,
+        &output,
+        &digests,
+        bytes,
+        (Some(before), adopted),
+    )
 }
 
 /// Our word times of the song edited as `edits`, in its timing's file's
@@ -407,7 +414,7 @@ pub fn adopt(
     let (id, output, name) = timing_file(edited);
     if commit::absent(song, id)? {
         let stands = timing(song, text, edited, timer)?.is_some_and(|(_, stands)| stands);
-        if let (true, Some(bytes)) = (stands, single::before(song, id, &output, name)?) {
+        if let (true, Some(bytes)) = (stands, single::before(song, id, &output, Some(name))?) {
             let how = format!("{name} kept before manifests");
             commit_timing(song, text, edited, &bytes, Some(&how))?;
         }

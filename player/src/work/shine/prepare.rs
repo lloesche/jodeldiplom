@@ -12,9 +12,6 @@ use jodel_rhythm::waveform::Waveform;
 
 use crate::core::shine::reference::Original;
 use crate::core::singing::Notes;
-use crate::store::pieces::registry::{self, SHINE, SHINE_FILE};
-use crate::store::pieces::single;
-use crate::store::pieces::views::SongWorld;
 
 /// What came of a song's phrases' preparation ([`keep`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +19,7 @@ pub enum Kept {
     /// Measured now and kept.
     Measured,
     /// Kept already for its words as timed and its melody: nothing
-    /// measured (one kept before manifests taken over as it is).
+    /// measured.
     Stood,
     /// Cut short (Karaoke mode took the card meanwhile): nothing kept,
     /// measured again once asked again.
@@ -59,18 +56,10 @@ pub fn keep(
         ));
     }
     let notes = Notes::new(lyrics, melody);
-    let kept = super::kept(song, &key)
+    let kept = super::standing(song, &key)
         .map_err(|e| format!("its yardstick could not be read now ({e})"))?;
-    if let Some((reference, before)) = kept {
+    if let Some(reference) = kept {
         if reference.fits(&notes) {
-            if before {
-                if let Err(e) = adopt(song, &key) {
-                    crate::trace::note(format_args!(
-                        "shine: {}: not taken over now: {e}",
-                        song.display()
-                    ));
-                }
-            }
             return Ok(Kept::Stood);
         }
     }
@@ -103,21 +92,4 @@ fn vocals(song: &Path) -> Result<Vec<f32>, String> {
         Ok(())
     })?;
     Ok(voice)
-}
-
-/// The reference kept before manifests in the song's folder `song`, as it
-/// is, where it stands (measured for `key`: these words and this melody),
-/// taken over.
-pub(super) fn adopt(song: &Path, key: &str) -> std::io::Result<bool> {
-    let file = (&SHINE_FILE, crate::store::song::SHINE);
-    let stands = |b: &[u8]| super::from_text(key, &String::from_utf8_lossy(b)).is_some();
-    let how = "shine.txt kept before manifests";
-    single::adopt(
-        song,
-        registry::piece(SHINE),
-        file,
-        &SongWorld::of(song),
-        stands,
-        how,
-    )
 }
