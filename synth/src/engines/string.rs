@@ -249,6 +249,9 @@ impl Engine for KarplusString {
     /// to what still rings there (a retrigger plucks the sounding string
     /// again).
     fn note_on(&self, p: &Params, v: &mut Voice, n: &NoteOn) {
+        if !n.note.is_finite() {
+            return;
+        }
         let mut pool = self.pool.borrow_mut();
         let k = match &v.line {
             Some(line) => line.index(),
@@ -262,19 +265,23 @@ impl Engine for KarplusString {
             }
         };
         let line = &mut pool.lines[k];
-        let velocity = n.velocity.clamp(0.0, 1.0);
+        let velocity = dsp::finite_clamp(n.velocity, 0.0, 1.0);
         let f0 = dsp::hz(n.note) / self.rate.hz();
+        if f0.is_nan() {
+            return;
+        }
         let period = (1.0 / f0).clamp(8.0, (LINE - 8) as f32).round() as usize;
         let f0 = 1.0 / period as f32;
         // The pluck's low-pass (Jaffe and Smith's dynamics filter): a
         // harder pluck is brighter.
-        let octaves = 2.0 + 6.0 * p.brightness.clamp(0.0, 1.0) * (0.6 + 0.4 * velocity);
+        let octaves =
+            2.0 + 6.0 * dsp::finite_clamp(p.brightness, 0.0, 1.0) * (0.6 + 0.4 * velocity);
         let corner = (f0 * maths::exp2(octaves)).min(0.45);
         let a = maths::exp(-TAU * corner);
         // The comb gives harmonic k a gain of 2 sin(pi k x): keep its mean
         // power over the harmonics the low-pass lets through at 1, and the
         // low-passed noise's RMS too ((1 - a) / (3 (1 + a)) its variance).
-        let x = 0.02 + 0.48 * p.position.clamp(0.0, 1.0);
+        let x = 0.02 + 0.48 * dsp::finite_clamp(p.position, 0.0, 1.0);
         let harmonics = ((corner / f0) as usize).clamp(1, 64);
         let power = (1..=harmonics)
             .map(|k| (2.0 * maths::sin(PI * k as f32 * x)).powi(2))
@@ -315,13 +322,13 @@ impl Engine for KarplusString {
         let period = 1.0 / f0;
 
         // The loss a period for the ring time: -60 dB over ring f0 periods.
-        let ring = 0.05 * maths::pow(400.0, p.decay.clamp(0.0, 1.0));
+        let ring = 0.05 * maths::pow(400.0, dsp::finite_clamp(p.decay, 0.0, 1.0));
         let per_period = maths::pow(10.0, -3.0 * period / (ring * self.rate.hz()));
         // The loss low-pass, y += (1 - a) (x - y). Its gain at DC is 1, so
         // the loop gain (at most LOOP) cannot make up for more loss at the
         // pitch than the ring time allows: a dark string rung long gets the
         // corner it needs, solving (1 - a)^2 = h^2 (1 - 2a cos w + a^2).
-        let brightness = (p.brightness + 0.25 * m.bright).clamp(0.0, 1.0);
+        let brightness = dsp::finite_clamp(p.brightness + 0.25 * m.bright, 0.0, 1.0);
         let corner = (f0 * maths::exp2(1.0 + 6.0 * brightness)).min(0.45);
         let (s, c) = maths::sin_cos(w);
         let gain_at = |a: f32| (1.0 - a) / (1.0 - 2.0 * a * c + a * a).sqrt();
@@ -341,7 +348,7 @@ impl Engine for KarplusString {
         // Stiffness, fading out at high pitches where the all-passes' own
         // delay would not fit in a period.
         let fit = ((period - 16.0) / 64.0).clamp(0.0, 1.0);
-        let stiff = -0.85 * (p.stiffness + 0.5 * m.shape).clamp(0.0, 1.0) * fit;
+        let stiff = -0.85 * dsp::finite_clamp(p.stiffness + 0.5 * m.shape, 0.0, 1.0) * fit;
         let stiff_delay = STAGES as f32 * allpass_delay(stiff, w);
 
         // The rest of the period: whole samples, and a fraction of 0.1 to
@@ -437,5 +444,29 @@ mod tests {
         }
         assert!(voices[..LINES].iter().all(|v| v.line.is_some()));
         assert_eq!(e.pool.borrow().count, 0);
+    }
+
+    #[test]
+    fn non_finite_note_is_ignored_without_borrowing_a_line() {
+        let e = KarplusString::new(Rate::new(48_000));
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut v = Voice::default();
+            e.note_on(
+                &PLUCK,
+                &mut v,
+                &NoteOn {
+                    note: bad,
+                    velocity: 1.0,
+                    seed: 1,
+                    pan: 0.0,
+                    shape: 0.0,
+                    glide: None,
+                    level: 0.0,
+                    line: 0,
+                },
+            );
+            assert!(v.line.is_none(), "{bad}");
+            assert_eq!(e.pool.borrow().count, LINES);
+        }
     }
 }

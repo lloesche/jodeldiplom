@@ -432,6 +432,13 @@ impl<'a> Splitter<'a> {
         right: &[f32],
         sink: &mut dyn FnMut(&StemBlock),
     ) -> Result<(), String> {
+        if left.len() != right.len() {
+            return Err(format!(
+                "stereo channels differ in length: {} vs {}",
+                left.len(),
+                right.len()
+            ));
+        }
         self.input[0].extend_from_slice(left);
         self.input[1].extend_from_slice(right);
         self.taken += left.len();
@@ -1017,5 +1024,19 @@ mod tests {
             chord_tonal > chord_drums,
             "chord: tonal {chord_tonal} drums {chord_drums}"
         );
+    }
+
+    #[test]
+    fn splitter_push_rejects_mismatched_channel_lengths() {
+        let separator = Passthrough { into: 0 };
+        let mut splitter = Splitter::new(&separator);
+        let mut called = false;
+        let err = splitter
+            .push(&[0.0; 16], &[0.0; 8], &mut |_| called = true)
+            .unwrap_err();
+        assert!(err.contains("16") && err.contains("8"), "{err}");
+        assert!(!called);
+        assert_eq!(splitter.taken, 0);
+        assert!(splitter.input[0].is_empty() && splitter.input[1].is_empty());
     }
 }

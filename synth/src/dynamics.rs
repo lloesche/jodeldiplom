@@ -36,7 +36,7 @@
 //! minimum and moving average are our own, as is the bound above; the
 //! midpoint the four-point Lagrange (cubic) interpolation at one half.
 
-use crate::dsp::Rate;
+use crate::dsp::{finite_or, Rate};
 use crate::maths;
 use crate::BLOCK;
 
@@ -72,7 +72,7 @@ impl Default for CompressorSettings {
 
 /// What a smoothing stage keeps a sample to move by 1 - 1/e in `seconds`.
 fn keep(seconds: f32, rate: f32) -> f32 {
-    if seconds <= 0.0 {
+    if !seconds.is_finite() || seconds <= 0.0 {
         0.0
     } else {
         maths::exp(-1.0 / (seconds * rate))
@@ -125,9 +125,17 @@ impl Compressor {
 
     /// Takes `s` from the next sample on.
     pub fn set(&mut self, s: CompressorSettings) {
-        self.settings = s;
-        self.attack = keep(s.attack, self.rate);
-        self.release = keep(s.release, self.rate);
+        let d = CompressorSettings::default();
+        self.settings = CompressorSettings {
+            threshold: finite_or(s.threshold, d.threshold),
+            ratio: finite_or(s.ratio, d.ratio).max(1.0),
+            knee: finite_or(s.knee, d.knee).max(0.0),
+            attack: finite_or(s.attack, d.attack).max(0.0),
+            release: finite_or(s.release, d.release).max(0.0),
+            makeup: finite_or(s.makeup, d.makeup),
+        };
+        self.attack = keep(self.settings.attack, self.rate);
+        self.release = keep(self.settings.release, self.rate);
     }
 
     /// The static curve: the level out for a steady level `db` in (dBFS),
@@ -157,13 +165,15 @@ impl Compressor {
         let makeup = self.settings.makeup;
         let (a, r) = (self.attack, self.release);
         for (l, rr) in left.iter_mut().zip(right.iter_mut()) {
-            let level = 20.0 * maths::log10(l.abs().max(rr.abs()).max(1e-6)) - self.at;
+            let il = finite_or(*l, 0.0);
+            let ir = finite_or(*rr, 0.0);
+            let level = 20.0 * maths::log10(il.abs().max(ir.abs()).max(1e-6)) - self.at;
             let want = level - self.curve(level);
             self.held = want.max(r * self.held + (1.0 - r) * want);
             self.reduction = a * self.reduction + (1.0 - a) * self.held;
             let gain = maths::db_gain(makeup - self.reduction);
-            *l *= gain;
-            *rr *= gain;
+            *l = il * gain;
+            *rr = ir * gain;
         }
     }
 }
@@ -206,6 +216,9 @@ impl Level {
 
     /// Glides to `db` from the next sample on.
     pub fn glide(&mut self, db: f32) {
+        if !db.is_finite() {
+            return;
+        }
         self.db = db;
         self.to = maths::db_gain(db);
         self.step = (self.to - self.gain).abs() / (LEVEL_GLIDE * self.rate);
@@ -328,9 +341,13 @@ impl Limiter {
 
     /// Takes `s` from the next sample on.
     pub fn set(&mut self, s: LimiterSettings) {
-        self.settings = s;
-        self.ceiling = maths::db_gain(s.ceiling.min(0.0));
-        self.release = keep(s.release, self.rate);
+        let d = LimiterSettings::default();
+        self.settings = LimiterSettings {
+            ceiling: finite_or(s.ceiling, d.ceiling),
+            release: finite_or(s.release, d.release).max(0.0),
+        };
+        self.ceiling = maths::db_gain(self.settings.ceiling.min(0.0));
+        self.release = keep(self.settings.release, self.rate);
     }
 
     /// How late its output is, samples: the look-ahead and two.
@@ -349,22 +366,27 @@ impl Limiter {
         let span = self.look + 1;
         let delay = self.latency();
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            let il = finite_or(*l, 0.0);
+            let ir = finite_or(*r, 0.0);
             let at = self.n as usize % SPAN;
-            self.audio[0][at] = *l;
-            self.audio[1][at] = *r;
+            self.audio[0][at] = il;
+            self.audio[1][at] = ir;
             // The peak of the sample two back: itself and its midpoints.
             let mut sample = 0.0f32;
             let mut mid = 0.0f32;
-            for (side, x) in self.recent.iter_mut().zip([*l, *r]) {
+            for (side, x) in self.recent.iter_mut().zip([il, ir]) {
                 side.copy_within(1.., 0);
                 side[3] = x;
                 let [a, b, c, d] = *side;
-                mid = mid.max(((9.0 * (b + c) - (a + d)) * (1.0 / 16.0)).abs());
+                let interp = ((9.0 * (b + c) - (a + d)) * (1.0 / 16.0)).abs();
+                mid = mid.max(if interp.is_finite() { interp } else { f32::MAX });
                 sample = sample.max(b.abs());
             }
             let peak = sample.max(mid).max(self.mid);
             self.mid = mid;
-            let need = if peak > self.ceiling {
+            let need = if !peak.is_finite() {
+                0.0
+            } else if peak > self.ceiling {
                 self.ceiling / peak
             } else {
                 1.0
@@ -390,8 +412,10 @@ impl Limiter {
             let g = (self.sum / span as f64).min(1.0) as f32;
             let out = (self.n as usize + SPAN - delay) % SPAN;
             let c = self.ceiling;
-            *l = (self.audio[0][out] * g).clamp(-c, c);
-            *r = (self.audio[1][out] * g).clamp(-c, c);
+            let ol = self.audio[0][out] * g;
+            let or = self.audio[1][out] * g;
+            *l = if ol.is_finite() { ol.clamp(-c, c) } else { 0.0 };
+            *r = if or.is_finite() { or.clamp(-c, c) } else { 0.0 };
             self.n += 1;
         }
     }

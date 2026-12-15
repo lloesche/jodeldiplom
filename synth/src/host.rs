@@ -221,17 +221,22 @@ impl Bus {
         pan: [f32; 2],
         patch: &Patch,
     ) {
+        let a0 = dsp::finite_or(a0, 0.0);
+        let a1 = dsp::finite_or(a1, 0.0);
+        let reverb = dsp::finite_or(patch.reverb, 0.0);
+        let delay = dsp::finite_or(patch.delay, 0.0);
+        let chorus = dsp::finite_or(patch.chorus, 0.0);
         let step = (a1 - a0) / (to - from).max(1) as f32;
         for (k, i) in (from..to).enumerate() {
-            let x = mono[i] * (a0 + step * k as f32);
+            let x = dsp::finite_or(mono[i], 0.0) * (a0 + step * k as f32);
             let (l, r) = (x * pan[0], x * pan[1]);
             self.left[i] += l;
             self.right[i] += r;
-            self.reverb[i] += x * patch.reverb;
-            self.delay[0][i] += l * patch.delay;
-            self.delay[1][i] += r * patch.delay;
-            self.chorus[0][i] += l * patch.chorus;
-            self.chorus[1][i] += r * patch.chorus;
+            self.reverb[i] += x * reverb;
+            self.delay[0][i] += l * delay;
+            self.delay[1][i] += r * delay;
+            self.chorus[0][i] += l * chorus;
+            self.chorus[1][i] += r * chorus;
         }
     }
 }
@@ -464,30 +469,53 @@ impl Synth {
         let Some(slot) = self.slot(patch) else {
             return false;
         };
+        if !note.note.is_finite() {
+            return false;
+        }
         let p = &self.patches[usize::from(slot)];
         let mut r = dsp::seed(note.seed);
-        let jitter = dsp::unit(&mut r) * p.spread.start.max(0.0) * self.rate.hz();
-        let detune = dsp::white(&mut r) * p.spread.detune / 100.0;
-        let own = if note.level.is_finite() {
-            note.level
-        } else {
-            0.0
-        };
-        let level = p.level + dsp::white(&mut r) * p.spread.level + own;
-        let lfo = (dsp::unit(&mut r) * p.spread.lfo_phase.clamp(0.0, 1.0) * 4_294_967_296.0) as u32;
+        let spread_start = dsp::finite_or(p.spread.start, 0.0).max(0.0);
+        let jitter = dsp::unit(&mut r) * spread_start * self.rate.hz();
+        let detune = dsp::white(&mut r) * dsp::finite_or(p.spread.detune, 0.0) / 100.0;
+        let own = dsp::finite_or(note.level, 0.0);
+        let level = dsp::finite_or(p.level, 0.0)
+            + dsp::white(&mut r) * dsp::finite_or(p.spread.level, 0.0)
+            + own;
+        let lfo = (dsp::unit(&mut r)
+            * dsp::finite_clamp(p.spread.lfo_phase, 0.0, 1.0)
+            * 4_294_967_296.0) as u32;
+        let velocity = dsp::finite_clamp(note.velocity, 0.0, 1.0);
+        let pan = dsp::finite_or(note.pan, 0.0).clamp(-1.0, 1.0);
+        let shape = dsp::finite_or(note.shape, 0.0);
+        let glide = note.glide.filter(|g| g.is_finite() && *g >= 0.0);
+        let gate = length.map_or_else(
+            || dsp::finite_or(p.gate, 0.0).max(0.0),
+            |n| n as f32 / self.rate.hz(),
+        );
+        let gain = dsp::finite_or(velocity * maths::db_gain(level) * HEADROOM, 0.0);
         let start = Start {
             note: NoteOn {
+                velocity,
+                pan,
+                shape,
+                glide,
+                level: own,
                 seed: jodel_dsp::xorshift32(&mut r),
                 ..note
             },
-            gate: length.map_or(p.gate, |n| n as f32 / self.rate.hz()),
+            gate,
             detune,
-            gain: note.velocity.clamp(0.0, 1.0) * maths::db_gain(level) * HEADROOM,
+            gain,
             own,
             lfo,
         };
+        let offset = if jitter.is_finite() && jitter > 0.0 {
+            jitter as u64
+        } else {
+            0
+        };
         self.queue(Waiting {
-            frame: frame + jitter as u64,
+            frame: frame.saturating_add(offset),
             tag,
             due: Due::Note(slot, start),
         })
@@ -539,7 +567,7 @@ impl Synth {
     /// The chorus's (the patches' chorus send). Its mix is the return's
     /// level: the chorused signal alone comes back, 0 none of it, 1 all.
     pub fn set_chorus(&mut self, s: ChorusSettings) {
-        self.chorus_return = s.mix.clamp(0.0, 1.0);
+        self.chorus_return = dsp::finite_clamp(s.mix, 0.0, 1.0);
         self.chorus.set(ChorusSettings { mix: 1.0, ..s });
     }
 
@@ -668,7 +696,8 @@ impl Synth {
             engines: &self.engines,
         };
         let patch = &play.patches[usize::from(patch_id)];
-        let angle = (cue.note.pan.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
+        let angle =
+            (dsp::finite_clamp(cue.note.pan, -1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
         let pan = [maths::cos(angle), maths::sin(angle)];
         self.serial += 1;
         let own = if patch.mono {
@@ -740,7 +769,7 @@ impl Synth {
 /// now, sliding over `slide` seconds from where its last retrigger found
 /// them (before its glides and its LFO).
 fn sliding(v: &Sounding, slide: f32) -> [f32; 2] {
-    let left = if slide > 0.0 {
+    let left = if slide.is_finite() && slide > 0.0 {
         (1.0 - v.t / slide).max(0.0)
     } else {
         0.0
@@ -788,9 +817,9 @@ impl Play<'_> {
         let adsr = v.env.advance(&patch.adsr, dt);
         // The LFO, after its delay and coming in over its fade.
         let lfo = &patch.lfo;
-        let depth = if lfo.fade > 0.0 {
-            ((v.t - lfo.delay) / lfo.fade).clamp(0.0, 1.0)
-        } else if v.t >= lfo.delay {
+        let depth = if lfo.fade.is_finite() && lfo.fade > 0.0 {
+            dsp::finite_clamp((v.t - dsp::finite_or(lfo.delay, 0.0)) / lfo.fade, 0.0, 1.0)
+        } else if v.t >= dsp::finite_or(lfo.delay, 0.0) {
             1.0
         } else {
             0.0
@@ -803,7 +832,7 @@ impl Play<'_> {
             .wrapping_add(self.rate.inc_hz(hz).wrapping_mul(n as u32));
         let amp = self.engines.amp(&patch.engine, &mut v.voice, adsr);
         let ending = v.env.done() || self.engines.done(&v.voice);
-        let tremolo = 1.0 - lfo.amp * depth * (0.5 - 0.5 * raw);
+        let tremolo = 1.0 - dsp::finite_or(lfo.amp, 0.0) * depth * (0.5 - 0.5 * raw);
         let amp1 = if ending { 0.0 } else { amp * v.gain * tremolo };
         let [sits, shape] = sliding(v, patch.slide);
         let glide = match v.glide {
@@ -813,12 +842,13 @@ impl Play<'_> {
             },
             None => patch.pitch,
         };
-        let pitch = sits + glide.at(v.t) + wave * lfo.pitch;
+        let pitch =
+            sits + dsp::finite_or(glide.at(v.t), 0.0) + wave * dsp::finite_or(lfo.pitch, 0.0);
         let m = VoiceMod {
             phase_inc: self.rate.inc(pitch),
             pitch,
-            bright: patch.filter_env * adsr + wave * lfo.bright,
-            shape: shape + wave * lfo.shape + patch.shape.at(v.t),
+            bright: dsp::finite_or(patch.filter_env * adsr + wave * lfo.bright, 0.0),
+            shape: dsp::finite_or(shape + wave * lfo.shape + patch.shape.at(v.t), 0.0),
         };
         let mut mono = [0.0; BLOCK];
         self.engines
@@ -865,6 +895,8 @@ impl Play<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engines::string;
+    use crate::patch::Spread;
 
     #[test]
     fn a_voice_is_small() {
@@ -873,5 +905,150 @@ mod tests {
         let slot = std::mem::size_of::<Option<Sounding>>();
         println!("a voice slot: {slot} bytes");
         assert!(slot <= 1024, "{slot}");
+    }
+
+    #[test]
+    fn non_finite_fuzz_through_host_and_effects_never_poisons_output() {
+        let mut bank = Bank::new();
+        let clean = bank.add(Patch {
+            reverb: 0.5,
+            delay: 0.5,
+            chorus: 0.5,
+            spread: Spread {
+                start: 0.05,
+                ..Spread::default()
+            },
+            ..Patch::new(string::PLUCK.into())
+        });
+        let hostile = bank.add(Patch {
+            level: f32::NAN,
+            reverb: f32::INFINITY,
+            delay: f32::NAN,
+            chorus: f32::NEG_INFINITY,
+            gate: f32::NAN,
+            spread: Spread {
+                start: f32::INFINITY,
+                detune: f32::NAN,
+                level: f32::NAN,
+                lfo_phase: f32::NAN,
+            },
+            ..Patch::new(string::PLUCK.into())
+        });
+        let mut s = Synth::new(48_000, bank, 8);
+
+        // Non-finite MIDI notes are rejected at the host boundary.
+        for bad_note in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let note = NoteOn {
+                note: bad_note,
+                velocity: 1.0,
+                seed: 1,
+                pan: 0.0,
+                shape: 0.0,
+                glide: None,
+                level: 0.0,
+                line: 0,
+            };
+            assert!(!s.note(0, clean, note, None));
+        }
+
+        // Near-u64::MAX frame with start jitter saturates instead of overflowing.
+        let near_max = NoteOn {
+            note: 60.0,
+            velocity: 0.8,
+            seed: 2,
+            pan: 0.0,
+            shape: 0.0,
+            glide: None,
+            level: 0.0,
+            line: 0,
+        };
+        assert!(s.note(u64::MAX - 5, clean, near_max, None));
+
+        // Non-finite parameters on notes and effects must stay finite.
+        s.set_tempo(f32::NAN);
+        s.set_chorus(ChorusSettings {
+            rate: f32::NAN,
+            depth: f32::INFINITY,
+            delay: f32::NAN,
+            mix: f32::NAN,
+            spread: f32::NAN,
+            ..ChorusSettings::default()
+        });
+        s.set_delay(DelaySettings {
+            beats: f32::NAN,
+            feedback: f32::INFINITY,
+            damp: f32::NAN,
+            wet: f32::NAN,
+            ping_pong: true,
+        });
+        s.set_reverb(HallSettings {
+            size: f32::NAN,
+            decay: f32::INFINITY,
+            damp: f32::NAN,
+            predelay: f32::NAN,
+            wet: f32::NAN,
+            width: f32::NAN,
+        });
+        s.set_compressor(CompressorSettings {
+            threshold: f32::NAN,
+            ratio: f32::NAN,
+            knee: f32::NAN,
+            attack: f32::NAN,
+            release: f32::NAN,
+            makeup: f32::NAN,
+        });
+        s.set_limiter(LimiterSettings {
+            ceiling: f32::NAN,
+            release: f32::NAN,
+        });
+        for (k, &bad) in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY]
+            .iter()
+            .enumerate()
+        {
+            let note = NoteOn {
+                note: 60.0,
+                velocity: bad,
+                seed: k as u32 + 10,
+                pan: bad,
+                shape: bad,
+                glide: Some(bad),
+                level: bad,
+                line: 0,
+            };
+            s.note(0, clean, note, None);
+            s.note(0, hostile, note, None);
+        }
+
+        let mut buf = vec![0.0f32; 4_096];
+        s.render_to(&mut buf);
+        assert!(buf.iter().all(|x| x.is_finite()));
+
+        // Restore valid settings and confirm the synth still produces clean audio.
+        s.set_tempo(120.0);
+        s.set_chorus(ChorusSettings::default());
+        s.set_delay(DelaySettings::default());
+        s.set_reverb(HallSettings::default());
+        s.set_compressor(GENTLE);
+        s.set_limiter(LimiterSettings::default());
+        let at = s.frame();
+        assert!(s.note(
+            at,
+            clean,
+            NoteOn {
+                note: 64.0,
+                velocity: 0.9,
+                seed: 99,
+                pan: 0.0,
+                shape: 0.0,
+                glide: None,
+                level: 0.0,
+                line: 0,
+            },
+            None,
+        ));
+        let mut after = vec![0.0f32; 8_192];
+        s.render_to(&mut after);
+        assert!(after.iter().all(|x| x.is_finite()));
+        assert!(after.iter().any(|x| x.abs() > 1e-3));
     }
 }

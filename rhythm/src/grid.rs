@@ -194,7 +194,11 @@ impl Grid {
     ///   singing (past the last span known there is room); at `at` where
     ///   the grid is unsure.
     pub fn land(&self, at: f64, when: When, sung: &[(f64, f64)]) -> f64 {
-        if !self.is_sure() {
+        if !self.is_sure()
+            || !at.is_finite()
+            || !self.beat.is_finite()
+            || !self.beat_len.is_finite()
+        {
             return at;
         }
         match when {
@@ -208,13 +212,23 @@ impl Grid {
                 }
             }
             When::Downbeat { length } => {
+                if !length.is_finite() {
+                    return at;
+                }
                 let mut d = self.next_downbeat(at);
                 loop {
+                    if !d.is_finite() {
+                        return at;
+                    }
                     let free = room(d, length, sung);
-                    if free <= d {
+                    if !free.is_finite() || free <= d {
                         return d;
                     }
-                    d = self.next_downbeat(free);
+                    let next = self.next_downbeat(free);
+                    if !next.is_finite() || next <= d {
+                        return d;
+                    }
+                    d = next;
                 }
             }
         }
@@ -224,10 +238,14 @@ impl Grid {
 /// The first time from `from` with `length` after it in no span of `sung`.
 fn room(from: f64, length: f64, sung: &[(f64, f64)]) -> f64 {
     let mut f = from;
+    let len = length.max(0.0);
     while let Some(&(_, end)) = sung
         .iter()
-        .find(|&&(start, end)| start < f + length && end > f)
+        .find(|&&(start, end)| start.is_finite() && end.is_finite() && start < f + len && end > f)
     {
+        if end <= f {
+            break;
+        }
         f = end;
     }
     f
@@ -336,5 +354,39 @@ mod tests {
         let none = Analysis::default().grid_at(3.0);
         assert_eq!((none.beat_len(), none.is_sure()), (0.5, false));
         assert_eq!(Grid::free().land(1.3, When::Beat, &[]), 1.3);
+    }
+
+    #[test]
+    fn land_returns_early_on_non_finite_times() {
+        let g = analysis(4, 0, 0.0).grid_at(5.25);
+        assert!(g.is_sure());
+        let sung = [(6.5, 8.0)];
+        for when in [When::Now, When::Beat, When::Downbeat { length: 1.0 }] {
+            assert!(g.land(f64::NAN, when, &sung).is_nan());
+            assert_eq!(g.land(f64::INFINITY, when, &sung), f64::INFINITY);
+            assert_eq!(g.land(f64::NEG_INFINITY, when, &sung), f64::NEG_INFINITY);
+        }
+        assert_eq!(
+            g.land(5.25, When::Downbeat { length: f64::NAN }, &sung),
+            5.25
+        );
+        assert_eq!(
+            g.land(
+                5.25,
+                When::Downbeat {
+                    length: f64::INFINITY
+                },
+                &sung
+            ),
+            5.25
+        );
+        assert_eq!(
+            g.land(
+                5.25,
+                When::Downbeat { length: 1.0 },
+                &[(6.0, f64::INFINITY), (f64::NAN, 9.0)]
+            ),
+            7.0
+        );
     }
 }

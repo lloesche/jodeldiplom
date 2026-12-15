@@ -25,7 +25,7 @@
 //! of a modulated tap. The ensemble's evenly spread phases and the stereo
 //! offset are our own.
 
-use crate::dsp::{self, Rate};
+use crate::dsp::{self, finite_clamp, finite_or, Rate};
 use crate::BLOCK;
 
 /// The taps a side, at the most.
@@ -142,12 +142,12 @@ impl Chorus {
         self.settings = s;
         let taps = s.taps.clamp(1, TAPS);
         let ms = self.rate.hz() * 0.001;
-        let delay = s.delay.clamp(1.0, DELAY_MAX);
-        let depth = s.depth.clamp(0.0, delay - DELAY_MIN);
+        let delay = finite_clamp(s.delay, 1.0, DELAY_MAX);
+        let depth = finite_clamp(s.depth, 0.0, delay - DELAY_MIN);
         self.target = (delay * ms, depth * ms);
         self.inc = self.rate.inc_hz(s.rate);
         let spacing = 1.0 / taps as f32;
-        let apart = s.spread.clamp(0.0, 1.0) * 0.5 * spacing;
+        let apart = finite_clamp(s.spread, 0.0, 1.0) * 0.5 * spacing;
         for k in 0..TAPS {
             let at = k as f32 * spacing;
             self.offsets[0][k] = dsp::turns(at);
@@ -159,16 +159,18 @@ impl Chorus {
     #[inline]
     pub fn frame(&mut self, l: f32, r: f32) -> (f32, f32) {
         let mask = self.left.len() - 1;
+        let l = finite_or(l, 0.0);
+        let r = finite_or(r, 0.0);
         self.left[self.at] = l;
         self.right[self.at] = r;
         self.delay += (self.target.0 - self.delay) * self.glide;
         self.depth += (self.target.1 - self.depth) * self.glide;
         let s = self.settings;
-        let out = if s.mix == 0.0 {
+        let mix = finite_clamp(s.mix, 0.0, 1.0);
+        let out = if mix == 0.0 {
             (l, r)
         } else {
             let taps = s.taps.clamp(1, TAPS);
-            let mix = s.mix.clamp(0.0, 1.0);
             let wl = self.wet(0, taps);
             let wr = self.wet(1, taps);
             (l + (wl - l) * mix, r + (wr - r) * mix)

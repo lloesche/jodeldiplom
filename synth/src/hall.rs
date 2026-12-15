@@ -32,7 +32,7 @@
 //! gains are our own: a one-pole y = a x + b y' has the gain a / (1 - b) at
 //! DC and a / (1 + b) at the Nyquist, which gives a and b for any two.
 
-use crate::dsp::{self, flush, Rate};
+use crate::dsp::{self, finite_clamp, finite_or, flush, Rate};
 use crate::maths;
 use crate::BLOCK;
 
@@ -225,9 +225,9 @@ impl Hall {
     /// lengths at once: best changed while it is quiet).
     pub fn set(&mut self, s: HallSettings) {
         self.settings = s;
-        let scale = 0.3 + 0.7 * s.size.clamp(0.0, 1.0);
-        let decay = s.decay.clamp(0.1, 30.0);
-        let high = decay * (1.0 - 0.857 * s.damp.clamp(0.0, 1.0));
+        let scale = 0.3 + 0.7 * finite_clamp(s.size, 0.0, 1.0);
+        let decay = finite_clamp(s.decay, 0.1, 30.0);
+        let high = decay * (1.0 - 0.857 * finite_clamp(s.damp, 0.0, 1.0));
         for (line, ms) in self.lines.iter_mut().zip(LENGTHS) {
             line.len = ms * 0.001 * self.rate * scale;
             // -60 dB over the time: each pass (its length on average, the
@@ -238,7 +238,7 @@ impl Hall {
             line.b = (g0 - gpi) / (g0 + gpi);
             line.a = g0 * (1.0 - line.b);
         }
-        self.wait = (s.predelay.clamp(0.0, PREDELAY_MAX) * self.rate) as usize;
+        self.wait = (finite_clamp(s.predelay, 0.0, PREDELAY_MAX) * self.rate) as usize;
     }
 
     /// The block's send `send` through, its tail added to `left` and
@@ -251,15 +251,16 @@ impl Hall {
         right: &mut [f32; BLOCK],
     ) {
         let s = self.settings;
-        let wet = s.wet.max(0.0) * OUTPUT;
-        let width = s.width.clamp(0.0, 1.0);
+        let wet = finite_or(s.wet, 0.0).max(0.0) * OUTPUT;
+        let width = finite_clamp(s.width, 0.0, 1.0);
         let wet1 = wet * (0.5 + 0.5 * width);
         let wet2 = wet * (0.5 - 0.5 * width);
         for i in 0..BLOCK {
             let at = self.at;
-            self.pre.write(at, send[i] * INPUT);
+            let input = finite_or(send[i], 0.0) * INPUT;
+            self.pre.write(at, input);
             let mut x = if self.wait == 0 {
-                send[i] * INPUT
+                input
             } else {
                 self.pre.at(at, self.wait)
             };
@@ -283,7 +284,7 @@ impl Hall {
             }
             hadamard(&mut y);
             for ((line, yk), sign) in self.lines.iter_mut().zip(y).zip(INTO) {
-                line.ring.write(at, yk + x * sign);
+                line.ring.write(at, finite_or(yk + x * sign, 0.0));
             }
             self.at = at.wrapping_add(1);
             if wet != 0.0 {

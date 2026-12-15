@@ -84,6 +84,9 @@ pub fn sine(ph: u32) -> f32 {
 /// A phase (0 to 1) as a u32 phase.
 #[inline]
 pub fn turns(x: f32) -> u32 {
+    if !x.is_finite() {
+        return 0;
+    }
     ((x - x.floor()) * 4_294_967_296.0) as u32
 }
 
@@ -132,11 +135,32 @@ pub fn triangle(ph: u32) -> f32 {
     }
 }
 
+/// `x` held to `lo..=hi`, or `lo` when `x` is not finite (`f32::clamp`
+/// leaves `NaN` as `NaN`).
+#[inline]
+pub fn finite_clamp(x: f32, lo: f32, hi: f32) -> f32 {
+    if x.is_finite() {
+        x.clamp(lo, hi)
+    } else {
+        lo
+    }
+}
+
+/// `x` when finite, else `default`.
+#[inline]
+pub(crate) fn finite_or(x: f32, default: f32) -> f32 {
+    if x.is_finite() {
+        x
+    } else {
+        default
+    }
+}
+
 /// tanh(x), by its Padé approximant x (27 + x^2) / (27 + 9 x^2), held at
 /// ±1 past ±3 (where the two meet).
 #[inline]
 pub fn softclip(x: f32) -> f32 {
-    let x = x.clamp(-3.0, 3.0);
+    let x = finite_or(x, 0.0).clamp(-3.0, 3.0);
     let x2 = x * x;
     x * (27.0 + x2) / (27.0 + 9.0 * x2)
 }
@@ -173,12 +197,12 @@ pub fn unit(s: &mut u32) -> f32 {
     (xorshift32(s) >> 8) as f32 * (1.0 / 16_777_216.0)
 }
 
-/// `x`, or 0 once it has decayed below 1e-15 (-300 dB): a state left to
-/// decay on its own would reach denormal numbers, which cost a hundred
-/// times as much to compute with.
+/// `x`, or 0 when non-finite (`NaN`/`Inf`) or once it has decayed below
+/// 1e-15 (-300 dB): keeps feedback filters free of denormals and prevents a
+/// stray non-finite sample from poisoning recursive state.
 #[inline]
 pub fn flush(x: f32) -> f32 {
-    if x.abs() < 1e-15 {
+    if !x.is_finite() || x.abs() < 1e-15 {
         0.0
     } else {
         x
@@ -248,7 +272,7 @@ pub fn clock_noise(reg: &mut u32, phase: &mut u32, inc: u64, short: bool) {
 /// The damping of a filter at resonance `res` (0 to 1): 2 (a Q of 0.5)
 /// down to 0.05 (a Q of 20).
 pub fn damping(res: f32) -> f32 {
-    2.0 - res.clamp(0.0, 1.0) * 1.95
+    2.0 - finite_clamp(res, 0.0, 1.0) * 1.95
 }
 
 /// Simper's trapezoidal state-variable filter, its coefficients for one
@@ -285,7 +309,8 @@ impl Svf {
     /// The filter at `hz` (held between [`CUTOFF_MIN`] and
     /// [`CUTOFF_MAX`], and under 0.45 of the rate) with damping `k`.
     pub fn new(hz: f32, k: f32, rate: Rate) -> Svf {
-        let f = hz.clamp(CUTOFF_MIN, CUTOFF_MAX).min(0.45 * rate.hz());
+        let f = finite_clamp(hz, CUTOFF_MIN, CUTOFF_MAX).min(0.45 * rate.hz());
+        let k = if k.is_finite() { k.max(0.0) } else { 2.0 };
         let g = maths::tan(std::f32::consts::PI * f / rate.hz());
         let a1 = 1.0 / (1.0 + g * (g + k));
         let a2 = g * a1;
@@ -305,6 +330,7 @@ impl Svf {
     /// One sample `x` through, the state in `s`.
     #[inline]
     pub fn run(&self, s: &mut SvfState, x: f32) -> Taps {
+        let x = finite_or(x, 0.0);
         let v3 = x - s.ic2;
         let v1 = self.a1 * s.ic1 + self.a2 * v3;
         let v2 = s.ic2 + self.a2 * s.ic1 + self.a3 * v3;
@@ -404,32 +430,42 @@ impl Rate {
 
     /// The phase increment a sample of `hz`, up to a whole cycle.
     pub fn inc_hz(self, hz: f32) -> u32 {
-        (f64::from(hz.max(0.0)) / f64::from(self.hz) * 4_294_967_296.0).min(f64::from(u32::MAX))
-            as u32
+        if !hz.is_finite() || hz <= 0.0 {
+            return 0;
+        }
+        (f64::from(hz) / f64::from(self.hz) * 4_294_967_296.0).min(f64::from(u32::MAX)) as u32
     }
 
     /// The same for a clock that may step many times a sample (for
     /// [`clock_noise`]).
     pub fn clock_inc(self, hz: f32) -> u64 {
-        (f64::from(hz.max(0.0)) / f64::from(self.hz) * 4_294_967_296.0).min(256.0 * 4_294_967_296.0)
-            as u64
+        if !hz.is_finite() || hz <= 0.0 {
+            return 0;
+        }
+        (f64::from(hz) / f64::from(self.hz) * 4_294_967_296.0).min(256.0 * 4_294_967_296.0) as u64
     }
 
     /// The phase increment a sample of MIDI note `note`, held from 0 to
     /// 135 (19.9 kHz).
     pub fn inc(self, note: f32) -> u32 {
-        self.inc_hz(hz(note.clamp(0.0, 135.0)))
+        self.inc_hz(hz(finite_clamp(note, 0.0, 135.0)))
     }
 
     /// The share a one-pole low-pass at `hz` moves towards its input a
     /// sample.
     pub fn pole(self, hz: f32) -> f32 {
-        1.0 - maths::exp(-std::f32::consts::TAU * hz.max(0.0) / self.hz)
+        if !hz.is_finite() || hz <= 0.0 {
+            return 0.0;
+        }
+        1.0 - maths::exp(-std::f32::consts::TAU * hz / self.hz)
     }
 
     /// The same a block.
     pub fn block_pole(self, hz: f32) -> f32 {
-        1.0 - maths::exp(-std::f32::consts::TAU * hz.max(0.0) * BLOCK as f32 / self.hz)
+        if !hz.is_finite() || hz <= 0.0 {
+            return 0.0;
+        }
+        1.0 - maths::exp(-std::f32::consts::TAU * hz * BLOCK as f32 / self.hz)
     }
 }
 
@@ -550,5 +586,27 @@ mod tests {
         let a4 = Rate::new(48_000).inc(69.0);
         assert!((f64::from(a4) - 440.0 / 48_000.0 * 4_294_967_296.0).abs() < 2.0);
         assert!((Rate::new(48_000).pole(1e9) - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn flush_and_finite_clamp_zero_non_finite_values() {
+        assert_eq!(flush(f32::NAN), 0.0);
+        assert_eq!(flush(f32::INFINITY), 0.0);
+        assert_eq!(flush(f32::NEG_INFINITY), 0.0);
+        assert_eq!(flush(1e-20), 0.0);
+        assert_eq!(flush(-0.25), -0.25);
+
+        assert_eq!(finite_clamp(f32::NAN, 0.0, 1.0), 0.0);
+        assert_eq!(finite_clamp(f32::INFINITY, 0.0, 1.0), 0.0);
+        assert_eq!(finite_clamp(f32::NEG_INFINITY, 0.0, 1.0), 0.0);
+        assert_eq!(finite_clamp(0.5, 0.0, 1.0), 0.5);
+
+        let rate = Rate::new(48_000);
+        let svf = Svf::new(f32::NAN, f32::NAN, rate);
+        let mut s = SvfState::default();
+        let t = svf.run(&mut s, f32::NAN);
+        assert!(t.lp.is_finite() && t.bp.is_finite() && t.hp.is_finite() && t.notch.is_finite());
+        let t2 = svf.run(&mut s, 0.5);
+        assert!(t2.lp.is_finite() && t2.bp.is_finite());
     }
 }

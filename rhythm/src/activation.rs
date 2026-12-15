@@ -22,12 +22,26 @@ pub struct Curve {
 impl Curve {
     /// The largest value within `seconds` of `time`, 0 outside the curve.
     pub fn max_near(&self, time: f64, seconds: f64) -> f32 {
-        if self.values.is_empty() {
+        if self.values.is_empty()
+            || !time.is_finite()
+            || !seconds.is_finite()
+            || seconds < 0.0
+            || !self.fps.is_finite()
+            || self.fps <= 0.0
+        {
             return 0.0;
         }
         let last = self.values.len() as f64 - 1.0;
-        let lo = ((time - seconds) * self.fps).floor().clamp(0.0, last) as usize;
-        let hi = ((time + seconds) * self.fps).ceil().clamp(0.0, last) as usize;
+        let start = (time - seconds) * self.fps;
+        let end = (time + seconds) * self.fps;
+        if end < 0.0 || start > last {
+            return 0.0;
+        }
+        let lo = start.floor().max(0.0) as usize;
+        let hi = (end.ceil() as usize).min(self.values.len() - 1);
+        if lo > hi {
+            return 0.0;
+        }
         self.values[lo..=hi].iter().copied().fold(0.0, f32::max)
     }
 
@@ -248,5 +262,20 @@ mod tests {
                 assert!((mean[i] - avg).abs() < 1e-4);
             }
         }
+    }
+
+    #[test]
+    fn max_near_returns_zero_outside_the_curve_and_on_bad_inputs() {
+        let curve = Curve {
+            values: vec![0.8, 0.2, 0.5],
+            fps: 10.0,
+        };
+        assert_eq!(curve.max_near(-1.0, 0.05), 0.0);
+        assert_eq!(curve.max_near(10.0, 0.05), 0.0);
+        assert_eq!(curve.max_near(0.1, -0.05), 0.0);
+        assert_eq!(curve.max_near(f64::NAN, 0.05), 0.0);
+        assert_eq!(curve.max_near(0.1, f64::NAN), 0.0);
+        assert_eq!(curve.max_near(0.0, 0.0), 0.8);
+        assert_eq!(curve.max_near(0.2, 0.0), 0.5);
     }
 }

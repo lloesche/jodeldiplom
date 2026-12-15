@@ -51,12 +51,20 @@ impl Lane {
         self.peak.is_empty()
     }
 
-    /// The frames covering `start..end` seconds (at least one where the
-    /// lane has any, clamped to it).
+    /// The frames covering `start..end` seconds (empty outside the lane,
+    /// at least one frame for a point inside it).
     fn frames(&self, start: f64, end: f64) -> std::ops::Range<usize> {
         let n = self.len();
-        let lo = ((start * FPS).floor().max(0.0) as usize).min(n);
-        let hi = ((end * FPS).ceil().max(0.0) as usize).clamp(lo, n);
+        if n == 0 || !start.is_finite() || !end.is_finite() || end < start {
+            return 0..0;
+        }
+        let start_f = start * FPS;
+        let end_f = end * FPS;
+        if end_f < 0.0 || start_f >= n as f64 {
+            return 0..0;
+        }
+        let lo = (start_f.floor().max(0.0) as usize).min(n);
+        let hi = (end_f.ceil().max(0.0) as usize).clamp(lo, n);
         if hi == lo && lo < n {
             lo..lo + 1
         } else {
@@ -344,6 +352,9 @@ impl Melody {
     /// [`Melody::LEAST_NOTE`] joins the one before (or after). Each as
     /// (from, to) seconds and its semitone in hundredths of a MIDI note.
     pub fn notes_between(&self, start: f64, end: f64) -> Vec<(f64, f64, f64)> {
+        if !start.is_finite() || !end.is_finite() || end < start {
+            return Vec::new();
+        }
         let n = self.len();
         let a = ((start * FPS).floor().max(0.0) as usize).min(n);
         let b = ((end * FPS).ceil().max(0.0) as usize).min(n);
@@ -708,6 +719,10 @@ mod tests {
         assert!((lane.peak_between(0.5, 1.5) - 1.0).abs() < 1e-6);
         assert_eq!(lane.peak_between(1.2, 1.8), 0.0);
         assert_eq!(lane.peak_between(10.0, 11.0), 0.0);
+        assert_eq!(lane.peak_between(-2.0, -1.0), 0.0);
+        assert_eq!(lane.rms_between(-2.0, -1.0), 0.0);
+        assert_eq!(lane.peak_between(f64::NAN, 1.0), 0.0);
+        assert_eq!(lane.rms_between(2.0, 1.0), 0.0);
     }
 
     #[test]

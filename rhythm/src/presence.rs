@@ -161,21 +161,35 @@ pub fn say(present: &Curve, pulsing: &Curve) -> Curve {
 
 /// The value of `curve` at `time` (the nearest frame; 0 outside it).
 pub fn at(curve: &Curve, time: f64) -> f32 {
-    if time < 0.0 {
+    if !time.is_finite() || time < 0.0 || !curve.fps.is_finite() || curve.fps <= 0.0 {
         return 0.0;
     }
-    let t = (time * curve.fps).round() as usize;
-    curve.values.get(t).copied().unwrap_or(0.0)
+    let idx = (time * curve.fps).round();
+    if idx < 0.0 || idx >= curve.values.len() as f64 {
+        return 0.0;
+    }
+    curve.values.get(idx as usize).copied().unwrap_or(0.0)
 }
 
 /// The mean of `curve` over `start..=end` seconds (0 outside it).
 pub fn mean_between(curve: &Curve, start: f64, end: f64) -> f64 {
-    if curve.values.is_empty() {
+    if curve.values.is_empty()
+        || !start.is_finite()
+        || !end.is_finite()
+        || end < start
+        || !curve.fps.is_finite()
+        || curve.fps <= 0.0
+    {
         return 0.0;
     }
     let last = curve.values.len() - 1;
-    let lo = (start * curve.fps).floor().clamp(0.0, last as f64) as usize;
-    let hi = (end * curve.fps).ceil().clamp(0.0, last as f64) as usize;
+    let start_f = start * curve.fps;
+    let end_f = end * curve.fps;
+    if end_f < 0.0 || start_f > last as f64 {
+        return 0.0;
+    }
+    let lo = start_f.floor().max(0.0) as usize;
+    let hi = (end_f.ceil() as usize).min(last);
     if hi < lo {
         return 0.0;
     }
@@ -274,5 +288,20 @@ mod tests {
             fps: 1.0,
         };
         assert_eq!(spans(&curve, 0.5), vec![(1.0, 2.0), (4.0, 5.0)]);
+    }
+
+    #[test]
+    fn lookups_outside_the_curve_return_zero() {
+        let curve = Curve {
+            values: vec![0.8, 0.4, 0.6],
+            fps: 10.0,
+        };
+        assert_eq!(at(&curve, -0.5), 0.0);
+        assert_eq!(at(&curve, 5.0), 0.0);
+        assert_eq!(at(&curve, f64::NAN), 0.0);
+        assert_eq!(mean_between(&curve, -2.0, -1.0), 0.0);
+        assert_eq!(mean_between(&curve, 1.0, 2.0), 0.0);
+        assert_eq!(mean_between(&curve, 0.2, 0.0), 0.0);
+        assert_eq!(mean_between(&curve, f64::NAN, 0.1), 0.0);
     }
 }

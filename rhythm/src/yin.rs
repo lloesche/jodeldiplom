@@ -52,12 +52,14 @@ pub const QUIET_DB: f32 = -50.0;
 /// A live pitch tracker: [`Yin::push`] the voice as it comes, a pitch (or
 /// none) a frame.
 pub struct Yin {
+    /// Working sample rate (capped at [`RATE`]; native rate when below it).
+    rate: u32,
     /// Input samples to an output one, and how far into the next one.
     step: f64,
     at: f64,
     sum: f32,
     count: u32,
-    /// The voice at [`RATE`]: up to two windows of it, the last
+    /// The voice at `self.rate`: up to two windows of it, the last
     /// [`WINDOW`] the one heard.
     voice: Vec<f32>,
     /// Samples since the last frame.
@@ -68,17 +70,18 @@ pub struct Yin {
     band: Band,
 }
 
-/// The filter to the voice's band, at [`RATE`].
+/// The filter to the voice's band, at the working rate.
 struct Band([Biquad<f32>; 3]);
 
 impl Band {
-    fn new() -> Band {
+    fn new(rate: u32) -> Band {
         // A fourth-order Butterworth's two sections: quality 1/(2·cos(π/8))
         // and 1/(2·cos(3π/8)).
+        let sr = f64::from(rate);
         Band([
-            section(BAND_LOW, 0.541_196_1, true),
-            section(BAND_LOW, 1.306_563, true),
-            section(BAND_HIGH, std::f64::consts::FRAC_1_SQRT_2, false),
+            section(BAND_LOW, 0.541_196_1, true, sr),
+            section(BAND_LOW, 1.306_563, true, sr),
+            section(BAND_HIGH, std::f64::consts::FRAC_1_SQRT_2, false, sr),
         ])
     }
 
@@ -88,9 +91,12 @@ impl Band {
 }
 
 /// A high-pass (`high`) or low-pass section at `hz` with quality `q`, at
-/// [`RATE`].
-fn section(hz: f64, q: f64, high: bool) -> Biquad<f32> {
-    let w = std::f64::consts::TAU * hz / f64::from(RATE);
+/// `rate` Hz (pass-through when `hz` is too close to Nyquist).
+fn section(hz: f64, q: f64, high: bool, rate: f64) -> Biquad<f32> {
+    if !rate.is_finite() || rate <= 0.0 || hz >= 0.45 * rate {
+        return Biquad::new([1.0, 0.0, 0.0], [0.0, 0.0]);
+    }
+    let w = std::f64::consts::TAU * hz / rate;
     let (sin, cos) = w.sin_cos();
     let alpha = sin / (2.0 * q);
     let a0 = 1.0 + alpha;
@@ -108,18 +114,22 @@ fn section(hz: f64, q: f64, high: bool) -> Biquad<f32> {
 impl Yin {
     /// A tracker for a voice at `rate` samples a second.
     pub fn new(rate: u32) -> Yin {
-        let window = (WINDOW * f64::from(RATE)).round() as usize;
+        let input_rate = rate.max(1);
+        let work_rate = input_rate.min(RATE);
+        let window = ((WINDOW * f64::from(work_rate)).round() as usize).max(4);
+        let hop = ((HOP * f64::from(work_rate)).round() as usize).max(1);
         Yin {
-            step: f64::from(rate.max(1)) / f64::from(RATE),
+            rate: work_rate,
+            step: f64::from(input_rate) / f64::from(work_rate),
             at: 0.0,
             sum: 0.0,
             count: 0,
             voice: Vec::with_capacity(2 * window),
             since: 0,
             window,
-            hop: (HOP * f64::from(RATE)).round() as usize,
+            hop,
             diff: Vec::new(),
-            band: Band::new(),
+            band: Band::new(work_rate),
         }
     }
 
@@ -181,9 +191,12 @@ impl Yin {
     /// [`Yin::voiced`]).
     fn pitch(&mut self) -> Option<f32> {
         let x = &self.voice[self.voice.len() - self.window..];
-        let rate = f64::from(RATE);
+        let rate = f64::from(self.rate);
         let shortest = (rate / HIGHEST).floor() as usize;
         let longest = ((rate / LOWEST).ceil() as usize).min(x.len() / 2);
+        if longest <= shortest.max(2) {
+            return None;
+        }
         let span = x.len() - longest;
         self.diff.clear();
         self.diff.resize(longest + 1, 0.0);
@@ -496,6 +509,31 @@ mod tests {
             let heard = frames(44_100, &vowel(44_100, hz, 0.5, 0.05));
             let share = share_at(&heard[1..], cents(hz), 15.0);
             assert!(share == 1.0, "{hz}: {share}");
+        }
+    }
+
+    /// Below [`RATE`] (e.g. an 8 kHz Bluetooth headset) YIN runs at the
+    /// native rate without `at` drifting or shifting pitches by an octave,
+    /// and degenerate tiny/zero rates never panic.
+    #[test]
+    fn low_sample_rates_track_pitch_without_drift() {
+        let rate = 8_000;
+        for (hz, expected) in [(110.0, 4500.0), (220.0, 5700.0), (523.25, 7200.0)] {
+            let mut yin = Yin::new(rate);
+            let mut out = Vec::new();
+            yin.push(&tone(rate, hz, 0.5, 0.3), |p| out.push(p));
+            assert!((44..=47).contains(&out.len()), "{hz}: {}", out.len());
+            assert!(yin.at < yin.step, "at drifted: {} vs {}", yin.at, yin.step);
+            for (k, p) in out.iter().enumerate() {
+                let p = p.expect("a pitch at 8 kHz");
+                let off = if k == 0 { 25.0 } else { 15.0 };
+                assert!((p - expected).abs() < off, "8 kHz {hz} frame {k}: {p}");
+            }
+        }
+        // Zero and tiny sample rates do not panic.
+        for bad_rate in [0, 1, 500] {
+            let mut yin = Yin::new(bad_rate);
+            yin.push(&[0.25; 64], |_| {});
         }
     }
 }

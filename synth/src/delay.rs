@@ -5,7 +5,7 @@
 //! Sources: our own design: two lines, a one-pole low-pass in the
 //! feedback, straight or ping-pong.
 
-use crate::dsp::{flush, Rate};
+use crate::dsp::{finite_clamp, finite_or, flush, Rate};
 use crate::BLOCK;
 
 /// The delay's settings.
@@ -90,8 +90,10 @@ impl Delay {
 
     /// The time for `bpm`, gliding there.
     pub fn retime(&mut self, bpm: f32) {
-        let seconds = self.settings.beats.max(0.0) * 60.0 / bpm.max(1.0);
-        self.target = (seconds * self.rate).clamp(1.0, (self.left.len() - 2) as f32);
+        let beats = finite_or(self.settings.beats, 0.0).max(0.0);
+        let bpm = finite_or(bpm, 120.0).max(1.0);
+        let seconds = beats * 60.0 / bpm;
+        self.target = finite_clamp(seconds * self.rate, 1.0, (self.left.len() - 2) as f32);
     }
 
     /// The block's sends `send` (left, right) through, the echoes added to
@@ -103,16 +105,25 @@ impl Delay {
         right: &mut [f32; BLOCK],
     ) {
         let s = self.settings;
-        self.time += (self.target - self.time) * 0.1;
-        if (self.time - self.target).abs() < 0.01 {
-            self.time = self.target;
-        }
-        let feedback = s.feedback.clamp(0.0, 0.99);
-        let keep = s.damp.clamp(0.0, 1.0) * 0.95;
+        let feedback = finite_clamp(s.feedback, 0.0, 0.99);
+        let keep = finite_clamp(s.damp, 0.0, 1.0) * 0.95;
+        let wet = finite_or(s.wet, 0.0);
         let len = self.left.len();
-        let back = self.time.floor() as usize;
-        let frac = self.time - back as f32;
+        let max_back = (len - 2) as f32;
+        let start = finite_clamp(self.time, 1.0, max_back);
+        let mut end = start + (self.target - start) * 0.1;
+        if (end - self.target).abs() < 0.01 {
+            end = self.target;
+        }
+        let step = (end - start) / BLOCK as f32;
         for i in 0..BLOCK {
+            let t = if i + 1 == BLOCK {
+                end
+            } else {
+                start + step * (i + 1) as f32
+            };
+            let back = t.floor() as usize;
+            let frac = t - back as f32;
             // Read between the two samples the time falls between.
             let a = (self.at + len - back) % len;
             let b = (a + len - 1) % len;
@@ -121,19 +132,19 @@ impl Delay {
             self.lp[0] = flush(yl + (self.lp[0] - yl) * keep);
             self.lp[1] = flush(yr + (self.lp[1] - yr) * keep);
             let [fl, fr] = self.lp;
+            let sl = finite_or(send[0][i], 0.0);
+            let sr = finite_or(send[1][i], 0.0);
             let (inl, inr) = if s.ping_pong {
-                (
-                    0.5 * (send[0][i] + send[1][i]) + fr * feedback,
-                    fl * feedback,
-                )
+                (0.5 * (sl + sr) + fr * feedback, fl * feedback)
             } else {
-                (send[0][i] + fl * feedback, send[1][i] + fr * feedback)
+                (sl + fl * feedback, sr + fr * feedback)
             };
             self.left[self.at] = inl;
             self.right[self.at] = inr;
             self.at = (self.at + 1) % len;
-            left[i] += yl * s.wet;
-            right[i] += yr * s.wet;
+            left[i] += yl * wet;
+            right[i] += yr * wet;
         }
+        self.time = end;
     }
 }

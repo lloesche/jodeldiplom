@@ -53,8 +53,17 @@ pub const RANGE_LOW: f64 = 0.10;
 /// The percentile it ends at (EBU Tech 3342).
 pub const RANGE_HIGH: f64 = 0.95;
 
-/// The K-weighting at `rate` Hz: the shelf, then the high pass.
+/// The lowest sample rate [`k_weighting`] supports (well above the 1.68 kHz
+/// high-shelf Nyquist limit so the bilinear transform stays stable).
+pub const MIN_RATE: u32 = 8_000;
+
+/// The K-weighting at `rate` Hz: the shelf, then the high pass (pass-through
+/// below [`MIN_RATE`] or non-finite rates so the biquads stay stable).
 fn k_weighting(rate: f64) -> [Biquad<f64>; 2] {
+    if !rate.is_finite() || rate < f64::from(MIN_RATE) {
+        let bypass = Biquad::new([1.0, 0.0, 0.0], [0.0, 0.0]);
+        return [bypass, bypass];
+    }
     // The shelf: its corner (Hz), gain (dB) and Q, fitted to the table.
     let (f0, gain, q) = (
         1_681.974_450_955_533,
@@ -120,8 +129,10 @@ impl Meter {
     pub fn push(&mut self, left: &[f32], right: &[f32]) {
         for (&l, &r) in left.iter().zip(right) {
             let [fl, fr] = &mut self.filters;
-            let l = fl.iter_mut().fold(f64::from(l), |x, f| f.run(x));
-            let r = fr.iter_mut().fold(f64::from(r), |x, f| f.run(x));
+            let l = if l.is_finite() { f64::from(l) } else { 0.0 };
+            let r = if r.is_finite() { f64::from(r) } else { 0.0 };
+            let l = fl.iter_mut().fold(l, |x, f| f.run(x));
+            let r = fr.iter_mut().fold(r, |x, f| f.run(x));
             self.sum += l * l + r * r;
             self.filled += 1;
             if self.filled == self.step {
@@ -170,7 +181,14 @@ impl Meter {
 /// over the gates).
 pub fn range(short: &[f64]) -> Option<(f64, f64)> {
     let gate = range_gate(short)?;
-    let mut kept: Vec<f64> = short.iter().copied().filter(|&l| l > gate).collect();
+    let mut kept: Vec<f64> = short
+        .iter()
+        .copied()
+        .filter(|&l| l.is_finite() && l > gate)
+        .collect();
+    if kept.is_empty() {
+        return None;
+    }
     kept.sort_by(f64::total_cmp);
     let at = |p: f64| kept[((kept.len() - 1) as f64 * p).round() as usize];
     Some((at(RANGE_LOW), at(RANGE_HIGH)))
@@ -183,15 +201,21 @@ pub fn range_gate(short: &[f64]) -> Option<f64> {
     let over: Vec<f64> = short
         .iter()
         .copied()
-        .filter(|&l| l > ABSOLUTE_GATE)
+        .filter(|&l| l.is_finite() && l > ABSOLUTE_GATE)
         .collect();
     if over.is_empty() {
         return None;
     }
-    // Each value back to its mean square, their mean, as loudness.
-    let power = |l: f64| 10f64.powf((l + 0.691) / 10.0);
-    let mean = over.iter().map(|&l| power(l)).sum::<f64>() / over.len() as f64;
-    Some((lufs(mean) - RANGE_GATE).max(ABSOLUTE_GATE))
+    // Shift by the loudest value so 10^((l - max) / 10) never overflows;
+    // the -0.691 offset cancels out when converting back to LUFS.
+    let max = over.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let mean = over
+        .iter()
+        .map(|&l| 10f64.powf((l - max) / 10.0))
+        .sum::<f64>()
+        / over.len() as f64;
+    let gate = (max + 10.0 * mean.log10() - RANGE_GATE).max(ABSOLUTE_GATE);
+    gate.is_finite().then_some(gate)
 }
 
 #[cfg(test)]
@@ -349,5 +373,29 @@ mod tests {
         // The gate: 20 LU under the mean of those over -70 LUFS.
         let gate = range_gate(&[-20.0, -20.0, f64::NEG_INFINITY]).unwrap();
         assert!((gate + 40.0).abs() < 1e-9, "{gate}");
+    }
+
+    #[test]
+    fn range_and_k_weighting_handle_non_finite_and_low_rates() {
+        // Silence, NaN, and Inf inputs do not panic or underflow.
+        assert_eq!(range(&[]), None);
+        assert_eq!(range(&[f64::NAN, f64::INFINITY, f64::NEG_INFINITY]), None);
+        assert_eq!(
+            range(&[f64::INFINITY, -20.0, -30.0, f64::NAN]),
+            Some((-30.0, -20.0))
+        );
+        // Extreme finite LUFS values do not overflow 10^(l/10).
+        let (lo, hi) = range(&[10_000.0, -20.0]).unwrap();
+        assert!(lo.is_finite() && hi.is_finite() && lo <= hi);
+
+        // Tiny or zero sample rates stay finite and stable.
+        for rate in [0, 1, 1_000, 3_364] {
+            let mut meter = Meter::new(rate);
+            let samples = vec![0.5f32; 4_000];
+            meter.push(&samples, &samples);
+            if let Some(l) = meter.integrated() {
+                assert!(l.is_finite(), "rate {rate}: {l}");
+            }
+        }
     }
 }

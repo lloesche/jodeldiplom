@@ -403,28 +403,49 @@ impl KeyNet {
         })
     }
 
+    /// Runs the network on spectrum `x` (`[BINS][t]`), calling `tap` after
+    /// each convolution and pool; `None` when `t < 8` (three 2×2 pools would
+    /// empty the time axis) or `x` is shorter than `BINS * t`.
+    fn forward(&self, x: &[f32], t: usize, mut tap: impl FnMut(&[f32])) -> Option<[f32; 24]> {
+        if t < 8 || x.len() < BINS * t {
+            return None;
+        }
+        let (mut f, mut t) = (BINS, t);
+        let mut c = 1;
+        let mut h = Vec::new();
+        for (i, block) in self.blocks.iter().enumerate() {
+            let input = if i == 0 { &x[..BINS * t] } else { h.as_slice() };
+            h = block.run(input, f, t);
+            c = block.out;
+            tap(&h);
+            if matches!(i, 1 | 3 | 5) {
+                (h, f, t) = pool(&h, c, f, t);
+                tap(&h);
+            }
+        }
+        let plane = f * t;
+        let mut scores = [0.0f32; 24];
+        for (o, s) in scores.iter_mut().enumerate().take(c) {
+            *s = h[o * plane..(o + 1) * plane].iter().sum::<f32>() / plane as f32;
+        }
+        Some(scores)
+    }
+
+    /// The 24 scores for a spectrum `x` (`[BINS][t]`), or `None` when `t < 8`
+    /// (without cloning intermediate activations).
+    pub fn scores(&self, x: &[f32], t: usize) -> Option<[f32; 24]> {
+        self.forward(x, t, |_| {})
+    }
+
     /// The 24 scores for a spectrum `x` (`[BINS][t]`), and each block's
     /// output on the way (conv1, conv2, pool1, conv3, conv4, pool2, conv5,
     /// conv6, pool3, conv7, conv8, conv9), for checking against the
     /// original.
     pub fn run(&self, x: &[f32], t: usize) -> ([f32; 24], Vec<Vec<f32>>) {
         let mut steps = Vec::new();
-        let (mut h, mut f, mut t) = (x.to_vec(), BINS, t);
-        let mut c = 1;
-        for (i, block) in self.blocks.iter().enumerate() {
-            h = block.run(&h, f, t);
-            c = block.out;
-            steps.push(h.clone());
-            if matches!(i, 1 | 3 | 5) {
-                (h, f, t) = pool(&h, c, f, t);
-                steps.push(h.clone());
-            }
-        }
-        let plane = (f * t).max(1);
-        let mut scores = [0.0f32; 24];
-        for (o, s) in scores.iter_mut().enumerate().take(c) {
-            *s = h[o * plane..(o + 1) * plane].iter().sum::<f32>() / plane as f32;
-        }
+        let scores = self
+            .forward(x, t, |h| steps.push(h.to_vec()))
+            .unwrap_or([0.0; 24]);
         (scores, steps)
     }
 }
@@ -432,14 +453,14 @@ impl KeyNet {
 /// The key of a song, `samples` its 44.1 kHz mono samples; `None` where it
 /// is too short to tell (under about 2 s).
 pub fn key_of(samples: &[f32]) -> Option<Key> {
-    let (spec, n) = spectrum(samples);
     // The authors' prediction drops the last two frames.
-    let t = n.checked_sub(2).filter(|&t| t >= 8)?;
+    let t = frames(samples.len()).checked_sub(2).filter(|&t| t >= 8)?;
+    let (spec, n) = spectrum(samples);
     let mut x = vec![0.0f32; BINS * t];
     for b in 0..BINS {
         x[b * t..(b + 1) * t].copy_from_slice(&spec[b * n..b * n + t]);
     }
-    let (scores, _) = KeyNet::built_in().run(&x, t);
+    let scores = KeyNet::built_in().scores(&x, t)?;
     Some(key_from(&scores))
 }
 
@@ -570,5 +591,26 @@ mod tests {
                 at(bin(f))
             );
         }
+    }
+
+    #[test]
+    fn short_inputs_under_8_frames_return_none_without_panicking() {
+        let net = KeyNet::built_in();
+        for t in 0..8 {
+            let x = vec![0.0f32; BINS * t];
+            assert_eq!(net.scores(&x, t), None, "t={t}");
+            let (scores, steps) = net.run(&x, t);
+            assert_eq!(scores, [0.0; 24]);
+            assert!(steps.is_empty());
+        }
+        // Fewer than 10 CQT frames (t < 8 after dropping 2) returns None.
+        assert_eq!(key_of(&[]), None);
+        assert_eq!(key_of(&vec![0.1f32; HOP * 8]), None);
+        // At t == 8, scores() and run() agree bit-for-bit.
+        let x = vec![0.25f32; BINS * 8];
+        let s = net.scores(&x, 8).expect("t=8 runs");
+        let (r, steps) = net.run(&x, 8);
+        assert_eq!(s, r);
+        assert_eq!(steps.len(), 12);
     }
 }
