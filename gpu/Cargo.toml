@@ -6,6 +6,14 @@ rust-version.workspace = true
 license = "MIT"
 description = "The player's networks on the GPU, through wgpu: the stem separator, the beat network, the speech models, the cover's depth, and the story's picture model"
 
+[features]
+# Offline diagnostics (`probe`) and CLAP text-tower table generation (`clap::TextTower`, `clap::Tokenizer`).
+dev-tools = []
+
+[[example]]
+name = "probe"
+required-features = ["dev-tools"]
+
 [dependencies]
 # The packed language model's file: whole or not at all, made durable.
 durable = { path = "../durable" }

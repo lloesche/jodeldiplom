@@ -51,19 +51,14 @@
 //!   recogniser's, and the words two texts have in common, in order.
 //! - [`fit`]: whether a text fits a recording, its words against what the
 //!   recogniser ([`asr`]) heard.
-//! - [`speech`]: the speech model on the CPU, `wav2vec2-base-960h` from
-//!   its `model.safetensors`, giving the CTC emissions [`ctc`] aligns.
-//!   It matches PyTorch's logits to about 1e-4 of their range; the GPU's
-//!   version (`jodel_gpu::GpuSpeech`) matches it as closely, 25 times as fast.
-//! - [`asr`]: a speech recogniser on the CPU, Qwen3-ASR (the player's
-//!   1.7B; the 0.6B reads the same way, every size from its `config.json`)
-//!   from its checkpoint: what is sung, as text. It gets a quarter to a
-//!   third of a song's words wrong, so it does not replace fetched lyrics,
-//!   but it tells whether they fit the recording and where their lines
-//!   are. It matched the official 0.6B's logits to about 1e-5 and wrote
-//!   the same tokens. [`asr::quant`] is its quantised weights' format (4,
-//!   5, 6 or 8 bits, a matrix each as the packer chose), which the GPU's
-//!   version (`jodel_gpu::GpuAsr`) runs on, 20 times as fast.
+//! - [`speech`]: the `wav2vec2-base-960h` acoustic model's framing,
+//!   normalisation ([`speech::Levels`]), piece-wise CTC emission wrapper
+//!   ([`speech::emissions_in_pieces`]), and [`speech::Acoustic`] trait
+//!   (run on the GPU by `jodel_gpu::GpuSpeech`).
+//! - [`asr`]: Qwen3-ASR's configuration, log-mel frontend ([`asr::mel`]),
+//!   vocabulary ([`asr::text`]), packed quantised weight format
+//!   ([`asr::packed`], [`asr::quant`]), and transcript chunking (run on the
+//!   GPU by `jodel_gpu::GpuAsr`).
 //!
 //! [`LyricsSource`] (text for a track) leaves room for other sources.
 //! Every result says which source and which aligner, at which version,
@@ -92,7 +87,6 @@ pub mod heard;
 pub mod lines;
 pub mod lrc;
 pub mod lrclib;
-mod nn;
 pub mod notes;
 mod phrases;
 pub mod policy;

@@ -20,7 +20,7 @@
 //! planned on the processor (every matrix multiply as the engine's `Mul`)
 //! and run in short submissions that share the GPU with the window
 //! ([`pace`]); what they share is in `engine/`. The separator and the beat
-//! network pack their weights from the CPU models as those hold them.
+//! network stream their built-in weights directly into GPU buffers.
 //!
 //! A device can be lost (a driver reset, a GPU unplugged or switched).
 //! Every network is held as a [`Kept`]: set up again on its next use, and
@@ -40,9 +40,10 @@
 //! choice does not list them again for each model; a failed choice (no
 //! GPU) is kept too. Setups and teardowns take turns ([`setting_up`]).
 //! [`report`] says what the GPU side finds on this machine (`diag.rs`),
-//! [`probe::run`] what the GPU really does (lane writes, maths at the
-//! edges, the fast paths' features, throughput: `probe/`), and
-//! [`memory::budget`] what the card's memory allows this process now.
+//! `probe::run` (behind the `dev-tools` feature) what the GPU really does
+//! (lane writes, maths at the edges, the fast paths' features, throughput:
+//! `probe/`), and [`memory::budget`] what the card's memory allows this
+//! process now.
 //! Each network the process keeps is a [`Resident`] ([`Kept`]): what it
 //! takes on the GPU is worked out from its shapes before it is set up
 //! (its [`Footprint`]), and the player's scheduler may let it go.
@@ -71,6 +72,7 @@ mod net;
 pub mod pace;
 mod packer;
 mod precision;
+#[cfg(feature = "dev-tools")]
 pub mod probe;
 pub mod profile;
 mod resident;

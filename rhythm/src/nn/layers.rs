@@ -5,84 +5,9 @@ use jodel_tensors::kernels::{par_chunks, transposed};
 
 use super::weights::Weights;
 
-/// The dot product, in eight lanes the compiler can vectorise.
-#[inline(always)]
-pub(crate) fn dot(a: &[f32], b: &[f32]) -> f32 {
-    let mut lanes = [0.0f32; 8];
-    let ((a8, ar), (b8, br)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
-    for (x, y) in a8.iter().zip(b8) {
-        for k in 0..8 {
-            lanes[k] += x[k] * y[k];
-        }
-    }
-    let mut sum = (lanes[0] + lanes[4])
-        + (lanes[1] + lanes[5])
-        + (lanes[2] + lanes[6])
-        + (lanes[3] + lanes[7]);
-    for (x, y) in ar.iter().zip(br) {
-        sum += x * y;
-    }
-    sum
-}
-
-/// Replaces each value `x` by `e^(x - max)` (all `x <= max`) and
-/// returns their sum. The exponential is a polynomial the compiler can
-/// vectorise, within about 2e-7 of the exact one.
-#[inline(always)]
-pub(crate) fn exp_shifted(values: &mut [f32], max: f32) -> f32 {
-    let mut lanes = [0.0f32; 8];
-    let (chunks, rest) = values.as_chunks_mut::<8>();
-    for c in chunks {
-        for k in 0..8 {
-            c[k] = exp_neg(c[k] - max);
-            lanes[k] += c[k];
-        }
-    }
-    let mut sum: f32 = lanes.iter().sum();
-    for v in rest {
-        *v = exp_neg(*v - max);
-        sum += *v;
-    }
-    sum
-}
-
-/// `e^x` for `x <= 0`: `2^n · e^r` with `|r| <= ln 2 / 2` and `e^r` by a
-/// degree-6 polynomial; `e^-87` below -87.
-#[inline(always)]
-fn exp_neg(x: f32) -> f32 {
-    let x = x.max(-87.0);
-    let n = (x * std::f32::consts::LOG2_E).round();
-    // ln 2 in two parts, so r keeps its precision.
-    let r = x - n * 0.693_145_75 - n * 1.428_606_8e-6;
-    let p = 1.0
-        + r * (1.0
-            + r * (0.5
-                + r * (0.166_666_67
-                    + r * (0.041_666_668 + r * (0.008_333_334 + r * 0.001_388_889)))));
-    p * f32::from_bits(((n as i32 + 127) << 23) as u32)
-}
-
-/// GELU with the error function, which is taken as Abramowitz and
-/// Stegun's 7.1.26 (within 1.5e-7).
-#[inline(always)]
-fn gelu_one(x: f32) -> f32 {
-    let z = x.abs() * std::f32::consts::FRAC_1_SQRT_2;
-    let t = 1.0 / (1.0 + 0.327_591_1 * z);
-    let poly = t
-        * (0.254_829_6
-            + t * (-0.284_496_74 + t * (1.421_413_8 + t * (-1.453_152 + t * 1.061_405_4))));
-    let erf = (1.0 - poly * exp_neg(-z * z)).copysign(x);
-    0.5 * x * (1.0 + erf)
-}
-
-fast! {
-    /// GELU, in place.
-    pub(crate) fn gelu(values: &mut [f32]) {
-        for v in values {
-            *v = gelu_one(*v);
-        }
-    }
-}
+/// The dimensions of an attention head (shared by the beat network and the
+/// stem separator).
+pub const HEAD: usize = 32;
 
 /// A fully connected layer: `out = W·x + b`.
 pub struct Linear {
@@ -181,15 +106,6 @@ impl Linear {
         }
     }
 
-    /// Its weights for `f`, as it holds them: `NAME.w` (`[inputs][outputs]`)
-    /// and, where it has one, `NAME.b`.
-    pub fn visit(&self, name: &str, f: &mut dyn FnMut(&str, &[f32])) {
-        f(&format!("{name}.w"), &self.weight);
-        if let Some(b) = &self.bias {
-            f(&format!("{name}.b"), b);
-        }
-    }
-
     /// The layer applied to every row of `x` (rows of `inputs`).
     pub fn apply(&self, x: &[f32], threads: usize) -> Vec<f32> {
         let rows = x.len() / self.inputs;
@@ -211,65 +127,9 @@ impl Linear {
     }
 }
 
-/// Rotary position tables for heads of [`HEAD`] dimensions.
-pub(crate) struct Rotary {
-    /// Per position, per pair: cosine and sine.
-    table: Vec<(f32, f32)>,
-}
-
-/// The dimensions of an attention head.
-pub const HEAD: usize = 32;
-
-impl Rotary {
-    pub fn new(positions: usize) -> Rotary {
-        let pairs = HEAD / 2;
-        let mut table = Vec::with_capacity(positions * pairs);
-        for p in 0..positions {
-            for i in 0..pairs {
-                // Single precision like the original, so long sequences
-                // turn by the same angles.
-                let freq = 1.0f32 / 10_000f32.powf((2 * i) as f32 / HEAD as f32);
-                let angle = p as f32 * freq;
-                table.push((angle.cos(), angle.sin()));
-            }
-        }
-        Rotary { table }
-    }
-
-    /// Rotates one head's vector for `position`, its halves paired: value
-    /// `i` and value `i + HEAD/2` turn together by pair `i`'s angle.
-    pub fn rotate_halves(&self, v: &mut [f32], position: usize) {
-        let pairs = HEAD / 2;
-        let row = &self.table[position * pairs..][..pairs];
-        let (a, b) = v.split_at_mut(pairs);
-        for ((x, y), &(c, s)) in a.iter_mut().zip(b.iter_mut()).zip(row) {
-            let (p, q) = (*x, *y);
-            *x = p * c - q * s;
-            *y = q * c + p * s;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn gelu_values() {
-        let mut v = [1.0f32, -1.0, 3.0, 0.0, -8.0, 0.25];
-        gelu(&mut v);
-        let want = [
-            0.841_344_7,
-            -0.158_655_3,
-            2.995_950_3,
-            0.0,
-            0.0,
-            0.149_676_5,
-        ];
-        for (a, b) in v.iter().zip(want) {
-            assert!((a - b).abs() < 1e-6, "{a} vs {b}");
-        }
-    }
 
     #[test]
     fn the_layer_matches_a_plain_product() {
@@ -296,24 +156,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn the_fast_exponential() {
-        let mut v: Vec<f32> = (0..190).map(|i| -(i as f32) * 0.45).collect();
-        let want: Vec<f32> = v.iter().map(|x| x.exp()).collect();
-        let sum = exp_shifted(&mut v, 0.0);
-        for (a, b) in v.iter().zip(&want) {
-            assert!((a - b).abs() <= 3e-7 * b + 1e-38, "{a} vs {b}");
-        }
-        assert!((sum - want.iter().sum::<f32>()).abs() < 1e-5);
-    }
-
-    #[test]
-    fn dot_matches_a_plain_sum() {
-        let a: Vec<f32> = (0..37).map(|i| i as f32 * 0.5).collect();
-        let b: Vec<f32> = (0..37).map(|i| 1.0 - i as f32 * 0.01).collect();
-        let want: f32 = a.iter().zip(&b).map(|(x, y)| x * y).sum();
-        assert!((dot(&a, &b) - want).abs() < 1e-3);
     }
 }

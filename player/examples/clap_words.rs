@@ -2,7 +2,7 @@
 //! own CLAP2-S text tower:
 //!
 //! ```text
-//! cargo run --release -p jodeldiplom --example clap_words -- CLAP_DIR [SONG_FOLDER...]
+//! cargo run --release -p jodeldiplom --features dev-tools --example clap_words -- CLAP_DIR [SONG_FOLDER...]
 //! ```
 //!
 //! CLAP_DIR holds the model's checkpoint (`open_clip_model.safetensors`, or

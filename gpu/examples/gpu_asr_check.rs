@@ -1,21 +1,20 @@
 //! Checks the GPU's Qwen3-ASR, the checkpoint in `MODEL_DIR` packed at 4
-//! bits unweighted, against the CPU's (its weights rounded the same way)
-//! and the official model's tokens: the encoder's output, then the words,
+//! bits unweighted, against the official model's encoder output and tokens,
 //! and how long each took.
 //!
 //! ```text
 //! cargo run --release -p jodel-gpu --example gpu_asr_check -- MODEL_DIR REF_DIR...
 //! ```
 //!
-//! `REF_DIR`s as `jodel-lyrics`'s `asr_check` takes them (`wav.f32`,
-//! `meta.json`).
+//! Each `REF_DIR` holds `wav.f32`, `meta.json` (with `generated_ids`), and
+//! optionally `audio.f32`.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use jodel_gpu::GpuAsr;
 use jodel_lyrics::asr::packed::PackedModel;
-use jodel_lyrics::asr::{text, Qwen3Asr};
+use jodel_lyrics::asr::text;
 use jodel_tensors::json::Json;
 
 fn read(path: &Path) -> Vec<f32> {
@@ -41,11 +40,9 @@ fn off(got: &[f32], want: &[f32]) -> f64 {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let started = Instant::now();
-    let mut cpu = Qwen3Asr::open(Path::new(&args[0])).unwrap();
     let packed = PackedModel::from_checkpoint(Path::new(&args[0]), |_| 4, None, |_, _| {});
     let gpu = GpuAsr::new(&packed.unwrap()).unwrap();
     println!("{}: loaded in {:.2?}", gpu.name(), started.elapsed());
-    cpu.round_weights(|_| 4, 32, false);
     for dir in &args[1..] {
         let dir = PathBuf::from(dir);
         let voice = read(&dir.join("wav.f32"));
@@ -62,14 +59,15 @@ fn main() {
         let t = Instant::now();
         let audio = gpu.audio(&voice).unwrap();
         let gpu_took = t.elapsed();
-        let (features, frames) = cpu.features(&voice);
-        let t = Instant::now();
-        let cpu_audio = cpu.encode(&features, frames);
-        println!(
-            "  audio   {:.2e} against the CPU's (GPU {gpu_took:.2?}, CPU {:.2?})",
-            off(&audio, &cpu_audio),
-            t.elapsed()
-        );
+        let audio_ref = dir.join("audio.f32");
+        if audio_ref.is_file() {
+            println!(
+                "  audio   {:.2e} against reference (GPU {gpu_took:.2?})",
+                off(&audio, &read(&audio_ref))
+            );
+        } else {
+            println!("  audio   GPU {gpu_took:.2?}");
+        }
         let t = Instant::now();
         let got = gpu.transcribe(&voice).unwrap();
         let took = t.elapsed();
@@ -85,20 +83,5 @@ fn main() {
             got.ids.len()
         );
         println!("  [{}] {}", got.language, got.text);
-        let t = Instant::now();
-        let c = cpu.transcribe(&voice, got.ids.len() + 8);
-        let same = got
-            .ids
-            .iter()
-            .zip(&c.ids)
-            .take_while(|(a, b)| a == b)
-            .count();
-        println!(
-            "  CPU 4-bit: {same} of {} the same ({:.2?}): [{}] {}",
-            c.ids.len(),
-            t.elapsed(),
-            c.language,
-            c.text
-        );
     }
 }

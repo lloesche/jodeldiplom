@@ -1,7 +1,7 @@
 //! The stem separator of [`jodel_rhythm::stems`] on the GPU
-//! ([`GpuSeparator`]): the CPU separator's network, its weights packed as
-//! the CPU model holds them ([`CpuSeparator::visit`]), giving the same
-//! masks to within rounding. A chunk runs entirely on the GPU: its STFT
+//! ([`GpuSeparator`]): its built-in weights ([`jodel_rhythm::stems::weights`])
+//! streamed directly into the GPU buffer without building a CPU model.
+//! A chunk runs entirely on the GPU: its STFT
 //! goes up, the band split, the 16 transformers and the mask layers run as
 //! one list of dispatches of five kernels (`shared.wgsl`'s tiled matrix
 //! multiply, which also takes the feed-forward's gated GELU, RMSNorm, the
@@ -12,12 +12,13 @@
 //! [`GpuSeparator::background`]), each set up when first needed and again
 //! when its device is lost (`engine::KeptNet`).
 
+use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use jodel_rhythm::nn::layers::HEAD;
+use jodel_rhythm::nn::weights::Weights;
 use jodel_rhythm::stems::{
-    self, CpuSeparator, Separator, BAND_BINS, DEPTH, DIM, FRAME, HEADS, HIDDEN, KV_HEADS,
-    REGISTERS, STEMS,
+    self, Separator, BAND_BINS, DEPTH, DIM, FRAME, HEADS, HIDDEN, KV_HEADS, REGISTERS, STEMS,
 };
 
 use crate::engine::{
@@ -83,36 +84,217 @@ pub(crate) enum Buf {
     Masks,
 }
 
-/// The weights as one buffer's contents, by name, as the CPU separator
-/// holds them; but each feed-forward's gate and up (`NAME.gate.w`,
-/// `NAME.up.w`, each `[DIM][HIDDEN]`) as one matrix of their columns in
-/// pairs (`NAME.gate_up.w`, `[DIM][2 · HIDDEN]`: gate `j` at `2j`, its up
-/// next to it), for the matrix multiply that takes their gated GELU.
-fn pack() -> Result<Named, String> {
-    let cpu = CpuSeparator::built_in()?;
-    let mut gates: Vec<(String, Vec<f32>)> = Vec::new();
-    let mut named = Named::default();
-    cpu.visit(&mut |name, values| {
-        if let Some(layer) = name.strip_suffix(".gate.w") {
-            gates.push((layer.to_owned(), values.to_vec()));
-        } else if let Some(layer) = name.strip_suffix(".up.w") {
-            let at = gates.iter().position(|(l, _)| l == layer);
-            let (_, gate) = gates.swap_remove(at.expect("a gate before its up"));
-            let paired: Vec<f32> = gate
-                .chunks(HIDDEN)
-                .zip(values.chunks(HIDDEN))
-                .flat_map(|(g, u)| g.iter().zip(u).flat_map(|(&g, &u)| [g, u]))
-                .collect();
-            named.put(&format!("{layer}.gate_up.w"), &paired);
-        } else {
-            named.put(name, values);
-        }
-    });
-    if gates.is_empty() {
-        Ok(named)
-    } else {
-        Err("a feed-forward gate without its up".into())
+/// Number of `f32` values in the packed Mini-BS-RoFormer weights buffer,
+/// computed directly from the architecture constants so [`footprint`] never
+/// needs to unpack [`stems::weights`].
+const fn weight_floats() -> usize {
+    let mut total = 0;
+    let mut b = 0;
+    while b < BAND_BINS.len() {
+        let width = 4 * BAND_BINS[b];
+        // split.{b}: norm + w + b
+        total += width + width * DIM + DIM;
+        // mask.{0..STEMS}.{b}: w + b
+        total += STEMS * (DIM * width + width);
+        b += 1;
     }
+    // DEPTH layers × 2 blocks (time, band):
+    // attention_norm + q + k + v + o + mlp_norm + gate_up + down
+    let block =
+        DIM + DIM * DIM + DIM * KV + DIM * KV + DIM * DIM + DIM + DIM * (2 * HIDDEN) + HIDDEN * DIM;
+    total += DEPTH * 2 * block;
+    // registers + final_norm
+    total += REGISTERS * REGISTERS * DIM + DIM;
+    total
+}
+
+/// Exact float count of [`stems::weights`] once packed into `Buf::Weights`.
+const WEIGHT_FLOATS: usize = weight_floats();
+
+/// How a tensor from [`stems::weights`] is laid out in `Buf::Weights`.
+enum Layout {
+    /// Stored as-is (`[len]`).
+    Flat(usize),
+    /// Stored as-is (`[REGISTERS, REGISTERS, DIM]`).
+    Registers,
+    /// Linear weight `[outs, ins]` transposed to `[ins][outs]`.
+    Linear(usize, usize),
+    /// Feed-forward gate (`[HIDDEN, DIM]`), paired with its `Up` into `[DIM][2 · HIDDEN]`.
+    Gate,
+    /// Feed-forward up (`[HIDDEN, DIM]`), paired with its `Gate` into `[DIM][2 · HIDDEN]`.
+    Up,
+}
+
+/// Every tensor expected in [`stems::weights`] mapped to its GPU buffer name and layout.
+fn expected_tensors() -> HashMap<String, (String, Layout)> {
+    let mut spec = HashMap::new();
+    for (b, &bins) in BAND_BINS.iter().enumerate() {
+        let width = 4 * bins;
+        let src = format!("model.band_split.to_features.{b}");
+        spec.insert(
+            format!("{src}.0.weight"),
+            (format!("split.{b}.norm"), Layout::Flat(width)),
+        );
+        spec.insert(
+            format!("{src}.1.weight"),
+            (format!("split.{b}.w"), Layout::Linear(DIM, width)),
+        );
+        spec.insert(
+            format!("{src}.1.bias"),
+            (format!("split.{b}.b"), Layout::Flat(DIM)),
+        );
+    }
+    for l in 0..DEPTH {
+        for t in 0..2 {
+            let src = format!("model.layers.{l}.{t}.layers.0");
+            let dst = format!("{l}.{t}");
+            spec.insert(
+                format!("{src}.input_layernorm.weight"),
+                (format!("{dst}.attention_norm"), Layout::Flat(DIM)),
+            );
+            spec.insert(
+                format!("{src}.self_attn.q_proj.weight"),
+                (format!("{dst}.q.w"), Layout::Linear(DIM, DIM)),
+            );
+            spec.insert(
+                format!("{src}.self_attn.k_proj.weight"),
+                (format!("{dst}.k.w"), Layout::Linear(KV, DIM)),
+            );
+            spec.insert(
+                format!("{src}.self_attn.v_proj.weight"),
+                (format!("{dst}.v.w"), Layout::Linear(KV, DIM)),
+            );
+            spec.insert(
+                format!("{src}.self_attn.o_proj.weight"),
+                (format!("{dst}.o.w"), Layout::Linear(DIM, DIM)),
+            );
+            spec.insert(
+                format!("{src}.post_attention_layernorm.weight"),
+                (format!("{dst}.mlp_norm"), Layout::Flat(DIM)),
+            );
+            spec.insert(
+                format!("{src}.mlp.gate_proj.weight"),
+                (dst.clone(), Layout::Gate),
+            );
+            spec.insert(
+                format!("{src}.mlp.up_proj.weight"),
+                (dst.clone(), Layout::Up),
+            );
+            spec.insert(
+                format!("{src}.mlp.down_proj.weight"),
+                (format!("{dst}.down.w"), Layout::Linear(DIM, HIDDEN)),
+            );
+        }
+    }
+    spec.insert(
+        "model.register_tokens".into(),
+        ("registers".into(), Layout::Registers),
+    );
+    spec.insert(
+        "model.final_norm.weight".into(),
+        ("final_norm".into(), Layout::Flat(DIM)),
+    );
+    for s in 0..STEMS {
+        for (b, &bins) in BAND_BINS.iter().enumerate() {
+            let width = 4 * bins;
+            let src = format!("mask_estimators.{s}.to_freq_mlps.{b}");
+            spec.insert(
+                format!("{src}.weight"),
+                (format!("mask.{s}.{b}.w"), Layout::Linear(width, DIM)),
+            );
+            spec.insert(
+                format!("{src}.bias"),
+                (format!("mask.{s}.{b}.b"), Layout::Flat(width)),
+            );
+        }
+    }
+    spec
+}
+
+/// Packs a feed-forward gate (`[HIDDEN, DIM]`) and up (`[HIDDEN, DIM]`)
+/// directly into `[DIM][2 · HIDDEN]` with columns interleaved in pairs
+/// (`gate j` at `2j`, `up j` at `2j + 1`) for the gated-GELU matmul.
+fn pair_gate_up(gate: &[f32], up: &[f32]) -> Vec<f32> {
+    let mut paired = vec![0.0f32; DIM * 2 * HIDDEN];
+    for i in 0..DIM {
+        let row = &mut paired[i * 2 * HIDDEN..(i + 1) * 2 * HIDDEN];
+        for j in 0..HIDDEN {
+            row[2 * j] = gate[j * DIM + i];
+            row[2 * j + 1] = up[j * DIM + i];
+        }
+    }
+    paired
+}
+
+/// Streams [`stems::weights`] directly into one GPU buffer's contents, by
+/// name, pairing each feed-forward's gate and up into `NAME.gate_up.w`
+/// (`[DIM][2 · HIDDEN]`) for the gated-GELU matrix multiply.
+fn pack() -> Result<Named, String> {
+    let mut spec = expected_tensors();
+    let mut named = Named::default();
+    named.packer.data.reserve(WEIGHT_FLOATS);
+    let mut pending_gate: HashMap<String, Vec<f32>> = HashMap::new();
+    let mut pending_up: HashMap<String, Vec<f32>> = HashMap::new();
+    Weights::stream(stems::weights(), |name, shape, values| {
+        let (gpu_name, layout) = spec
+            .remove(name)
+            .ok_or_else(|| format!("unexpected tensor {name}"))?;
+        match layout {
+            Layout::Flat(len) => {
+                if shape != [len] {
+                    return Err(format!("{name} is {shape:?}, not [{len}]"));
+                }
+                named.put(&gpu_name, values);
+            }
+            Layout::Registers => {
+                if shape != [REGISTERS, REGISTERS, DIM] {
+                    return Err(format!(
+                        "{name} is {shape:?}, not [{REGISTERS}, {REGISTERS}, {DIM}]"
+                    ));
+                }
+                named.put(&gpu_name, values);
+            }
+            Layout::Linear(outs, ins) => {
+                if shape != [outs, ins] {
+                    return Err(format!("{name} is {shape:?}, not [{outs}, {ins}]"));
+                }
+                let at = named.packer.linear(values, outs, ins);
+                named.name(&gpu_name, at);
+            }
+            Layout::Gate => {
+                if shape != [HIDDEN, DIM] {
+                    return Err(format!("{name} is {shape:?}, not [{HIDDEN}, {DIM}]"));
+                }
+                if let Some(up) = pending_up.remove(&gpu_name) {
+                    let paired = pair_gate_up(values, &up);
+                    named.put(&format!("{gpu_name}.gate_up.w"), &paired);
+                } else {
+                    pending_gate.insert(gpu_name, values.to_vec());
+                }
+            }
+            Layout::Up => {
+                if shape != [HIDDEN, DIM] {
+                    return Err(format!("{name} is {shape:?}, not [{HIDDEN}, {DIM}]"));
+                }
+                if let Some(gate) = pending_gate.remove(&gpu_name) {
+                    let paired = pair_gate_up(&gate, values);
+                    named.put(&format!("{gpu_name}.gate_up.w"), &paired);
+                } else {
+                    pending_up.insert(gpu_name, values.to_vec());
+                }
+            }
+        }
+        Ok(())
+    })?;
+    if !spec.is_empty() {
+        let mut missing: Vec<&str> = spec.keys().map(String::as_str).collect();
+        missing.sort_unstable();
+        return Err(format!("missing tensors: {missing:?}"));
+    }
+    if !pending_gate.is_empty() || !pending_up.is_empty() {
+        return Err("a feed-forward gate without its up".into());
+    }
+    Ok(named)
 }
 
 /// One dispatch.
@@ -368,11 +550,13 @@ const PLAYING: wgpu::MemoryHints = wgpu::MemoryHints::Performance;
 /// What the separator takes on the GPU, from its shapes: every buffer it
 /// keeps while it is set up (its weights and a chunk's room) and the one
 /// it reads back through; and its weights once more while they go up.
-/// Its weights are counted as packed (built in: packed on the processor
-/// for this, once a process, as a scheduler first asks).
+/// Computed from the architecture constants without unpacking [`stems::weights`].
 fn footprint() -> Option<Footprint> {
-    let weights = pack().ok()?.take_values().len();
-    Some(buffers_footprint(&sizes(weights), READ, weights as u64 * 4))
+    Some(buffers_footprint(
+        &sizes(WEIGHT_FLOATS),
+        READ,
+        WEIGHT_FLOATS as u64 * 4,
+    ))
 }
 
 impl GpuSeparator {
@@ -589,6 +773,15 @@ impl Separator for ForJob {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The static `WEIGHT_FLOATS` constant used by `footprint()` matches the
+    /// exact length of the buffer streamed by `pack()`, so `footprint()` never
+    /// needs to unpack the ~71 MB built-in weights.
+    #[test]
+    fn packed_weight_count_matches_static_footprint() {
+        let mut packed = pack().unwrap();
+        assert_eq!(packed.take_values().len(), WEIGHT_FLOATS);
+    }
 
     /// A separator whose device is lost sets up again and separates as
     /// before; skipped (with a note) where there is no usable GPU.

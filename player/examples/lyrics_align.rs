@@ -19,9 +19,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use jodel_gpu::GpuSpeech;
 use jodel_lyrics::ctc::{align_path, heard, voice_pauses, CtcSettings, Hints};
 use jodel_lyrics::speech::Acoustic;
-use jodel_lyrics::speech::Wav2Vec2;
 use jodel_lyrics::tokens::WAV2VEC2_960H;
 use jodel_lyrics::{Detail, Lyrics, Source};
 
@@ -59,7 +59,7 @@ fn find(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// Each line's start as aligned without line times, against its LRC
 /// time: the errors (aligned − LRC), in seconds.
-fn line_errors(model: &Wav2Vec2, voice: &[f32], lyrics: &Lyrics) -> Option<Vec<f64>> {
+fn line_errors(model: &GpuSpeech, voice: &[f32], lyrics: &Lyrics) -> Option<Vec<f64>> {
     let emissions = model.emissions(voice)?;
     let mut untimed = lyrics.clone();
     for line in &mut untimed.lines {
@@ -143,7 +143,7 @@ fn errors_of(timed: &[&jodel_lyrics::Line], aligned: &Lyrics) -> String {
 /// there is one, as the player times words). Ends with a `RESULT` line:
 /// the seconds each step took, how well the words were heard, and each
 /// line's error.
-fn against_lrc(model: Wav2Vec2, run: AgainstLrc) {
+fn against_lrc(model: &GpuSpeech, run: AgainstLrc) {
     let text = std::fs::read_to_string(run.lrc).expect("the LRC file");
     let lyrics = Lyrics::parse(&text, Source::Sidecar);
     let started = Instant::now();
@@ -160,11 +160,7 @@ fn against_lrc(model: Wav2Vec2, run: AgainstLrc) {
         write_wav(path, &voice);
     }
     let started = Instant::now();
-    let emissions = match jodel_gpu::GpuSpeech::new(&model) {
-        Ok(gpu) => gpu.emissions(&voice),
-        Err(_) => model.emissions(&voice),
-    }
-    .expect("emissions");
+    let emissions = model.emissions(&voice).expect("emissions");
     let heard_in = started.elapsed().as_secs_f64();
     let started = Instant::now();
     let mut untimed = lyrics.clone();
@@ -209,7 +205,7 @@ fn against_lrc(model: Wav2Vec2, run: AgainstLrc) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let model = Wav2Vec2::open(Path::new(&args[0])).expect("the model");
+    let model = GpuSpeech::open(Path::new(&args[0])).expect("the model on the GPU");
     if let Some(k) = args.iter().position(|a| a == "--lrc") {
         let after = |flag: &str| {
             args.iter()
@@ -217,7 +213,7 @@ fn main() {
                 .map(|w| Path::new(&args[w + 1]))
         };
         return against_lrc(
-            model,
+            &model,
             AgainstLrc {
                 audio: Path::new(&args[1]),
                 lrc: Path::new(&args[k + 1]),

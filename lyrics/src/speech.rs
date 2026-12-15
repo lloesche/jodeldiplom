@@ -1,19 +1,6 @@
-//! The speech model on the CPU: `facebook/wav2vec2-base-960h` (Apache
-//! 2.0), a CTC model of English letters, from its `model.safetensors`.
-//!
-//! The network, as the checkpoint has it:
-//!
-//! 1. Seven 1-D convolutions over the voice at 16 kHz (512 channels,
-//!    kernels 10, 3, 3, 3, 3, 2, 2, strides 5, 2, 2, 2, 2, 2, 2, no
-//!    biases), the first followed by a GroupNorm of one group a channel
-//!    (over time), each by GELU: a frame every 320 samples (20 ms), seeing
-//!    400.
-//! 2. A LayerNorm and a projection from 512 to 768.
-//! 3. A positional convolution (kernel 128, 16 groups of 48, its weight
-//!    normalised per tap: `g · v / |v|`), GELU, added; a LayerNorm.
-//! 4. Twelve transformer layers, the norm after each part: attention with
-//!    12 heads of 64, then a feed-forward of 3,072 with GELU.
-//! 5. A linear head to the 32 tokens ([`crate::tokens::WAV2VEC2_960H`]).
+//! The speech model's framing, levels and piece-wise CTC emissions for
+//! `facebook/wav2vec2-base-960h` (Apache 2.0), run on the GPU by
+//! `jodel_gpu::GpuSpeech`.
 //!
 //! The input is normalised to zero mean and unit variance first, as the
 //! model's feature extractor does. Long voices go through in pieces of
@@ -21,16 +8,9 @@
 //! whose frames are dropped. Both normalisations over time, the input's
 //! and the GroupNorm's, are measured once over the whole voice
 //! ([`Levels`]), so a piece is heard as it would be in the whole song.
-//!
-//! [`Wav2Vec2`] is the reference for the GPU's version and runs where
-//! there is no GPU: about a minute for a 4-minute song on 16 threads.
-
-use std::path::Path;
 
 use crate::ctc::Emissions;
-use crate::nn::{attend, gelu, matmul, Heads, LayerNorm, Linear};
 use crate::{Maker, VOCALS_RATE};
-use jodel_tensors::SafeTensors;
 
 /// Seconds between the model's frames (one every 320 samples).
 pub const FRAME_SECONDS: f64 = 0.02;
@@ -46,345 +26,15 @@ pub const CONTEXT_SECONDS: f64 = 2.0;
 /// The convolutions' kernels and strides.
 pub const CONV: [(usize, usize); 7] = [(10, 5), (3, 2), (3, 2), (3, 2), (3, 2), (2, 2), (2, 2)];
 const CHANNELS: usize = 512;
-const DIM: usize = 768;
-const HEADS: usize = 12;
-const HEAD: usize = 64;
-const FF: usize = 3072;
-const LAYERS: usize = 12;
-const POS_KERNEL: usize = 128;
-const POS_GROUPS: usize = 16;
 const TOKENS: usize = 32;
 const EPS: f32 = 1e-5;
 
-struct Layer {
-    q: Linear,
-    k: Linear,
-    v: Linear,
-    o: Linear,
-    norm: LayerNorm,
-    up: Linear,
-    down: Linear,
-    final_norm: LayerNorm,
-}
-
-/// wav2vec2-base-960h on the CPU.
-pub struct Wav2Vec2 {
-    /// The first convolution, `[512][10]`, and its GroupNorm's scale and
-    /// shift (a group a channel).
-    conv0: Vec<f32>,
-    group_weight: Vec<f32>,
-    group_bias: Vec<f32>,
-    /// The other six, as `[k·512][512]` (tap-major inputs).
-    convs: Vec<Vec<f32>>,
-    feature_norm: LayerNorm,
-    projection: Linear,
-    /// The positional convolution per group, `[128·48][48]`, and its bias.
-    pos: Vec<Vec<f32>>,
-    pos_bias: Vec<f32>,
-    encoder_norm: LayerNorm,
-    layers: Vec<Layer>,
-    head: Linear,
-    threads: usize,
-}
-
-impl Wav2Vec2 {
-    /// The model in `model.safetensors` at `path`.
-    pub fn open(path: &Path) -> Result<Wav2Vec2, String> {
-        Wav2Vec2::load(&SafeTensors::open(path)?)
-    }
-
-    /// The model from its tensors.
-    pub fn load(t: &SafeTensors) -> Result<Wav2Vec2, String> {
-        let fe = "wav2vec2.feature_extractor.conv_layers";
-        let conv0 = t.get(&format!("{fe}.0.conv.weight"), &[CHANNELS, 1, 10])?;
-        let group_weight = t.get(&format!("{fe}.0.layer_norm.weight"), &[CHANNELS])?;
-        let group_bias = t.get(&format!("{fe}.0.layer_norm.bias"), &[CHANNELS])?;
-        let mut convs = Vec::new();
-        for (l, &(k, _)) in CONV.iter().enumerate().skip(1) {
-            let raw = t.get(&format!("{fe}.{l}.conv.weight"), &[CHANNELS, CHANNELS, k])?;
-            // To [tap][input][output].
-            let mut w = vec![0.0f32; raw.len()];
-            for o in 0..CHANNELS {
-                for i in 0..CHANNELS {
-                    for j in 0..k {
-                        w[(j * CHANNELS + i) * CHANNELS + o] = raw[(o * CHANNELS + i) * k + j];
-                    }
-                }
-            }
-            convs.push(w);
-        }
-        let feature_norm = LayerNorm::load(t, "wav2vec2.feature_projection.layer_norm", CHANNELS)?;
-        let projection = Linear::load(t, "wav2vec2.feature_projection.projection", CHANNELS, DIM)?;
-        let per = DIM / POS_GROUPS;
-        let pc = "wav2vec2.encoder.pos_conv_embed.conv";
-        let g = t.get(&format!("{pc}.weight_g"), &[1, 1, POS_KERNEL])?;
-        let v = t.get(&format!("{pc}.weight_v"), &[DIM, per, POS_KERNEL])?;
-        // The weight norm: each tap's weights over all outputs and inputs.
-        let mut norms = vec![0.0f64; POS_KERNEL];
-        for (n, x) in v.iter().enumerate() {
-            norms[n % POS_KERNEL] += f64::from(*x) * f64::from(*x);
-        }
-        let mut pos = vec![vec![0.0f32; POS_KERNEL * per * per]; POS_GROUPS];
-        for o in 0..DIM {
-            let (group, ol) = (o / per, o % per);
-            for i in 0..per {
-                for j in 0..POS_KERNEL {
-                    let w = f64::from(g[j]) * f64::from(v[(o * per + i) * POS_KERNEL + j])
-                        / norms[j].sqrt();
-                    pos[group][(j * per + i) * per + ol] = w as f32;
-                }
-            }
-        }
-        let pos_bias = t.get(&format!("{pc}.bias"), &[DIM])?;
-        let encoder_norm = LayerNorm::load(t, "wav2vec2.encoder.layer_norm", DIM)?;
-        let mut layers = Vec::new();
-        for l in 0..LAYERS {
-            let n = format!("wav2vec2.encoder.layers.{l}");
-            layers.push(Layer {
-                q: Linear::load(t, &format!("{n}.attention.q_proj"), DIM, DIM)?,
-                k: Linear::load(t, &format!("{n}.attention.k_proj"), DIM, DIM)?,
-                v: Linear::load(t, &format!("{n}.attention.v_proj"), DIM, DIM)?,
-                o: Linear::load(t, &format!("{n}.attention.out_proj"), DIM, DIM)?,
-                norm: LayerNorm::load(t, &format!("{n}.layer_norm"), DIM)?,
-                up: Linear::load(t, &format!("{n}.feed_forward.intermediate_dense"), DIM, FF)?,
-                down: Linear::load(t, &format!("{n}.feed_forward.output_dense"), FF, DIM)?,
-                final_norm: LayerNorm::load(t, &format!("{n}.final_layer_norm"), DIM)?,
-            });
-        }
-        let head = Linear::load(t, "lm_head", DIM, TOKENS)?;
-        Ok(Wav2Vec2 {
-            conv0,
-            group_weight,
-            group_bias,
-            convs,
-            feature_norm,
-            projection,
-            pos,
-            pos_bias,
-            encoder_norm,
-            layers,
-            head,
-            threads: jodel_tensors::kernels::processors(),
-        })
-    }
-
-    /// Hands each tensor to `f`, by name, in the layouts this version
-    /// computes with (a GPU's version takes them as they are):
-    ///
-    /// - `conv0` `[512][10]`; `gn.w`, `gn.b` (the GroupNorm);
-    /// - `conv1` … `conv6` `[k·512][512]` (tap-major inputs);
-    /// - `fp.ln.w`, `fp.ln.b`; `proj.w` `[512][768]`, `proj.b`;
-    /// - `pos0` … `pos15` `[128·48][48]` (the weight norm applied), `pos.b`;
-    /// - `enc.ln.w`, `enc.ln.b`;
-    /// - per layer `l`: `{l}.q.w` … `{l}.o.w` `[768][768]` and their `.b`,
-    ///   `{l}.ln.w`, `{l}.ln.b`, `{l}.up.w` `[768][3072]`, `{l}.up.b`,
-    ///   `{l}.down.w` `[3072][768]`, `{l}.down.b`, `{l}.fln.w`, `{l}.fln.b`;
-    /// - `head.w` `[768][32]`, `head.b`.
-    pub fn visit(&self, f: &mut dyn FnMut(&str, &[f32])) {
-        f("conv0", &self.conv0);
-        f("gn.w", &self.group_weight);
-        f("gn.b", &self.group_bias);
-        for (l, w) in self.convs.iter().enumerate() {
-            f(&format!("conv{}", l + 1), w);
-        }
-        f("fp.ln.w", &self.feature_norm.weight);
-        f("fp.ln.b", &self.feature_norm.bias);
-        let linear = |f: &mut dyn FnMut(&str, &[f32]), name: &str, l: &Linear| {
-            f(&format!("{name}.w"), &l.weight);
-            if let Some(b) = &l.bias {
-                f(&format!("{name}.b"), b);
-            }
-        };
-        let norm = |f: &mut dyn FnMut(&str, &[f32]), name: &str, n: &LayerNorm| {
-            f(&format!("{name}.w"), &n.weight);
-            f(&format!("{name}.b"), &n.bias);
-        };
-        linear(f, "proj", &self.projection);
-        for (g, w) in self.pos.iter().enumerate() {
-            f(&format!("pos{g}"), w);
-        }
-        f("pos.b", &self.pos_bias);
-        norm(f, "enc.ln", &self.encoder_norm);
-        for (i, l) in self.layers.iter().enumerate() {
-            linear(f, &format!("{i}.q"), &l.q);
-            linear(f, &format!("{i}.k"), &l.k);
-            linear(f, &format!("{i}.v"), &l.v);
-            linear(f, &format!("{i}.o"), &l.o);
-            norm(f, &format!("{i}.ln"), &l.norm);
-            linear(f, &format!("{i}.up"), &l.up);
-            linear(f, &format!("{i}.down"), &l.down);
-            norm(f, &format!("{i}.fln"), &l.final_norm);
-        }
-        linear(f, "head", &self.head);
-    }
-
-    /// Runs on at most `threads` threads (all the processor has, at first).
-    pub fn set_threads(&mut self, threads: usize) {
-        self.threads = threads.max(1);
-    }
-
-    /// The frames `samples` give.
-    pub fn frames_of(samples: usize) -> usize {
-        if samples < RECEPTIVE {
-            0
-        } else {
-            (samples - RECEPTIVE) / HOP + 1
-        }
-    }
-
-    /// The levels of a whole `voice` (at 16 kHz), for [`Wav2Vec2::logits_at`].
-    pub fn levels(&self, voice: &[f32]) -> Levels {
-        Levels::of(&self.conv0, voice)
-    }
-
-    /// The conv features (`frames × 512`, after the last GELU) of a voice
-    /// normalised by `levels` ([`Levels::normalise`]), its first
-    /// convolution's channels brought to `levels`' too.
-    pub fn features(&self, x: &[f32], levels: &Levels) -> Vec<f32> {
-        let (k0, s0) = CONV[0];
-        let t0 = if x.len() < k0 {
-            0
-        } else {
-            (x.len() - k0) / s0 + 1
-        };
-        // The first convolution, channels last.
-        let mut h = vec![0.0f32; t0 * CHANNELS];
-        for t in 0..t0 {
-            let window = &x[t * s0..t * s0 + k0];
-            let row = &mut h[t * CHANNELS..(t + 1) * CHANNELS];
-            for (c, v) in row.iter_mut().enumerate() {
-                let w = &self.conv0[c * k0..(c + 1) * k0];
-                *v = window.iter().zip(w).map(|(a, b)| a * b).sum();
-            }
-        }
-        // GroupNorm with a group a channel: over time, never lifting the
-        // piece too far ([`Levels`]).
-        let channels = levels.channels(x);
-        for row in h.as_chunks_mut::<CHANNELS>().0 {
-            for (c, v) in row.iter_mut().enumerate() {
-                let (mean, k) = (channels[2 * c], channels[2 * c + 1]);
-                let (g, b) = (self.group_weight[c], self.group_bias[c]);
-                *v = (*v - mean) * k * g + b;
-            }
-        }
-        gelu(&mut h);
-        let mut frames = t0;
-        for (w, &(k, s)) in self.convs.iter().zip(&CONV[1..]) {
-            let next = if frames < k { 0 } else { (frames - k) / s + 1 };
-            // The windows side by side: a row of k·512 a frame.
-            let mut patches = vec![0.0f32; next * k * CHANNELS];
-            for t in 0..next {
-                let from = t * s * CHANNELS;
-                patches[t * k * CHANNELS..(t + 1) * k * CHANNELS]
-                    .copy_from_slice(&h[from..from + k * CHANNELS]);
-            }
-            let mut out = vec![0.0f32; next * CHANNELS];
-            matmul(w, k * CHANNELS, CHANNELS, &patches, &mut out, self.threads);
-            gelu(&mut out);
-            h = out;
-            frames = next;
-        }
-        h
-    }
-
-    /// The hidden states entering the first layer (`frames × 768`) from
-    /// the conv features.
-    pub fn embed(&self, mut features: Vec<f32>) -> Vec<f32> {
-        self.feature_norm.apply(&mut features);
-        let mut h = self.projection.forward(&features, self.threads);
-        let frames = h.len() / DIM;
-        let per = DIM / POS_GROUPS;
-        let pad = POS_KERNEL / 2;
-        let mut pos = vec![0.0f32; frames * DIM];
-        for g in 0..POS_GROUPS {
-            // Each frame's 128 taps of this group's 48 channels (zeros
-            // past the ends): output t sees inputs t - 64 .. t + 63.
-            let mut patches = vec![0.0f32; frames * POS_KERNEL * per];
-            for t in 0..frames {
-                for j in 0..POS_KERNEL {
-                    let src = t as i64 + j as i64 - pad as i64;
-                    if src < 0 || src >= frames as i64 {
-                        continue;
-                    }
-                    let from = src as usize * DIM + g * per;
-                    let to = (t * POS_KERNEL + j) * per;
-                    patches[to..to + per].copy_from_slice(&h[from..from + per]);
-                }
-            }
-            let mut out = vec![0.0f32; frames * per];
-            matmul(
-                &self.pos[g],
-                POS_KERNEL * per,
-                per,
-                &patches,
-                &mut out,
-                self.threads,
-            );
-            for t in 0..frames {
-                pos[t * DIM + g * per..t * DIM + (g + 1) * per]
-                    .copy_from_slice(&out[t * per..(t + 1) * per]);
-            }
-        }
-        for row in pos.as_chunks_mut::<DIM>().0 {
-            for (v, b) in row.iter_mut().zip(&self.pos_bias) {
-                *v += b;
-            }
-        }
-        gelu(&mut pos);
-        for (a, b) in h.iter_mut().zip(&pos) {
-            *a += b;
-        }
-        self.encoder_norm.apply(&mut h);
-        h
-    }
-
-    /// One transformer layer, in place.
-    fn layer(&self, l: &Layer, h: &mut [f32]) {
-        let frames = h.len() / DIM;
-        let q = l.q.forward(h, self.threads);
-        let k = l.k.forward(h, self.threads);
-        let v = l.v.forward(h, self.threads);
-        let heads = Heads {
-            query: HEADS,
-            kv: HEADS,
-            width: HEAD,
-        };
-        let attended = attend(&q, &k, &v, heads, |_| 0..frames, self.threads);
-        let o = l.o.forward(&attended, self.threads);
-        for (a, b) in h.iter_mut().zip(&o) {
-            *a += b;
-        }
-        l.norm.apply(h);
-        let mut up = l.up.forward(h, self.threads);
-        gelu(&mut up);
-        let down = l.down.forward(&up, self.threads);
-        for (a, b) in h.iter_mut().zip(&down) {
-            *a += b;
-        }
-        l.final_norm.apply(h);
-    }
-
-    /// The hidden states after the last layer, from those entering the
-    /// first.
-    pub fn encode(&self, mut h: Vec<f32>) -> Vec<f32> {
-        for l in &self.layers {
-            self.layer(l, &mut h);
-        }
-        h
-    }
-
-    /// The logits (`frames × 32`) of a voice at 16 kHz heard on its own,
-    /// in one piece: normalised at its own levels, then the whole network.
-    pub fn logits(&self, voice: &[f32]) -> Vec<f32> {
-        self.logits_at(voice, &self.levels(voice))
-    }
-
-    /// The logits (`frames × 32`) of a piece of a voice at 16 kHz, heard
-    /// at the whole voice's `levels`.
-    pub fn logits_at(&self, piece: &[f32], levels: &Levels) -> Vec<f32> {
-        let x = levels.normalise(piece);
-        let h = self.encode(self.embed(self.features(&x, levels)));
-        self.head.forward(&h, self.threads)
+/// The frames `samples` give through the feature-extractor convolutions.
+pub fn frames_of(samples: usize) -> usize {
+    if samples < RECEPTIVE {
+        0
+    } else {
+        (samples - RECEPTIVE) / HOP + 1
     }
 }
 
@@ -567,15 +217,14 @@ pub fn log_softmax(logits: &mut [f32], tokens: usize) {
 
 /// The emissions of a whole voice: pieces of [`PIECE_SECONDS`] with
 /// [`CONTEXT_SECONDS`] either side, each piece's own frames kept, by
-/// `logits` (the CPU's [`Wav2Vec2::logits`], or a GPU's). `None` when
-/// `logits` gives none for a piece, or fewer frames than the piece has
-/// ([`Wav2Vec2::frames_of`]).
+/// `logits`. `None` when `logits` gives none for a piece, or fewer frames
+/// than the piece has ([`frames_of`]).
 pub fn emissions_in_pieces(
     voice: &[f32],
     mut logits: impl FnMut(&[f32]) -> Option<Vec<f32>>,
 ) -> Option<Emissions> {
     let rate = VOCALS_RATE as usize;
-    let total = Wav2Vec2::frames_of(voice.len());
+    let total = frames_of(voice.len());
     let per_frame = HOP;
     let piece = (PIECE_SECONDS * rate as f64) as usize / per_frame;
     let context = (CONTEXT_SECONDS * rate as f64) as usize / per_frame;
@@ -590,7 +239,7 @@ pub fn emissions_in_pieces(
         let end = ((to - 1) * per_frame + RECEPTIVE).min(voice.len());
         let mut l = logits(&voice[start..end])?;
         // A model gives a piece the frames of its convolutions
-        // ([`Wav2Vec2::frames_of`]): every one of `from..to`.
+        // ([`frames_of`]): every one of `from..to`.
         let (skip, keep) = (first - from, last - first);
         let got = l.len() / TOKENS;
         debug_assert!(got >= skip + keep, "{got} frames, {} asked", skip + keep);
@@ -617,8 +266,7 @@ pub fn maker() -> Maker {
 }
 
 /// A speech model giving CTC emissions for the voice, in
-/// [`crate::tokens::WAV2VEC2_960H`]: this model ([`Wav2Vec2`]), or the same
-/// on the GPU.
+/// [`crate::tokens::WAV2VEC2_960H`] (run on the GPU by `jodel_gpu::GpuSpeech`).
 pub trait Acoustic {
     /// Its name and version.
     fn maker(&self) -> Maker;
@@ -638,16 +286,6 @@ impl<A: Acoustic + ?Sized> Acoustic for std::sync::Arc<A> {
         (**self).emissions(vocals_16k)
     }
 }
-impl Acoustic for Wav2Vec2 {
-    fn maker(&self) -> Maker {
-        maker()
-    }
-
-    fn emissions(&self, vocals_16k: &[f32]) -> Option<Emissions> {
-        let levels = self.levels(vocals_16k);
-        emissions_in_pieces(vocals_16k, |piece| Some(self.logits_at(piece, &levels)))
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -655,20 +293,19 @@ mod tests {
 
     #[test]
     fn the_frames_are_those_of_the_convolutions() {
-        assert_eq!(Wav2Vec2::frames_of(399), 0);
-        assert_eq!(Wav2Vec2::frames_of(400), 1);
-        assert_eq!(Wav2Vec2::frames_of(16_000), 49);
-        assert_eq!(Wav2Vec2::frames_of(48_000), 149);
-        assert_eq!(Wav2Vec2::frames_of(192_000), 599);
-        // The convolutions one after the other give as many (as
-        // `Wav2Vec2::features` runs them), so a piece gets every frame
-        // `emissions_in_pieces` asks of it.
+        assert_eq!(frames_of(399), 0);
+        assert_eq!(frames_of(400), 1);
+        assert_eq!(frames_of(16_000), 49);
+        assert_eq!(frames_of(48_000), 149);
+        assert_eq!(frames_of(192_000), 599);
+        // The convolutions one after the other give as many, so a piece gets
+        // every frame `emissions_in_pieces` asks of it.
         for samples in 0..20_000 {
             let frames = CONV.iter().fold(
                 samples,
                 |n, &(k, s)| if n < k { 0 } else { (n - k) / s + 1 },
             );
-            assert_eq!(frames, Wav2Vec2::frames_of(samples), "{samples}");
+            assert_eq!(frames, frames_of(samples), "{samples}");
         }
     }
 
@@ -744,7 +381,7 @@ mod tests {
         // that frame number, modulo the tokens.
         let voice: Vec<f32> = (0..16_000 * 70).map(|i| i as f32).collect();
         let e = emissions_in_pieces(&voice, |piece| {
-            let frames = Wav2Vec2::frames_of(piece.len());
+            let frames = frames_of(piece.len());
             let mut l = vec![-100.0f32; frames * TOKENS];
             for f in 0..frames {
                 let frame = (piece[f * HOP] as usize) / HOP;
@@ -753,7 +390,7 @@ mod tests {
             Some(l)
         })
         .unwrap();
-        assert_eq!(e.frames(), Wav2Vec2::frames_of(voice.len()));
+        assert_eq!(e.frames(), frames_of(voice.len()));
         for f in 0..e.frames() {
             assert!(e.at(f, (f % TOKENS) as u32) > -1e-3, "frame {f}");
         }

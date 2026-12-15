@@ -69,12 +69,10 @@ fn main() {
     )
     .and_then(|p| jodel_gpu::GpuAsr::new(&p))
     .expect("the speech recogniser on the GPU");
-    let cpu = jodel_lyrics::speech::Wav2Vec2::open(
-        &models.join(jodeldiplom::work::lyrics::models::MODEL_FILE),
-    )
-    .unwrap();
-    let speech: Arc<dyn Acoustic + Send + Sync> =
-        Arc::new(jodel_gpu::GpuSpeech::new(&cpu).expect("the speech model on the GPU"));
+    let speech: Arc<dyn Acoustic + Send + Sync> = Arc::new(
+        jodel_gpu::GpuSpeech::open(&models.join(jodeldiplom::work::lyrics::models::MODEL_FILE))
+            .expect("the speech model on the GPU"),
+    );
     let cached = analyses(data);
     let recipe = jodeldiplom::core::RhythmRecipe {
         methods: vec![jodel_rhythm::Method::Flux, jodel_rhythm::Method::Network],

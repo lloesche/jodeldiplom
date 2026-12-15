@@ -232,10 +232,7 @@ fn main() {
         println!("   {}", texts.join(" | "));
     }
     if wanted("speech") {
-        let cpu =
-            jodel_lyrics::speech::Wav2Vec2::open(&models.join("wav2vec2-base-960h.safetensors"))
-                .unwrap();
-        let gpu = GpuSpeech::new(&cpu).unwrap();
+        let gpu = GpuSpeech::open(&models.join("wav2vec2-base-960h.safetensors")).unwrap();
         measure("speech", || (), none, || gpu.emissions(&voice_16k));
     }
     if wanted("vision") {

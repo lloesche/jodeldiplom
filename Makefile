@@ -150,7 +150,7 @@ test-models:
 	failed=0 && \
 	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu \
 		--lib -- asr::tests:: --ignored --test-threads=1 || failed=1; } && \
-	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu \
+	{ $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu --features dev-tools \
 		--test main --test footprints \
 		-- --ignored --skip the_tokens_are_the_references --skip a_full_chunk_is_quick --test-threads=1 || failed=1; } && \
 	{ JODEL_VISION_PRECISION=full $(CARGO) test --release --locked --no-fail-fast -p jodel-gpu \

@@ -841,18 +841,28 @@ mod tests {
                 assert_eq!(*format, Format::of_bits(bits(name)).unwrap(), "{name}");
             }
         }
+        use jodel_tensors::Tensors as _;
         let (head_format, head) = matrix("head").unwrap();
         assert_eq!(head_format, Format::Q4);
-        let mut cpu = super::super::Qwen3Asr::load(&made, d, vocab).unwrap();
-        cpu.round_weights(bits, quant::GROUP, false);
-        assert!(cpu.head.is_none(), "tied: one table");
-        assert_eq!(cpu.embed, head);
+        let mut expected_head = made
+            .get("thinker.model.embed_tokens.weight", &[d.vocab, d.dim])
+            .unwrap();
+        quant::round_groups(&mut expected_head, bits("head"), quant::GROUP, false);
+        assert_eq!(expected_head, head);
         let (_, conv_out) = matrix("conv_out.w").unwrap();
-        let rows = jodel_tensors::kernels::transposed(
-            &cpu.conv_out.weight,
-            cpu.conv_out.inputs,
-            cpu.conv_out.outputs,
+        let raw_conv_out = made
+            .get(
+                "thinker.audio_tower.conv_out.weight",
+                &[d.enc_dim, d.conv * super::super::BANDS],
+            )
+            .unwrap();
+        let mut expected_conv_out = super::super::band_major(&raw_conv_out, d.conv);
+        quant::round_groups(
+            &mut expected_conv_out,
+            bits("conv_out.w"),
+            quant::GROUP,
+            false,
         );
-        assert_eq!(rows, conv_out);
+        assert_eq!(expected_conv_out, conv_out);
     }
 }

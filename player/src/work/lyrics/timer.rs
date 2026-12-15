@@ -14,7 +14,7 @@ use jodel_lyrics::ctc::Emissions;
 use jodel_lyrics::lines::transcript_lyrics;
 use jodel_lyrics::notes::Pitch;
 use jodel_lyrics::prepare::{self, Text};
-use jodel_lyrics::speech::{Acoustic, Wav2Vec2};
+use jodel_lyrics::speech::Acoustic;
 use jodel_lyrics::{Lyrics, Maker};
 use jodel_rhythm::waveform::Melody;
 
@@ -120,8 +120,11 @@ impl SpeechTimer {
         let gpu = Arc::new(Kept::new(
             move || bytes_of(&on_disk.speech_now()).map(GpuSpeech::footprint),
             Box::new(move || {
-                let opened = told.report(MODEL_FILE, Wav2Vec2::open(&read.speech_now()))?;
-                let speech = GpuSpeech::new(&opened)?;
+                let opened = told.report(
+                    MODEL_FILE,
+                    jodel_tensors::SafeTensors::open(&read.speech_now()),
+                )?;
+                let speech = GpuSpeech::load(&opened)?;
                 let name = speech.name().to_owned();
                 Ok((speech, name))
             }),

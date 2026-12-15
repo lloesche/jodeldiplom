@@ -7,21 +7,26 @@
 //!   patches, on the processor;
 //! - [`GpuClap`] (`audio.rs`): the audio tower on the GPU, on the vision
 //!   network's kernels;
-//! - [`TextTower`] (`text.rs`) and its [`Tokenizer`] (`tokens.rs`): the
-//!   text tower on the processor, for the tables of captions' embeddings
-//!   made once (the player runs only the audio tower).
+//! - `TextTower` (`text.rs`) and its `Tokenizer` (`tokens.rs`), behind the
+//!   `dev-tools` feature: the text tower on the processor, for the tables
+//!   of captions' embeddings made once (the player runs only the audio
+//!   tower).
 //!
 //! Both towers come from the one checkpoint (`open_clip_model.safetensors`,
 //! OpenCLIP's names).
 
 mod audio;
 pub mod mel;
+#[cfg(feature = "dev-tools")]
 mod text;
+#[cfg(feature = "dev-tools")]
 mod tokens;
 
 pub use audio::{GpuClap, BATCH, MOST_COLUMNS};
 pub use mel::{patches, Patches, RATE};
+#[cfg(feature = "dev-tools")]
 pub use text::TextTower;
+#[cfg(feature = "dev-tools")]
 pub use tokens::{Tokenizer, CONTEXT};
 
 /// The shared space's width.

@@ -1,5 +1,5 @@
 //! Capture a separated song using only the installed GPU models.
-use jodel_lyrics::speech::{self, Acoustic};
+use jodel_lyrics::speech::Acoustic;
 use jodeldiplom::work::lyrics::evidence::Capture;
 use jodeldiplom::work::lyrics::timer::voice_pitch;
 use std::path::Path;
@@ -16,9 +16,7 @@ pub(crate) fn record_voice(
     let glimpses = asr.glimpses(&voice)?;
     drop(asr);
     let pitch = voice_pitch(&voice);
-    let gpu = jodel_gpu::GpuSpeech::new(&speech::Wav2Vec2::open(
-        &models.join("wav2vec2-base-960h.safetensors"),
-    )?)?;
+    let gpu = jodel_gpu::GpuSpeech::open(&models.join("wav2vec2-base-960h.safetensors"))?;
     let emissions = gpu.emissions(&voice).ok_or("no GPU emissions")?;
     Capture {
         voice,

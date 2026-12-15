@@ -10,7 +10,7 @@
 
 use std::f64::consts::TAU;
 
-use jodel_gpu::clap::{self, GpuClap, TextTower};
+use jodel_gpu::clap::{self, GpuClap};
 use jodel_tensors::SafeTensors;
 use jodel_testkit::needs;
 
@@ -95,6 +95,7 @@ fn the_audio_embeddings_are_the_references() {
     }
 }
 
+#[cfg(feature = "dev-tools")]
 #[test]
 #[ignore = "requires JODEL_CLAP_TOKENIZER (table maker only)"]
 fn the_tokens_are_the_references() {
@@ -112,13 +113,14 @@ fn the_tokens_are_the_references() {
     }
 }
 
+#[cfg(feature = "dev-tools")]
 #[test]
 #[ignore = "slow real-model test; run via make test-models"]
 fn the_text_embeddings_are_the_references() {
     let Some(t) = checkpoint() else {
         return;
     };
-    let tower = TextTower::new(&t).unwrap();
+    let tower = clap::TextTower::new(&t).unwrap();
     let tokens: Vec<Vec<u32>> = lines("tokens")
         .map(|l| l.split(' ').map(|v| v.parse().unwrap()).collect())
         .collect();

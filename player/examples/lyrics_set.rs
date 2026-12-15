@@ -39,7 +39,6 @@ use std::path::{Path, PathBuf};
 use jodel_lyrics::asr::Part;
 use jodel_lyrics::ctc::{align_emissions, voice_pauses, CtcSettings, Hints};
 use jodel_lyrics::speech::Acoustic;
-use jodel_lyrics::speech::Wav2Vec2;
 use jodel_lyrics::tokens::WAV2VEC2_960H;
 use jodel_lyrics::{Lyrics, Source};
 
@@ -140,12 +139,8 @@ fn main() {
         eprintln!("usage: lyrics_set MODEL.safetensors ROOT [--asr PACKED] VARIANT...");
         std::process::exit(2);
     }
-    let cpu = Wav2Vec2::open(Path::new(&args[0])).expect("the speech model");
-    let gpu = jodel_gpu::GpuSpeech::new(&cpu).ok();
-    let model: &dyn Acoustic = match &gpu {
-        Some(g) => g,
-        None => &cpu,
-    };
+    let model =
+        jodel_gpu::GpuSpeech::open(Path::new(&args[0])).expect("the speech model on the GPU");
     let variants: Vec<Variant> = args[2..].iter().map(|s| variant(s)).collect();
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(Path::new(&args[1]).join("songs"))
         .expect("ROOT/songs")

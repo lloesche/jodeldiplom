@@ -6,6 +6,10 @@ rust-version.workspace = true
 license = "MIT"
 description = "A file-browser music player for PCM and lossy files, in a window"
 
+[features]
+# Offline table-generation examples (CLAP text tower).
+dev-tools = ["jodel-gpu/dev-tools"]
+
 [dependencies]
 jodel-output = { path = "../output" }
 jodel-playback = { path = "../playback" }
@@ -92,3 +96,7 @@ test = true
 [[example]]
 name = "marked"
 test = true
+
+[[example]]
+name = "clap_words"
+required-features = ["dev-tools"]

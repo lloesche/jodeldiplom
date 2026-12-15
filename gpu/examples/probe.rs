@@ -3,7 +3,7 @@
 //! the path given).
 //!
 //! ```text
-//! cargo run --release -p jodel-gpu --example probe [-- REPORT.txt]
+//! cargo run --release -p jodel-gpu --features dev-tools --example probe [-- REPORT.txt]
 //! ```
 
 use std::path::PathBuf;

@@ -4,10 +4,11 @@
 //! file they are read from and its blocks of fewer bits. How many threads
 //! they take is `jodel_tensors::kernels::threads`.
 //!
-//! The beat network ([`crate::net`]), the stem separator
-//! ([`crate::stems`]), the key ([`crate::key`]) and the pitch
-//! ([`crate::pitch`]) all run on these, and so do the player's small
-//! detectors for a cover's lettering and faces (through [`layers::Linear`]).
+//! The beat network ([`crate::net`]) and the stem separator
+//! ([`crate::stems`]) stream their weights directly into `jodel-gpu`; the
+//! key ([`crate::key`]), the pitch ([`crate::pitch`]), and the player's
+//! small detectors for a cover's lettering and faces use [`layers::Linear`]
+//! and [`weights::Weights`].
 
 pub mod layers;
 pub mod quant;

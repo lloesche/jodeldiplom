@@ -96,7 +96,7 @@ fn each_network_takes_about_what_its_shapes_say() {
     };
     if let Some(speech) = needs::model_in(&models, "wav2vec2-base-960h.safetensors") {
         holds("speech model", GpuSpeech::footprint(bytes(&speech)), || {
-            GpuSpeech::new(&jodel_lyrics::speech::Wav2Vec2::open(&speech)?)
+            GpuSpeech::open(&speech)
         });
     }
     if let Some(asr) = needs::model_in(&models, "qwen3-asr-1.7b.jdlasr") {

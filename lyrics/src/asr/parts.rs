@@ -1,6 +1,5 @@
 //! A voice heard in parts: where it is cut, a loop in what was written cut
-//! short, and the parts' words put together as one [`Transcript`]. The
-//! same for the CPU's recogniser ([`super::Qwen3Asr`]) and a GPU's.
+//! short, and the parts' words put together as one [`Transcript`].
 
 use super::text;
 

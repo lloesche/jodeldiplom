@@ -9,27 +9,41 @@
 //! and divided by the summed fades), as the network's own inference does,
 //! with less overlap.
 //!
-//! The network's work is a [`Separator`], so it can run elsewhere: the
-//! built-in [`CpuSeparator`] is the reference, and a GPU crate gives
-//! another. [`Splitter`] feeds a separator chunk by chunk as the samples
-//! come and hands on the finished stems; [`PartsBuilder`] turns them into
-//! the [`Parts`] the cues listen to.
+//! The network's work is a [`Separator`], run on the GPU by `jodel-gpu`.
+//! [`Splitter`] feeds a separator chunk by chunk as the samples come and
+//! hands on the finished stems; [`PartsBuilder`] turns them into the
+//! [`Parts`] the cues listen to.
 
-mod model;
 pub(crate) mod stft;
 
-use std::sync::OnceLock;
-
 use crate::frontend::{Frontend, FrontendConfig};
-use crate::nn::weights::Weights;
 use crate::parts::Parts;
 use crate::presence::Levels;
 use crate::waveform::LaneBuilder;
 use jodel_dsp::fft::Complex;
 use jodel_tensors::kernels::{par_chunks, threads};
-use model::Model;
-pub use model::{BAND_BINS, DEPTH, DIM, FRAME, HEADS, HIDDEN, KV_HEADS, REGISTERS};
 use stft::{Stft, BINS};
+
+/// Bins per band, low to high.
+pub const BAND_BINS: [usize; 62] = [
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4, 4, 4, 4, 4, 4, 4, 4,
+    4, 4, 4, 4, 12, 12, 12, 12, 12, 12, 12, 12, 24, 24, 24, 24, 24, 24, 24, 24, 48, 48, 48, 48, 48,
+    48, 48, 48, 128, 129,
+];
+/// Features per token.
+pub const DIM: usize = 256;
+/// The feed-forward step's width.
+pub const HIDDEN: usize = 768;
+/// Query heads.
+pub const HEADS: usize = 8;
+/// The key/value heads the query heads share.
+pub const KV_HEADS: usize = 4;
+/// Layers (each a time and a band transformer).
+pub const DEPTH: usize = 8;
+/// Register frames and bands added to the grid.
+pub const REGISTERS: usize = 4;
+/// Values per frame: bins × channels × (real, imaginary).
+pub const FRAME: usize = BINS * 2 * 2;
 
 /// The sample rate the separator takes, in hertz.
 pub const RATE: u32 = 44_100;
@@ -140,55 +154,6 @@ impl<S: Separator + ?Sized> Separator for &S {
 
     fn masks(&self, frames: usize, stft: &[f32]) -> Result<Vec<f32>, String> {
         (**self).masks(frames, stft)
-    }
-}
-
-/// The network on the processor: the reference, and slow (several minutes
-/// for a track).
-pub struct CpuSeparator {
-    model: Model,
-}
-
-impl CpuSeparator {
-    /// The built-in network, loaded on first use.
-    pub fn shared() -> &'static CpuSeparator {
-        static SEPARATOR: OnceLock<CpuSeparator> = OnceLock::new();
-        SEPARATOR.get_or_init(|| CpuSeparator::built_in().expect("the built-in separator weights"))
-    }
-
-    /// The built-in network, loaded now (one of its own, for another
-    /// separator to take its weights from: [`CpuSeparator::visit`]).
-    pub fn built_in() -> Result<CpuSeparator, String> {
-        Ok(CpuSeparator {
-            model: Model::load(Weights::parse(WEIGHTS)?)?,
-        })
-    }
-
-    /// Every weight for `f`, by name, as the network holds it (a layer's
-    /// `[inputs][outputs]`):
-    ///
-    /// - each band `b` of [`BAND_BINS`]: `split.{b}.norm` (`[4 × bins]`),
-    ///   `split.{b}.w` (`[4 × bins][DIM]`), `split.{b}.b`;
-    /// - each layer `l` of [`DEPTH`], along the frames (`t` 0) and along the
-    ///   bands (1): `{l}.{t}.attention_norm`, `{l}.{t}.q.w` and `.o.w`
-    ///   (`[DIM][DIM]`), `.k.w` and `.v.w` (`[DIM][KV_HEADS × 32]`),
-    ///   `.mlp_norm`, `.gate.w` and `.up.w` (`[DIM][HIDDEN]`), `.down.w`
-    ///   (`[HIDDEN][DIM]`);
-    /// - `registers` (`[REGISTERS][REGISTERS][DIM]`), `final_norm`;
-    /// - each stem `s` and band `b`: `mask.{s}.{b}.w` (`[DIM][4 × bins]`),
-    ///   `mask.{s}.{b}.b`.
-    pub fn visit(&self, f: &mut dyn FnMut(&str, &[f32])) {
-        self.model.visit(f);
-    }
-}
-
-impl Separator for CpuSeparator {
-    fn name(&self) -> String {
-        "the processor".into()
-    }
-
-    fn masks(&self, frames: usize, stft: &[f32]) -> Result<Vec<f32>, String> {
-        Ok(self.model.masks(frames, stft, threads()))
     }
 }
 
@@ -702,131 +667,6 @@ pub fn parts(separator: &dyn Separator, left: &[f32], right: &[f32]) -> Result<P
 mod tests {
     use super::*;
 
-    /// The clip of the reference run (`tests/fixtures/stems.txt`): 3 s of
-    /// bass, a tone on each side, kicks every half second and hi-hat noise
-    /// between them.
-    fn clip() -> [Vec<f32>; 2] {
-        let n = 3 * RATE as usize;
-        let sr = f64::from(RATE);
-        let mut seed: u64 = 0x1234_5678;
-        let (mut left, mut right) = (Vec::with_capacity(n), Vec::with_capacity(n));
-        for i in 0..n {
-            seed = (seed * 1_664_525 + 1_013_904_223) % (1 << 32);
-            let noise = (seed >> 8) as f64 / (1u64 << 24) as f64 - 0.5;
-            let t = i as f64 / sr;
-            let kick_t = t % 0.5;
-            let kick = 0.6 * (2.0 * PI * 60.0 * kick_t).sin() * (-kick_t / 0.08).exp();
-            let hat_t = (t - 0.25).rem_euclid(0.5);
-            let hat = if t >= 0.25 {
-                0.4 * noise * (-hat_t / 0.02).exp()
-            } else {
-                0.0
-            };
-            let bass = 0.3 * (2.0 * PI * 110.0 * t).sin();
-            left.push((bass + kick + hat + 0.2 * (2.0 * PI * 440.0 * t).sin()) as f32);
-            right.push((bass + kick + hat + 0.2 * (2.0 * PI * 554.37 * t + 0.5).sin()) as f32);
-        }
-        [left, right]
-    }
-
-    use std::f64::consts::PI;
-
-    /// A channel's STFT.
-    type Spectrum = Vec<Complex<f32>>;
-
-    /// The clip's STFT, packed for the network, and its masks.
-    fn masks_of_clip() -> (usize, Spectrum, Spectrum, Vec<f32>) {
-        let [left, right] = clip();
-        let mut stft = Stft::new();
-        let (l, r) = (stft.forward(&left), stft.forward(&right));
-        let frames = l.len() / BINS;
-        let mut packed = vec![0.0f32; frames * FRAME];
-        for t in 0..frames {
-            for f in 0..BINS {
-                for (c, x) in [l[t * BINS + f], r[t * BINS + f]].into_iter().enumerate() {
-                    packed[t * FRAME + (f * 2 + c) * 2] = x.re;
-                    packed[t * FRAME + (f * 2 + c) * 2 + 1] = x.im;
-                }
-            }
-        }
-        let masks = CpuSeparator::shared().masks(frames, &packed).unwrap();
-        (frames, l, r, masks)
-    }
-
-    /// Each stem's masked magnitude summed per frame and per band, as in
-    /// the fixture.
-    fn summary(
-        frames: usize,
-        l: &[Complex<f32>],
-        r: &[Complex<f32>],
-        masks: &[f32],
-    ) -> Vec<(Vec<f64>, Vec<f64>)> {
-        (0..STEMS)
-            .map(|s| {
-                let mask = &masks[s * frames * FRAME..][..frames * FRAME];
-                let mut per_frame = vec![0.0f64; frames];
-                let mut per_bin = vec![0.0f64; BINS];
-                for t in 0..frames {
-                    for f in 0..BINS {
-                        for (c, x) in [l[t * BINS + f], r[t * BINS + f]].into_iter().enumerate() {
-                            let at = t * FRAME + (f * 2 + c) * 2;
-                            let m = Complex::new(mask[at], mask[at + 1]);
-                            let v = f64::from((x * m).norm());
-                            per_frame[t] += v;
-                            per_bin[f] += v;
-                        }
-                    }
-                }
-                let mut per_band = Vec::new();
-                let mut start = 0;
-                for &b in &BAND_BINS {
-                    per_band.push(per_bin[start..start + b].iter().sum());
-                    start += b;
-                }
-                (per_frame, per_band)
-            })
-            .collect()
-    }
-
-    /// Every stem's masked magnitude per frame and per band against the
-    /// authors' PyTorch code on the same clip, within 0.1 % (of each
-    /// stem's largest value).
-    #[test]
-    fn the_stems_match_the_reference() {
-        let text = include_str!("../../tests/fixtures/stems.txt");
-        let mut lines = text.lines().filter(|l| !l.starts_with('#'));
-        let frames: usize = lines
-            .next()
-            .unwrap()
-            .strip_prefix("frames ")
-            .unwrap()
-            .parse()
-            .unwrap();
-        let numbers = |line: &str, word: &str| -> Vec<f64> {
-            line.strip_prefix(word)
-                .unwrap()
-                .split_whitespace()
-                .map(|v| v.parse().unwrap())
-                .collect()
-        };
-        let (got_frames, l, r, masks) = masks_of_clip();
-        assert_eq!(got_frames, frames);
-        for (s, (per_frame, per_band)) in summary(frames, &l, &r, &masks).iter().enumerate() {
-            let want_frame = numbers(lines.next().unwrap(), "frame ");
-            let want_band = numbers(lines.next().unwrap(), "band ");
-            for (got, want) in [(per_frame, &want_frame), (per_band, &want_band)] {
-                assert_eq!(got.len(), want.len());
-                let top = want.iter().fold(0.0f64, |m, v| m.max(*v));
-                for (i, (g, w)) in got.iter().zip(want.iter()).enumerate() {
-                    assert!(
-                        (g - w).abs() <= 0.001 * top,
-                        "stem {s} #{i}: {g} vs {w} (top {top})"
-                    );
-                }
-            }
-        }
-    }
-
     /// Passes the whole mixture into stem `into`, nothing into the others.
     struct Passthrough {
         into: usize,
@@ -975,55 +815,6 @@ mod tests {
         let overlapped = run(Splitter::overlapped(std::sync::Arc::new(&SEPARATOR)));
         assert_eq!(one_by_one[0].len(), n);
         assert!(one_by_one == overlapped);
-    }
-
-    #[test]
-    fn kicks_go_to_the_drums_and_a_chord_to_the_tonal_part() {
-        // 6 s: a kick every half second over a held chord.
-        let n = CHUNK;
-        let sr = f64::from(RATE);
-        let x: Vec<f32> = (0..n)
-            .map(|i| {
-                let t = i as f64 / sr;
-                let k = t % 0.5;
-                let kick = 0.7
-                    * (2.0 * PI * (50.0 + 100.0 * (-k / 0.04).exp()) * k).sin()
-                    * (-k / 0.12).exp();
-                let chord: f64 = [220.0, 277.18, 329.63]
-                    .iter()
-                    .map(|f| 0.08 * (2.0 * PI * f * t).sin())
-                    .sum();
-                (kick + chord) as f32
-            })
-            .collect();
-        let parts = parts(CpuSeparator::shared(), &x, &x).unwrap();
-        let energy =
-            |mel: &crate::frontend::Mel, lo: f64, hi: f64, frames: &dyn Fn(usize) -> bool| {
-                let bands = mel.bands_between(lo, hi);
-                let (mut sum, mut count) = (0.0, 0.0);
-                for t in (0..mel.frames()).filter(|&t| frames(t)) {
-                    for b in bands.clone() {
-                        sum += f64::from(mel.frame(t)[b]);
-                        count += 1.0;
-                    }
-                }
-                sum / count
-            };
-        // Right on the kicks (100 frames a second, a kick every 50), low down.
-        let on_kicks = |t: usize| t > 50 && t % 50 < 3;
-        let between = |t: usize| t > 50 && (20..30).contains(&(t % 50));
-        let kick_drums = energy(&parts.drums, 40.0, 120.0, &on_kicks);
-        let kick_tonal = energy(&parts.tonal, 40.0, 120.0, &on_kicks);
-        assert!(
-            kick_drums > kick_tonal,
-            "kick: drums {kick_drums} tonal {kick_tonal}"
-        );
-        let chord_tonal = energy(&parts.tonal, 200.0, 350.0, &between);
-        let chord_drums = energy(&parts.drums, 200.0, 350.0, &between);
-        assert!(
-            chord_tonal > chord_drums,
-            "chord: tonal {chord_tonal} drums {chord_drums}"
-        );
     }
 
     #[test]

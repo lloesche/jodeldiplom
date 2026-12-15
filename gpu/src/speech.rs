@@ -1,17 +1,18 @@
 //! The speech model of [`jodel_lyrics::speech`] (wav2vec2-base-960h) on the
-//! GPU: the same network, weights and pieces as the CPU's, as one list of
-//! dispatches a piece (`speech.wgsl` with `shared.wgsl`'s matrix multiply
-//! and GELU), giving the same logits to within rounding.
+//! GPU: weights packed directly from its `SafeTensors` checkpoint into one
+//! GPU buffer, run as one list of dispatches per piece (`speech.wgsl` with
+//! `shared.wgsl`'s matrix multiply and GELU).
 
-use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Mutex;
 
 use jodel_lyrics::ctc::Emissions;
 use jodel_lyrics::speech::Acoustic;
 use jodel_lyrics::speech::{
-    emissions_in_pieces, Levels, Wav2Vec2, CONTEXT_SECONDS, CONV, HOP, PIECE_SECONDS, RECEPTIVE,
+    emissions_in_pieces, frames_of, Levels, CONTEXT_SECONDS, CONV, HOP, PIECE_SECONDS, RECEPTIVE,
 };
 use jodel_lyrics::{Maker, VOCALS_RATE};
+use jodel_tensors::SafeTensors;
 
 use crate::engine::{
     buffers_footprint, params, shared_source, spread, Access, Input, Kernels, Model, ModelOp,
@@ -26,7 +27,9 @@ const DIM: usize = 768;
 const QKV: usize = 3 * DIM;
 const FF: usize = 3072;
 const LAYERS: usize = 12;
-const POS: usize = 128 * 48;
+const POS_KERNEL: usize = 128;
+const POS_GROUPS: usize = 16;
+const POS: usize = POS_KERNEL * (DIM / POS_GROUPS);
 const TOKENS: usize = 32;
 
 /// The kernels.
@@ -105,34 +108,169 @@ fn conv_frames(samples: usize) -> [usize; 7] {
     out
 }
 
-/// The weights as one buffer's contents, by name (each layer's queries,
-/// keys and values side by side, `{l}.qkv.w` and `{l}.qkv.b`).
-fn pack(model: &Wav2Vec2) -> Named {
+/// Packs a linear layer (`{src}.weight` `[outputs, inputs]` transposed to
+/// `[inputs][outputs]` and `{src}.bias` `[outputs]`) directly into `named`.
+fn pack_linear(
+    t: &SafeTensors,
+    named: &mut Named,
+    src: &str,
+    dst: &str,
+    inputs: usize,
+    outputs: usize,
+) -> Result<(), String> {
+    let raw = t.get(&format!("{src}.weight"), &[outputs, inputs])?;
+    let at = named.packer.linear(&raw, outputs, inputs);
+    named.name(&format!("{dst}.w"), at);
+    let bias = t.get(&format!("{src}.bias"), &[outputs])?;
+    named.put(&format!("{dst}.b"), &bias);
+    Ok(())
+}
+
+/// Packs a LayerNorm (`{src}.weight` and `{src}.bias`, each `[dim]`) into `named`.
+fn pack_norm(
+    t: &SafeTensors,
+    named: &mut Named,
+    src: &str,
+    dst: &str,
+    dim: usize,
+) -> Result<(), String> {
+    named.put(
+        &format!("{dst}.w"),
+        &t.get(&format!("{src}.weight"), &[dim])?,
+    );
+    named.put(&format!("{dst}.b"), &t.get(&format!("{src}.bias"), &[dim])?);
+    Ok(())
+}
+
+/// Reads wav2vec2-base-960h weights directly from `t` into one GPU buffer's
+/// contents (each layer's queries, keys and values side by side as `{l}.qkv.w`
+/// and `{l}.qkv.b`), also returning `conv0` (`[512][10]`) for [`Levels::of`].
+fn pack(t: &SafeTensors) -> Result<(Named, Vec<f32>), String> {
     let mut named = Named::default();
-    let mut parts: HashMap<String, Vec<f32>> = HashMap::new();
-    model.visit(&mut |name, values| {
-        // Each layer's queries, keys and values go side by side (below).
-        let fused = [".q.", ".k.", ".v."].iter().any(|p| name.contains(p));
-        if fused {
-            parts.insert(name.to_owned(), values.to_vec());
-        } else {
-            named.put(name, values);
+    let fe = "wav2vec2.feature_extractor.conv_layers";
+    let conv0 = t.get(&format!("{fe}.0.conv.weight"), &[CHANNELS, 1, 10])?;
+    named.put("conv0", &conv0);
+    named.put(
+        "gn.w",
+        &t.get(&format!("{fe}.0.layer_norm.weight"), &[CHANNELS])?,
+    );
+    named.put(
+        "gn.b",
+        &t.get(&format!("{fe}.0.layer_norm.bias"), &[CHANNELS])?,
+    );
+    for (l, &(k, _)) in CONV.iter().enumerate().skip(1) {
+        let raw = t.get(&format!("{fe}.{l}.conv.weight"), &[CHANNELS, CHANNELS, k])?;
+        // To [tap][input][output].
+        let mut w = vec![0.0f32; raw.len()];
+        for o in 0..CHANNELS {
+            for i in 0..CHANNELS {
+                for j in 0..k {
+                    w[(j * CHANNELS + i) * CHANNELS + o] = raw[(o * CHANNELS + i) * k + j];
+                }
+            }
         }
-    });
+        named.put(&format!("conv{l}"), &w);
+    }
+    pack_norm(
+        t,
+        &mut named,
+        "wav2vec2.feature_projection.layer_norm",
+        "fp.ln",
+        CHANNELS,
+    )?;
+    pack_linear(
+        t,
+        &mut named,
+        "wav2vec2.feature_projection.projection",
+        "proj",
+        CHANNELS,
+        DIM,
+    )?;
+    let per = DIM / POS_GROUPS;
+    let pc = "wav2vec2.encoder.pos_conv_embed.conv";
+    let g = t.get(&format!("{pc}.weight_g"), &[1, 1, POS_KERNEL])?;
+    let v = t.get(&format!("{pc}.weight_v"), &[DIM, per, POS_KERNEL])?;
+    // The weight norm: each tap's weights over all outputs and inputs.
+    let mut norms = vec![0.0f64; POS_KERNEL];
+    for (n, x) in v.iter().enumerate() {
+        norms[n % POS_KERNEL] += f64::from(*x) * f64::from(*x);
+    }
+    let mut pos_g = vec![0.0f32; POS_KERNEL * per * per];
+    for group in 0..POS_GROUPS {
+        for ol in 0..per {
+            let o = group * per + ol;
+            for i in 0..per {
+                for j in 0..POS_KERNEL {
+                    let w = f64::from(g[j]) * f64::from(v[(o * per + i) * POS_KERNEL + j])
+                        / norms[j].sqrt();
+                    pos_g[(j * per + i) * per + ol] = w as f32;
+                }
+            }
+        }
+        named.put(&format!("pos{group}"), &pos_g);
+    }
+    named.put("pos.b", &t.get(&format!("{pc}.bias"), &[DIM])?);
+    pack_norm(t, &mut named, "wav2vec2.encoder.layer_norm", "enc.ln", DIM)?;
     for l in 0..LAYERS {
-        let mut take = |what: &str| parts.remove(&format!("{l}.{what}")).unwrap_or_default();
-        let (q, k, v) = (take("q.w"), take("k.w"), take("v.w"));
+        let n = format!("wav2vec2.encoder.layers.{l}");
+        let q = t.get(&format!("{n}.attention.q_proj.weight"), &[DIM, DIM])?;
+        let k = t.get(&format!("{n}.attention.k_proj.weight"), &[DIM, DIM])?;
+        let v = t.get(&format!("{n}.attention.v_proj.weight"), &[DIM, DIM])?;
         let mut qkv = Vec::with_capacity(3 * DIM * DIM);
         for i in 0..DIM {
             for w in [&q, &k, &v] {
-                qkv.extend_from_slice(&w[i * DIM..(i + 1) * DIM]);
+                for o in 0..DIM {
+                    qkv.push(w[o * DIM + i]);
+                }
             }
         }
         named.put(&format!("{l}.qkv.w"), &qkv);
-        let b: Vec<f32> = ["q.b", "k.b", "v.b"].iter().flat_map(|b| take(b)).collect();
-        named.put(&format!("{l}.qkv.b"), &b);
+        let mut qkv_b = Vec::with_capacity(3 * DIM);
+        for proj in ["q_proj", "k_proj", "v_proj"] {
+            qkv_b.extend(t.get(&format!("{n}.attention.{proj}.bias"), &[DIM])?);
+        }
+        named.put(&format!("{l}.qkv.b"), &qkv_b);
+        pack_linear(
+            t,
+            &mut named,
+            &format!("{n}.attention.out_proj"),
+            &format!("{l}.o"),
+            DIM,
+            DIM,
+        )?;
+        pack_norm(
+            t,
+            &mut named,
+            &format!("{n}.layer_norm"),
+            &format!("{l}.ln"),
+            DIM,
+        )?;
+        pack_linear(
+            t,
+            &mut named,
+            &format!("{n}.feed_forward.intermediate_dense"),
+            &format!("{l}.up"),
+            DIM,
+            FF,
+        )?;
+        pack_linear(
+            t,
+            &mut named,
+            &format!("{n}.feed_forward.output_dense"),
+            &format!("{l}.down"),
+            FF,
+            DIM,
+        )?;
+        pack_norm(
+            t,
+            &mut named,
+            &format!("{n}.final_layer_norm"),
+            &format!("{l}.fln"),
+            DIM,
+        )?;
     }
-    named
+    pack_linear(t, &mut named, "lm_head", "head", DIM, TOKENS)?;
+    Ok((named, conv0))
 }
 
 /// One dispatch.
@@ -323,17 +461,19 @@ pub struct GpuSpeech {
 }
 
 impl GpuSpeech {
-    /// The model on the best GPU, from the CPU's (its weights as they are).
-    pub fn new(model: &Wav2Vec2) -> Result<GpuSpeech, String> {
+    /// The model on the best GPU, loaded directly from its `SafeTensors`
+    /// checkpoint at `path`.
+    pub fn open(path: &Path) -> Result<GpuSpeech, String> {
+        GpuSpeech::load(&SafeTensors::open(path)?)
+    }
+
+    /// The model on the best GPU, packed directly from its `SafeTensors`
+    /// checkpoint without retaining a CPU model copy.
+    pub fn load(t: &SafeTensors) -> Result<GpuSpeech, String> {
+        let (weights, conv0) = pack(t)?;
         let (net, name) = crate::device::open("jodel-gpu speech", |device, queue, limits| {
-            on(device, queue, limits, model)
+            on(device, queue, limits, weights)
         })?;
-        let mut conv0 = Vec::new();
-        model.visit(&mut |name, values| {
-            if name == "conv0" {
-                conv0 = values.to_vec();
-            }
-        });
         Ok(GpuSpeech {
             name,
             conv0,
@@ -359,7 +499,7 @@ impl GpuSpeech {
         if piece.len() > longest_piece() {
             return Err(format!("{} samples, longer than a piece", piece.len()));
         }
-        if Wav2Vec2::frames_of(piece.len()) == 0 {
+        if frames_of(piece.len()) == 0 {
             return Ok(Vec::new());
         }
         let mut net = self
@@ -422,14 +562,13 @@ impl Acoustic for GpuSpeech {
     }
 }
 
-/// The model on a device, from the CPU's.
+/// The model on a device, from its packed weights.
 fn on(
     device: wgpu::Device,
     queue: wgpu::Queue,
     limits: &wgpu::Limits,
-    model: &Wav2Vec2,
+    mut weights: Named,
 ) -> Result<Net, String> {
-    let mut weights = pack(model);
     let values = weights.take_values();
     let (sizes, read) = sizes(values.len());
     let program = Program::new(
@@ -483,7 +622,7 @@ mod tests {
     #[test]
     fn the_longest_piece_fits_the_frames() {
         let frames = conv_frames(longest_piece());
-        assert_eq!(frames[6], Wav2Vec2::frames_of(longest_piece()));
+        assert_eq!(frames[6], frames_of(longest_piece()));
         assert_eq!(frames[6], 1700);
     }
 }

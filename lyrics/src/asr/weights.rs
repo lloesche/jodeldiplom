@@ -1,16 +1,27 @@
 //! The recogniser's weights: by name, read from its checkpoint as a GPU's
-//! version takes them ([`checkpoint_tensors`]), and in the CPU's model in
-//! place, rounded as a quantised copy would hold them
-//! ([`Qwen3Asr::round_weights`]).
+//! version takes them ([`checkpoint_tensors`]).
 
 use std::path::Path;
 
 use jodel_tensors::json::Json;
 use jodel_tensors::{SafeTensors, Shards, Tensors};
 
-use super::{band_major, quant, Dims, Qwen3Asr, BANDS};
-use crate::nn::{tap_major, Linear};
-use jodel_tensors::kernels::transposed;
+use super::{band_major, Dims, BANDS};
+
+/// A 3×3 convolution's weight as a checkpoint has it
+/// (`[outputs][inputs][3][3]`) in rows, an output each, its inputs
+/// tap-major: `[outputs][tap·inputs + input]`.
+fn tap_major(raw: &[f32], inputs: usize, outputs: usize) -> Vec<f32> {
+    let mut rows = vec![0.0f32; raw.len()];
+    for o in 0..outputs {
+        for i in 0..inputs {
+            for tap in 0..9 {
+                rows[(o * 9 + tap) * inputs + i] = raw[(o * inputs + i) * 9 + tap];
+            }
+        }
+    }
+    rows
+}
 
 /// The checkpoint's index, where it is in several files.
 const INDEX: &str = "model.safetensors.index.json";
@@ -289,66 +300,24 @@ impl Table {
     }
 }
 
-impl Qwen3Asr {
-    /// Rounds the large weights (every linear layer, the convolutions after
-    /// the first, the head, the embeddings) as a quantised copy would hold
-    /// them ([`quant::round_groups`]): groups of `group` along each output's
-    /// inputs, a scale a group, and a minimum too unless `symmetric`; each
-    /// matrix at the bits `bits` gives it by its name in the packed file
-    /// ([`super::packed::PackedModel`]: `enc3.qkv.w`, `head`, ...; tied
-    /// embeddings are the head). For measuring what quantising costs, and
-    /// the GPU's reference.
-    pub fn round_weights(&mut self, bits: impl Fn(&str) -> u32, group: usize, symmetric: bool) {
-        // A matrix of `[input][output]`, as the layers compute with them,
-        // rounded along its outputs' rows.
-        let round_input_major = |w: &mut [f32], inputs: usize, outputs: usize, bits: u32| {
-            let mut rows = transposed(w, inputs, outputs);
-            quant::round_groups(&mut rows, bits, group, symmetric);
-            w.copy_from_slice(&transposed(&rows, outputs, inputs));
-        };
-        let mut linears: Vec<(String, &mut Linear)> = vec![
-            ("conv_out.w".into(), &mut self.conv_out),
-            ("proj1.w".into(), &mut self.proj1),
-            ("proj2.w".into(), &mut self.proj2),
-        ];
-        for (n, l) in self.encoder.iter_mut().enumerate() {
-            let name = |what: &str| format!("enc{n}.{what}.w");
-            linears.extend([
-                (name("qkv"), &mut l.q),
-                (name("qkv"), &mut l.k),
-                (name("qkv"), &mut l.v),
-                (name("o"), &mut l.o),
-                (name("up"), &mut l.up),
-                (name("down"), &mut l.down),
-            ]);
-        }
-        for (n, l) in self.decoder.iter_mut().enumerate() {
-            let name = |what: &str| format!("dec{n}.{what}.w");
-            linears.extend([
-                (name("qkv"), &mut l.q),
-                (name("qkv"), &mut l.k),
-                (name("qkv"), &mut l.v),
-                (name("o"), &mut l.o),
-                (name("gate_up"), &mut l.gate),
-                (name("gate_up"), &mut l.up),
-                (name("down"), &mut l.down),
-            ]);
-        }
-        for (name, l) in linears {
-            round_input_major(&mut l.weight, l.inputs, l.outputs, bits(&name));
-        }
-        for (name, c) in [("conv2.w", &mut self.conv2), ("conv3.w", &mut self.conv3)] {
-            round_input_major(&mut c.weight, 9 * c.inputs, c.outputs, bits(name));
-        }
-        // `[output][input]`: a row an output already. Tied, the embeddings
-        // are the head.
-        let (embed, head) = (&mut self.embed, self.head.as_mut());
-        match head {
-            Some(head) => {
-                quant::round_groups(embed, bits("embed"), group, symmetric);
-                quant::round_groups(head, bits("head"), group, symmetric);
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_convolution_s_rows_are_tap_major() {
+        // 2 outputs of 3 inputs, each weight numbered as the checkpoint
+        // lays them out: [output][input][tap].
+        let (inputs, outputs) = (3, 2);
+        let raw: Vec<f32> = (0..outputs * inputs * 9).map(|v| v as f32).collect();
+        let rows = tap_major(&raw, inputs, outputs);
+        for o in 0..outputs {
+            for i in 0..inputs {
+                for tap in 0..9 {
+                    let at = o * 9 * inputs + tap * inputs + i;
+                    assert_eq!(rows[at], raw[(o * inputs + i) * 9 + tap]);
+                }
             }
-            None => quant::round_groups(embed, bits("head"), group, symmetric),
         }
     }
 }
