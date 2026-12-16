@@ -201,7 +201,7 @@ fn a_save_back_to_the_audited_lines_is_audited_again() {
     );
 }
 #[test]
-fn transport_switches_takes_without_changing_the_audit() {
+fn settings_switches_takes_without_changing_the_audit() {
     let mut s = state();
     let a = hand(&song(), Hand::Audited);
     let mut b = song();
@@ -212,14 +212,12 @@ fn transport_switches_takes_without_changing_the_audit() {
     }
     takes::takes(&mut s, path(), vec![Arc::new(b.clone())]);
     assert_eq!(*shown_lyrics(&s), a);
-    let choice = s.karaoke.takes[&path()][1].clone();
-    takes::take(&mut s, path(), choice);
+    assert_eq!(takes::choose(&mut s, 1), takes::ChooseOutcome::Chosen);
     assert_eq!(*shown_lyrics(&s), b);
     op(&mut s, Op::KaraokeEdit);
     assert_eq!(edit(&s).editor.lyrics, a);
     op(&mut s, Op::KaraokeEdit);
-    let choice = s.karaoke.takes[&path()][0].clone();
-    takes::take(&mut s, path(), choice);
+    assert_eq!(takes::choose(&mut s, 0), takes::ChooseOutcome::Chosen);
     assert_eq!(*shown_lyrics(&s), a);
     assert!(s.karaoke.written.is_empty());
 }

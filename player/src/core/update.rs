@@ -201,8 +201,6 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
                 }
             }
         }
-        Action::Take(path, choice) => karaoke::edit::takes::take(state, path, choice),
-        Action::TakeMenu(open) => state.karaoke.take_menu = open,
         Action::KaraokeEdit(what) => karaoke::edit::act(state, what, &mut fx),
         Action::EditRead(read) => karaoke::edit::takes::read(state, *read),
         Action::LabelsSeen(seen) => karaoke::edit::labels::seen(state, seen),
@@ -272,6 +270,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
     super::themes_tab::settle(state);
     super::shader_tab::settle(state);
     super::story_tab::settle(state, &mut fx);
+    settings::settle(state);
     work::prepare(state, &mut fx);
     work::want_stories(state, &mut fx);
     super::look_strengths::want(state, &mut fx);
@@ -319,8 +318,6 @@ fn is_input(action: &Action) -> bool {
         | Action::SeekTo(_)
         | Action::SeekDrag(_)
         | Action::OpenSettings(_)
-        | Action::TakeMenu(_)
-        | Action::Take(..)
         | Action::SettingsClick(..)
         | Action::SettingsChoose(_)
         | Action::MicList

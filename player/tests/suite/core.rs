@@ -1646,7 +1646,7 @@ fn the_data_folder_is_chosen_in_a_folder_list() {
     let at = |p: &str| PathBuf::from(format!("{root}{p}"));
     let mut state = common::playing_state(120, 40);
     state.preparing.clear();
-    state.screen = jodeldiplom::core::Screen::Settings;
+    op(&mut state, Op::Settings);
     state.data_dir = Some(at("old/Jodeldiplom Data"));
     let row = SettingsRow::all()
         .iter()

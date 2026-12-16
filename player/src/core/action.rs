@@ -467,19 +467,15 @@ pub enum Action {
     /// Select a settings row and step its value (`-1`, `0`: select only, or
     /// for the device row open the list, `1`).
     SettingsClick(usize, i32),
-    /// Saved timing choices returned for the Karaoke bar.
+    /// Saved timing choices returned for the song-version picker in Settings.
     Takes(
         PathBuf,
         u64,
         Result<Vec<std::sync::Arc<jodel_lyrics::Lyrics>>, String>,
     ),
-    /// Select a timing for this performance.
-    Take(PathBuf, std::sync::Arc<jodel_lyrics::Lyrics>),
-    /// The transport's version picker opened or closed.
-    TakeMenu(bool),
-    /// An entry of the settings' list open clicked: a device, a theme or a
-    /// row of the data folder's list ([`crate::core::FolderPick::rows`]),
-    /// as `enter` on it.
+    /// An entry of the settings' list open clicked: a device, a theme, a
+    /// song version, or a row of the data folder's list
+    /// ([`crate::core::FolderPick::rows`]), as `enter` on it.
     SettingsChoose(usize),
     /// The microphones' list opened on the tab showing (listed afresh),
     /// or closed there ([`crate::core::mics`]).

@@ -1,9 +1,9 @@
-//! The song's automatic takes: chosen outside Edit Mode (the bottom bar's
-//! list), read in the background as Edit Mode comes on, and shown in the
-//! draft's place in it, read only (B). Only a worker-validated answer can
-//! supply the initial timing. Archived outputs always require a user
-//! action.
+//! The song's automatic takes: chosen in Settings, read in the background as
+//! Edit Mode comes on, and shown in the draft's place in it, read only (B).
+//! Only a worker-validated answer can supply the initial timing. Archived
+//! outputs always require a user action.
 use super::*;
+use crate::core::karaoke::TakeName;
 use labels::Label;
 
 /// What Edit Mode reads of its song in the background as it comes on
@@ -25,6 +25,53 @@ pub struct Read {
     pub detected: Result<Arc<Lyrics>, String>,
 }
 
+/// Queue a background read of the song's saved takes.
+pub(crate) fn request_read(state: &mut State, path: PathBuf, fx: &mut Vec<Effect>) {
+    state.karaoke.take_serial += 1;
+    let id = state.karaoke.take_serial;
+    state.karaoke.take_reads.insert(path.clone(), id);
+    fx.push(Effect::ReadTakes(path, id));
+}
+
+/// Queue a background read of the song's saved takes if its lyrics are loaded,
+/// no takes are cached yet, and no read is already in flight.
+pub(crate) fn ensure_read(state: &mut State, path: &Path, fx: &mut Vec<Effect>) {
+    let found = matches!(
+        state.karaoke.lyrics.get(path),
+        Some(SongLyrics::Found { .. })
+    );
+    if found
+        && !state.karaoke.takes.contains_key(path)
+        && !state.karaoke.take_reads.contains_key(path)
+    {
+        request_read(state, path.to_path_buf(), fx);
+    }
+}
+
+/// Saved takes loaded for the current song, if any.
+pub(crate) fn current(state: &State) -> Option<&[Arc<Lyrics>]> {
+    let path = song_path(state)?;
+    state.karaoke.takes.get(path).map(Vec::as_slice)
+}
+
+/// The active take's index among the current song's saved takes (0 when not
+/// loaded or not present).
+pub(crate) fn active_index(state: &State) -> usize {
+    let Some(path) = song_path(state) else {
+        return 0;
+    };
+    let Some(SongLyrics::Found { shown, .. }) = state.karaoke.lyrics.get(path) else {
+        return 0;
+    };
+    let active = TakeName::of(shown);
+    state
+        .karaoke
+        .takes
+        .get(path)
+        .and_then(|items| items.iter().position(|l| TakeName::of(l) == active))
+        .unwrap_or(0)
+}
+
 pub(crate) fn takes(state: &mut State, path: PathBuf, mut items: Vec<Arc<Lyrics>>) {
     let Some(SongLyrics::Found { lyrics, shown, .. }) = state.karaoke.lyrics.get(&path) else {
         return;
@@ -39,24 +86,59 @@ pub(crate) fn takes(state: &mut State, path: PathBuf, mut items: Vec<Arc<Lyrics>
     if new && (!on(state) || by_hand) {
         items.insert(0, active.clone());
     }
-    state.karaoke.takes.insert(path, items);
+    state.karaoke.takes.insert(path.clone(), items);
+    if !on(state) && !state.karaoke.written.contains_key(&path) {
+        if let Some(&wanted) = state.karaoke.chosen_takes.get(&path) {
+            if let Some(choice) = state
+                .karaoke
+                .takes
+                .get(&path)
+                .and_then(|list| list.iter().find(|l| TakeName::of(l) == wanted))
+                .cloned()
+            {
+                set_shown(state, &path, choice);
+            }
+        }
+    }
 }
 
-pub(crate) fn take(state: &mut State, path: PathBuf, choice: Arc<Lyrics>) {
-    state.karaoke.take_menu = false;
-    if on(state) || song_path(state) != Some(&path) || state.karaoke.written.contains_key(&path) {
-        return;
+/// Outcome of choosing a saved take for the current song in Settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChooseOutcome {
+    /// Take applied.
+    Chosen,
+    /// Blocked by pending or failed Edit Mode writes for this song.
+    BlockedByEdits,
+    /// No current song, Edit Mode active, or takes not loaded / index invalid.
+    Unavailable,
+}
+
+/// Switch the current song's displayed take to `index` in its loaded takes.
+pub(crate) fn choose(state: &mut State, index: usize) -> ChooseOutcome {
+    if on(state) {
+        return ChooseOutcome::Unavailable;
     }
-    if !state
+    let Some(path) = song_path(state).map(Path::to_path_buf) else {
+        return ChooseOutcome::Unavailable;
+    };
+    if state.karaoke.written.contains_key(&path) {
+        return ChooseOutcome::BlockedByEdits;
+    }
+    let Some(choice) = state
         .karaoke
         .takes
         .get(&path)
-        .is_some_and(|items| items.iter().any(|l| Arc::ptr_eq(l, &choice)))
-    {
-        return;
-    }
-    state.karaoke.run_edited = true;
+        .and_then(|items| items.get(index))
+        .cloned()
+    else {
+        return ChooseOutcome::Unavailable;
+    };
+    state
+        .karaoke
+        .chosen_takes
+        .insert(path.clone(), TakeName::of(&choice));
     set_shown(state, &path, choice);
+    ChooseOutcome::Chosen
 }
 
 /// Edit Mode's background read answered ([`Read`]): taken where it is the

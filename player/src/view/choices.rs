@@ -1,8 +1,8 @@
 //! A list opened under the value it chooses, its entries each taking a
-//! click: the output devices, the karaoke game's themes and the data
-//! folder's folders on the settings, the microphones on the Karaoke tab
-//! and the Mixer tab, a role's sound on the Themes tab. The window
-//! draws it (`gui::widgets::choices`).
+//! click: the output devices, the karaoke game's themes, the current song's
+//! saved versions and the data folder's folders on the settings, the
+//! microphones on the Karaoke tab and the Mixer tab, a role's sound on the
+//! Themes tab. The window draws it (`gui::widgets::choices`).
 
 use std::fmt;
 
@@ -12,7 +12,7 @@ use crate::theme::{Theme, THEMES};
 /// How an entry of a list is marked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
-    /// The one chosen (a device, a microphone, a theme).
+    /// The one chosen (a device, a microphone, a theme, a song version).
     Chosen,
     /// Another to choose.
     Other,

@@ -28,6 +28,8 @@
 [row] Story Mode [switch on]
   Prepare stories, images and 3D scenes for the queue
 [section] Lyrics aligners
+[row] Song version [open] loading… ▾
+  Morning Light — The Ramps · looking up lyrics…
 [row] Aligner v45 · Latest: precise source scaffold, joint word choice [choice] off | run | <default>
   run on new songs, its timing shown (saved audits come first)
 [row] Aligner v44 · Joint word choice, transcript sections, repeat cadence [choice] <off> | run | default

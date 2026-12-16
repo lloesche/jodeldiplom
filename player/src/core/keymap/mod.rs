@@ -265,7 +265,9 @@ impl Context {
             Context::Palette => "Command palette (after :)",
             Context::NowPlaying => "Now playing",
             Context::Settings => "Settings",
-            Context::ChoiceList => "A list to choose from (a device, a theme, a microphone)",
+            Context::ChoiceList => {
+                "A list to choose from (a device, a theme, a song version, a microphone)"
+            }
             Context::FolderList => "Data folder list",
             Context::Help => "Help",
             Context::HelpSearch => "Searching the help (after /)",

@@ -32,9 +32,9 @@ replay test (`player/src/work/lyrics/aligners.rs`) against archived
 recordings before release.
 
 Settings lists the compiled versions. Check **Run** for each version to run
-on new songs. Choosing **Default** enables that version. The Karaoke bottom
-bar switches saved takes without running a decoder. Edit Mode can explicitly
-generate new takes. Automatic versions live in each recording’s
+on new songs. Choosing **Default** enables that version. Settings also switches
+the current song's saved takes without running a decoder. Edit Mode can
+explicitly generate new takes. Automatic versions live in each recording’s
 `alignments/v<number>.lrc`. Manual audits stay separate.
 
 The [offline benchmark](../docs/alignment-benchmark.md) is a developer tool.

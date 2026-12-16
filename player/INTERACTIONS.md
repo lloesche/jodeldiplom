@@ -1568,7 +1568,8 @@ really found, as its workers tell it: never a progress they did not tell.
   B previews a saved take and A returns to the draft. Queue preprocessing
   runs the engines checked in Settings and saves the spectrogram and speech
   tracks independently. Inspect only reads saved tracks. Outside Edit Mode,
-  the bottom bar switches between available timings. Revert asks first (of
+  Settings → Lyrics aligners switches the current song between available
+  timings. Revert asks first (of
   a song with a record, saying its audit, where it holds one, and any labels are set aside too), then forgets every
   edit of the song, its record set aside: at once the song as the player
   detected it (its timing as kept in its folder, apart from the edits,
@@ -1615,7 +1616,8 @@ really found, as its workers tell it: never a progress they did not tell.
     `a_failed_save_keeps_the_draft_to_save_again`,
     `a_save_back_to_the_audited_lines_is_audited_again`,
     `a_failed_audit_is_offered_again`,
-    `transport_switches_takes_without_changing_the_audit`,
+    `settings_switches_takes_without_changing_the_audit`,
+    `song_take_is_chosen_in_settings_and_persists_across_tabs`,
     `leaving_with_edits_not_saved_asks_save_discard_or_keep_editing`,
     `edit_mode_keeps_the_keys_that_would_start_or_change_the_song`,
     `a_run_edit_mode_was_on_in_is_not_sung_whole`,

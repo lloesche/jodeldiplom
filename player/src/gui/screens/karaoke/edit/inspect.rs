@@ -373,12 +373,12 @@ fn name(kind: TrackKind) -> String {
         TrackKind::Spectrogram => "Spectrogram".into(),
         TrackKind::Source => "Source".into(),
         TrackKind::RawCtc => "Raw CTC".into(),
-        TrackKind::Aligner(v) => super::super::take_name(TakeName::Aligner(v)),
+        TrackKind::Aligner(v) => TakeName::Aligner(v).label(),
         TrackKind::Letters => "Letters".into(),
         TrackKind::Windows => "Windows".into(),
         TrackKind::Asr => "ASR".into(),
-        TrackKind::Audit => super::super::take_name(TakeName::Audited),
-        TrackKind::Saved => super::super::take_name(TakeName::Saved),
+        TrackKind::Audit => TakeName::Audited.label(),
+        TrackKind::Saved => TakeName::Saved.label(),
     }
 }
 

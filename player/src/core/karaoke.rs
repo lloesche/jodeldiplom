@@ -89,6 +89,13 @@ pub fn song_index(state: &State) -> Option<usize> {
         .filter(|&i| i < state.queue.paths.len())
 }
 
+/// The path of the song the mode (and the Settings song-version picker) is
+/// about ([`song_index`]).
+pub fn song_path(state: &State) -> Option<&Path> {
+    let index = song_index(state)?;
+    state.queue.paths.get(index).map(PathBuf::as_path)
+}
+
 /// The analysis (and waveform) of the song the mode is about, once in.
 pub fn rhythm_of(state: &State) -> Option<&super::Rhythmed> {
     let path = state.queue.paths.get(song_index(state)?)?;
@@ -207,8 +214,9 @@ pub struct KaraokeState {
 
     /// Last issued request.
     pub take_serial: u64,
-    /// Keep the transport visible while the version list is open.
-    pub take_menu: bool,
+    /// Per-song take chosen in Settings for this session, re-applied when
+    /// the song's takes load again after leaving and returning to Karaoke.
+    pub chosen_takes: HashMap<PathBuf, TakeName>,
     /// The files whose lyrics were last wanted, in order.
     pub lyrics_wanted: Vec<PathBuf>,
     /// What Edit Mode saved last of each song, while that write is in

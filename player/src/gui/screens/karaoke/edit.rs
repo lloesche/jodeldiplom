@@ -166,9 +166,9 @@ fn bar<'a>(shown: &EditShown, size: Size, inspecting: bool) -> Element<'a, Messa
     let current = match shown.current {
         Current::Draft => "Draft".to_owned(),
         Current::Unconfirmed => "Unconfirmed".to_owned(),
-        Current::Take(take) => super::take_name(take),
+        Current::Take(take) => take.label(),
     };
-    let alternative = shown.alternative.map(super::take_name);
+    let alternative = shown.alternative.map(crate::core::karaoke::TakeName::label);
     let said = if shown.preview {
         format!("B · {} · read only", alternative.as_deref().unwrap_or(""))
     } else if shown.loading {

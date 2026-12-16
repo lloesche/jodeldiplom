@@ -497,11 +497,7 @@ pub(super) fn seek_ease(state: &mut State, target: f64, fx: &mut Vec<Effect>) {
     fx.push(Effect::Engine(Command::Seek(target)));
 }
 
-/// The song the mode is about.
-fn song_path(state: &State) -> Option<&Path> {
-    let index = song_index(state)?;
-    state.queue.paths.get(index).map(PathBuf::as_path)
-}
+use super::song_path;
 
 /// The song's text as found, where it is at hand.
 pub(crate) fn found_text<'a>(state: &'a State, path: &Path) -> Option<&'a Arc<Lyrics>> {
@@ -747,7 +743,6 @@ fn enter(state: &mut State, fx: &mut Vec<Effect>) {
     // or after it ([`super::play_state_told`]).
     k.count_in_on_resume = false;
     k.run_edited = true;
-    k.take_menu = false;
     k.take_serial += 1;
     let id = k.take_serial;
     let mut editor = LyricEditor::open(path.clone(), &shown);
@@ -755,6 +750,9 @@ fn enter(state: &mut State, fx: &mut Vec<Effect>) {
         editor.saved = saved;
     }
 
+    // Edit Mode takes ownership of what the song shows; drop any prior
+    // Settings take choice so leaving Edit Mode never snaps back to it.
+    k.chosen_takes.remove(&path);
     k.edit = Some(Box::new(EditMode {
         waveform: shown.clone(),
         editor,

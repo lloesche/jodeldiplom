@@ -1,6 +1,6 @@
 //! The settings screen: its rows stepped and opened, the device list, the
-//! theme list and the data folder's list; the settings saved, and sent to
-//! the engine a moment after the last change.
+//! theme list, the song version list and the data folder's list; the settings
+//! saved, and sent to the engine a moment after the last change.
 
 use std::path::{Path, PathBuf};
 
@@ -94,6 +94,14 @@ pub enum SettingsList {
         /// The theme selected.
         cursor: usize,
     },
+    /// The current song's saved timing takes: the song it was opened for and
+    /// the take selected (`None` until takes arrive).
+    Takes {
+        /// The song the list was opened for.
+        path: Option<PathBuf>,
+        /// The take selected, once loaded.
+        cursor: Option<usize>,
+    },
     /// The folders the data folder is chosen in.
     Folders(FolderPick),
 }
@@ -146,6 +154,7 @@ impl FolderPick {
 pub fn list_window(state: &State, height: usize) -> usize {
     let cursor = match &state.settings.open {
         Some(SettingsList::Devices { cursor } | SettingsList::Themes { cursor }) => *cursor,
+        Some(SettingsList::Takes { cursor, .. }) => cursor.unwrap_or(0),
         Some(SettingsList::Folders(pick)) => pick.cursor,
         None => 0,
     };
@@ -193,6 +202,11 @@ pub(crate) fn enter(state: &mut State, fx: &mut Vec<Effect>) {
     match &state.settings.open {
         Some(SettingsList::Devices { cursor }) => choose_device(state, *cursor, fx),
         Some(SettingsList::Themes { cursor }) => choose_theme(state, *cursor, fx),
+        Some(SettingsList::Takes {
+            cursor: Some(cursor),
+            ..
+        }) => choose_take(state, *cursor),
+        Some(SettingsList::Takes { cursor: None, .. }) => {}
         Some(SettingsList::Folders(_)) => folder_open(state, fx),
         None => open_row(state, fx),
     }
@@ -205,6 +219,7 @@ pub(crate) fn choose(state: &mut State, index: usize, fx: &mut Vec<Effect>) {
         Some(SettingsList::Devices { cursor } | SettingsList::Themes { cursor }) => {
             *cursor = index;
         }
+        Some(SettingsList::Takes { cursor, .. }) => *cursor = Some(index),
         Some(SettingsList::Folders(pick)) => pick.cursor = index,
         None => return,
     }
@@ -221,10 +236,16 @@ pub(crate) fn back(state: &mut State) {
 /// `↑` `↓` on the settings screen, `delta` rows: in the list open, else
 /// through the rows.
 pub(crate) fn move_by(state: &mut State, delta: i32) {
+    let takes_len = crate::core::karaoke::edit::takes::current(state).map_or(0, <[_]>::len);
     let s = &mut state.settings;
     let (cursor, n) = match &mut s.open {
         Some(SettingsList::Devices { cursor }) => (cursor, s.devices.as_ref().map_or(0, Vec::len)),
         Some(SettingsList::Themes { cursor }) => (cursor, THEMES.len()),
+        Some(SettingsList::Takes {
+            cursor: Some(cursor),
+            ..
+        }) => (cursor, takes_len),
+        Some(SettingsList::Takes { cursor: None, .. }) => return,
         Some(SettingsList::Folders(pick)) => {
             let n = pick.rows().len();
             (&mut pick.cursor, n)
@@ -234,8 +255,42 @@ pub(crate) fn move_by(state: &mut State, delta: i32) {
     *cursor = offset(*cursor, delta).min(n.saturating_sub(1));
 }
 
+/// Keeps any open Settings list consistent with the screen and the current
+/// song: closes `Takes` when Settings closes or the current song changes, and
+/// initializes or clamps its cursor once takes arrive.
+pub(crate) fn settle(state: &mut State) {
+    let Some(SettingsList::Takes { path, cursor }) = &state.settings.open else {
+        return;
+    };
+    if state.screen != Screen::Settings || crate::core::karaoke::song_path(state) != path.as_deref()
+    {
+        state.settings.open = None;
+        return;
+    }
+    let blocked = path
+        .as_deref()
+        .is_some_and(|p| state.karaoke.written.contains_key(p));
+    let len = if blocked {
+        0
+    } else {
+        crate::core::karaoke::edit::takes::current(state).map_or(0, <[_]>::len)
+    };
+    let next = if len == 0 {
+        None
+    } else {
+        Some(match *cursor {
+            Some(c) => c.min(len - 1),
+            None => crate::core::karaoke::edit::takes::active_index(state).min(len - 1),
+        })
+    };
+    if let Some(SettingsList::Takes { cursor, .. }) = &mut state.settings.open {
+        *cursor = next;
+    }
+}
+
 /// `enter` (or a click) on the selected row: the data folder's list, the
-/// device list or the theme list opens; any other row steps on.
+/// device list, the theme list or the song version list opens; any other row
+/// steps on.
 fn open_row(state: &mut State, fx: &mut Vec<Effect>) {
     match state.settings_row() {
         SettingsRow::DataFolder => open_folders(state, fx),
@@ -244,7 +299,41 @@ fn open_row(state: &mut State, fx: &mut Vec<Effect>) {
             let cursor = state.config.karaoke_theme.place();
             state.settings.open = Some(SettingsList::Themes { cursor });
         }
+        SettingsRow::SongTake => pick_take(state, fx),
         _ => step_row(state, 1, fx),
+    }
+}
+
+/// The current song's version list opens on the active take (reading takes if
+/// lyrics are loaded and no read is already in flight).
+fn pick_take(state: &mut State, fx: &mut Vec<Effect>) {
+    use crate::core::karaoke::edit::takes;
+    let path = crate::core::karaoke::song_path(state).map(Path::to_path_buf);
+    let blocked = path
+        .as_deref()
+        .is_some_and(|p| state.karaoke.written.contains_key(p));
+    let cursor = (!blocked && takes::current(state).is_some_and(|items| !items.is_empty()))
+        .then(|| takes::active_index(state));
+    state.settings.open = Some(SettingsList::Takes {
+        path: path.clone(),
+        cursor,
+    });
+    if let Some(path) = path {
+        takes::ensure_read(state, &path, fx);
+    }
+}
+
+/// Take `index` of the current song's saved takes is chosen; the list closes
+/// once the choice is applied (or reports why Edit Mode edits block it).
+fn choose_take(state: &mut State, index: usize) {
+    use crate::core::karaoke::edit::takes::{self, ChooseOutcome};
+    match takes::choose(state, index) {
+        ChooseOutcome::Chosen => state.settings.open = None,
+        ChooseOutcome::BlockedByEdits => {
+            state.settings.open = None;
+            state.info("Save or discard pending Edit Mode changes first");
+        }
+        ChooseOutcome::Unavailable => {}
     }
 }
 
@@ -357,6 +446,7 @@ pub(crate) fn step_row(state: &mut State, step: i32, fx: &mut Vec<Effect>) {
             fx.push(Effect::SaveConfig);
             return;
         }
+        SettingsRow::SongTake => return pick_take(state, fx),
         SettingsRow::Aligner(v) => {
             let run = cycle(&Run::ALL, Run::of(state, v), step);
             aligner(state, v, run, fx);
