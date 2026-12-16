@@ -119,7 +119,7 @@ fn the_karaoke_asks_for_the_words_it_shows_and_the_analysis_for_those_waiting() 
     s.want(&[]);
     assert!(s.lanes.lane(Ask::Now).is_empty());
     assert_eq!(s.waiting().len(), 3, "waits ahead");
-    s.prepare(&HashSet::new(), &[]);
+    s.prepare(&HashMap::new(), &[]);
     assert!(s.waiting().is_empty());
     s.analysed(&p("a"), false);
     assert!(s.waiting().is_empty(), "its words let go of");
@@ -148,7 +148,7 @@ fn words_forgotten_or_replaced_while_measured_are_not_held_again() {
     let mut s = Shining::default();
     s.settled(&p, &timed(&words("la")), true);
     let (_, w) = s.next().unwrap();
-    s.prepare(&HashSet::new(), &[]);
+    s.prepare(&HashMap::new(), &[]);
     s.done(&p, w, Outcome::NotYet);
     assert!(s.words.is_empty(), "forgotten stays forgotten");
     s.analysed(&p, true);

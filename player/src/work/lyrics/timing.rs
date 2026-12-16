@@ -253,7 +253,7 @@ pub(super) fn time_words(
     loop {
         let next = queue.next(|w| {
             w.timing_now = None;
-
+            w.order_ahead();
             for lane in [Lane::Now, Lane::Ahead] {
                 if let Some(to_time) = w.timing.lane(lane).pop_front() {
                     w.timing_now = Some(to_time.path.clone());

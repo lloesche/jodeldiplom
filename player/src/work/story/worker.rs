@@ -9,7 +9,9 @@
 //! another as the queue is got ready, and a round begun with the first
 //! alone would plan the next only after it drew the first: each model
 //! loaded twice where once does); a song wanted while a round is under
-//! way waits for the next:
+//! way waits for the next, but for the song held to play: a round that
+//! did not begin with it gives way to it where it would give up a song
+//! no longer wanted (below), and the next begins with it:
 //!
 //! 0. every song looked at, no model run: one whose story is made (its
 //!    plan kept, its pictures drawn, its scenes taken apart, every camera
@@ -60,8 +62,12 @@
 //! no longer wanted (out of the queue, or other lyrics of it), or the
 //! worker stopped, is given up before each of its turns and between its
 //! pictures, what is done kept; the songs wanted then are taken up in the
-//! next round. Each step begun is told to the app ([`Story`]: the queue's
-//! caption and the preparation view say it).
+//! next round. So is every song of a round that gives way to the song
+//! held to play ([`StoryWorker::want`]): the one case a model is loaded
+//! once more for songs one round would have taken together, as the player
+//! waits for that song.
+//! Each step begun is told to the app ([`Story`]: the queue's caption and
+//! the preparation view say it).
 //!
 //! Between the encoder's turns and the image model's, a round holds its
 //! songs' prompts encoded, about 16 MB a picture still to draw
@@ -590,11 +596,13 @@ impl StoryWorker {
         StoryWorker { asked }
     }
 
-    /// The stories of exactly `songs` wanted, in this order: the round
-    /// under way gives up the songs no longer wanted, and the next takes
-    /// these up once the queue has settled ([`SETTLE`]).
-    pub fn want(&self, songs: Vec<StorySong>) {
-        self.asked.change(|a| a.ask(songs, Instant::now()));
+    /// The stories of exactly `songs` wanted, in this order, the first
+    /// `held` to play or not: the round under way gives up the songs no
+    /// longer wanted (all of them where it did not begin with the song
+    /// held), and the next takes these up once the queue has settled
+    /// ([`SETTLE`]).
+    pub fn want(&self, songs: Vec<StorySong>, held: bool) {
+        self.asked.change(|a| a.ask(songs, held, Instant::now()));
     }
 }
 

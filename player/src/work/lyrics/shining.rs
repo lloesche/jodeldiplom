@@ -31,7 +31,7 @@
 //! first again once the mode lets go; a song sung without its yardstick
 //! kept has no shine while it is sung. Nothing here times or moves a word.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -210,10 +210,10 @@ impl Shining {
         self.lanes.lane(Ask::Ahead).extend(gone);
     }
 
-    /// The songs got ready ahead (`keep`), those wanted (`wanted`) aside:
-    /// any other let go of, everything of it forgotten.
-    pub(super) fn prepare(&mut self, keep: &HashSet<PathBuf>, wanted: &[PathBuf]) {
-        let stays = |p: &PathBuf| keep.contains(p) || wanted.contains(p);
+    /// The songs got ready ahead (`keep`, by their places), those wanted
+    /// (`wanted`) aside: any other let go of, everything of it forgotten.
+    pub(super) fn prepare(&mut self, keep: &HashMap<PathBuf, usize>, wanted: &[PathBuf]) {
+        let stays = |p: &PathBuf| keep.contains_key(p) || wanted.contains(p);
         self.lanes.lane(Ask::Ahead).retain(stays);
         self.words.retain(|p, _| stays(p));
         self.gens.retain(|p, _| stays(p));

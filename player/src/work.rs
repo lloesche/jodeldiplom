@@ -290,6 +290,12 @@ impl<T> Lanes<T> {
         }
     }
 
+    /// The things waiting ahead put in order by `key`, those of the same
+    /// key keeping theirs.
+    pub fn order_ahead<K: Ord>(&mut self, key: impl FnMut(&T) -> K) {
+        self.ahead.make_contiguous().sort_by_key(key);
+    }
+
     /// The next thing to do: the first wanted, else the first ahead.
     pub fn pop(&mut self) -> Option<(T, Lane)> {
         let lane = if self.now.is_empty() {

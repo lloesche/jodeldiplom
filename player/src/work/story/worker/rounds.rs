@@ -9,14 +9,17 @@ use std::time::{Duration, Instant};
 use super::{MOST_RETRY, RETRY};
 use crate::core::StorySong;
 
-/// What the thread is asked: the songs wanted, how many times they were
-/// asked for and when last, and how long it waits after an ask before it
-/// starts a round ([`super::SETTLE`]).
+/// What the thread is asked: the songs wanted, whether the first is the
+/// song held to play, how many times they were asked for and when last,
+/// how long it waits after an ask before it starts a round
+/// ([`super::SETTLE`]), and the song the round under way began with.
 pub(super) struct Asked {
     songs: Vec<StorySong>,
+    held: bool,
     times: u64,
     at: Instant,
     pub(super) settle: Duration,
+    begun: Option<StorySong>,
 }
 
 impl Asked {
@@ -24,16 +27,19 @@ impl Asked {
     pub(super) fn new(settle: Duration) -> Asked {
         Asked {
             songs: Vec::new(),
+            held: false,
             times: 0,
             // Means nothing before the first ask: no round is due then.
             at: Instant::now(),
             settle,
+            begun: None,
         }
     }
 
-    /// `songs` asked for at `now`.
-    pub(super) fn ask(&mut self, songs: Vec<StorySong>, now: Instant) {
+    /// `songs` asked for at `now`, the first `held` to play.
+    pub(super) fn ask(&mut self, songs: Vec<StorySong>, held: bool, now: Instant) {
         self.songs = songs;
+        self.held = held;
         self.times += 1;
         self.at = now;
     }
@@ -46,11 +52,12 @@ impl Asked {
     /// The songs for a round at `now`, after `next` and with the asks up
     /// to `seen` taken up (counted on to these): where one is due (asked
     /// anew, songs left for it, or a song to be tried again) and the queue
-    /// has settled. Else when to look again besides the next ask: once
+    /// has settled, the round under way begun with the first of them. Else
+    /// when to look again besides the next ask: once
     /// the queue settles where a round is due, once a song is to be tried
     /// again where one is.
     pub(super) fn round_due(
-        &self,
+        &mut self,
         next: Next,
         seen: &mut u64,
         now: Instant,
@@ -64,12 +71,25 @@ impl Asked {
             return Err(Some(self.settles()));
         }
         *seen = self.times;
+        self.begun = self.songs.first().cloned();
         Ok(self.songs.clone())
     }
 
-    /// Whether `song` is still wanted, of the very same lyrics.
+    /// Whether `song` is still wanted, of the very same lyrics, in the
+    /// round under way: none is where the round gives way
+    /// ([`Asked::gives_way`]).
     pub(super) fn still(&self, song: &StorySong) -> bool {
-        self.songs.contains(song)
+        self.songs.contains(song) && !self.gives_way()
+    }
+
+    /// Whether the round under way gives way to the song held to play: one
+    /// asked for (first) that the round did not begin with. Only that
+    /// song cuts a round short (another order of the songs waits for the
+    /// next, each model loaded once for them all); the round stops where
+    /// it gives up a song no longer wanted, what it made kept, and the
+    /// next begins with the song held.
+    fn gives_way(&self) -> bool {
+        self.held && self.songs.first() != self.begun.as_ref()
     }
 }
 

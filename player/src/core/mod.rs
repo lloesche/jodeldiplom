@@ -670,6 +670,8 @@ pub struct Prepared {
     /// The songs whose stories were last asked for, in order
     /// ([`Effect::WantStories`]).
     pub stories: Vec<StorySong>,
+    /// Whether the first of them was asked for as the song held to play.
+    pub held: bool,
 }
 
 /// The GPU: checked at startup (at least 8 GB of video memory), its name

@@ -446,9 +446,11 @@ never separated live at runtime) while a stem's strip is touched or the
 Mixer, Karaoke or Transition tab shows (elsewhere none are read, so the
 processor rests). A single prepare-before-play gate (`core::play_gate`)
 holds playback until a song's active preparation finishes, moving it to
-the front of preparation with a status line saying what is left (browser
-preview bypasses the gate so browsing stays instant). With the Stem
-switching setting at **on the next bar** (the default) a key's change
+the front of preparation with a status line saying what is left (its
+lyrics are timed right after the step under way, and a story
+round under way gives way to it once its lyrics are settled, keeping what
+it made; browser preview bypasses the gate so browsing stays instant).
+With the Stem switching setting at **on the next bar** (the default) a key's change
 lands on the first beat of a bar of the playing track, to the frame: the
 first bar at least 0.1 s ahead, during a transition too, and the message
 says which bar; pressed

@@ -151,8 +151,10 @@ player alone at gain 1 reaches the device as written. A single
 prepare-before-play gate (`player/src/core/play_gate.rs`) holds playback
 triggers (play, next/previous, queue advance, transition, Karaoke) until
 the song's preparation finishes, moving it to the front of preparation
-with a status line saying what is left; browser preview bypasses the gate
-so browsing stays instant.
+(its lyrics timed right after the step under way, and a story
+round under way giving way to it once its lyrics are settled) with a
+status line saying what is left; browser preview bypasses the gate so
+browsing stays instant.
 
 A transition plays the next track on the player's second head, a second
 lane input linked to the first (`Fader::follow`: its frame 0 on the

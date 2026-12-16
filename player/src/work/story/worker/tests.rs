@@ -1322,13 +1322,13 @@ fn a_round_is_due_once_the_queue_has_settled() {
         Err(None),
         "none asked"
     );
-    asked.ask(vec![song.clone()], t0);
+    asked.ask(vec![song.clone()], false, t0);
     let half = t0 + SETTLE / 2;
     assert_eq!(
         asked.round_due(Next::Wait, &mut seen, half),
         Err(Some(t0 + SETTLE))
     );
-    asked.ask(vec![song.clone()], half);
+    asked.ask(vec![song.clone()], false, half);
     assert_eq!(asked.settles(), half + SETTLE, "from the last ask");
     let settled = half + SETTLE;
     let early = settled - Duration::from_millis(1);
@@ -1346,7 +1346,7 @@ fn a_round_is_due_once_the_queue_has_settled() {
     assert_eq!(asked.round_due(Next::Wait, &mut seen, later), Err(None));
     // Songs left for the next round: at once, unless just asked anew.
     assert!(asked.round_due(Next::Round, &mut seen, later).is_ok());
-    asked.ask(vec![song.clone()], later);
+    asked.ask(vec![song.clone()], false, later);
     let fresh = asked.round_due(Next::Round, &mut seen, later);
     assert_eq!(
         fresh,
@@ -1364,7 +1364,7 @@ fn a_round_is_due_once_the_queue_has_settled() {
         Err(Some(retry))
     );
     assert!(asked.round_due(at, &mut seen, retry).is_ok());
-    asked.ask(vec![song], retry);
+    asked.ask(vec![song], false, retry);
     assert_eq!(
         asked.round_due(at, &mut seen, retry),
         Err(Some(retry + SETTLE))
@@ -1377,11 +1377,76 @@ fn a_round_is_due_once_the_queue_has_settled() {
 fn a_song_is_still_wanted_with_its_very_lyrics() {
     let (a, b) = (wanted(Path::new("a.flac")), wanted(Path::new("b.flac")));
     let mut asked = Asked::new(SETTLE);
-    asked.ask(vec![a.clone()], Instant::now());
+    asked.ask(vec![a.clone()], false, Instant::now());
     assert!(asked.still(&a));
     let again = StorySong { lyrics: 2, ..a };
     assert!(!asked.still(&again), "other lyrics");
     assert!(!asked.still(&b));
+}
+
+/// A round under way gives way only to the song held to play that it did
+/// not begin with: no song is still wanted in it, until the next round
+/// begins with that song. The songs in another order with none held, or
+/// held the song the round began with, cut nothing.
+#[test]
+fn a_round_gives_way_only_to_the_song_held_to_play() {
+    let [a, b, c] = ["a.flac", "b.flac", "c.flac"].map(|p| wanted(Path::new(p)));
+    let (mut asked, mut seen, now) = (Asked::new(Duration::ZERO), 0, Instant::now());
+    asked.ask(vec![a.clone(), b.clone()], false, now);
+    asked.round_due(Next::Wait, &mut seen, now).unwrap();
+    asked.ask(vec![c.clone(), b.clone(), a.clone()], false, now);
+    assert!(asked.still(&a) && asked.still(&b), "another order");
+    asked.ask(vec![a.clone(), b.clone()], true, now);
+    assert!(
+        asked.still(&a) && asked.still(&b),
+        "begun with the song held"
+    );
+    let held = vec![c.clone(), a.clone(), b.clone()];
+    asked.ask(held.clone(), true, now);
+    assert!(!asked.still(&a) && !asked.still(&b), "gives way");
+    assert_eq!(asked.round_due(Next::Wait, &mut seen, now), Ok(held));
+    assert!([a, b, c].iter().all(|s| asked.still(s)), "begun with it");
+}
+
+/// The song held to play asked for while the thread draws another: the
+/// round gives way between its pictures, those drawn kept, and the next
+/// begins with the song held, made first; nothing planned or drawn twice.
+/// The same songs asked for with none held wait for the round's end.
+#[test]
+fn the_worker_gives_way_to_the_song_held_to_play() {
+    for held in [true, false] {
+        let (_dir, places, paths, _) = setting(&format!("thread-held-{held}"), 3);
+        own_songs(&paths);
+        let fakes = Arc::new(Fakes::new());
+        // Its first song's painter waits as it paints its second scene.
+        let (go, gate) = std::sync::mpsc::channel();
+        *fakes.gate.lock().unwrap() = Some((2, gate));
+        let (worker, told, drawn) = started(&fakes, places);
+        let [a, b, c] = [0, 1, 2].map(|k| wanted(&paths[k]));
+        worker.want(vec![a.clone(), b.clone()], false);
+        loop {
+            let news = told.recv_timeout(WAIT).expect("told");
+            if let Action::Heard {
+                part: Heard::Story(Story::Scene { .. }),
+                ..
+            } = news
+            {
+                break;
+            }
+        }
+        worker.want(vec![c, a, b], held);
+        go.send(()).unwrap();
+        let made: Vec<PathBuf> = (0..3).map(|_| drawn.recv_timeout(WAIT).unwrap()).collect();
+        let order = match held {
+            true => [2, 0, 1],
+            false => [0, 1, 2],
+        };
+        assert_eq!(made, order.map(|k| paths[k].clone()), "held: {held}");
+        let log = fakes.took();
+        assert_eq!(log.iter().filter(|e| *e == "plan").count(), 3);
+        assert_eq!(fakes.painted(), 3 * pictures_of(&good()), "none twice");
+        drop(worker);
+    }
 }
 
 /// The thread takes up the songs wanted in their order (the first planned
@@ -1395,7 +1460,7 @@ fn the_worker_takes_up_the_songs_wanted_in_order_and_their_new_lyrics() {
     let (worker, told_rx, drawn) = started(&fakes, places);
     let wait = || drawn.recv_timeout(WAIT).expect("drawn");
     let songs: Vec<StorySong> = paths.iter().rev().map(|p| wanted(p)).collect();
-    worker.want(songs.clone());
+    worker.want(songs.clone(), false);
     assert_eq!([wait(), wait()], [paths[1].clone(), paths[0].clone()]);
     let plans = |log: Vec<String>| log.iter().filter(|e| *e == "plan").count();
     assert_eq!(plans(fakes.took()), 2);
@@ -1410,7 +1475,7 @@ fn the_worker_takes_up_the_songs_wanted_in_order_and_their_new_lyrics() {
         lyrics: 2,
         ..songs[1].clone()
     };
-    worker.want(vec![songs[0].clone(), again]);
+    worker.want(vec![songs[0].clone(), again], false);
     assert_eq!(wait(), paths[0]);
     assert_eq!(plans(fakes.took()), 1);
     drop(worker);
@@ -1486,13 +1551,13 @@ fn a_round_starts_once_the_queue_has_settled() {
     let (a, b, c) = (wanted(&paths[0]), wanted(&paths[1]), wanted(&paths[2]));
     // The second song's lyrics a moment after the first's (the thread let
     // run meanwhile: nothing told, whatever the moment's length).
-    worker.want(vec![a.clone()]);
+    worker.want(vec![a.clone()], false);
     let moment = Duration::from_millis(100);
     assert!(
         told.recv_timeout(moment).is_err(),
         "no round while it settles"
     );
-    worker.want(vec![a.clone(), b.clone()]);
+    worker.want(vec![a.clone(), b.clone()], false);
     worker.asked.change(|a| a.settle = Duration::ZERO);
     assert_eq!(
         [drawn.recv_timeout(WAIT), drawn.recv_timeout(WAIT)],
@@ -1509,7 +1574,7 @@ fn a_round_starts_once_the_queue_has_settled() {
     let settle = Duration::from_millis(50);
     worker.asked.change(|a| a.settle = settle);
     let before = Instant::now();
-    worker.want(vec![a, b, c]);
+    worker.want(vec![a, b, c], false);
     let first = loop {
         let news = told.recv_timeout(WAIT).expect("told");
         if let Action::Working { path, .. } = news {
@@ -1534,7 +1599,7 @@ fn the_worker_gives_up_a_song_no_longer_wanted() {
     *fakes.gate.lock().unwrap() = Some((2, gate));
     let (worker, told, drawn) = started(&fakes, places);
     let (a, b) = (wanted(&paths[0]), wanted(&paths[1]));
-    worker.want(vec![a, b.clone()]);
+    worker.want(vec![a, b.clone()], false);
     loop {
         let news = told.recv_timeout(WAIT).expect("told");
         if let Action::Heard {
@@ -1546,7 +1611,7 @@ fn the_worker_gives_up_a_song_no_longer_wanted() {
             break;
         }
     }
-    worker.want(vec![b]);
+    worker.want(vec![b], false);
     go.send(()).unwrap();
     assert_eq!(drawn.recv_timeout(WAIT), Ok(paths[1].clone()));
     drop(worker);
@@ -1608,7 +1673,7 @@ fn the_worker_takes_up_a_new_ask_while_a_song_rests() {
     let fakes = Arc::new(Fakes::new());
     let (worker, told, drawn) = started(&fakes, places);
     let (a, b) = (wanted(&paths[0]), wanted(&paths[1]));
-    worker.want(vec![a.clone()]);
+    worker.want(vec![a.clone()], false);
     loop {
         if let Action::Ready {
             facts:
@@ -1622,7 +1687,7 @@ fn the_worker_takes_up_a_new_ask_while_a_song_rests() {
             break;
         }
     }
-    worker.want(vec![a, b]);
+    worker.want(vec![a, b], false);
     assert_eq!(drawn.recv_timeout(WAIT), Ok(paths[1].clone()));
     let looked_again = told.try_iter().any(|action| {
         matches!(action, Action::Ready {

@@ -836,7 +836,14 @@ pub enum Effect {
     /// their lyrics as settled (told with [`Heard::Story`], working and
     /// ready as [`Job::Story`]); the songs no longer asked for are given
     /// up.
-    WantStories(Vec<crate::core::StorySong>),
+    WantStories {
+        /// The songs, in order.
+        songs: Vec<crate::core::StorySong>,
+        /// Whether the first is the song held to play
+        /// ([`crate::core::State::pending_play`]): a round under way that
+        /// did not begin with it gives way to it.
+        held: bool,
+    },
     /// Verify or measure theme look strengths in the background for these
     /// prepared songs against `looks` (answered with [`Action::LookStrengths`]).
     WantLookStrengths(

@@ -34,9 +34,9 @@ impl App {
             Effect::WantRhythm(paths, recipe) => self.rhythm.want(paths, recipe),
             Effect::WantLyrics(paths) => self.lyrics.want(paths),
             Effect::Analysed(path) => self.lyrics.analysed(&path),
-            Effect::WantStories(songs) => {
+            Effect::WantStories { songs, held } => {
                 if let Some(stories) = &self.stories {
-                    stories.want(songs);
+                    stories.want(songs, held);
                 }
             }
             Effect::WantLookStrengths(asks, looks) => {

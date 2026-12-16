@@ -303,20 +303,28 @@ fn stories_wanted(state: &State) -> impl Iterator<Item = (&PathBuf, u64)> {
 }
 
 /// Asks for the stories wanted ([`stories_wanted`]) when they changed:
-/// other songs, or other lyrics of one.
+/// other songs, or other lyrics of one, or the first of them held to play
+/// ([`State::pending_play`]) or no more. The song held is first in the
+/// order got ready, its story wanted once its lyrics are settled as any
+/// other's.
 pub(crate) fn want_stories(state: &mut State, fx: &mut Vec<Effect>) {
+    let pending = state.pending_play.as_ref().map(|p| &p.path);
+    let held = stories_wanted(state)
+        .next()
+        .is_some_and(|(path, _)| Some(path) == pending);
     let asked = state.prepared.stories.iter().map(|s| (&s.path, s.lyrics));
-    if stories_wanted(state).eq(asked) {
+    if held == state.prepared.held && stories_wanted(state).eq(asked) {
         return;
     }
-    let wanted: Vec<StorySong> = stories_wanted(state)
+    let songs: Vec<StorySong> = stories_wanted(state)
         .map(|(path, lyrics)| StorySong {
             path: path.clone(),
             lyrics,
         })
         .collect();
-    state.prepared.stories.clone_from(&wanted);
-    fx.push(Effect::WantStories(wanted));
+    state.prepared.stories.clone_from(&songs);
+    state.prepared.held = held;
+    fx.push(Effect::WantStories { songs, held });
 }
 
 /// How far a file in the queue is got ready.

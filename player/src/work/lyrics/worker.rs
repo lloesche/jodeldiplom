@@ -44,6 +44,10 @@ pub(super) struct Wanted {
     looking: Lanes<PathBuf>,
     /// The tracks last wanted (a timing for another is dropped).
     pub(super) wanted: Vec<PathBuf>,
+    /// Each track's place in the order last got ready ahead
+    /// ([`Wanted::prepare`]), the lanes ahead taken in
+    /// ([`Wanted::order_ahead`]).
+    places: HashMap<PathBuf, usize>,
     /// Lyrics found, to be timed, in order: for the tracks wanted, and for
     /// those ahead.
     pub(super) timing: Lanes<ToTime>,
@@ -132,6 +136,7 @@ impl Wanted {
         Wanted {
             looking: Lanes::default(),
             wanted: Vec::new(),
+            places: HashMap::new(),
             timing: Lanes::default(),
             timing_now: None,
             looking_now: None,
@@ -214,22 +219,42 @@ impl Wanted {
         self.looking.want(paths);
     }
 
-    /// `paths` got ready ahead ([`LyricsWorker::prepare`]): words waiting to
-    /// be timed ahead for others dropped, but those owed to a write.
+    /// `paths` got ready ahead ([`LyricsWorker::prepare`]), in this order
+    /// ([`Wanted::places`]): words waiting to be timed ahead for others
+    /// dropped, but those owed to a write.
     fn prepare(&mut self, paths: Vec<PathBuf>) {
-        let keep: HashSet<_> = paths.iter().cloned().collect();
-        let owed = &self.owed;
-        (self.timing.lane(Ask::Ahead)).retain(|t| keep.contains(&t.path) || owed.contains(&t.path));
-        self.comparing.retain(|(p, _)| keep.contains(p));
-        self.compared.retain(|p| keep.contains(p));
+        self.places = paths.iter().cloned().zip(0..).collect();
+        let (keep, owed) = (&self.places, &self.owed);
+        (self.timing.lane(Ask::Ahead))
+            .retain(|t| keep.contains_key(&t.path) || owed.contains(&t.path));
+        self.comparing.retain(|(p, _)| keep.contains_key(p));
+        self.compared.retain(|p| keep.contains_key(p));
         // As the comparisons: a song no longer ahead let go, looked at
         // again once it is.
-        self.gathering.lane(Ask::Ahead).retain(|p| keep.contains(p));
-        self.gathered.retain(|p| keep.contains(p));
+        self.gathering
+            .lane(Ask::Ahead)
+            .retain(|p| keep.contains_key(p));
+        self.gathered.retain(|p| keep.contains_key(p));
         if let Some(shining) = &mut self.shining {
-            shining.prepare(&keep, &self.wanted);
+            shining.prepare(keep, &self.wanted);
         }
         self.looking.prepare(paths);
+    }
+
+    /// The songs waiting ahead to be timed, heard or looked at by their
+    /// preparation, each lane in the order last got ready
+    /// ([`Wanted::places`]: from the song held to play, or playing, round
+    /// the queue), whenever their words were found; one with no place there
+    /// (owed to a write) first. The timing thread puts them so before it
+    /// takes the next: the queue got ready anew from a song, that song's
+    /// words are timed right after the task under way (heard, where none
+    /// were found, after the timings waiting: the lanes keep their turns).
+    pub(super) fn order_ahead(&mut self) {
+        let places = &self.places;
+        let place = |path: &Path| places.get(path).copied();
+        self.timing.order_ahead(|t| place(&t.path));
+        self.hearing.order_ahead(|p| place(p));
+        self.gathering.order_ahead(|p| place(p));
     }
 
     /// Whether the words found for `path` are being timed, or wait to be
@@ -1176,6 +1201,40 @@ mod tests {
             let left: Vec<_> = w.timing.lane(lane).iter().map(|t| t.path.clone()).collect();
             assert_eq!(left, [PathBuf::from("reverted")], "{lane:?}");
         }
+    }
+
+    /// The queue got ready anew from its last song (held to play): the
+    /// songs waiting ahead to be timed, heard or looked at go in the new
+    /// order, that song first, those found after the ask too; one owed to
+    /// a write before them all.
+    #[test]
+    fn the_songs_waiting_ahead_follow_the_order_got_ready() {
+        let mut w = Wanted::new(false, true, None);
+        let song = |name: &str| PathBuf::from(name);
+        let to_time = |name: &str| ToTime {
+            path: song(name),
+            job: Job::Found(Lyrics::parse_text("Some words", Source::Lrclib)),
+            generation: 0,
+        };
+        w.prepare(["a", "b", "c", "d"].map(song).into());
+        for name in ["a", "b", "d"] {
+            w.timing.lane(Ask::Ahead).push_back(to_time(name));
+        }
+        w.timing.lane(Ask::Ahead).push_back(to_time("reverted"));
+        w.owed.insert(song("reverted"));
+        w.hearing.lane(Ask::Ahead).extend(["a", "d"].map(song));
+        w.gathering.lane(Ask::Ahead).extend(["b", "d"].map(song));
+        w.prepare(["d", "a", "b", "c"].map(song).into());
+        // Found after the ask, last in its lane as the look-up puts it.
+        w.timing.lane(Ask::Ahead).push_back(to_time("c"));
+        w.order_ahead();
+        let timing: Vec<_> = (w.timing.lane(Ask::Ahead).iter())
+            .map(|t| t.path.clone())
+            .collect();
+        assert_eq!(timing, ["reverted", "d", "a", "b", "c"].map(song));
+        let lane = |lanes: &mut Lanes<PathBuf>| lanes.lane(Ask::Ahead).clone();
+        assert_eq!(lane(&mut w.hearing), ["d", "a"].map(song));
+        assert_eq!(lane(&mut w.gathering), ["d", "b"].map(song));
     }
 
     /// Each write of a song's edits routes its look-up's answer by its own

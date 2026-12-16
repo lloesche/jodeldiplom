@@ -48,9 +48,13 @@ fn want_rhythm(fx: &[Effect]) -> Option<Vec<PathBuf>> {
     })
 }
 
-fn want_stories(fx: &[Effect]) -> Option<Vec<PathBuf>> {
+/// The songs whose stories were last asked for, and whether the first is
+/// held to play.
+fn want_stories(fx: &[Effect]) -> Option<(Vec<PathBuf>, bool)> {
     fx.iter().rev().find_map(|e| match e {
-        Effect::WantStories(songs) => Some(songs.iter().map(|s| s.path.clone()).collect()),
+        Effect::WantStories { songs, held } => {
+            Some((songs.iter().map(|s| s.path.clone()).collect(), *held))
+        }
         _ => None,
     })
 }
@@ -169,13 +173,11 @@ fn unprepared_track_is_held_prioritized_and_auto_starts_when_ready() {
     assert!(bar_msg.contains("lyrics"), "{bar_msg}");
     assert!(bar_msg.contains("story"), "{bar_msg}");
 
-    // Finish Lyrics: story worker prioritizes track 2, still held for Story.
+    // Finish Lyrics: its story asked for first, as the song held to play
+    // (a round under way gives way to it); still held for Story.
     let fx = update(&mut state, ready_action(&paths[2], Job::Lyrics));
     assert!(engine(&fx).is_empty(), "still waiting on story");
-    assert_eq!(
-        want_stories(&fx).as_deref().and_then(|v| v.first()),
-        Some(&paths[2])
-    );
+    assert_eq!(want_stories(&fx), Some((vec![paths[2].clone()], true)));
     let bar_msg = Bar::of(&state, 1000.0, false).message;
     assert!(!bar_msg.contains("lyrics"), "{bar_msg}");
     assert!(bar_msg.contains("story"), "{bar_msg}");
@@ -187,6 +189,9 @@ fn unprepared_track_is_held_prioritized_and_auto_starts_when_ready() {
         engine(&fx).contains(&Command::Play(2)),
         "auto-starts once final prep job finishes: {fx:?}"
     );
+    // Held no more: its story asked for as any other's.
+    let fx = update(&mut state, Action::Tick(later + 1));
+    assert_eq!(want_stories(&fx), Some((vec![paths[2].clone()], false)));
 }
 
 #[test]

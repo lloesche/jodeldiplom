@@ -384,9 +384,16 @@ really found, as its workers tell it: never a progress they did not tell.
   advance into, or transition into an unprepared track holds it, moves it
   to the front of preparation priority, and shows one status line saying
   what preparation is left; as soon as its last job finishes it starts
-  automatically. Stopping, picking another prepared track, or removing it
-  cancels the wait. Browser preview is never gated.
+  automatically. Its lyrics waiting to be timed go right after the step
+  under way, whenever they were found (to be heard, where none were found,
+  after the timings waiting); once they are
+  settled its story is asked for first as the song held, and a story
+  round under way that did not begin with it gives way to it (K29).
+  Stopping, picking another prepared track, or removing it cancels the
+  wait. Browser preview is never gated.
   - `unprepared_track_is_held_prioritized_and_auto_starts_when_ready`
+  - `the_songs_waiting_ahead_follow_the_order_got_ready`
+    (`work::lyrics::worker`)
   - `story_mode_off_does_not_wait_for_story`
   - `stop_picking_another_prepared_track_or_removing_cancels_pending_wait`
   - `browser_preview_plays_immediately_for_unprepared_track`
@@ -2054,7 +2061,11 @@ really found, as its workers tell it: never a progress they did not tell.
   round begun with the first song alone would load it twice); a song
   wanted while a round is under way waits for the next (the wait needs
   no cap: a new ask comes only when the songs wanted or their lyrics
-  change, so it ends once the queue's lyrics are in). A round first
+  change, so it ends once the queue's lyrics are in), but for the song
+  held to play (P8): a round that did not begin with it gives way to it
+  where it gives up a song no longer wanted (before each turn, between
+  pictures), what it made kept, and the next round begins with it;
+  another order of the queue cuts no round short. A round first
   looks at every song wanted, no model run (one whose story is made, or that
   has none for good, is told ready at once); then the language model
   plans the songs still to plan, in order, as many as their prompts would
@@ -2121,6 +2132,8 @@ really found, as its workers tell it: never a progress they did not tell.
     `a_song_is_still_wanted_with_its_very_lyrics`,
     `the_worker_takes_up_the_songs_wanted_in_order_and_their_new_lyrics`,
     `the_worker_gives_up_a_song_no_longer_wanted`,
+    `a_round_gives_way_only_to_the_song_held_to_play`,
+    `the_worker_gives_way_to_the_song_held_to_play`,
     `a_song_not_made_now_rests_and_holds_no_other_off`,
     `a_song_not_made_now_waits_longer_each_time_again`,
     `the_worker_takes_up_a_new_ask_while_a_song_rests`,

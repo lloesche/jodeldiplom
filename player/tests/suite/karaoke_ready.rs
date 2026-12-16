@@ -303,7 +303,7 @@ fn every_queued_song_is_wanted_for_its_story_once_its_lyrics_are_settled() {
     let from = state.playing.track.as_ref().unwrap().index;
     let wanted = |fx: &[Effect]| {
         fx.iter().find_map(|e| match e {
-            Effect::WantStories(songs) => Some(
+            Effect::WantStories { songs, .. } => Some(
                 (songs.iter())
                     .map(|s| (s.path.clone(), s.lyrics))
                     .collect::<Vec<_>>(),
@@ -579,7 +579,10 @@ fn story_mode_cancels_the_queue_without_disabling_the_game_or_losing_facts() {
     state.facts.entry(path.clone()).or_default().story = Some(StoryFact::NoStory);
     let fx = toggle(&mut state);
     assert!(fx.contains(&Effect::SaveConfig));
-    assert!(fx.contains(&Effect::WantStories(vec![])));
+    assert!(fx.contains(&Effect::WantStories {
+        songs: vec![],
+        held: false
+    }));
     assert_eq!(StoryStand::of(&state, &path), StoryStand::Off);
     assert_eq!(
         icons(&state),
@@ -596,12 +599,12 @@ fn story_mode_cancels_the_queue_without_disabling_the_game_or_losing_facts() {
         },
     );
     assert!(!state.working.contains_key(&path));
-    assert!(!late.iter().any(|e| matches!(e, Effect::WantStories(_))));
+    assert!(!late.iter().any(|e| matches!(e, Effect::WantStories { .. })));
     assert_eq!(state.facts[&path].story, Some(StoryFact::NoStory));
     let fx = toggle(&mut state);
     assert!(fx
         .iter()
-        .any(|e| matches!(e,Effect::WantStories(s) if !s.is_empty())));
+        .any(|e| matches!(e, Effect::WantStories { songs, .. } if !songs.is_empty())));
     assert!(state.show().story);
     assert!(karaoke::not_singable(&state, song).is_some());
 }

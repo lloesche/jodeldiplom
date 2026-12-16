@@ -10,7 +10,13 @@
 //!   already done, playback starts immediately.
 //! - Otherwise the target song is held in [`State::pending_play`], moved to
 //!   the front of preparation priority ([`super::work::prepare`]), and a clear
-//!   status line names what preparation is left.
+//!   status line names what preparation is left. Its analysis and stems,
+//!   its lyrics' look-up and their timing come next after the step under
+//!   way (a hearing, where no lyrics were found, after the timings
+//!   waiting); once its lyrics are settled its story is asked for
+//!   first, as the song held ([`super::work::want_stories`]), and a story
+//!   round under way that did not begin with it gives way to it at its
+//!   next safe point, keeping what it made.
 //! - As soon as its last remaining job finishes, [`settle`] starts playback
 //!   automatically.
 //! - Stopping, playing another prepared track, entering Karaoke mode, or
