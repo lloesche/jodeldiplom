@@ -212,7 +212,17 @@ fn settings_switches_takes_without_changing_the_audit() {
     }
     takes::takes(&mut s, path(), vec![Arc::new(b.clone())]);
     assert_eq!(*shown_lyrics(&s), a);
+    assert!(!s.karaoke.run_edited);
+    assert_eq!(takes::choose(&mut s, 0), takes::ChooseOutcome::Chosen);
+    assert!(
+        !s.karaoke.run_edited,
+        "re-selecting the same take keeps the run whole"
+    );
     assert_eq!(takes::choose(&mut s, 1), takes::ChooseOutcome::Chosen);
+    assert!(
+        s.karaoke.run_edited,
+        "switching takes mid-run marks the run not whole"
+    );
     assert_eq!(*shown_lyrics(&s), b);
     op(&mut s, Op::KaraokeEdit);
     assert_eq!(edit(&s).editor.lyrics, a);

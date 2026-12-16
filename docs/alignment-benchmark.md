@@ -243,8 +243,8 @@ The stage's own pill displacements are logged with `JODELDIPLOM_TRACE`.
 
 In Settings, check **Run** for each built-in [aligner](../aligners/README.md)
 you want on new songs. Choosing **Default** also enables that engine.
-Move the mouse to the bottom of Karaoke mode to switch saved versions
-without editing or running an engine.
+Use **Song version** under Settings → Lyrics aligners to switch the current
+song's saved versions without editing or running an engine.
 
 In the queue, a silver note means the song has no confirmed audit yet.
 A gold check means the player has read or saved a human audit. Switching

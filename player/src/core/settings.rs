@@ -98,7 +98,7 @@ pub enum SettingsList {
     /// the take selected (`None` until takes arrive).
     Takes {
         /// The song the list was opened for.
-        path: Option<PathBuf>,
+        path: PathBuf,
         /// The take selected, once loaded.
         cursor: Option<usize>,
     },
@@ -236,7 +236,11 @@ pub(crate) fn back(state: &mut State) {
 /// `↑` `↓` on the settings screen, `delta` rows: in the list open, else
 /// through the rows.
 pub(crate) fn move_by(state: &mut State, delta: i32) {
-    let takes_len = crate::core::karaoke::edit::takes::current(state).map_or(0, <[_]>::len);
+    use crate::core::karaoke::edit::takes::{song_takes, SongTakes};
+    let takes_len = match song_takes(state) {
+        SongTakes::Ready { items, .. } => items.len(),
+        _ => 0,
+    };
     let s = &mut state.settings;
     let (cursor, n) = match &mut s.open {
         Some(SettingsList::Devices { cursor }) => (cursor, s.devices.as_ref().map_or(0, Vec::len)),
@@ -259,29 +263,21 @@ pub(crate) fn move_by(state: &mut State, delta: i32) {
 /// song: closes `Takes` when Settings closes or the current song changes, and
 /// initializes or clamps its cursor once takes arrive.
 pub(crate) fn settle(state: &mut State) {
+    use crate::core::karaoke::edit::takes::{song_takes, SongTakes};
     let Some(SettingsList::Takes { path, cursor }) = &state.settings.open else {
         return;
     };
-    if state.screen != Screen::Settings || crate::core::karaoke::song_path(state) != path.as_deref()
+    if state.screen != Screen::Settings
+        || crate::core::karaoke::song_path(state) != Some(path.as_path())
     {
         state.settings.open = None;
         return;
     }
-    let blocked = path
-        .as_deref()
-        .is_some_and(|p| state.karaoke.written.contains_key(p));
-    let len = if blocked {
-        0
-    } else {
-        crate::core::karaoke::edit::takes::current(state).map_or(0, <[_]>::len)
-    };
-    let next = if len == 0 {
-        None
-    } else {
-        Some(match *cursor {
-            Some(c) => c.min(len - 1),
-            None => crate::core::karaoke::edit::takes::active_index(state).min(len - 1),
-        })
+    let next = match song_takes(state) {
+        SongTakes::Ready { items, active, .. } => {
+            Some(cursor.map_or(active, |c| c.min(items.len() - 1)))
+        }
+        _ => None,
     };
     if let Some(SettingsList::Takes { cursor, .. }) = &mut state.settings.open {
         *cursor = next;
@@ -305,22 +301,22 @@ fn open_row(state: &mut State, fx: &mut Vec<Effect>) {
 }
 
 /// The current song's version list opens on the active take (reading takes if
-/// lyrics are loaded and no read is already in flight).
+/// lyrics are loaded and no read is already in flight). Does nothing when the
+/// queue has no song (the row already says so).
 fn pick_take(state: &mut State, fx: &mut Vec<Effect>) {
-    use crate::core::karaoke::edit::takes;
-    let path = crate::core::karaoke::song_path(state).map(Path::to_path_buf);
-    let blocked = path
-        .as_deref()
-        .is_some_and(|p| state.karaoke.written.contains_key(p));
-    let cursor = (!blocked && takes::current(state).is_some_and(|items| !items.is_empty()))
-        .then(|| takes::active_index(state));
+    use crate::core::karaoke::edit::takes::{self, SongTakes};
+    let Some(path) = crate::core::karaoke::song_path(state).map(Path::to_path_buf) else {
+        return;
+    };
+    let cursor = match takes::song_takes(state) {
+        SongTakes::Ready { active, .. } => Some(active),
+        _ => None,
+    };
     state.settings.open = Some(SettingsList::Takes {
         path: path.clone(),
         cursor,
     });
-    if let Some(path) = path {
-        takes::ensure_read(state, &path, fx);
-    }
+    takes::ensure_read(state, &path, fx);
 }
 
 /// Take `index` of the current song's saved takes is chosen; the list closes

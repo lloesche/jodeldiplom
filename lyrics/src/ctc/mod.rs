@@ -277,53 +277,40 @@ pub fn align_emissions(
 /// words are held within, plus an optional precise synced line start used for
 /// a soft first-word entry prior and unsure-opening floor.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct LineHold {
+pub struct LineHold {
     /// Seconds `(from, to)` holding the line's words.
-    pub(crate) window: (f64, f64),
+    pub window: (f64, f64),
     /// Precise synced line start, in seconds (always within the recording).
-    pub(crate) start: Option<f64>,
+    pub start: Option<f64>,
 }
 
-/// [`align_emissions`], with each line's words held within `lines` (for
-/// each line of the lyrics, the seconds where its source's synced times
-/// say it is sung, [`crate::scaffold::held`]; empty for none:
-/// [`CtcSettings::scaffold`]).
+impl LineHold {
+    /// A line hold with only a window constraint (no synced line-start anchor).
+    pub fn window(window: (f64, f64)) -> Self {
+        Self {
+            window,
+            start: None,
+        }
+    }
+}
+
+/// [`align_emissions`], with each line's words held by `holds` (for each line
+/// of the lyrics, its window and optional synced start from
+/// [`crate::scaffold::held`]; empty for none: [`CtcSettings::scaffold`]).
 pub fn align_held(
     emissions: &Emissions,
     lyrics: &Lyrics,
     vocab: &Vocab,
     settings: &CtcSettings,
     hints: &Hints,
-    lines: &[Option<(f64, f64)>],
+    holds: &[Option<LineHold>],
 ) -> Option<Lyrics> {
-    align_path(emissions, lyrics, vocab, settings, hints, lines).map(|(lyrics, _)| lyrics)
+    align_path(emissions, lyrics, vocab, settings, hints, holds).map(|(lyrics, _)| lyrics)
 }
 
 /// [`align_held`], and the path the words were read from (how well the
 /// model heard them on it: [`heard`]).
 pub fn align_path(
-    emissions: &Emissions,
-    lyrics: &Lyrics,
-    vocab: &Vocab,
-    settings: &CtcSettings,
-    hints: &Hints,
-    lines: &[Option<(f64, f64)>],
-) -> Option<(Lyrics, Path)> {
-    let holds: Vec<Option<LineHold>> = lines
-        .iter()
-        .map(|w| {
-            w.map(|window| LineHold {
-                window,
-                start: None,
-            })
-        })
-        .collect();
-    align_scaffolded(emissions, lyrics, vocab, settings, hints, &holds)
-}
-
-/// [`align_path`], with each line held by its [`LineHold`] (window plus
-/// optional precise synced start).
-pub(crate) fn align_scaffolded(
     emissions: &Emissions,
     lyrics: &Lyrics,
     vocab: &Vocab,
@@ -379,11 +366,7 @@ pub(crate) fn align_scaffolded(
             path = p;
         }
     }
-    let floors: Vec<Option<f64>> = holds
-        .iter()
-        .map(|h| h.and_then(|hold| hold.start))
-        .collect();
-    Some((job.read(&path, &floors), path))
+    Some((job.read(&path, holds), path))
 }
 
 /// How well the model heard the words of `lyrics` on `path` (through
@@ -621,7 +604,7 @@ impl<'a> Job<'a> {
     }
 
     /// The lyrics timed by `path`.
-    fn read(&self, path: &Path, floors: &[Option<f64>]) -> Lyrics {
+    fn read(&self, path: &Path, holds: &[Option<LineHold>]) -> Lyrics {
         let (emissions, tokens, vocab, clock) =
             (self.emissions, &self.tokens, self.vocab, self.clock);
         let spans = path.token_frames(tokens.ids.len());
@@ -683,12 +666,12 @@ impl<'a> Job<'a> {
         let letters = notes::heard_letters(emissions, vocab);
         let voice = notes::Map::new(&self.hints.voice, &self.hints.pauses, letters, clock);
         let pacing = Pacing::of(self.settings.policy.pace, &self.hints.singing);
-        notes::settle_with_floors(
+        notes::settle_with_holds(
             &mut out.lines,
             &voice,
             self.settings.confident,
             pacing,
-            floors,
+            holds,
         );
         for w in out
             .lines

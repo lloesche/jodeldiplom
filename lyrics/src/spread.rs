@@ -139,14 +139,15 @@ impl<'a> Pacing<'a> {
 /// a word whose letters were heard weakly), the time given as `pacing`
 /// says: a word it does not pace shares the time of those it does, taking
 /// none of it, and the unsure words of a run whose times collide share
-/// its singing ([`share_gap`]). Optional per-line synced start `floors` act
+/// its singing ([`share_gap`]). Optional per-line [`crate::ctc::LineHold`]s
+/// carry synced start floors ([`crate::ctc::LineHold::start`]) that act
 /// strictly as a left bound for unsure opening words (`a == 0`) when the line
 /// has no explicit [`Line::time`], clamped at or after the previous confident
 /// word's end so monotonicity is never violated.
 pub(crate) fn interpolate_with(
     lines: &mut [Line],
     pacing: Pacing,
-    floors: &[Option<f64>],
+    holds: &[Option<crate::ctc::LineHold>],
     known: impl Fn(usize, usize, &Word) -> bool,
 ) {
     for l in 0..lines.len() {
@@ -193,10 +194,11 @@ pub(crate) fn interpolate_with(
                         .find(|(k, w)| known(j, *k, w))
                         .and_then(|(_, w)| w.end)
                 });
-                let floor = floors
+                let floor = holds
                     .get(l)
                     .copied()
                     .flatten()
+                    .and_then(|hold| hold.start)
                     .filter(|&t| {
                         t.is_finite() && t >= 0.0 && prev.is_none_or(|p| t >= p - FLOOR_SLACK)
                     })

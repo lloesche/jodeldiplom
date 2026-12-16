@@ -57,7 +57,9 @@ use std::sync::Arc;
 use jodel_lyrics::{Hand, Lyrics, WordAt};
 use jodel_playback::{Command, PlayState};
 
-use super::{in_mode, result::clock_ms, song_index, BeforeRevert, Lands, SongLyrics, Written};
+use super::{
+    in_mode, result::clock_ms, song_index, song_path, BeforeRevert, Lands, SongLyrics, Written,
+};
 use crate::core::history::Snapshot;
 use crate::core::keymap::{self, Context, Op};
 use crate::core::lyric_edit::{same_words, sung_line, Change, LyricEditor, Part, Selected};
@@ -496,8 +498,6 @@ pub(super) fn seek_ease(state: &mut State, target: f64, fx: &mut Vec<Effect>) {
     state.playing.forget_anchor();
     fx.push(Effect::Engine(Command::Seek(target)));
 }
-
-use super::song_path;
 
 /// The song's text as found, where it is at hand.
 pub(crate) fn found_text<'a>(state: &'a State, path: &Path) -> Option<&'a Arc<Lyrics>> {

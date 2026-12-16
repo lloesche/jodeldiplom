@@ -47,9 +47,7 @@
 //! time; where the recogniser's glimpses could tell, the source was right
 //! about as often as we were, so it is no authority line by line.
 
-use crate::ctc::{
-    align_held, align_scaffolded, CtcSettings, Emissions, FrameClock, Hints, LineHold,
-};
+use crate::ctc::{align_held, CtcSettings, Emissions, FrameClock, Hints, LineHold};
 use crate::glimpses::GLIMPSE;
 use crate::tokens::Vocab;
 use crate::words::{common, words, Compared};
@@ -354,14 +352,41 @@ pub(crate) fn local_offsets(lines: &[Line], global: f64) -> Vec<f64> {
 /// The most words a second a line is sung at (fast rap is about six).
 pub const FASTEST: f64 = 8.0;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum HoldMode {
-    Coarse,
-    Precise,
+/// Policy parameters for [`filter_held`]: one constant for coarse scaffolds
+/// ([`Holding::COARSE`]) and one for precise scaffolds ([`Holding::PRECISE`]).
+#[derive(Clone, Copy)]
+struct Holding {
+    before: f64,
+    after: f64,
+    /// Whether `ours` disagrees with `(lo, hi, theirs)`.
+    disagree: fn(f64, f64, f64, f64) -> bool,
+    /// Whether voice activity `(voice_at_ours, voice_at_theirs)` rejects the
+    /// source's slot.
+    voice_reject: fn(f64, f64) -> bool,
+    /// Attach the shifted synced start to [`LineHold::start`].
+    anchor_start: bool,
+}
+
+impl Holding {
+    const COARSE: Self = Self {
+        before: BEFORE,
+        after: AFTER,
+        disagree: |ours, lo, hi, _| !(lo..=hi).contains(&ours),
+        voice_reject: |at_ours, at_theirs| at_theirs + VOICE_MORE < at_ours,
+        anchor_start: false,
+    };
+
+    const PRECISE: Self = Self {
+        before: PRECISE_BEFORE,
+        after: PRECISE_AFTER,
+        disagree: |ours, _, _, theirs| (ours - theirs).abs() > TIGHT_AGREE,
+        voice_reject: |_, at_theirs| at_theirs < PRECISE_MIN_VOICED,
+        anchor_start: true,
+    };
 }
 
 /// Shared line-window filter for [`held`] (coarse) and [`precise_held`]
-/// (precise): checks any line `free` placed outside the mode's agreement zone
+/// (precise): checks any line `free` placed outside `policy`'s agreement zone
 /// against voice activity and recogniser glimpses, returning each kept line's
 /// [`LineHold`].
 fn filter_held(
@@ -369,14 +394,10 @@ fn filter_held(
     verdict: &Verdict,
     hints: &Hints,
     clock: FrameClock,
-    mode: HoldMode,
+    policy: Holding,
 ) -> Vec<Option<LineHold>> {
     let seconds = clock.seconds();
-    let (before, after) = match mode {
-        HoldMode::Coarse => (BEFORE, AFTER),
-        HoldMode::Precise => (PRECISE_BEFORE, PRECISE_AFTER),
-    };
-    let candidates = candidate_windows(free, verdict, seconds, before, after);
+    let candidates = candidate_windows(free, verdict, seconds, policy.before, policy.after);
     let compared = Compared::of(free);
     free.lines
         .iter()
@@ -388,17 +409,10 @@ fn filter_held(
                 line.words.first().and_then(|w| w.start),
                 line.words.iter().rev().find_map(|w| w.end),
             ) {
-                let disagree = match mode {
-                    HoldMode::Coarse => !(lo..=hi).contains(&ours),
-                    HoldMode::Precise => (ours - theirs).abs() > TIGHT_AGREE,
-                };
-                if disagree {
+                if (policy.disagree)(ours, lo, hi, theirs) {
                     let length = (end - ours).max(0.5);
                     let voice_at = |at: f64| voiced(&hints.pauses, clock, at, at + length);
-                    let voice_reject = match mode {
-                        HoldMode::Coarse => voice_at(theirs) + VOICE_MORE < voice_at(ours),
-                        HoldMode::Precise => voice_at(theirs) < PRECISE_MIN_VOICED,
-                    };
+                    let voice_reject = (policy.voice_reject)(voice_at(ours), voice_at(theirs));
                     let first = compared.of_line(k);
                     let first = &first[..first.len().min(5)];
                     let heard = |at: f64| heard_near(first, &hints.glimpses, at) >= HEARD_WORDS;
@@ -408,8 +422,7 @@ fn filter_held(
                     }
                 }
             }
-            let start =
-                (mode == HoldMode::Precise && (0.0..seconds).contains(&theirs)).then_some(theirs);
+            let start = (policy.anchor_start && (0.0..seconds).contains(&theirs)).then_some(theirs);
             Some(LineHold {
                 window: (lo, hi),
                 start,
@@ -431,11 +444,8 @@ pub fn held(
     verdict: &Verdict,
     hints: &Hints,
     clock: FrameClock,
-) -> Vec<Option<(f64, f64)>> {
-    filter_held(free, verdict, hints, clock, HoldMode::Coarse)
-        .into_iter()
-        .map(|h| h.map(|hold| hold.window))
-        .collect()
+) -> Vec<Option<LineHold>> {
+    filter_held(free, verdict, hints, clock, Holding::COARSE)
 }
 
 /// Tighter line windows and line-start anchors for a source that passes
@@ -453,7 +463,7 @@ pub(crate) fn precise_held(
     hints: &Hints,
     clock: FrameClock,
 ) -> Vec<Option<LineHold>> {
-    filter_held(free, verdict, hints, clock, HoldMode::Precise)
+    filter_held(free, verdict, hints, clock, Holding::PRECISE)
 }
 
 /// How much more of a line's length the voice must be heard in where the
@@ -550,10 +560,10 @@ pub fn heard_windows(lyrics: &Lyrics) -> Vec<Option<(f64, f64)>> {
         };
         let (from, to) = heard_core(gap);
         if let Some(before) = (0..k).rev().find(|&j| sung(&lines[j])) {
-            out[before] = within(out[before], (f64::NEG_INFINITY, from));
+            out[before] = Some(within(out[before], (f64::NEG_INFINITY, from)));
         }
         if let Some(after) = (k + 1..lines.len()).find(|&j| sung(&lines[j])) {
-            out[after] = within(out[after], (to, f64::INFINITY));
+            out[after] = Some(within(out[after], (to, f64::INFINITY)));
         }
     }
     out
@@ -570,12 +580,16 @@ fn heard_core(heard: &crate::Heard) -> (f64, f64) {
 
 /// `window` within `bounds` too, where they meet; else as it was (`bounds`
 /// when there was none).
-fn within(window: Option<(f64, f64)>, bounds: (f64, f64)) -> Option<(f64, f64)> {
+fn within(window: Option<(f64, f64)>, bounds: (f64, f64)) -> (f64, f64) {
     let Some((lo, hi)) = window else {
-        return Some(bounds);
+        return bounds;
     };
     let meet = (lo.max(bounds.0), hi.min(bounds.1));
-    Some(if meet.0 < meet.1 { meet } else { (lo, hi) })
+    if meet.0 < meet.1 {
+        meet
+    } else {
+        (lo, hi)
+    }
 }
 
 /// `lyrics` aligned to `emissions` ([`align_held`]), held to where a
@@ -601,6 +615,8 @@ pub fn align(
     hints: &Hints,
 ) -> Option<Lyrics> {
     let heard = heard_windows(lyrics);
+    let heard_holds: Vec<Option<LineHold>> =
+        heard.iter().map(|w| w.map(LineHold::window)).collect();
     let independent = settings.scaffold > 0.
         && hints.sections.iter().any(Option::is_some)
         && lyrics.lines.iter().filter(|l| l.synced.is_some()).count() >= LEAST_LINES;
@@ -612,51 +628,38 @@ pub fn align(
     } else {
         hints
     };
-    let free = align_held(emissions, lyrics, vocab, settings, checked, &heard)?;
+    let free = align_held(emissions, lyrics, vocab, settings, checked, &heard_holds)?;
     let Some(v) = check(&free).filter(|v| v.trusted() && settings.scaffold > 0.0) else {
         if independent {
-            return align_held(emissions, lyrics, vocab, settings, hints, &heard).or(Some(free));
+            return align_held(emissions, lyrics, vocab, settings, hints, &heard_holds)
+                .or(Some(free));
         }
         return Some(free);
     };
     let hints = checked;
-    let both = |lines: &[Option<(f64, f64)>]| -> Vec<Option<(f64, f64)>> {
+    let both = |lines: &[Option<LineHold>]| -> Vec<Option<LineHold>> {
         (lines.iter().zip(&heard))
-            .map(|(w, h)| match h {
-                Some(h) => within(*w, *h),
-                None => *w,
+            .map(|(hold, h)| match (hold, h) {
+                (Some(mut hold), Some(h)) => {
+                    hold.window = within(Some(hold.window), *h);
+                    Some(hold)
+                }
+                (Some(hold), None) => Some(*hold),
+                (None, Some(h)) => Some(LineHold::window(*h)),
+                (None, None) => None,
             })
             .collect()
     };
     if settings.policy.precise_scaffold && v.precise() {
+        // Precise mode intentionally skips `heard_less`: a swallowed opening
+        // word often has lower acoustic confidence in its true slot than on
+        // an earlier overlapping singer.
         let holds = precise_held(&free, &v, hints, emissions.clock());
         if holds.iter().all(Option::is_none) {
             return Some(free);
         }
-        // Intersect each precise hold with any heard-repeat window while
-        // keeping its synced start anchor. Precise mode intentionally skips
-        // `heard_less`: a swallowed opening word often has lower acoustic
-        // confidence in its true slot than on an earlier overlapping singer.
-        let combined: Vec<Option<LineHold>> = holds
-            .into_iter()
-            .zip(&heard)
-            .map(|(hold, h)| match (hold, h) {
-                (Some(mut hold), Some(h)) => {
-                    hold.window = within(Some(hold.window), *h).unwrap();
-                    Some(hold)
-                }
-                (Some(hold), None) => Some(hold),
-                (None, Some(h)) => Some(LineHold {
-                    window: *h,
-                    start: None,
-                }),
-                (None, None) => None,
-            })
-            .collect();
         return Some(
-            align_scaffolded(emissions, lyrics, vocab, settings, hints, &combined)
-                .map(|(l, _)| l)
-                .unwrap_or(free),
+            align_held(emissions, lyrics, vocab, settings, hints, &both(&holds)).unwrap_or(free),
         );
     }
     let mut lines = held(&free, &v, hints, emissions.clock());
@@ -916,7 +919,10 @@ mod tests {
             frame_seconds: FS,
             frames: 2000,
         };
-        let all = windows(&free, &v, clock.seconds());
+        let all: Vec<_> = windows(&free, &v, clock.seconds())
+            .into_iter()
+            .map(|w| w.map(LineHold::window))
+            .collect();
         let kept = held(&free, &v, &hints, clock);
         assert_eq!(kept[..8], all[..8]);
         assert!(all[8].is_some() && all[9].is_some());
@@ -990,7 +996,10 @@ mod tests {
         let free =
             align_emissions(&e, &lyrics, &WAV2VEC2_960H, &settings, &Hints::default()).unwrap();
         let v = check(&free).unwrap();
-        let lines = windows(&free, &v, 25.0);
+        let lines: Vec<_> = windows(&free, &v, 25.0)
+            .into_iter()
+            .map(|w| w.map(LineHold::window))
+            .collect();
         let forced = align_held(
             &e,
             &lyrics,
@@ -1003,7 +1012,7 @@ mod tests {
         // Not heard surely, it is timed between its neighbours, in its
         // window.
         let word = &forced.lines[9].words[0];
-        let (lo, hi) = lines[9].unwrap();
+        let (lo, hi) = lines[9].unwrap().window;
         assert!(word.confidence < crate::CONFIDENT, "{word:?}");
         assert!((lo..hi).contains(&word.start.unwrap()), "{word:?}");
         assert_eq!(heard_less(&free, &forced), [9]);
@@ -1069,7 +1078,10 @@ mod tests {
             drift: 0.0,
             lines: 10,
         };
-        let lines = windows(&lyrics, &verdict, 6.0);
+        let lines: Vec<_> = windows(&lyrics, &verdict, 6.0)
+            .into_iter()
+            .map(|w| w.map(LineHold::window))
+            .collect();
         let kept = align_held(&e, &lyrics, &WAV2VEC2_960H, &settings, &hints, &lines).unwrap();
         let word = &kept.lines[0].words[0];
         assert_eq!((word.start, word.end), (Some(10.0 * FS), Some(201.0 * FS)));

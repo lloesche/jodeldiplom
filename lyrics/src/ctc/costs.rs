@@ -244,9 +244,12 @@ const PRECISE_START_PENALTY: f32 = 15.0;
 /// A line's words cost to start outside its window in `holds`, and its
 /// letters (and the blanks between them) to be there
 /// ([`super::CtcSettings::scaffold`]). When a held line also carries a
-/// precise synced start, its first word (`w.at.word == 0`, when spelt,
+/// precise synced start, its opening word (`w.at.word == 0`, when spelt,
 /// non-backing, and not pinned by hand) pays a soft entry cost outside
-/// `[t - PRECISE_START_BEFORE, t + PRECISE_START_AFTER]`.
+/// `[t - PRECISE_START_BEFORE, t + PRECISE_START_AFTER]`. Lines that open
+/// with a backing vocal (e.g. `(Ooh) baby`) intentionally skip the prior:
+/// the LRC line timestamp marks the backing vocal rather than the following
+/// lead word, so pulling word 1 back to it would misplace the lead.
 pub(super) fn scaffold(job: &Job, costs: &mut Costs, holds: &[Option<LineHold>]) {
     let penalty = job.settings.scaffold;
     if penalty <= 0.0 || holds.is_empty() {

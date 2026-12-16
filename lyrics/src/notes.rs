@@ -439,18 +439,18 @@ impl Map {
 /// note longer than its letters need. The unsure words are given the time
 /// as `pacing` says.
 pub fn settle(lines: &mut [Line], map: &Map, confident: f32, pacing: Pacing) {
-    settle_with_floors(lines, map, confident, pacing, &[]);
+    settle_with_holds(lines, map, confident, pacing, &[]);
 }
 
-/// [`settle`], with optional per-line start floors (from a precise synced
-/// source) used by [`spread::interpolate_with_floors`] for unsure opening
-/// words.
-pub(crate) fn settle_with_floors(
+/// [`settle`], with optional per-line [`crate::ctc::LineHold`]s whose
+/// [`crate::ctc::LineHold::start`] anchors act as start floors in
+/// [`spread::interpolate_with`] for unsure opening words.
+pub(crate) fn settle_with_holds(
     lines: &mut [Line],
     map: &Map,
     confident: f32,
     pacing: Pacing,
-    floors: &[Option<f64>],
+    holds: &[Option<crate::ctc::LineHold>],
 ) {
     let is_sure = |w: &Word| {
         let Some((a, b)) = w.start.zip(w.end) else {
@@ -530,7 +530,7 @@ pub(crate) fn settle_with_floors(
                 .collect()
         })
         .collect();
-    spread::interpolate_with(lines, pacing, floors, |l, i, _| sure[l][i]);
+    spread::interpolate_with(lines, pacing, holds, |l, i, _| sure[l][i]);
     for ((line, sure), heard) in lines.iter_mut().zip(&sure).zip(&heard) {
         map.place_unsure(line, sure, heard, pacing);
     }

@@ -40,9 +40,10 @@ pub struct Policy {
     pub(crate) refrains: Refrains,
     /// When a source's synced line times tightly match the recording
     /// ([`crate::scaffold::Verdict::precise`]), tighten each line's scaffold
-    /// window (`PRECISE_BEFORE` / `PRECISE_AFTER`), add a soft first-word
-    /// entry prior, skip `heard_less` rejection, and floor unsure opening
-    /// words on the synced start.
+    /// window ([`crate::scaffold::PRECISE_BEFORE`] /
+    /// [`crate::scaffold::PRECISE_AFTER`]), add a soft first-word entry prior,
+    /// skip `heard_less` rejection, and floor unsure opening words on the
+    /// synced start.
     pub(crate) precise_scaffold: bool,
 }
 

@@ -367,36 +367,24 @@ fn set(state: &State, row: SettingsRow) -> (Option<String>, Control) {
 /// The current song's saved timing takes, the active one marked and `cursor`
 /// selected.
 fn takes(state: &State, cursor: usize) -> List {
-    use crate::core::karaoke::{song_path, SongLyrics, TakeName};
+    use crate::core::karaoke::edit::takes::{song_takes, SongTakes};
+    use crate::core::karaoke::TakeName;
     let empty = |note: String| List {
         entries: Vec::new(),
         note: Some(note),
     };
-    let Some(path) = song_path(state) else {
-        return empty("no song in the queue".to_owned());
+    let (active, items) = match song_takes(state) {
+        SongTakes::NoSong => return empty("no song in the queue".to_owned()),
+        SongTakes::Blocked { .. } => {
+            return empty("save or discard pending Edit Mode changes first".to_owned());
+        }
+        SongTakes::LookingUp { .. } => return empty("looking up lyrics…".to_owned()),
+        SongTakes::NoLyrics { list_note, .. } => return empty(list_note),
+        SongTakes::Loading { .. } => return empty("loading saved versions…".to_owned()),
+        SongTakes::Unavailable { .. } => return empty("saved versions unavailable".to_owned()),
+        SongTakes::Empty { .. } => return empty("no saved versions for this song".to_owned()),
+        SongTakes::Ready { shown, items, .. } => (shown, items),
     };
-    if state.karaoke.written.contains_key(path) {
-        return empty("save or discard pending Edit Mode changes first".to_owned());
-    }
-    let shown = match state.karaoke.lyrics.get(path) {
-        Some(SongLyrics::Found { shown, .. }) => shown,
-        Some(SongLyrics::Pending) | None => return empty("looking up lyrics…".to_owned()),
-        Some(SongLyrics::Instrumental) => return empty("instrumental song".to_owned()),
-        Some(SongLyrics::NotFound) => return empty("no lyrics found for this song".to_owned()),
-        Some(SongLyrics::Failed(why)) => return empty(format!("lyrics unavailable: {why}")),
-    };
-    let Some(items) = state.karaoke.takes.get(path) else {
-        let note = if state.karaoke.take_reads.contains_key(path) {
-            "loading saved versions…"
-        } else {
-            "saved versions unavailable"
-        };
-        return empty(note.to_owned());
-    };
-    if items.is_empty() {
-        return empty("no saved versions for this song".to_owned());
-    }
-    let active = TakeName::of(shown);
     let start = list_window(state, LIST_ROWS);
     let entries = items
         .iter()
@@ -426,40 +414,40 @@ fn takes(state: &State, cursor: usize) -> List {
 
 /// What the song-version row shows before its list opens.
 fn song_take_row(state: &State) -> (Option<String>, Control) {
-    use crate::core::karaoke::{song_index, SongLyrics, TakeName};
-    let Some(index) = song_index(state) else {
-        return (
+    use crate::core::karaoke::edit::takes::{song_takes, SongTakes};
+    let song_name = |index: usize| {
+        let (title, artist) = crate::view::karaoke::title_and_artist(state, index);
+        if artist.is_empty() {
+            title
+        } else {
+            format!("{title} — {artist}")
+        }
+    };
+    match song_takes(state) {
+        SongTakes::NoSong => (
             Some("no song in the queue".to_owned()),
             Control::Open("none".to_owned()),
-        );
-    };
-    let path = &state.queue.paths[index];
-    let (title, artist) = crate::view::karaoke::title_and_artist(state, index);
-    let song = if artist.is_empty() {
-        title
-    } else {
-        format!("{title} — {artist}")
-    };
-    match state.karaoke.lyrics.get(path) {
-        Some(SongLyrics::Found { shown, .. }) => {
-            (Some(song), Control::Open(TakeName::of(shown).label()))
-        }
-        Some(SongLyrics::Pending) | None => (
-            Some(format!("{song} · looking up lyrics…")),
+        ),
+        SongTakes::Blocked { index, shown } => (
+            Some(song_name(index)),
+            Control::Open(shown.map_or_else(|| "none".to_owned(), |t| t.label())),
+        ),
+        SongTakes::LookingUp { index } => (
+            Some(format!("{} · looking up lyrics…", song_name(index))),
             Control::Open("loading…".to_owned()),
         ),
-        Some(SongLyrics::Instrumental) => (
-            Some(format!("{song} · instrumental")),
+        SongTakes::NoLyrics {
+            index, row_note, ..
+        } => (
+            Some(format!("{} · {row_note}", song_name(index))),
             Control::Open("none".to_owned()),
         ),
-        Some(SongLyrics::NotFound) => (
-            Some(format!("{song} · no lyrics found")),
-            Control::Open("none".to_owned()),
-        ),
-        Some(SongLyrics::Failed(_)) => (
-            Some(format!("{song} · lyrics unavailable")),
-            Control::Open("none".to_owned()),
-        ),
+        SongTakes::Loading { index, shown }
+        | SongTakes::Unavailable { index, shown }
+        | SongTakes::Empty { index, shown }
+        | SongTakes::Ready { index, shown, .. } => {
+            (Some(song_name(index)), Control::Open(shown.label()))
+        }
     }
 }
 
@@ -803,10 +791,18 @@ mod tests {
         assert_eq!(list.entries[1].name, "Aligner v44");
         assert_eq!(list.entries[2].name, "Aligner v35");
 
-        // Choose Aligner v44 (index 1): switches shown without writing, closes list.
+        // Choose Aligner v44 (index 1): switches shown without writing, closes
+        // list, and marks the run edited so swapping mid-song is not a whole run.
+        state.karaoke.run_edited = false;
         update(&mut state, Action::SettingsChoose(1));
         assert!(state.settings.open.is_none());
         assert!(state.karaoke.written.is_empty());
+        assert!(state.karaoke.run_edited);
+        // Re-selecting the already-active take does not mark a fresh run edited.
+        state.karaoke.run_edited = false;
+        update(&mut state, Action::SettingsClick(row, 0));
+        update(&mut state, Action::SettingsChoose(1));
+        assert!(!state.karaoke.run_edited);
         assert_eq!(
             open_list(&state).control,
             Control::Open("Aligner v44".to_owned())
@@ -876,5 +872,19 @@ mod tests {
         update(&mut state, Action::Op(Op::Settings));
         assert_eq!(state.screen, Screen::Main);
         assert!(state.settings.open.is_none());
+
+        // With no song in the queue, clicking Song version leaves the list closed.
+        let mut empty = State::new("/m".into(), crate::config::Config::default());
+        empty.screen = Screen::Settings;
+        update(&mut empty, Action::SettingsClick(row, 0));
+        assert!(empty.settings.open.is_none());
+        let empty_row = Settings::of(&empty)
+            .sections
+            .into_iter()
+            .flat_map(|sec| sec.rows)
+            .find(|r| r.index == row)
+            .unwrap();
+        assert_eq!(empty_row.control, Control::Open("none".to_owned()));
+        assert_eq!(empty_row.about.as_deref(), Some("no song in the queue"));
     }
 }

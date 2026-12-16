@@ -25,6 +25,127 @@ pub struct Read {
     pub detected: Result<Arc<Lyrics>, String>,
 }
 
+/// What is known of the current song's selectable timing takes (for Settings).
+#[derive(Clone, Debug)]
+pub(crate) enum SongTakes<'a> {
+    /// No song in the queue.
+    NoSong,
+    /// A song is active, but Edit Mode has pending or failed writes on it.
+    Blocked {
+        /// Queue index of the song.
+        index: usize,
+        /// Active take label, if lyrics are loaded.
+        shown: Option<TakeName>,
+    },
+    /// Lyrics are still being looked up for the current song.
+    LookingUp {
+        /// Queue index of the song.
+        index: usize,
+    },
+    /// Song has no usable lyrics (instrumental, not found, or lookup error).
+    NoLyrics {
+        /// Queue index of the song.
+        index: usize,
+        /// Short status label (for the row's about line).
+        row_note: &'static str,
+        /// Detailed explanation (for the dropdown note).
+        list_note: String,
+    },
+    /// Lyrics are loaded; saved takes are currently being read from disk.
+    Loading {
+        /// Queue index of the song.
+        index: usize,
+        /// Currently displayed take.
+        shown: TakeName,
+    },
+    /// Lyrics are loaded, but reading saved takes failed (can be retried).
+    Unavailable {
+        /// Queue index of the song.
+        index: usize,
+        /// Currently displayed take.
+        shown: TakeName,
+    },
+    /// Lyrics are loaded, and there are no saved takes for this song.
+    Empty {
+        /// Queue index of the song.
+        index: usize,
+        /// Currently displayed take.
+        shown: TakeName,
+    },
+    /// Saved takes are loaded and ready to choose from.
+    Ready {
+        /// Queue index of the song.
+        index: usize,
+        /// Currently displayed take.
+        shown: TakeName,
+        /// Available takes, in display order.
+        items: &'a [Arc<Lyrics>],
+        /// Index of `shown` inside `items` (0 if not present).
+        active: usize,
+    },
+}
+
+/// Unified view of the current song's take state (used by Settings logic and
+/// presentation so neither duplicates `SongLyrics`/`written`/`take_reads` rules).
+pub(crate) fn song_takes(state: &State) -> SongTakes<'_> {
+    let Some(index) = song_index(state) else {
+        return SongTakes::NoSong;
+    };
+    let path = &state.queue.paths[index];
+    if state.karaoke.written.contains_key(path) {
+        let shown = match state.karaoke.lyrics.get(path) {
+            Some(SongLyrics::Found { shown, .. }) => Some(TakeName::of(shown)),
+            _ => None,
+        };
+        return SongTakes::Blocked { index, shown };
+    }
+    let shown = match state.karaoke.lyrics.get(path) {
+        Some(SongLyrics::Found { shown, .. }) => TakeName::of(shown),
+        Some(SongLyrics::Pending) | None => return SongTakes::LookingUp { index },
+        Some(SongLyrics::Instrumental) => {
+            return SongTakes::NoLyrics {
+                index,
+                row_note: "instrumental",
+                list_note: "instrumental song".to_owned(),
+            };
+        }
+        Some(SongLyrics::NotFound) => {
+            return SongTakes::NoLyrics {
+                index,
+                row_note: "no lyrics found",
+                list_note: "no lyrics found for this song".to_owned(),
+            };
+        }
+        Some(SongLyrics::Failed(why)) => {
+            return SongTakes::NoLyrics {
+                index,
+                row_note: "lyrics unavailable",
+                list_note: format!("lyrics unavailable: {why}"),
+            };
+        }
+    };
+    let Some(items) = state.karaoke.takes.get(path) else {
+        return if state.karaoke.take_reads.contains_key(path) {
+            SongTakes::Loading { index, shown }
+        } else {
+            SongTakes::Unavailable { index, shown }
+        };
+    };
+    if items.is_empty() {
+        return SongTakes::Empty { index, shown };
+    }
+    let active = items
+        .iter()
+        .position(|l| TakeName::of(l) == shown)
+        .unwrap_or(0);
+    SongTakes::Ready {
+        index,
+        shown,
+        items: items.as_slice(),
+        active,
+    }
+}
+
 /// Queue a background read of the song's saved takes.
 pub(crate) fn request_read(state: &mut State, path: PathBuf, fx: &mut Vec<Effect>) {
     state.karaoke.take_serial += 1;
@@ -46,30 +167,6 @@ pub(crate) fn ensure_read(state: &mut State, path: &Path, fx: &mut Vec<Effect>) 
     {
         request_read(state, path.to_path_buf(), fx);
     }
-}
-
-/// Saved takes loaded for the current song, if any.
-pub(crate) fn current(state: &State) -> Option<&[Arc<Lyrics>]> {
-    let path = song_path(state)?;
-    state.karaoke.takes.get(path).map(Vec::as_slice)
-}
-
-/// The active take's index among the current song's saved takes (0 when not
-/// loaded or not present).
-pub(crate) fn active_index(state: &State) -> usize {
-    let Some(path) = song_path(state) else {
-        return 0;
-    };
-    let Some(SongLyrics::Found { shown, .. }) = state.karaoke.lyrics.get(path) else {
-        return 0;
-    };
-    let active = TakeName::of(shown);
-    state
-        .karaoke
-        .takes
-        .get(path)
-        .and_then(|items| items.iter().position(|l| TakeName::of(l) == active))
-        .unwrap_or(0)
 }
 
 pub(crate) fn takes(state: &mut State, path: PathBuf, mut items: Vec<Arc<Lyrics>>) {
@@ -114,6 +211,8 @@ pub(crate) enum ChooseOutcome {
 }
 
 /// Switch the current song's displayed take to `index` in its loaded takes.
+/// Marks the current run as edited when the displayed take actually changes,
+/// so swapping timing mid-song cannot count as a whole run.
 pub(crate) fn choose(state: &mut State, index: usize) -> ChooseOutcome {
     if on(state) {
         return ChooseOutcome::Unavailable;
@@ -133,10 +232,15 @@ pub(crate) fn choose(state: &mut State, index: usize) -> ChooseOutcome {
     else {
         return ChooseOutcome::Unavailable;
     };
-    state
-        .karaoke
-        .chosen_takes
-        .insert(path.clone(), TakeName::of(&choice));
+    let next = TakeName::of(&choice);
+    let changed = matches!(
+        state.karaoke.lyrics.get(&path),
+        Some(SongLyrics::Found { shown, .. }) if TakeName::of(shown) != next
+    );
+    state.karaoke.chosen_takes.insert(path.clone(), next);
+    if changed {
+        state.karaoke.run_edited = true;
+    }
     set_shown(state, &path, choice);
     ChooseOutcome::Chosen
 }
