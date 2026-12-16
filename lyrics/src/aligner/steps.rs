@@ -10,7 +10,7 @@ use crate::notes::Voice;
 use crate::singing::Track;
 use crate::tokens::{Vocab, WAV2VEC2_960H};
 use crate::{anchors, boundaries, decoder, phrases, repeats, speech, spread};
-use crate::{Detail, Lyrics, Maker, Origin};
+use crate::{Detail, Fit, Lyrics, Maker, Origin};
 
 /// The vocabulary of the emissions a recording keeps: the speech
 /// model's ([`crate::speech`]).
@@ -178,4 +178,26 @@ pub(super) fn timed(
     });
     joint(settings, version, recording, &sung, &mut out);
     out
+}
+
+/// `text` timed on `recording` by a CTC aligner of `version` with `settings`,
+/// inserting recognised repeats when `fit` fits: the shared decode flow for
+/// [`super::Current`] and modern frozen versions ([`super::V44`]).
+pub(super) fn decode(
+    settings: &CtcSettings,
+    version: u32,
+    recording: &Recording,
+    text: &Lyrics,
+    fit: Option<Fit>,
+) -> Result<Lyrics, String> {
+    check(recording)?;
+    let with_repeats;
+    let text = if fit.is_some_and(|f| f.fits()) {
+        let (parts, glimpses) = (&recording.transcript.parts, recording.glimpses);
+        with_repeats = repeats::with_repeats(text, parts, glimpses);
+        &with_repeats
+    } else {
+        text
+    };
+    Ok(timed(settings, version, recording, text))
 }

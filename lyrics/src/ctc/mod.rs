@@ -273,6 +273,17 @@ pub fn align_emissions(
     align_held(emissions, lyrics, vocab, settings, hints, &[])
 }
 
+/// A line's scaffold constraint for CTC alignment: the window `(lo, hi)` its
+/// words are held within, plus an optional precise synced line start used for
+/// a soft first-word entry prior and unsure-opening floor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LineHold {
+    /// Seconds `(from, to)` holding the line's words.
+    pub(crate) window: (f64, f64),
+    /// Precise synced line start, in seconds (always within the recording).
+    pub(crate) start: Option<f64>,
+}
+
 /// [`align_emissions`], with each line's words held within `lines` (for
 /// each line of the lyrics, the seconds where its source's synced times
 /// say it is sung, [`crate::scaffold::held`]; empty for none:
@@ -298,6 +309,28 @@ pub fn align_path(
     hints: &Hints,
     lines: &[Option<(f64, f64)>],
 ) -> Option<(Lyrics, Path)> {
+    let holds: Vec<Option<LineHold>> = lines
+        .iter()
+        .map(|w| {
+            w.map(|window| LineHold {
+                window,
+                start: None,
+            })
+        })
+        .collect();
+    align_scaffolded(emissions, lyrics, vocab, settings, hints, &holds)
+}
+
+/// [`align_path`], with each line held by its [`LineHold`] (window plus
+/// optional precise synced start).
+pub(crate) fn align_scaffolded(
+    emissions: &Emissions,
+    lyrics: &Lyrics,
+    vocab: &Vocab,
+    settings: &CtcSettings,
+    hints: &Hints,
+    holds: &[Option<LineHold>],
+) -> Option<(Lyrics, Path)> {
     let job = Job::new(emissions, lyrics, vocab, settings, hints);
     // A blank-only path is not a timing. A handful of Latin tokens in
     // otherwise unsupported lyrics cannot anchor a whole recording.
@@ -320,7 +353,7 @@ pub fn align_path(
     costs::singing(&job, &mut costs);
     costs::heard_windows(&job, &mut costs);
     costs::unheard(&job, &mut costs);
-    costs::scaffold(&job, &mut costs, lines);
+    costs::scaffold(&job, &mut costs, holds);
     costs::pinned(&job, &mut costs);
     let skips = job.skips();
     let align = |costs: &Costs| force_align(emissions, &job.tokens.ids, vocab.blank, &skips, costs);
@@ -346,7 +379,11 @@ pub fn align_path(
             path = p;
         }
     }
-    Some((job.read(&path), path))
+    let floors: Vec<Option<f64>> = holds
+        .iter()
+        .map(|h| h.and_then(|hold| hold.start))
+        .collect();
+    Some((job.read(&path, &floors), path))
 }
 
 /// How well the model heard the words of `lyrics` on `path` (through
@@ -584,7 +621,7 @@ impl<'a> Job<'a> {
     }
 
     /// The lyrics timed by `path`.
-    fn read(&self, path: &Path) -> Lyrics {
+    fn read(&self, path: &Path, floors: &[Option<f64>]) -> Lyrics {
         let (emissions, tokens, vocab, clock) =
             (self.emissions, &self.tokens, self.vocab, self.clock);
         let spans = path.token_frames(tokens.ids.len());
@@ -646,7 +683,13 @@ impl<'a> Job<'a> {
         let letters = notes::heard_letters(emissions, vocab);
         let voice = notes::Map::new(&self.hints.voice, &self.hints.pauses, letters, clock);
         let pacing = Pacing::of(self.settings.policy.pace, &self.hints.singing);
-        notes::settle(&mut out.lines, &voice, self.settings.confident, pacing);
+        notes::settle_with_floors(
+            &mut out.lines,
+            &voice,
+            self.settings.confident,
+            pacing,
+            floors,
+        );
         for w in out
             .lines
             .iter_mut()

@@ -157,7 +157,8 @@ pub mod words;
 /// 42: Require a single optimal transcript path to support both edges.
 /// 43: Validate source timing independently of coarse transcript sections.
 /// 44: Preserve coherent short word runs displaced by interpolation.
-pub const VERSION: u32 = 44;
+/// 45: Tighten line-start scaffolding when synced source times match precisely.
+pub const VERSION: u32 = 45;
 
 /// The rate the aligners take the voice at, in Hz.
 pub const VOCALS_RATE: u32 = 16_000;

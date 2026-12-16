@@ -3,7 +3,7 @@
 //! [`Job`] in the order [`super::align_path`] puts them in.
 
 use super::path::{blank_before, states_of, token_at, token_state};
-use super::{Costs, Job, Path, StayCost, PINNED};
+use super::{Costs, Job, LineHold, Path, StayCost, PINNED};
 use crate::policy::Supplied;
 use crate::singing::FPS;
 
@@ -228,16 +228,32 @@ pub(super) fn heard_windows(job: &Job, costs: &mut Costs) {
     }
 }
 
-/// A line's words cost to start outside its window in `windows`, and its
+/// How far before a precise synced line start, in seconds, the line's first
+/// word may start without penalty.
+const PRECISE_START_BEFORE: f64 = 0.30;
+
+/// How far after a precise synced line start, in seconds, the line's first
+/// word may start without penalty.
+const PRECISE_START_AFTER: f64 = 0.35;
+
+/// Soft log-probability penalty for a line's first word starting outside the
+/// precise synced start window: strong enough to defeat swallowed/overlapping
+/// weak syllables, soft enough that a high-confidence consonant attack wins.
+const PRECISE_START_PENALTY: f32 = 15.0;
+
+/// A line's words cost to start outside its window in `holds`, and its
 /// letters (and the blanks between them) to be there
-/// ([`super::CtcSettings::scaffold`]).
-pub(super) fn scaffold(job: &Job, costs: &mut Costs, windows: &[Option<(f64, f64)>]) {
+/// ([`super::CtcSettings::scaffold`]). When a held line also carries a
+/// precise synced start, its first word (`w.at.word == 0`, when spelt,
+/// non-backing, and not pinned by hand) pays a soft entry cost outside
+/// `[t - PRECISE_START_BEFORE, t + PRECISE_START_AFTER]`.
+pub(super) fn scaffold(job: &Job, costs: &mut Costs, holds: &[Option<LineHold>]) {
     let penalty = job.settings.scaffold;
-    if penalty <= 0.0 || windows.is_empty() {
+    if penalty <= 0.0 || holds.is_empty() {
         return;
     }
     let line_window = |l: usize| {
-        let &(from, to) = windows.get(l)?.as_ref()?;
+        let (from, to) = holds.get(l)?.as_ref()?.window;
         Some(job.clock.entry_window(from, to))
     };
     let per_frame = penalty * job.clock.frame_seconds as f32;
@@ -251,8 +267,24 @@ pub(super) fn scaffold(job: &Job, costs: &mut Costs, windows: &[Option<(f64, f64
     }
     costs.stay.push(StayCost::Outside(outside));
     for w in &job.tokens.words {
-        if let (Some(range), Some(within)) = (&w.tokens, line_window(w.at.line)) {
-            costs.entry[token_state(range.start)].push((within, penalty));
+        let Some(range) = &w.tokens else {
+            continue;
+        };
+        let Some(hold) = holds.get(w.at.line).copied().flatten() else {
+            continue;
+        };
+        let within = job.clock.entry_window(hold.window.0, hold.window.1);
+        costs.entry[token_state(range.start)].push((within, penalty));
+        if w.at.word == 0 {
+            let word = &job.lyrics[w.at];
+            if !word.backing && word.edit.pin.is_none() {
+                if let Some(at) = hold.start {
+                    let window = job
+                        .clock
+                        .entry_window(at - PRECISE_START_BEFORE, at + PRECISE_START_AFTER);
+                    costs.entry[token_state(range.start)].push((window, PRECISE_START_PENALTY));
+                }
+            }
         }
     }
 }

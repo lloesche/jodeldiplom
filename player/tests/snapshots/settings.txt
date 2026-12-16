@@ -28,8 +28,10 @@
 [row] Story Mode [switch on]
   Prepare stories, images and 3D scenes for the queue
 [section] Lyrics aligners
-[row] Aligner v44 · Latest: joint word choice, transcript sections, repeat cadence [choice] off | run | <default>
+[row] Aligner v45 · Latest: precise source scaffold, joint word choice [choice] off | run | <default>
   run on new songs, its timing shown (saved audits come first)
+[row] Aligner v44 · Joint word choice, transcript sections, repeat cadence [choice] <off> | run | default
+  not run
 [row] Aligner v35 · Joint word choice, before transcript sections [choice] <off> | run | default
   not run
 [row] Aligner v27 · Step by step, every word on elapsed time [choice] <off> | run | default

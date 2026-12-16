@@ -47,7 +47,9 @@
 //! time; where the recogniser's glimpses could tell, the source was right
 //! about as often as we were, so it is no authority line by line.
 
-use crate::ctc::{align_held, CtcSettings, Emissions, FrameClock, Hints};
+use crate::ctc::{
+    align_held, align_scaffolded, CtcSettings, Emissions, FrameClock, Hints, LineHold,
+};
 use crate::glimpses::GLIMPSE;
 use crate::tokens::Vocab;
 use crate::words::{common, words, Compared};
@@ -74,6 +76,40 @@ pub const BEFORE: f64 = 2.5;
 /// How far after the source's next time (with the offset) a line's window
 /// closes, in seconds.
 pub const AFTER: f64 = 2.0;
+
+/// How far, in seconds, a line's start may be from the source's time (with
+/// the offset) to count toward [`Verdict::tight_agree`].
+pub const TIGHT_AGREE: f64 = 0.35;
+
+/// The least share of lines within [`TIGHT_AGREE`] for the source's times
+/// to count as precise ([`Verdict::precise`]).
+pub const PRECISE_AGREE_LEAST: f32 = 0.80;
+
+/// The fewest synced lines compared for [`Verdict::precise`].
+pub const PRECISE_LEAST_LINES: usize = 12;
+
+/// The largest median absolute deviation from the offset, in seconds, for
+/// [`Verdict::precise`].
+pub const PRECISE_MAD: f64 = 0.15;
+
+/// The largest first-third to last-third median drift, in seconds, for
+/// [`Verdict::precise`].
+pub const PRECISE_DRIFT: f64 = 0.25;
+
+/// How far before a precise source's time (with its offset) a line's window
+/// opens, in seconds: tight enough to block reaching back onto an earlier
+/// overlapping singer while preserving acoustic onset placement.
+pub const PRECISE_BEFORE: f64 = 0.40;
+
+/// How far after a precise source's next line start (with its offset) a line's
+/// window closes, in seconds: prevents a line from spilling deep into the next
+/// line while still allowing a short held tail.
+pub const PRECISE_AFTER: f64 = 0.60;
+
+/// Minimum share of voiced frames over a line's length at a precise source's
+/// time for that line's precise window to be kept (guards against a single
+/// typo'd timestamp falling on silence).
+pub const PRECISE_MIN_VOICED: f64 = 0.10;
 
 /// Lays the line times of `synced` (a synced text of the same song, read
 /// with [`Lyrics::parse_text`]) on the lines of `text` as their
@@ -139,6 +175,14 @@ pub struct Verdict {
     /// The share of lines whose start is within [`AGREE`] of the source's
     /// time with the offset.
     pub agree: f32,
+    /// The share of lines whose start is within [`TIGHT_AGREE`] of the
+    /// source's time with the offset.
+    pub tight_agree: f32,
+    /// Median absolute deviation of `(ours - theirs) - offset`, in seconds.
+    pub mad: f64,
+    /// Absolute difference between the median residual of the last third of
+    /// lines and the first third of lines, in seconds (0 when under 9 lines).
+    pub drift: f64,
     /// How many lines were compared.
     pub lines: usize,
 }
@@ -149,34 +193,63 @@ impl Verdict {
     pub fn trusted(&self) -> bool {
         self.lines >= LEAST_LINES && self.agree >= AGREE_LEAST
     }
+
+    /// Whether the source's times tightly match this exact recording without
+    /// tempo drift or edit mismatches: [`PRECISE_LEAST_LINES`] lines,
+    /// [`PRECISE_AGREE_LEAST`] within [`TIGHT_AGREE`], [`Verdict::mad`] within
+    /// [`PRECISE_MAD`], and [`Verdict::drift`] within [`PRECISE_DRIFT`].
+    pub fn precise(&self) -> bool {
+        self.lines >= PRECISE_LEAST_LINES
+            && self.tight_agree >= PRECISE_AGREE_LEAST
+            && self.mad <= PRECISE_MAD
+            && self.drift <= PRECISE_DRIFT
+    }
+}
+
+/// The median of a non-empty slice of finite numbers (copied and sorted).
+fn median(values: &[f64]) -> f64 {
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let n = sorted.len();
+    if n % 2 == 1 {
+        sorted[n / 2]
+    } else {
+        (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
+    }
 }
 
 /// How the source's line times ([`crate::Line::synced`]) of `free` (a
 /// song aligned without them) sit against its lines' starts (each line's
 /// first word's); `None` when no line has both.
 pub fn check(free: &Lyrics) -> Option<Verdict> {
-    let mut diffs: Vec<f64> = free
+    let diffs: Vec<f64> = free
         .lines
         .iter()
         .filter_map(|l| Some(l.words.first()?.start? - l.synced?.start))
+        .filter(|d| d.is_finite())
         .collect();
     if diffs.is_empty() {
         return None;
     }
-    diffs.sort_by(f64::total_cmp);
     let n = diffs.len();
-    let offset = if n % 2 == 1 {
-        diffs[n / 2]
+    let offset = median(&diffs);
+    let residuals: Vec<f64> = diffs.iter().map(|d| d - offset).collect();
+    let abs_res: Vec<f64> = residuals.iter().map(|r| r.abs()).collect();
+    let agree = abs_res.iter().filter(|&&r| r <= AGREE).count();
+    let tight_agree = abs_res.iter().filter(|&&r| r <= TIGHT_AGREE).count();
+    let mad = median(&abs_res);
+    let drift = if n >= 9 {
+        let third = n / 3;
+        (median(&residuals[n - third..]) - median(&residuals[..third])).abs()
     } else {
-        (diffs[n / 2 - 1] + diffs[n / 2]) / 2.0
+        0.0
     };
-    let agree = diffs
-        .iter()
-        .filter(|d| (*d - offset).abs() <= AGREE)
-        .count();
     Some(Verdict {
         offset,
         agree: agree as f32 / n as f32,
+        tight_agree: tight_agree as f32 / n as f32,
+        mad,
+        drift,
         lines: n,
     })
 }
@@ -192,15 +265,15 @@ pub fn line_end(lines: &[Line], k: usize) -> Option<f64> {
     })
 }
 
-/// For each line of `lyrics` (a recording `seconds` long), the seconds its
-/// words are held within by the source's times with `verdict`'s offset:
-/// from [`BEFORE`] before its time to [`AFTER`] after its end
-/// ([`line_end`]; else no end). `None` for a line the source has no time
-/// for, one it gives less time than its words could be sung in
-/// ([`FASTEST`]: a run of lines synced together, a second apart, is not
-/// when they are sung), and one whose window lies outside the recording
-/// (it would squeeze the line into its edge).
-pub fn windows(lyrics: &Lyrics, verdict: &Verdict, seconds: f64) -> Vec<Option<(f64, f64)>> {
+/// Candidate line windows `(lo, hi, theirs)` for `lyrics` on a recording
+/// `seconds` long, shifted by [`local_offsets`] with `before` / `after` slack.
+fn candidate_windows(
+    lyrics: &Lyrics,
+    verdict: &Verdict,
+    seconds: f64,
+    before: f64,
+    after: f64,
+) -> Vec<Option<(f64, f64, f64)>> {
     let lines = &lyrics.lines;
     let compared = Compared::of(lyrics);
     let offsets = local_offsets(lines, verdict.offset);
@@ -212,12 +285,26 @@ pub fn windows(lyrics: &Lyrics, verdict: &Verdict, seconds: f64) -> Vec<Option<(
             if end.is_some_and(|e| e - synced.start < words as f64 / FASTEST) {
                 return None;
             }
-            let window = (
-                synced.start + offsets[k] - BEFORE,
-                end.map_or(f64::INFINITY, |e| e + offsets[k] + AFTER),
-            );
-            (window.0 < seconds && window.1 > 0.0).then_some(window)
+            let theirs = synced.start + offsets[k];
+            let lo = theirs - before;
+            let hi = end.map_or(f64::INFINITY, |e| e + offsets[k] + after);
+            (lo < seconds && hi > 0.0).then_some((lo, hi, theirs))
         })
+        .collect()
+}
+
+/// For each line of `lyrics` (a recording `seconds` long), the seconds its
+/// words are held within by the source's times with `verdict`'s offset:
+/// from [`BEFORE`] before its time to [`AFTER`] after its end
+/// ([`line_end`]; else no end). `None` for a line the source has no time
+/// for, one it gives less time than its words could be sung in
+/// ([`FASTEST`]: a run of lines synced together, a second apart, is not
+/// when they are sung), and one whose window lies outside the recording
+/// (it would squeeze the line into its edge).
+pub fn windows(lyrics: &Lyrics, verdict: &Verdict, seconds: f64) -> Vec<Option<(f64, f64)>> {
+    candidate_windows(lyrics, verdict, seconds, BEFORE, AFTER)
+        .into_iter()
+        .map(|w| w.map(|(lo, hi, _)| (lo, hi)))
         .collect()
 }
 
@@ -267,6 +354,70 @@ pub(crate) fn local_offsets(lines: &[Line], global: f64) -> Vec<f64> {
 /// The most words a second a line is sung at (fast rap is about six).
 pub const FASTEST: f64 = 8.0;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HoldMode {
+    Coarse,
+    Precise,
+}
+
+/// Shared line-window filter for [`held`] (coarse) and [`precise_held`]
+/// (precise): checks any line `free` placed outside the mode's agreement zone
+/// against voice activity and recogniser glimpses, returning each kept line's
+/// [`LineHold`].
+fn filter_held(
+    free: &Lyrics,
+    verdict: &Verdict,
+    hints: &Hints,
+    clock: FrameClock,
+    mode: HoldMode,
+) -> Vec<Option<LineHold>> {
+    let seconds = clock.seconds();
+    let (before, after) = match mode {
+        HoldMode::Coarse => (BEFORE, AFTER),
+        HoldMode::Precise => (PRECISE_BEFORE, PRECISE_AFTER),
+    };
+    let candidates = candidate_windows(free, verdict, seconds, before, after);
+    let compared = Compared::of(free);
+    free.lines
+        .iter()
+        .zip(candidates)
+        .enumerate()
+        .map(|(k, (line, cand))| {
+            let (lo, hi, theirs) = cand?;
+            if let (Some(ours), Some(end)) = (
+                line.words.first().and_then(|w| w.start),
+                line.words.iter().rev().find_map(|w| w.end),
+            ) {
+                let disagree = match mode {
+                    HoldMode::Coarse => !(lo..=hi).contains(&ours),
+                    HoldMode::Precise => (ours - theirs).abs() > TIGHT_AGREE,
+                };
+                if disagree {
+                    let length = (end - ours).max(0.5);
+                    let voice_at = |at: f64| voiced(&hints.pauses, clock, at, at + length);
+                    let voice_reject = match mode {
+                        HoldMode::Coarse => voice_at(theirs) + VOICE_MORE < voice_at(ours),
+                        HoldMode::Precise => voice_at(theirs) < PRECISE_MIN_VOICED,
+                    };
+                    let first = compared.of_line(k);
+                    let first = &first[..first.len().min(5)];
+                    let heard = |at: f64| heard_near(first, &hints.glimpses, at) >= HEARD_WORDS;
+                    let unheard = first.len() >= HEARD_WORDS && heard(ours) && !heard(theirs);
+                    if voice_reject || unheard {
+                        return None;
+                    }
+                }
+            }
+            let start =
+                (mode == HoldMode::Precise && (0.0..seconds).contains(&theirs)).then_some(theirs);
+            Some(LineHold {
+                window: (lo, hi),
+                start,
+            })
+        })
+        .collect()
+}
+
 /// [`windows`] for the lines of `free` (the song aligned without them),
 /// less those of the lines the voice says the source has wrong. A line
 /// `free` puts outside its window is left where it is when the voice is
@@ -281,34 +432,28 @@ pub fn held(
     hints: &Hints,
     clock: FrameClock,
 ) -> Vec<Option<(f64, f64)>> {
-    let mut out = windows(free, verdict, clock.seconds());
-    let compared = Compared::of(free);
-    for (k, (line, window)) in free.lines.iter().zip(&mut out).enumerate() {
-        let Some((lo, hi)) = *window else {
-            continue;
-        };
-        let (Some(ours), Some(end)) = (
-            line.words.first().and_then(|w| w.start),
-            line.words.iter().rev().find_map(|w| w.end),
-        ) else {
-            continue;
-        };
-        if (lo..=hi).contains(&ours) {
-            continue;
-        }
-        let theirs = lo + BEFORE;
-        let length = (end - ours).max(0.5);
-        let voiced = |at: f64| voiced(&hints.pauses, clock, at, at + length);
-        let first = compared.of_line(k);
-        let first = &first[..first.len().min(5)];
-        let heard = |at: f64| heard_near(first, &hints.glimpses, at) >= HEARD_WORDS;
-        let quieter = voiced(theirs) + VOICE_MORE < voiced(ours);
-        let unheard = first.len() >= HEARD_WORDS && heard(ours) && !heard(theirs);
-        if quieter || unheard {
-            *window = None;
-        }
-    }
-    out
+    filter_held(free, verdict, hints, clock, HoldMode::Coarse)
+        .into_iter()
+        .map(|h| h.map(|hold| hold.window))
+        .collect()
+}
+
+/// Tighter line windows and line-start anchors for a source that passes
+/// [`Verdict::precise`]: each line's window opens [`PRECISE_BEFORE`] before
+/// its synced start (shifted by [`local_offsets`]) and closes
+/// [`PRECISE_AFTER`] after its end, and its shifted synced start (when inside
+/// `0..seconds`) is kept on [`LineHold::start`] for soft first-word anchoring
+/// and unsure-opening flooring. A line is only let go if the source's slot is
+/// essentially silent ([`PRECISE_MIN_VOICED`]) or if the recogniser's glimpses
+/// explicitly heard its opening words where `free` put it and not near the
+/// source's time.
+pub(crate) fn precise_held(
+    free: &Lyrics,
+    verdict: &Verdict,
+    hints: &Hints,
+    clock: FrameClock,
+) -> Vec<Option<LineHold>> {
+    filter_held(free, verdict, hints, clock, HoldMode::Precise)
 }
 
 /// How much more of a line's length the voice must be heard in where the
@@ -475,10 +620,6 @@ pub fn align(
         return Some(free);
     };
     let hints = checked;
-    let mut lines = held(&free, &v, hints, emissions.clock());
-    if lines.iter().all(Option::is_none) {
-        return Some(free);
-    }
     let both = |lines: &[Option<(f64, f64)>]| -> Vec<Option<(f64, f64)>> {
         (lines.iter().zip(&heard))
             .map(|(w, h)| match h {
@@ -487,6 +628,41 @@ pub fn align(
             })
             .collect()
     };
+    if settings.policy.precise_scaffold && v.precise() {
+        let holds = precise_held(&free, &v, hints, emissions.clock());
+        if holds.iter().all(Option::is_none) {
+            return Some(free);
+        }
+        // Intersect each precise hold with any heard-repeat window while
+        // keeping its synced start anchor. Precise mode intentionally skips
+        // `heard_less`: a swallowed opening word often has lower acoustic
+        // confidence in its true slot than on an earlier overlapping singer.
+        let combined: Vec<Option<LineHold>> = holds
+            .into_iter()
+            .zip(&heard)
+            .map(|(hold, h)| match (hold, h) {
+                (Some(mut hold), Some(h)) => {
+                    hold.window = within(Some(hold.window), *h).unwrap();
+                    Some(hold)
+                }
+                (Some(hold), None) => Some(hold),
+                (None, Some(h)) => Some(LineHold {
+                    window: *h,
+                    start: None,
+                }),
+                (None, None) => None,
+            })
+            .collect();
+        return Some(
+            align_scaffolded(emissions, lyrics, vocab, settings, hints, &combined)
+                .map(|(l, _)| l)
+                .unwrap_or(free),
+        );
+    }
+    let mut lines = held(&free, &v, hints, emissions.clock());
+    if lines.iter().all(Option::is_none) {
+        return Some(free);
+    }
     let Some(first) = align_held(emissions, lyrics, vocab, settings, hints, &both(&lines)) else {
         return Some(free);
     };
@@ -641,6 +817,9 @@ mod tests {
         let v = Verdict {
             offset: 2.0,
             agree: 1.0,
+            tight_agree: 1.0,
+            mad: 0.0,
+            drift: 0.0,
             lines: 10,
         };
         let w = windows(&lyrics, &v, 100.0);
@@ -885,6 +1064,9 @@ mod tests {
         let verdict = Verdict {
             offset: 0.0,
             agree: 1.0,
+            tight_agree: 1.0,
+            mad: 0.0,
+            drift: 0.0,
             lines: 10,
         };
         let lines = windows(&lyrics, &verdict, 6.0);
@@ -935,5 +1117,115 @@ mod tests {
             .all(Option::is_none));
         let out = align(&e, &squeezed, &WAV2VEC2_960H, &settings, &hints).unwrap();
         assert_eq!(out, free);
+    }
+
+    #[test]
+    fn precise_verdict_requires_tight_agreement_low_mad_and_low_drift() {
+        // 14 lines with constant +0.30 s offset, ±0.08 s jitter, and 2 outliers:
+        // 12/14 = 85.7% <= 0.35 s, MAD ~ 0.08 s, drift ~ 0.0 s -> precise.
+        let mut lines: Vec<(f64, f64)> = (0..14)
+            .map(|k| {
+                let t = 5.0 + 3.0 * f64::from(k);
+                let jitter = if k % 2 == 0 { 0.08 } else { -0.08 };
+                (t + 0.30 + jitter, t)
+            })
+            .collect();
+        lines[5].0 -= 1.2;
+        lines[11].0 -= 0.9;
+        let v = check(&aligned(&lines)).unwrap();
+        assert!(v.trusted() && v.precise(), "{v:?}");
+
+        // Too few lines (< 12): trusted, not precise.
+        let short = check(&aligned(&lines[..10])).unwrap();
+        assert!(short.trusted() && !short.precise(), "{short:?}");
+
+        // High MAD (~0.20 s) even with >= 80% <= 0.35 s: not precise.
+        let noisy: Vec<(f64, f64)> = (0..14)
+            .map(|k| {
+                let t = 5.0 + 3.0 * f64::from(k);
+                let jitter = if k % 2 == 0 { 0.20 } else { -0.20 };
+                (t + jitter, t)
+            })
+            .collect();
+        let v = check(&aligned(&noisy)).unwrap();
+        assert!(v.trusted() && !v.precise(), "{v:?}");
+
+        // Linear drift (+0.50 s from start to end): not precise.
+        let drifting: Vec<(f64, f64)> = (0..15)
+            .map(|k| {
+                let t = 5.0 + 3.0 * f64::from(k);
+                let shift = -0.25 + 0.50 * f64::from(k) / 14.0;
+                (t + shift, t)
+            })
+            .collect();
+        let v = check(&aligned(&drifting)).unwrap();
+        assert!(v.trusted() && !v.precise(), "{v:?}");
+    }
+
+    #[test]
+    fn precise_scaffold_pulls_weak_early_line_start_and_skips_silent_slot() {
+        // 14 lines, 3 s apart. Lines 0..13 (except line 12) are heard cleanly
+        // right at their synced times; line 12 has its weak first word ("but")
+        // echoed 1.2 s early (inside coarse BEFORE = 2.5 s) while "now" is
+        // sung at its synced time + 0.3 s.
+        let n = 14usize;
+        let frames = n * 150 + 200;
+        let mut e = planted(frames, &[], 0.9);
+        let mut lrc = String::new();
+        for k in 0..n {
+            let t = 2.0 + 3.0 * k as f64;
+            let f = (t / FS).round() as usize;
+            let mins = (t / 60.0).floor() as u32;
+            let secs = t - f64::from(mins) * 60.0;
+            if k == 12 {
+                lrc.push_str(&format!("[{mins:02}:{secs:05.2}]but now\n"));
+                // Decoy "but" 1.2 s early (above CONFIDENT so coarse keeps it),
+                // strong "now" at t + 0.30 s.
+                plant_at(&mut e, "but", f - 60, 0.50, 0.9);
+                plant_at(&mut e, "now", f + 15, 0.90, 0.9);
+            } else {
+                lrc.push_str(&format!("[{mins:02}:{secs:05.2}]sing now\n"));
+                plant_at(&mut e, "sing", f, 0.90, 0.9);
+                plant_at(&mut e, "now", f + 20, 0.90, 0.9);
+            }
+        }
+        let lyrics = text(&lrc);
+        let hints = Hints {
+            pauses: vec![false; frames],
+            ..Hints::default()
+        };
+
+        // Coarse scaffold (v44): 1.2 s early sits inside BEFORE = 2.5 s, so
+        // line 12 starts at the decoy (~36.8 s instead of 38.0 s).
+        let mut coarse_settings = CtcSettings::default();
+        coarse_settings.policy.precise_scaffold = false;
+        let coarse = align(&e, &lyrics, &WAV2VEC2_960H, &coarse_settings, &hints).unwrap();
+        let target = 2.0 + 3.0 * 12.0;
+        let coarse_start = coarse.lines[12].words[0].start.unwrap();
+        assert!(
+            coarse_start < target - 0.8,
+            "expected coarse to grab early decoy: {coarse_start}"
+        );
+
+        // Precise scaffold (v45): pulls line 12's start cleanly into the
+        // synced slot near `target`.
+        let precise_settings = CtcSettings::default();
+        let precise = align(&e, &lyrics, &WAV2VEC2_960H, &precise_settings, &hints).unwrap();
+        let precise_start = precise.lines[12].words[0].start.unwrap();
+        assert!(
+            (precise_start - target).abs() <= 0.35,
+            "expected precise scaffold near {target}, got {precise_start}"
+        );
+
+        // When the synced slot is silent, precise_held drops that line's window.
+        let mut silent_hints = hints.clone();
+        let slot_start = (target / FS).round() as usize;
+        for p in &mut silent_hints.pauses[slot_start..(slot_start + 80).min(frames)] {
+            *p = true;
+        }
+        let v = check(&coarse).unwrap();
+        assert!(v.precise(), "{v:?}");
+        let holds = precise_held(&coarse, &v, &silent_hints, e.clock());
+        assert_eq!(holds[12], None);
     }
 }

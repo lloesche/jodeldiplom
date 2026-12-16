@@ -24,6 +24,13 @@ use crate::{Detail, Line, Lyrics, Maker, Origin, Timing, Word, CONFIDENT, VERSIO
 pub const SLOWEST: f64 = 1.0;
 /// The pace words are filled in at with a neighbour on one side only.
 pub const TYPICAL: f64 = 0.3;
+/// Minimum room, in seconds, required between a precise synced floor and the
+/// first confident word of a line to use the floor as the opening left bound.
+const FLOOR_ROOM: f64 = 0.02;
+/// Maximum overlap, in seconds, by which a precise synced floor may precede
+/// the previous line's last confident word before being rejected; accepted
+/// floors are still clamped to `>= prev.end` so lines never overlap backwards.
+const FLOOR_SLACK: f64 = 0.05;
 
 /// What the timing without a model records in its results.
 pub fn maker() -> Maker {
@@ -81,7 +88,7 @@ pub fn interpolate(lines: &mut [Line], confident: f32) {
     let known = |_: usize, _: usize, w: &Word| {
         w.is_timed() && (w.edit.pin.is_some() || w.confidence >= confident)
     };
-    interpolate_with(lines, Pacing::Lead(&NO_SINGING), known);
+    interpolate_with(lines, Pacing::Lead(&NO_SINGING), &[], known);
 }
 
 /// No singing known.
@@ -132,10 +139,14 @@ impl<'a> Pacing<'a> {
 /// a word whose letters were heard weakly), the time given as `pacing`
 /// says: a word it does not pace shares the time of those it does, taking
 /// none of it, and the unsure words of a run whose times collide share
-/// its singing ([`share_gap`]).
+/// its singing ([`share_gap`]). Optional per-line synced start `floors` act
+/// strictly as a left bound for unsure opening words (`a == 0`) when the line
+/// has no explicit [`Line::time`], clamped at or after the previous confident
+/// word's end so monotonicity is never violated.
 pub(crate) fn interpolate_with(
     lines: &mut [Line],
     pacing: Pacing,
+    floors: &[Option<f64>],
     known: impl Fn(usize, usize, &Word) -> bool,
 ) {
     for l in 0..lines.len() {
@@ -151,26 +162,6 @@ pub(crate) fn interpolate_with(
                 i += 1;
             }
             let b = i;
-            // The neighbours: (time, whether it is in this line).
-            let left = if a > 0 {
-                lines[l].words[a - 1].end.map(|t| (t, true))
-            } else if let Some(t) = lines[l].time {
-                Some((t, true))
-            } else {
-                lines[..l]
-                    .iter()
-                    .enumerate()
-                    .rev()
-                    .find_map(|(j, line)| {
-                        line.words
-                            .iter()
-                            .enumerate()
-                            .rev()
-                            .find(|(k, w)| known(j, *k, w))
-                            .and_then(|(_, w)| w.end)
-                    })
-                    .map(|t| (t, false))
-            };
             let right = if b < count {
                 lines[l].words[b].start.map(|t| (t, true))
             } else {
@@ -187,6 +178,34 @@ pub(crate) fn interpolate_with(
                         })
                     })
                     .map(|t| (t, false))
+            };
+            // The neighbours: (time, whether it is in this line).
+            let left = if a > 0 {
+                lines[l].words[a - 1].end.map(|t| (t, true))
+            } else if let Some(t) = lines[l].time {
+                Some((t, true))
+            } else {
+                let prev = lines[..l].iter().enumerate().rev().find_map(|(j, line)| {
+                    line.words
+                        .iter()
+                        .enumerate()
+                        .rev()
+                        .find(|(k, w)| known(j, *k, w))
+                        .and_then(|(_, w)| w.end)
+                });
+                let floor = floors
+                    .get(l)
+                    .copied()
+                    .flatten()
+                    .filter(|&t| {
+                        t.is_finite() && t >= 0.0 && prev.is_none_or(|p| t >= p - FLOOR_SLACK)
+                    })
+                    .map(|t| prev.map_or(t, |p| t.max(p)))
+                    .filter(|&t| right.is_none_or(|(r0, _)| t + FLOOR_ROOM < r0));
+                match floor {
+                    Some(t) => Some((t, true)),
+                    None => prev.map(|t| (t, false)),
+                }
             };
             let weak = &lines[l].words[a..b];
             let has_lead = weak.iter().any(|w| pacing.paces(w));

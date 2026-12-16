@@ -4,10 +4,10 @@
 //! was the latest, so their timings can be compared:
 //!
 //! - [`Current`]: this crate's ([`crate::VERSION`]);
-//! - [`V35`] and [`V27`]: frozen, each reading its text and giving its
-//!   result as it did then.
+//! - [`V44`], [`V35`] and [`V27`]: frozen, each running as it did when it
+//!   was the latest.
 //!
-//! All three are the CTC aligner: the speech model's emissions
+//! All four are the CTC aligner: the speech model's emissions
 //! ([`crate::speech::Acoustic`]) aligned with what a recogniser heard
 //! ([`crate::ctc`], [`crate::scaffold`], [`crate::repeats::align`]), the
 //! words settled on the voice's notes and phrases after. They share that
@@ -28,13 +28,15 @@ mod frozen;
 mod steps;
 mod v27;
 mod v35;
+mod v44;
 
 pub use current::Current;
 pub use v27::V27;
 pub use v35::V35;
+pub use v44::V44;
 
 /// Every aligner this crate has, the default (its latest) first.
-pub static ALL: [&dyn Aligner; 3] = [&Current, &V35, &V27];
+pub static ALL: [&dyn Aligner; 4] = [&Current, &V44, &V35, &V27];
 
 /// What times the words of a text on a recording of its voice.
 pub trait Aligner: Sync {

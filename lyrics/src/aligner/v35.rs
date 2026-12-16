@@ -36,6 +36,7 @@ impl V35 {
             pace: Pace::Lead,
             keep_runs: false,
             refrains: Refrains::Misplaced,
+            precise_scaffold: false,
         },
     };
 }

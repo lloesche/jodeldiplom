@@ -38,6 +38,12 @@ pub struct Policy {
     /// Which refrains of held vowels another rendition gives the timing
     /// for are retimed by it.
     pub(crate) refrains: Refrains,
+    /// When a source's synced line times tightly match the recording
+    /// ([`crate::scaffold::Verdict::precise`]), tighten each line's scaffold
+    /// window (`PRECISE_BEFORE` / `PRECISE_AFTER`), add a soft first-word
+    /// entry prior, skip `heard_less` rejection, and floor unsure opening
+    /// words on the synced start.
+    pub(crate) precise_scaffold: bool,
 }
 
 /// Which of the word starts a source supplied hold the path.
@@ -78,5 +84,6 @@ impl Policy {
         pace: Pace::Lead,
         keep_runs: true,
         refrains: Refrains::Misplaced,
+        precise_scaffold: true,
     };
 }

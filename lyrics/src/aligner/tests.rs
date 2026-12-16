@@ -342,7 +342,8 @@ fn digest(s: &str) -> u64 {
 #[test]
 fn every_version_times_the_song_as_it_did() {
     let pinned = [
-        (VERSION, 0xef54_fbea_7c3e_b593),
+        (VERSION, 0x3248_af51_ed45_4726),
+        (44, 0xef54_fbea_7c3e_b593),
         (35, 0x1335_54c9_bebc_45b1),
         (27, 0x0410_4311_6dd8_d98a),
     ];

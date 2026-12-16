@@ -55,6 +55,7 @@ impl V27 {
             pace: Pace::AllWords,
             keep_runs: false,
             refrains: Refrains::All,
+            precise_scaffold: false,
         },
     };
 }

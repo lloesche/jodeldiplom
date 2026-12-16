@@ -14,12 +14,13 @@ aligner receives the same recording, and nothing outside an aligner asks
 which version it is.
 
 The installed versions are CTC aligners sharing one implementation. Each
-has its own settings, written out whole as a constant (`V35::SETTINGS`,
-`V27::SETTINGS`, `Current::SETTINGS`), with its `Policy`
+has its own settings, written out whole as a constant (`V44::SETTINGS`,
+`V35::SETTINGS`, `V27::SETTINGS`, `Current::SETTINGS`), with its `Policy`
 (`lyrics/src/policy.rs`) inside; whatever is wholly a version's own is in
 its module (`lyrics/src/aligner/v27.rs` reads the voice and ends its pass
-its own way). The frozen versions read their text and give their result
-through Enhanced LRC, as they did (`lyrics/src/aligner/frozen.rs`). The
+its own way). Older frozen versions (`V35`, `V27`) read their text and give
+their result through Enhanced LRC, as they did (`lyrics/src/aligner/frozen.rs`),
+while `V44` decodes directly on `Recording`/`Lyrics` like `Current`. The
 tuning constants of the shared steps are shared: changing one changes
 every version. To add a version, give it a stable maker number, implement
 `Aligner` for it in the lyrics crate, add it to `ALL` and to the pins, and

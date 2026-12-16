@@ -2,10 +2,10 @@
 
 use super::{steps, Aligner, Recording};
 use crate::ctc::CtcSettings;
-use crate::{repeats, Fit, Lyrics, Maker, VERSION};
+use crate::{Fit, Lyrics, Maker, VERSION};
 
 /// This crate's aligner ([`VERSION`]): the text as given (where it fits,
-/// with the repeats a recogniser heard put in: [`repeats::with_repeats`]),
+/// with the repeats a recogniser heard put in: [`crate::repeats::with_repeats`]),
 /// on the path, each word's times then chosen jointly
 /// ([`Current::SETTINGS`]).
 pub struct Current;
@@ -21,7 +21,7 @@ impl Aligner for Current {
     }
 
     fn name(&self) -> &str {
-        "Latest: joint word choice, transcript sections, repeat cadence"
+        "Latest: precise source scaffold, joint word choice"
     }
 
     fn decode(
@@ -30,15 +30,6 @@ impl Aligner for Current {
         text: &Lyrics,
         fit: Option<Fit>,
     ) -> Result<Lyrics, String> {
-        steps::check(recording)?;
-        let with_repeats;
-        let text = if fit.is_some_and(|f| f.fits()) {
-            let (parts, glimpses) = (&recording.transcript.parts, recording.glimpses);
-            with_repeats = repeats::with_repeats(text, parts, glimpses);
-            &with_repeats
-        } else {
-            text
-        };
-        Ok(steps::timed(&Self::SETTINGS, VERSION, recording, text))
+        steps::decode(&Self::SETTINGS, VERSION, recording, text, fit)
     }
 }
