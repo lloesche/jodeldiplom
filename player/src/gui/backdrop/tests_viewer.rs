@@ -144,6 +144,14 @@ pub(super) fn shown(
     }
 }
 
+/// The most a move may differ by and still match about as well as the
+/// best move's `best`: a tenth more, and half a level of brightness of 255
+/// (one GPU's rounding against another's, on a square that hardly differs
+/// from itself moved along a stripe).
+fn near_best(best: f32) -> f32 {
+    best * 1.1 + 0.5
+}
+
 impl Shown {
     /// Kept as `<name>.png` in the folder `JODEL_SAVE_FRAMES` names, if it
     /// names one.
@@ -163,8 +171,8 @@ impl Shown {
     /// Where the square of `side` pixels at `at` (its top left) is found
     /// in `other`, moved by up to `reach` pixels each way: the shortest
     /// move that matches it about as well as the best (the mean difference
-    /// of brightness within a tenth of the least). None where the square is
-    /// too plain to place (its brightness spread under 6 of 255).
+    /// of brightness: [`near_best`]). None where the square is too plain
+    /// to place (its brightness spread under 6 of 255).
     fn found_in(&self, other: &Shown, at: (i32, i32), side: i32, reach: i32) -> Option<(i32, i32)> {
         let w = self.size.0 as i32;
         let px = |s: &Shown, x: i32, y: i32| s.luma[(y * w + x) as usize];
@@ -182,10 +190,10 @@ impl Shown {
         let moves = self.moves_in(other, at, side, reach);
         let best = moves.iter().map(|m| m.0).fold(f32::INFINITY, f32::min);
         // Along a stripe the matches are about as good for pixels on end,
-        // and which wins is the GPU's rounding: of the moves within a tenth
-        // of the best, the shortest.
+        // and which wins is the GPU's rounding: of the moves about as good as
+        // the best, the shortest.
         (moves.iter())
-            .filter(|m| m.0 <= best * 1.1)
+            .filter(|m| m.0 <= near_best(best))
             .map(|m| m.1)
             .min_by_key(|&(dx, dy)| dx.abs().max(dy.abs()))
     }
@@ -452,11 +460,10 @@ fn a_dolly_enlarges_the_picture_and_the_gaussians_alike() {
             if moved.0.abs() <= 1 && moved.1.abs() <= 1 {
                 continue;
             }
-            // How well each move near it matched, the best first.
+            // How well the best moves matched, the best first.
             let mut near = splats.moves_in(&picture, (at.0 - 20, at.1 - 20), 40, 6);
-            near.retain(|(_, m)| m.0.abs() <= 3 && m.1.abs() <= 3);
             near.sort_by(|a, b| a.0.total_cmp(&b.0));
-            near.truncate(12);
+            near.truncate(16);
             panic!("{name}: the square at {at:?} is {moved:?} off: {tiles:?}; matches {near:?}");
         }
         let off = splats.differs(&picture, 8);
