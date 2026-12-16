@@ -223,7 +223,7 @@ impl Stage {
         }
         let bottom = (top + showing as f32 * row).min(room);
         let [gx0, _, gx1, _] = glass.rect();
-        let pressed = !edit.preview;
+        let pressed = edit.take.is_none();
         if pressed {
             self.edit.band = Some([gx0, top, gx1, bottom]);
         }

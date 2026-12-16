@@ -159,29 +159,18 @@ pub(super) fn block_mut(state: &mut State, which: Block) -> &mut BlockState {
 
 /// The tracks whose lyrics the Transition tab wants while it shows (their
 /// words go on the voice's lane): its blocks', unless that is turned off
-/// (`transition_lyrics`). While Settings is open over the Transition tab,
-/// those tracks are kept loaded alongside the current song for the
-/// song-version picker. `None` while the Transition tab is not active.
+/// (`transition_lyrics`). `None` while it does not show.
 pub fn lyrics_wanted(state: &State) -> Option<Vec<PathBuf>> {
-    let in_settings =
-        state.screen == crate::core::Screen::Settings && state.side == Side::Transition;
-    if !state.showing(Side::Transition) && !in_settings {
+    if !state.showing(Side::Transition) {
         return None;
     }
-    let mut paths: Vec<PathBuf> = Vec::new();
-    if state.config.transition_lyrics {
-        for which in [Block::Prev, Block::Now, Block::Next] {
-            if let Some(path) = path(state, which).filter(|p| !paths.contains(p)) {
-                paths.push(path.clone());
-            }
-        }
+    if !state.config.transition_lyrics {
+        return Some(Vec::new());
     }
-    if in_settings {
-        if let Some(path) = crate::core::karaoke::song_path(state)
-            .map(Path::to_path_buf)
-            .filter(|p| !paths.contains(p))
-        {
-            paths.push(path);
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for which in [Block::Prev, Block::Now, Block::Next] {
+        if let Some(path) = path(state, which).filter(|p| !paths.contains(p)) {
+            paths.push(path.clone());
         }
     }
     Some(paths)

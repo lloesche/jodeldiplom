@@ -221,9 +221,9 @@ pub const KEYMAP: &[Binding] = &[
     b(KaraokeMode, &[SHIFT_UP], Op::SliderFineUp, "the voice 1 % of its travel up"),
     b(KaraokeMode, &[SHIFT_DOWN], Op::SliderFineDown, "the voice 1 % of its travel down"),
     b(KaraokeMode, &[ch('b')], Op::BackdropSource, "the scenes drawn from SHARP's Gaussians or InfiniSplat's, in turn"),
-    b(KaraokeMode, &[HOME], Op::KaraokeEdit, "Edit Mode: the song paused, its words to fix with the mouse (drag a word's middle: earlier or later, higher or lower; an end: shorter or longer, or a slide; double-click a word or a line: its text)"),
+    b(KaraokeMode, &[ch('E'), HOME], Op::KaraokeEdit, "Edit Mode: the song paused, its words to fix with the mouse (drag a word's middle: earlier or later, higher or lower; an end: shorter or longer, or a slide; double-click a word or a line: its text)"),
     // Karaoke mode's Edit Mode.
-    b(KaraokeEdit, &[HOME, ESC], Op::KaraokeEdit, "leave Edit Mode (edits not saved: Save, Discard or Keep editing)"),
+    b(KaraokeEdit, &[ch('E'), HOME, ESC], Op::KaraokeEdit, "leave Edit Mode (edits not saved: Save, Discard or Keep editing)"),
     b(KaraokeEdit, &[DELETE, BACKSPACE], Op::KaraokeEditDelete, "take the word or the label selected out (click one to select it)"),
     b(KaraokeEdit, &[ch('z')], Op::KaraokeEditZoomReset, "restore the default Karaoke zoom"),
     b(KaraokeEdit, &[ch('.')], Op::KaraokeEditFollow, "follow the playhead again"),

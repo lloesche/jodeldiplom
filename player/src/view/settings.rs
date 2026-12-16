@@ -1,8 +1,8 @@
 //! The settings screen's model ([`Settings`]): the rows in their sections
 //! (each row's label, what it is set to in words, and its control: a
 //! switch, a check, a choice of a few, or a value that opens a list), the
-//! device list, the theme list, the song version list or the data folder's
-//! list under its row while it is open,
+//! device list, the theme list or the data folder's list under its row
+//! while it is open,
 //! the notes (where the settings are saved, what went wrong) and the keys
 //! that move about. The window draws it (`gui::screens::settings`); a
 //! click on a row is [`crate::core::Action::SettingsClick`] with the step
@@ -105,9 +105,9 @@ pub struct Row {
     pub about: Option<String>,
     /// How it is set.
     pub control: Control,
-    /// Its list, while open (the device list, the theme list, the song
-    /// version list or the data folder's: the entries shown, [`LIST_ROWS`] at
-    /// most, the selected one in view).
+    /// Its list, while open (the device list, the theme list or the data
+    /// folder's: the entries shown, [`LIST_ROWS`] at most, the selected one
+    /// in view).
     pub list: Option<List>,
 }
 
@@ -148,7 +148,7 @@ fn section(row: SettingsRow) -> &'static str {
         SettingsRow::StemSwitch => "Stems",
         SettingsRow::SkipMix | SettingsRow::SkipPreset => "Next track",
         SettingsRow::Theme | SettingsRow::StoryMode => "Karaoke",
-        SettingsRow::SongTake | SettingsRow::Aligner(_) => "Lyrics aligners",
+        SettingsRow::Aligner(_) => "Lyrics aligners",
         SettingsRow::DataFolder => "Data",
     }
 }
@@ -167,9 +167,6 @@ impl Settings {
                 }
                 (SettingsRow::Theme, Some(SettingsList::Themes { cursor })) => {
                     Some(choices::themes(state.theme(), *cursor))
-                }
-                (SettingsRow::SongTake, Some(SettingsList::Takes { cursor, .. })) => {
-                    Some(takes(state, cursor.unwrap_or(0)))
                 }
                 (SettingsRow::DataFolder, Some(SettingsList::Folders(pick))) => {
                     Some(folders(state, pick))
@@ -316,7 +313,6 @@ fn set(state: &State, row: SettingsRow) -> (Option<String>, Control) {
             "Prepare stories, images and 3D scenes for the queue",
             "Skip story preparation and sing over the blurred cover",
         ),
-        SettingsRow::SongTake => song_take_row(state),
         SettingsRow::Aligner(v) => {
             use crate::core::settings::Run;
             let run = Run::of(state, v);
@@ -361,119 +357,6 @@ fn set(state: &State, row: SettingsRow) -> (Option<String>, Control) {
             (_, Some(dir)) => (None, Control::Open(dir.display().to_string())),
             (_, None) => (None, Control::Open("none".to_owned())),
         },
-    }
-}
-
-/// The current song's saved timing takes, the active one marked and `cursor`
-/// selected.
-fn takes(state: &State, cursor: usize) -> List {
-    use crate::core::karaoke::edit::takes::{song_takes, NoLyrics, SongTakes};
-    use crate::core::karaoke::TakeName;
-    let empty = |note: String| List {
-        entries: Vec::new(),
-        note: Some(note),
-    };
-    let (active, items) = match song_takes(state) {
-        SongTakes::NoSong => return empty("no song in the queue".to_owned()),
-        SongTakes::Blocked { .. } => {
-            return empty("save or discard pending Edit Mode changes first".to_owned());
-        }
-        SongTakes::LookingUp { .. } => return empty("looking up lyrics…".to_owned()),
-        SongTakes::NoLyrics { why, .. } => {
-            return empty(match why {
-                NoLyrics::Instrumental => "instrumental song".to_owned(),
-                NoLyrics::NotFound => "no lyrics found for this song".to_owned(),
-                NoLyrics::Failed(why) => format!("lyrics unavailable: {why}"),
-            });
-        }
-        SongTakes::Loading { .. } => return empty("loading saved versions…".to_owned()),
-        SongTakes::Unavailable { .. } => return empty("saved versions unavailable".to_owned()),
-        SongTakes::Empty { .. } => return empty("no saved versions for this song".to_owned()),
-        SongTakes::Ready { shown, items, .. } => (shown, items),
-    };
-    let start = list_window(state, LIST_ROWS);
-    let entries = items
-        .iter()
-        .enumerate()
-        .skip(start)
-        .take(LIST_ROWS)
-        .map(|(index, item)| {
-            let take = TakeName::of(item);
-            Entry {
-                index,
-                mark: if take == active {
-                    Mark::Chosen
-                } else {
-                    Mark::Other
-                },
-                name: take.label(),
-                detail: take_detail(take),
-                selected: index == cursor,
-            }
-        })
-        .collect();
-    List {
-        entries,
-        note: None,
-    }
-}
-
-/// What the song-version row shows before its list opens.
-fn song_take_row(state: &State) -> (Option<String>, Control) {
-    use crate::core::karaoke::edit::takes::{song_takes, NoLyrics, SongTakes};
-    let song_name = |index: usize| {
-        let (title, artist) = crate::view::karaoke::title_and_artist(state, index);
-        if artist.is_empty() {
-            title
-        } else {
-            format!("{title} — {artist}")
-        }
-    };
-    match song_takes(state) {
-        SongTakes::NoSong => (
-            Some("no song in the queue".to_owned()),
-            Control::Open("none".to_owned()),
-        ),
-        SongTakes::Blocked { index, shown } => (
-            Some(song_name(index)),
-            Control::Open(shown.map_or_else(|| "none".to_owned(), |t| t.label())),
-        ),
-        SongTakes::LookingUp { index } => (
-            Some(format!("{} · looking up lyrics…", song_name(index))),
-            Control::Open("loading…".to_owned()),
-        ),
-        SongTakes::NoLyrics { index, why } => {
-            let note = match why {
-                NoLyrics::Instrumental => "instrumental",
-                NoLyrics::NotFound => "no lyrics found",
-                NoLyrics::Failed(_) => "lyrics unavailable",
-            };
-            (
-                Some(format!("{} · {note}", song_name(index))),
-                Control::Open("none".to_owned()),
-            )
-        }
-        SongTakes::Loading { index, shown }
-        | SongTakes::Unavailable { index, shown }
-        | SongTakes::Empty { index, shown }
-        | SongTakes::Ready { index, shown, .. } => {
-            (Some(song_name(index)), Control::Open(shown.label()))
-        }
-    }
-}
-
-/// Short description beside a take entry in Settings.
-fn take_detail(take: crate::core::karaoke::TakeName) -> String {
-    use crate::core::karaoke::TakeName;
-    match take {
-        TakeName::Audited => "your audited timing".to_owned(),
-        TakeName::Saved => "your saved timing".to_owned(),
-        TakeName::Aligner(v) => crate::work::lyrics::aligners::INSTALLED
-            .iter()
-            .find(|a| a.version() == v)
-            .map(|a| a.name().to_owned())
-            .unwrap_or_default(),
-        TakeName::Original => "source timing".to_owned(),
     }
 }
 
@@ -686,216 +569,5 @@ mod tests {
         update(&mut state, Action::SettingsClick(second, -1));
         assert_eq!(chosen(&state, second), Some(2));
         assert_eq!(chosen(&state, first), Some(1));
-    }
-
-    /// The current song's saved takes are chosen from Settings under Lyrics
-    /// aligners using the standard dropdown list, without changing any audit,
-    /// and the choice survives leaving Settings from a non-Karaoke tab and
-    /// later entering Karaoke.
-    #[test]
-    fn song_take_is_chosen_in_settings_and_persists_across_tabs() {
-        use crate::core::karaoke::{SongLyrics, TakeName};
-        use crate::core::keymap::Op;
-        use crate::core::{Effect, Side};
-        use jodel_lyrics::{Hand, Lyrics, Maker, Origin, Source};
-        use std::path::PathBuf;
-        use std::sync::Arc;
-
-        let mut state = State::new("/m".into(), crate::config::Config::default());
-        let song = PathBuf::from("/m/track.flac");
-        state.queue.paths = vec![song.clone()];
-        state.queue.current = Some(0);
-        state.side = Side::Queue;
-
-        let mut audited = Lyrics::parse_text("hello world\n", Source::Lrclib);
-        audited.timing.origin = Origin::Hand {
-            status: Hand::Audited,
-            corrected: None,
-            audit_kept: false,
-        };
-        let mut v44 = Lyrics::parse_text("hello world\n", Source::Lrclib);
-        v44.timing.origin = Origin::Aligner(Maker::new("ctc", 44));
-        let mut v35 = Lyrics::parse_text("hello world\n", Source::Lrclib);
-        v35.timing.origin = Origin::Aligner(Maker::new("ctc", 35));
-
-        // Opening Settings from the Queue tab asks for the current song's lyrics.
-        let fx = update(&mut state, Action::Op(Op::Settings));
-        assert_eq!(state.screen, Screen::Settings);
-        assert!(
-            fx.contains(&Effect::WantLyrics(vec![song.clone()])),
-            "{fx:?}"
-        );
-
-        let row = SettingsRow::all()
-            .iter()
-            .position(|r| *r == SettingsRow::SongTake)
-            .unwrap();
-
-        // While lyrics are pending, opening the dropdown shows a note and Enter
-        // does not dismiss it prematurely.
-        update(&mut state, Action::SettingsClick(row, 0));
-        let open_list = |s: &State| {
-            Settings::of(s)
-                .sections
-                .into_iter()
-                .flat_map(|sec| sec.rows)
-                .find(|r| r.index == row)
-                .unwrap()
-        };
-        assert_eq!(
-            open_list(&state).list.unwrap().note.as_deref(),
-            Some("looking up lyrics…")
-        );
-        update(&mut state, Action::Op(Op::Open));
-        assert!(state.settings.open.is_some());
-
-        // Lyrics arrive -> ReadTakes emitted; a failed read shows unavailable
-        // (never stuck on loading), and clicking the row retries it.
-        let fx = update(
-            &mut state,
-            Action::Lyrics(
-                song.clone(),
-                crate::work::lyrics::Answer::Found {
-                    lyrics: audited.clone(),
-                    timed: None,
-                    found: None,
-                },
-            ),
-        );
-        let read_id = fx
-            .iter()
-            .find_map(|e| match e {
-                Effect::ReadTakes(p, id) if p == &song => Some(*id),
-                _ => None,
-            })
-            .expect("ReadTakes emitted when lyrics arrive");
-        update(
-            &mut state,
-            Action::Takes(song.clone(), read_id, Err("disk read failed".into())),
-        );
-        assert_eq!(
-            open_list(&state).list.unwrap().note.as_deref(),
-            Some("saved versions unavailable")
-        );
-        let retry_fx = update(&mut state, Action::SettingsClick(row, 0));
-        let read_id = retry_fx
-            .iter()
-            .find_map(|e| match e {
-                Effect::ReadTakes(p, id) if p == &song => Some(*id),
-                _ => None,
-            })
-            .expect("reopening retries ReadTakes");
-        update(
-            &mut state,
-            Action::Takes(
-                song.clone(),
-                read_id,
-                Ok(vec![Arc::new(v44.clone()), Arc::new(v35.clone())]),
-            ),
-        );
-        let rendered = open_list(&state);
-        assert_eq!(rendered.control, Control::Open("Audited".to_owned()));
-        let list = rendered.list.unwrap();
-        assert_eq!(list.entries.len(), 3);
-        assert_eq!(list.entries[0].name, "Audited");
-        assert_eq!(list.entries[0].mark, Mark::Chosen);
-        assert_eq!(list.entries[1].name, "Aligner v44");
-        assert_eq!(list.entries[2].name, "Aligner v35");
-
-        // Choose Aligner v44 (index 1): switches shown without writing, closes
-        // list, and marks the run edited so swapping mid-song is not a whole run.
-        state.karaoke.run_edited = false;
-        update(&mut state, Action::SettingsChoose(1));
-        assert!(state.settings.open.is_none());
-        assert!(state.karaoke.written.is_empty());
-        assert!(state.karaoke.run_edited);
-        // Re-selecting the already-active take does not mark a fresh run edited.
-        state.karaoke.run_edited = false;
-        update(&mut state, Action::SettingsClick(row, 0));
-        update(&mut state, Action::SettingsChoose(1));
-        assert!(!state.karaoke.run_edited);
-        assert_eq!(
-            open_list(&state).control,
-            Control::Open("Aligner v44".to_owned())
-        );
-        match state.karaoke.lyrics.get(&song) {
-            Some(SongLyrics::Found { lyrics, shown, .. }) => {
-                assert_eq!(TakeName::of(lyrics), TakeName::Audited);
-                assert_eq!(TakeName::of(shown), TakeName::Aligner(44));
-            }
-            other => panic!("expected Found, got {other:?}"),
-        }
-
-        // Leave Settings back to Queue (drops in-memory lyrics), then switch to
-        // Karaoke and reload: the chosen Aligner v44 take is re-applied.
-        update(&mut state, Action::Op(Op::Back));
-        assert_eq!(state.screen, Screen::Main);
-        assert!(state.karaoke.lyrics.is_empty());
-
-        let fx = update(&mut state, Action::ShowSide(Side::Karaoke));
-        assert!(
-            fx.contains(&Effect::WantLyrics(vec![song.clone()])),
-            "{fx:?}"
-        );
-        let fx = update(
-            &mut state,
-            Action::Lyrics(
-                song.clone(),
-                crate::work::lyrics::Answer::Found {
-                    lyrics: audited,
-                    timed: None,
-                    found: None,
-                },
-            ),
-        );
-        let read_id = fx
-            .iter()
-            .find_map(|e| match e {
-                Effect::ReadTakes(p, id) if p == &song => Some(*id),
-                _ => None,
-            })
-            .unwrap();
-        update(
-            &mut state,
-            Action::Takes(
-                song.clone(),
-                read_id,
-                Ok(vec![Arc::new(v44), Arc::new(v35)]),
-            ),
-        );
-        match state.karaoke.lyrics.get(&song) {
-            Some(SongLyrics::Found { shown, .. }) => {
-                assert_eq!(TakeName::of(shown), TakeName::Aligner(44));
-            }
-            other => panic!("expected Found, got {other:?}"),
-        }
-
-        // Opening the dropdown and closing Settings via Op::Settings settles it closed.
-        update(&mut state, Action::Op(Op::Settings));
-        update(&mut state, Action::SettingsClick(row, 0));
-        assert!(matches!(
-            state.settings.open,
-            Some(SettingsList::Takes {
-                cursor: Some(1),
-                ..
-            })
-        ));
-        update(&mut state, Action::Op(Op::Settings));
-        assert_eq!(state.screen, Screen::Main);
-        assert!(state.settings.open.is_none());
-
-        // With no song in the queue, clicking Song version leaves the list closed.
-        let mut empty = State::new("/m".into(), crate::config::Config::default());
-        empty.screen = Screen::Settings;
-        update(&mut empty, Action::SettingsClick(row, 0));
-        assert!(empty.settings.open.is_none());
-        let empty_row = Settings::of(&empty)
-            .sections
-            .into_iter()
-            .flat_map(|sec| sec.rows)
-            .find(|r| r.index == row)
-            .unwrap();
-        assert_eq!(empty_row.control, Control::Open("none".to_owned()));
-        assert_eq!(empty_row.about.as_deref(), Some("no song in the queue"));
     }
 }

@@ -32,8 +32,10 @@ replay test (`player/src/work/lyrics/aligners.rs`) against archived
 recordings before release.
 
 Settings lists the compiled versions. Check **Run** for each version to run
-on new songs. Choosing **Default** enables that version. Settings also switches
-the current song's saved takes without running a decoder. Edit Mode can
+on new songs. Choosing **Default** enables that version. Which take a song
+uses is chosen in Edit Mode, from the versions list in its band (only the
+takes that ran for that song), without running a decoder: a take shown
+there, **Use this** makes it the song's draft, kept by Save. Edit Mode can
 explicitly generate new takes. Automatic versions live in each recording’s
 `alignments/v<number>.lrc`. Manual audits stay separate.
 

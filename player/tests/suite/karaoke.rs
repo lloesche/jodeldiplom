@@ -2041,18 +2041,18 @@ fn a_seek_or_scrub_after_a_game_pause_resumes_at_once() {
     assert!(space_resumes_at_once(&mut state));
 }
 
-/// In Edit Mode the song pauses and goes on at once (home's pause and
+/// In Edit Mode the song pauses and goes on at once (E's pause and
 /// space's alike), and still after leaving it; a pause in the game after
 /// that counts in again.
 #[test]
 fn edit_mode_pauses_and_resumes_without_a_count_in() {
     let mut state = sung_on();
-    // Home pauses the song playing.
+    // E pauses the song playing.
     let fx = op(&mut state, Op::KaraokeEdit);
     assert!(karaoke::edit::on(&state));
     assert_eq!(engine(&fx), [&Command::Pause]);
     engine_paused(&mut state);
-    assert!(space_resumes_at_once(&mut state), "after home's pause");
+    assert!(space_resumes_at_once(&mut state), "after E's pause");
     engine_playing(&mut state);
     space_pauses(&mut state);
     assert!(space_resumes_at_once(&mut state), "after space's pause");

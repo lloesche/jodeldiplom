@@ -1087,11 +1087,12 @@ leaves out two choruses, gets both: the short one at 81–99 s without the
 backing line not sung there, the long one at 141–180 s with its backing.
 
 A song's lyrics are fixed by hand in Karaoke mode itself, while it is
-sung: **Edit Mode** (`home`; `core::karaoke::edit`, its model
-`core::lyric_edit`). `home` pauses the song where it plays (`space` goes
-on at once there and after, no count-in), lays a fog over
-the backdrop and slides in, along the top, a band of felt ("Edit Mode",
-whether its edits are saved, undo, redo, Revert, Save and Done) and under
+sung: **Edit Mode** (`E`, that is shift and `e`, or `home`;
+`core::karaoke::edit`, its model `core::lyric_edit`). `E` pauses the
+song where it plays (`space` goes on at once there and after, no
+count-in), lays a fog over the backdrop and slides in, along the top, a
+band of felt (Inspect, the song's versions and what the draft is, undo,
+redo, Revert, Save and Done) and under
 it the voice stem's waveform with its melody and its words, scrolling with
 the song (the Karaoke tab's voice lane). The word bubbles on the lane take
 the mouse:
@@ -1129,10 +1130,17 @@ new audit or Revert replaces it. A save that fails keeps the draft to save
 again and leaves a copy beside the record (`lyric-edits.unsaved.<secs>.txt`,
 recovered by hand: copied over `lyric-edits.txt` with the player closed); an
 edits file the player cannot read is never written over. Leaving Edit Mode
-(`home`, `esc` or Done) with edits not saved asks: Save, Discard or Keep
+(`E`, `home`, `esc` or Done) with edits not saved asks: Save, Discard or Keep
 editing; left any other way (the song gone on to the next, Karaoke mode
 left round its keys) its edits are saved, and said: nothing done is lost.
 `enter` starts no song in Edit Mode, and `N` `P` wait for it to be left.
+The band's versions button (Draft, or a take and "read only") opens the
+list of the song's versions, as every value's list opens: the draft, then
+every automatic take the song has (only those that ran for it). A take
+chosen shows in the draft's place, read only, and **Use this** stands in
+the place of undo, redo, Revert and Save: it makes the take the draft, one step undo takes back, kept as the song's timing by Save.
+Which aligners run is set in Settings; which version a song uses, only
+here.
 **Revert** (asked first) forgets every edit of the song, the record set
 aside (`lyric-edits.reverted.<secs>.txt`, one a Revert): at once the song
 as the player detected it (its word timing as kept in the song's folder,
@@ -1212,8 +1220,8 @@ the text as found, which timed again would put it back.
 
 | Key | Edit Mode (in Karaoke mode) |
 |---|---|
-| `home` (in Karaoke mode) | Edit Mode on: the song paused |
-| `home` / `esc` / Done | Edit Mode off (edits not saved: Save, Discard or Keep editing) |
+| `E` or `home` (in Karaoke mode) | Edit Mode on: the song paused |
+| `E` / `home` / `esc` / Done | Edit Mode off (edits not saved: Save, Discard or Keep editing) |
 | drag a word's middle | across: earlier or later; up or down: its pitch |
 | drag a word's end | across: shorter or longer; up or down: that end's pitch (a slide) |
 | a click on a word | select it |
@@ -1951,7 +1959,7 @@ playback where it is (a count-in under way is called off).
 | `i` / `r` | the next microphone / record 30 s for the echo canceller |
 | hold `p` | the demo sings: a perfect singer in place of the microphone, to show the game off ("AUTO" in the corner); that song's score is no best and its singing is not kept |
 | `b` | switch the story scenes between SHARP's and InfiniSplat's 3D Gaussians |
-| `home` | Edit Mode: the song paused, its lyrics fixed with the mouse (above) |
+| `E` (or `home`) | Edit Mode: the song paused, its lyrics fixed with the mouse (above) |
 | `esc` | back to the tab |
 
 The browser lists folders and files ending in `.flac`, `.wav`, `.aif`,

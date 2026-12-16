@@ -663,7 +663,7 @@ really found, as its workers tell it: never a progress they did not tell.
   brings its "3", "2", "1" (`space` during it keeps the song paused, the
   mark kept); without the mark it goes on at once. The song playing again
   or stopping clears the mark, and so do Edit Mode coming on (its own
-  pause by `home` included) and any seek or scrub (the seek bar, a
+  pause by `E` included) and any seek or scrub (the seek bar, a
   scrub's hand-back): a pause in
   Edit Mode goes on at once, in it and after it is left, and a pause in
   the game, then a seek or a scrub, goes on at once from there. The
@@ -1529,12 +1529,14 @@ really found, as its workers tell it: never a progress they did not tell.
   - `a_word_moved_and_made_longer_is_set_by_hand_and_its_neighbours_make_room`,
     `a_word_s_pitch_is_set_and_cleared`,
     `lyrics_put_back_select_the_word_they_change` (`core::lyric_edit`)
-- **K27.** Edit Mode, in Karaoke mode: `home` pauses the song where it
-  plays and turns it on (`space` there and after it goes on at once, no
-  count-in: K5c), `home`, `esc` or Done turn it off; with edits not
+- **K27.** Edit Mode, in Karaoke mode: `E` (shift and `e`; `home` too,
+  where the keyboard has one) pauses the song where it plays and turns it
+  on (`space` there and after it goes on at once, no count-in: K5c); `E`,
+  `home`, `esc` or Done turn it off; with edits not
   saved it asks first (Save, Discard, Keep editing; `enter` Saves). On, a
-  fog lies over the backdrop, a band of felt along the top says "Edit
-  Mode" and whether its edits are saved (undo, redo, Revert, Save, Done),
+  fog lies over the backdrop, a band of felt along the top holds Inspect,
+  the song's versions (a list: below) and what the draft is (undo, redo,
+  Revert, Save, Done),
   and under it the voice stem's waveform with its melody and its words
   scrolls with the song; both slide in from the top and out again. Next
   and the score do not show. A press on a word's bubble selects it (ringed
@@ -1565,11 +1567,19 @@ really found, as its workers tell it: never a progress they did not tell.
   is a whole record, in the same format; the song's folder is
   `songs/ab/cd/<key>` in the data folder). A Save that brings back the lines
   last audited is audited again, as the record has it.
-  B previews a saved take and A returns to the draft. Queue preprocessing
-  runs the engines checked in Settings and saves the spectrogram and speech
-  tracks independently. Inspect only reads saved tracks. Outside Edit Mode,
-  Settings → Lyrics aligners switches the current song between available
-  timings. Revert asks first (of
+  The band's versions button says what the song shows (Draft, or a take
+  and "read only") and opens the list every value opens (`↑` `↓`,
+  `enter`, `esc`, a click): the draft first, then every take the song has
+  (Audited, Saved, Aligner vN, Original), the one shown marked, said while
+  they are read. A take chosen shows in the draft's place, read only;
+  the draft chosen shows it again. While a take shows, Use this stands in
+  the place of undo, redo, Revert and Save, and makes it the draft: one step undo takes back, not saved until Save keeps it as
+  the song's timing. The button waits while a word or a label is held, a
+  text written or a question asked (the list closes). Settings holds no
+  version of a song: only which aligners run (Settings → Lyrics aligners).
+  Queue preprocessing runs the engines checked in Settings and saves the
+  spectrogram and speech tracks independently. Inspect only reads saved
+  tracks. Revert asks first (of
   a song with a record, saying its audit, where it holds one, and any labels are set aside too), then forgets every
   edit of the song, its record set aside: at once the song as the player
   detected it (its timing as kept in its folder, apart from the edits,
@@ -1608,7 +1618,7 @@ really found, as its workers tell it: never a progress they did not tell.
   keys), its edits not saved are saved and said. A run Edit Mode was on in
   is not sung whole (no medal, no best) however its scoring starts over
   (notes made anew, a seek back); only a new run forgets it.
-  - `home_pauses_the_song_and_turns_edit_mode_on_and_off`,
+  - `shift_e_pauses_the_song_and_turns_edit_mode_on_and_off`,
     `a_word_is_moved_made_longer_and_its_pitch_set_by_dragging`,
     `words_are_selected_taken_out_and_written_and_lines_written`,
     `save_keeps_the_whole_draft_even_if_a_stale_timing_arrives`,
@@ -1616,8 +1626,9 @@ really found, as its workers tell it: never a progress they did not tell.
     `a_failed_save_keeps_the_draft_to_save_again`,
     `a_save_back_to_the_audited_lines_is_audited_again`,
     `a_failed_audit_is_offered_again`,
-    `settings_switches_takes_without_changing_the_audit`,
-    `song_take_is_chosen_in_settings_and_persists_across_tabs`,
+    `the_versions_list_shows_the_draft_or_a_take_read_only`,
+    `use_this_makes_the_take_shown_the_draft_in_one_step_kept_by_save`,
+    `the_versions_list_waits_while_anything_is_held_written_or_asked`,
     `leaving_with_edits_not_saved_asks_save_discard_or_keep_editing`,
     `edit_mode_keeps_the_keys_that_would_start_or_change_the_song`,
     `a_run_edit_mode_was_on_in_is_not_sung_whole`,
@@ -1713,8 +1724,8 @@ really found, as its workers tell it: never a progress they did not tell.
   playing alone). The Tracks menu checks the rows shown (`esc` closes it
   first, and the keys that would change the draft do nothing while it is
   open); on a window too short for every row, Next rows pages round them.
-  B shows the first automatic take in the draft's place, read only (no
-  edit, save or undo), Next B the next, A the draft again, exactly as it
+  A take chosen in the band's versions list shows in the draft's place,
+  read only (no edit, save or undo), the draft chosen again exactly as it
   was.
   - `inspector_is_read_only_and_rejects_stale_voice_results`,
     `vocal_tracks_arriving_during_a_drag_show_at_once`,

@@ -61,7 +61,7 @@ impl LabelsShown {
     }
 }
 
-/// Which lyrics the band says A is.
+/// What the band says the draft is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Current {
     /// The draft, with edits not saved.
@@ -114,16 +114,10 @@ pub struct EditShown {
     pub asking: Option<Ask>,
     /// Edits not saved.
     pub unsaved: bool,
-    /// A take is shown in the draft's place (B), read only.
-    pub preview: bool,
-    /// What A is.
+    /// The take shown in the draft's place, read only (none: the draft).
+    pub take: Option<TakeName>,
+    /// What the draft is.
     pub current: Current,
-    /// The take B shows (or would show first).
-    pub alternative: Option<TakeName>,
-    /// More than one automatic take.
-    pub cycle: bool,
-    /// Waiting for an automatic take.
-    pub loading: bool,
     /// What was last saved is audited.
     pub audited: bool,
     /// The song's record holds an audit (of what was saved, or of what was
@@ -171,11 +165,8 @@ pub fn view(state: &State) -> Option<EditShown> {
         writing: None,
         asking: None,
         unsaved: false,
-        preview: false,
+        take: None,
         current: Current::Draft,
-        alternative: None,
-        cycle: false,
-        loading: false,
         audited: false,
         audit_kept: false,
         record_kept: false,
@@ -204,11 +195,10 @@ pub fn view(state: &State) -> Option<EditShown> {
     } else {
         Current::Take(TakeName::of(saved))
     };
-    let shown = match edit.showing() {
-        Showing::Take(i) => i,
-        Showing::Draft => 0,
+    out.take = match edit.showing() {
+        Showing::Take(i) => edit.takes().get(i).map(|l| TakeName::of(l)),
+        Showing::Draft => None,
     };
-    out.alternative = edit.takes().get(shown).map(|l| TakeName::of(l));
     out.primary = if out.unsaved {
         Primary::Save
     } else if out.audited {
@@ -216,9 +206,6 @@ pub fn view(state: &State) -> Option<EditShown> {
     } else {
         Primary::Audit
     };
-    out.loading = matches!(edit.takes, Takes::Reading(_));
-    out.cycle = edit.takes().len() > 1;
-    out.preview = edit.showing() != Showing::Draft;
     out.labels = LabelsShown {
         list: edit.labels.list(),
         rows: edit
@@ -235,7 +222,7 @@ pub fn view(state: &State) -> Option<EditShown> {
         carrying: edit.carrying(),
         first: labels::first_shown(edit),
     };
-    if out.preview {
+    if out.take.is_some() {
         return Some(out);
     }
     let (back, on) = (state.history).depth(Scope::lyrics(&edit.editor.path));

@@ -243,15 +243,15 @@ The stage's own pill displacements are logged with `JODELDIPLOM_TRACE`.
 
 In Settings, check **Run** for each built-in [aligner](../aligners/README.md)
 you want on new songs. Choosing **Default** also enables that engine.
-Use **Song version** under Settings → Lyrics aligners to switch the current
-song's saved versions without editing or running an engine.
+Which version a song uses is chosen in Edit Mode (below), never in Settings.
 
 In the queue, a silver note means the song has no confirmed audit yet.
 A gold check means the player has read or saved a human audit. Switching
 takes leaves that badge alone. Reverting the audit returns it to silver.
 
-Open Karaoke mode and press Home. Playback pauses. Space resumes or pauses
-without a count-in. Edit Mode shows the current take as A.
+Open Karaoke mode and press `E` (shift and `e`; Home works too). Playback
+pauses. Space resumes or pauses without a count-in. Edit Mode shows the
+draft, and the versions button in its band says so.
 
 - Right-click a word pill while paused or stopped to hear its exact interval
   without moving the playhead. During playback, right-click jumps to the
@@ -261,9 +261,12 @@ without a count-in. Edit Mode shows the current take as A.
 - In **Inspect**, open **Tracks** and select **Spectrogram** to see the
   isolated vocal on the waveform timeline. Higher frequencies appear
   toward the top. Look for brief bright streaks at consonant onsets.
-- **B** previews an automatic take. **Next B** cycles through other available
-  makers. **A** returns to the editable song at the same playback position.
-  Previewing leaves the draft and undo stack alone. Closing restores A.
+- The versions button opens a list: **Draft**, then every automatic take the
+  song has. A take chosen shows read only at the same playback position;
+  **Draft** returns to the editable song. Previewing leaves the draft and
+  undo stack alone, and closing Edit Mode shows the draft again. **Use this**
+  makes the take shown the draft (one undo step); **Save** keeps it as the
+  song's timing.
 - The **Vocal tracks** are made from the song's kept voice evidence
   (`voice-evidence.<hash>.bin`) while its words are timed, never as work of
   their own in the queue. A song timed before has them made when Inspect

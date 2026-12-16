@@ -469,14 +469,8 @@ pub enum Action {
     /// Select a settings row and step its value (`-1`, `0`: select only, or
     /// for the device row open the list, `1`).
     SettingsClick(usize, i32),
-    /// Saved timing choices returned for the song-version picker in Settings.
-    Takes(
-        PathBuf,
-        u64,
-        Result<Vec<std::sync::Arc<jodel_lyrics::Lyrics>>, String>,
-    ),
-    /// An entry of the settings' list open clicked: a device, a theme, a
-    /// song version, or a row of the data folder's list
+    /// An entry of the settings' list open clicked: a device, a theme or a
+    /// row of the data folder's list
     /// ([`crate::core::FolderPick::rows`]), as `enter` on it.
     SettingsChoose(usize),
     /// The microphones' list opened on the tab showing (listed afresh),
@@ -857,8 +851,6 @@ pub enum Effect {
     /// Read a song's timing as detected again, for Revert
     /// ([`crate::work::lyrics::detected`]), by the read's number.
     ReadDetected(PathBuf, u64),
-    /// Read saved takes without running an engine.
-    ReadTakes(PathBuf, u64),
     /// Retrieve acoustic evidence without timing or saving lyrics.
     InspectVoice(PathBuf, u64),
     /// Play a bounded stretch of the song (a word's, a label's) on the desk

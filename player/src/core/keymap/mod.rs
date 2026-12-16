@@ -187,7 +187,7 @@ pub enum Context {
     /// The settings screen.
     Settings,
     /// A list to choose one from: the settings' device list and theme
-    /// list.
+    /// list, the microphones, Edit Mode's versions of its song.
     ChoiceList,
     /// The folder list the data folder is chosen in.
     FolderList,
@@ -277,7 +277,7 @@ impl Context {
             Context::KaraokeMode => "Karaoke mode (fullscreen)",
             Context::Sync => "Syncing (s on the Karaoke tab)",
             Context::Desk => "Mixer tab",
-            Context::KaraokeEdit => "Karaoke mode, Edit Mode (home)",
+            Context::KaraokeEdit => "Karaoke mode, Edit Mode (E)",
             Context::KaraokeText => {
                 "Karaoke mode, Edit Mode, writing a word or a line (double-click)"
             }
@@ -450,6 +450,11 @@ pub fn contexts(state: &State) -> Vec<Context> {
         Screen::Karaoke if crate::core::karaoke::edit::writing(state) => {
             vec![Context::KaraokeText]
         }
+        Screen::Karaoke if crate::core::karaoke::edit::listing(state) => anywhere(&[
+            Context::ChoiceList,
+            Context::KaraokeEdit,
+            Context::KaraokeMode,
+        ]),
         Screen::Karaoke if crate::core::karaoke::edit::on(state) => {
             anywhere(&[Context::KaraokeEdit, Context::KaraokeMode])
         }

@@ -2,8 +2,10 @@
 //! ([`crate::core::karaoke::edit`]; the stage draws its fog and takes the
 //! presses on the words and the lines: [`crate::gui::stage::edit`]):
 //!
-//! - along the top, a band of felt ([`bar`]): "Edit Mode", whether its
-//!   edits are saved, undo and redo, Revert, Save and Done;
+//! - along the top, a band of felt ([`bar`]): Inspect, the song's versions
+//!   ([`versions`]: the draft or a take shown read only, their list under
+//!   it) and what the draft is, Use this while a take shows, undo and redo,
+//!   Revert, Save and Done;
 //! - under it, the voice's waveform with its melody and its words, scrolling
 //!   with the song ([`strip`]: the Karaoke tab's voice lane, drawn by the
 //!   window's lanes); both slide in from the top as it comes on and out as
@@ -18,17 +20,19 @@
 use iced::mouse::Cursor;
 pub(crate) mod inspect;
 mod labels;
-use iced::widget::{column, container, opaque, pin, row, text, Row, Space, Stack};
+use iced::widget::{column, container, mouse_area, opaque, pin, row, text, Row, Space, Stack};
 use iced::{Alignment, Color, Element, Fill, Padding, Rectangle, Size, Widget as _};
 
-use crate::core::karaoke::edit::{self, Ask, Current, EditAct, EditShown, Primary, ASK_LEAVE};
+use crate::core::karaoke::edit::{
+    self, Ask, Current, EditAct, EditShown, Primary, Showing, ASK_LEAVE,
+};
 use crate::core::keymap::{self, Context, Op};
 use crate::core::{Action, State};
 use crate::gui::lanes::{LaneSpot, Metrics, Part, Rows};
 use crate::gui::look::{self, size, space};
 use crate::gui::stage::Axis;
 use crate::gui::stage_view::StageView;
-use crate::gui::widgets::{self, button, Icon};
+use crate::gui::widgets::{self, button, choices, Icon};
 use crate::gui::window::Message;
 
 /// The name the window focuses the text field by.
@@ -45,6 +49,8 @@ const FELT: f32 = 0.9;
 const LEAST_STRIP: f32 = 20.0;
 /// The question's card's width, in points.
 const CARD: f32 = 460.0;
+/// The versions' list at least this wide, in points.
+const VERSIONS: f32 = 220.0;
 /// The least width of the text field, in points.
 const LEAST_FIELD: f32 = 140.0;
 
@@ -140,7 +146,7 @@ pub fn view<'a>(
     let rows = stage.inspect_rows(state);
     let panels = inspect::Panels::of(state, (size, stage.scale()), &rows);
     let panel = axis.and_then(|axis| inspect::panel(state, (&panels, size.width), &rows, axis));
-    let mut layers: Vec<Element<'a, Message>> = vec![bar(&shown, size, panels.is_open())];
+    let mut layers: Vec<Element<'a, Message>> = vec![bar(state, &shown, size, panels.is_open())];
     layers.extend(panel);
     layers.extend(labels::palette(state, (stage, &panels), size));
     if let Some(field) = field(&shown, stage, size) {
@@ -156,26 +162,46 @@ pub fn view<'a>(
         .boxed()
 }
 
-/// The band along the top, as far in as Edit Mode is: "Edit Mode" and
-/// whether its edits are saved at its left; undo, redo, Revert, Save and
-/// Done at its right.
-fn bar<'a>(shown: &EditShown, size: Size, inspecting: bool) -> Element<'a, Message> {
+/// The versions' button ([`choices::opener`]): what the song shows, the
+/// draft or a take read only; pressed while Edit Mode waits (`idle`), it
+/// opens their list ([`crate::view::choices::versions`]) over what is
+/// under it, each entry showing its version.
+fn versions<'a>(state: &State, shown: &EditShown, idle: bool) -> Element<'a, Message> {
+    let value = match shown.take {
+        Some(take) => format!("{} · read only", take.label()),
+        None => "Draft".to_owned(),
+    };
+    let chip = choices::opener::<Message>(value, text::Ellipsis::End);
+    let anchor = if idle {
+        mouse_area(chip)
+            .on_press(act(EditAct::Versions))
+            .interaction(iced::mouse::Interaction::Pointer)
+            .boxed()
+    } else {
+        chip
+    };
+    let list = crate::view::choices::versions(state);
+    choices::dropdown(anchor, list.as_ref(), VERSIONS, "edit-version", |e| {
+        act(EditAct::Show(Showing::of_entry(e.index)))
+    })
+}
+
+/// The band along the top, as far in as Edit Mode is: Inspect, the
+/// versions' button ([`versions`]) and, the draft shown, what it is at its
+/// left; at its right undo, redo, Revert and Save (a take shown: Use this
+/// in their place) and Done.
+fn bar<'a>(state: &State, shown: &EditShown, size: Size, inspecting: bool) -> Element<'a, Message> {
     let a = shown.shown;
     let tone = |c: Color| look::alpha(c, c.a * a);
     let key = |op: Op| keymap::hint(Context::KaraokeEdit, op);
-    let current = match shown.current {
-        Current::Draft => "Draft".to_owned(),
-        Current::Unconfirmed => "Unconfirmed".to_owned(),
-        Current::Take(take) => take.label(),
+    let said = match (shown.take, shown.current) {
+        (Some(_), _) => String::new(),
+        (None, Current::Draft) => "edits not saved".to_owned(),
+        (None, Current::Unconfirmed) => "saving…".to_owned(),
+        (None, Current::Take(take)) => take.label(),
     };
-    let alternative = shown.alternative.map(crate::core::karaoke::TakeName::label);
-    let said = if shown.preview {
-        format!("B · {} · read only", alternative.as_deref().unwrap_or(""))
-    } else if shown.loading {
-        format!("A · {current} · loading…")
-    } else {
-        format!("A · {current}")
-    };
+    let idle =
+        shown.on && shown.held.is_none() && shown.writing.is_none() && shown.asking.is_none();
     let title = row![
         Element::from(
             widgets::secondary(if inspecting {
@@ -188,18 +214,18 @@ fn bar<'a>(shown: &EditShown, size: Size, inspecting: bool) -> Element<'a, Messa
             .id("edit-inspect")
             .on_press(act(EditAct::Inspect(edit::inspect::Act::Toggle)))
         ),
+        versions(state, shown, idle),
+        // What the draft is gives way first in a narrow window.
         text(said)
             .size(size::CAPTION)
             .font(look::font::body())
             .color(tone(look::dim_ink()))
             .wrapping(text::Wrapping::None)
-            .ellipsis(text::Ellipsis::End),
+            .ellipsis(text::Ellipsis::End)
+            .width(Fill),
     ]
     .spacing(space::M)
     .align_y(Alignment::Center);
-    let idle =
-        shown.on && shown.held.is_none() && shown.writing.is_none() && shown.asking.is_none();
-    let on = idle && !shown.preview;
     let (undo, redo) = (shown.steps.undo, shown.steps.redo);
     let small = |b: button::Button<'a, Message>, id: &'static str, then: Option<Message>| {
         let b = b.small().opacity(a).id(id);
@@ -208,66 +234,55 @@ fn bar<'a>(shown: &EditShown, size: Size, inspecting: bool) -> Element<'a, Messa
             None => b,
         })
     };
-    let mut buttons = Row::<Element<'a, Message>>::new()
-        .spacing(space::S)
-        .align_y(Alignment::Center);
-    if let Some(b) = &alternative {
-        let label = if shown.preview {
-            format!("A · {current}")
-        } else {
-            format!("B · {b}")
-        };
-        buttons = buttons.push(small(
-            widgets::secondary(label),
-            "edit-compare",
-            (idle && !shown.loading).then(|| act(EditAct::Compare)),
-        ));
-        if shown.cycle {
-            buttons = buttons.push(small(
-                widgets::ghost("Next B"),
-                "edit-next-take",
-                (idle && !shown.loading).then(|| act(EditAct::NextTake)),
-            ));
-        }
-    }
-
-    let buttons = buttons
-        .push(small(
-            button::icon(Icon::Undo),
-            "edit-undo",
-            (on && undo).then(|| op(Op::Undo)),
-        ))
-        .push(small(
-            button::icon(Icon::Redo),
-            "edit-redo",
-            (on && redo).then(|| op(Op::Redo)),
-        ))
-        .push(small(
-            widgets::ghost("Revert"),
-            "edit-revert",
-            on.then(|| act(EditAct::AskRevert)),
-        ))
-        .push(small(
-            widgets::primary(match shown.primary {
-                Primary::Save => "Save",
-                Primary::Audit => "Audit",
-                Primary::Audited => "Audited",
-            })
-            .leading(Icon::Check),
-            "edit-save",
-            on.then_some(shown.primary).and_then(|p| match p {
-                Primary::Save => Some(act(EditAct::Save)),
-                Primary::Audit => Some(act(EditAct::Audit)),
-                Primary::Audited => None,
-            }),
-        ))
+    // A take shown read only: Use this in the place of the draft's own.
+    let own = match shown.take {
+        Some(_) => vec![small(
+            widgets::secondary("Use this"),
+            "edit-use-take",
+            idle.then(|| act(EditAct::UseTake)),
+        )],
+        None => vec![
+            small(
+                button::icon(Icon::Undo),
+                "edit-undo",
+                (idle && undo).then(|| op(Op::Undo)),
+            ),
+            small(
+                button::icon(Icon::Redo),
+                "edit-redo",
+                (idle && redo).then(|| op(Op::Redo)),
+            ),
+            small(
+                widgets::ghost("Revert"),
+                "edit-revert",
+                idle.then(|| act(EditAct::AskRevert)),
+            ),
+            small(
+                widgets::primary(match shown.primary {
+                    Primary::Save => "Save",
+                    Primary::Audit => "Audit",
+                    Primary::Audited => "Audited",
+                })
+                .leading(Icon::Check),
+                "edit-save",
+                idle.then_some(shown.primary).and_then(|p| match p {
+                    Primary::Save => Some(act(EditAct::Save)),
+                    Primary::Audit => Some(act(EditAct::Audit)),
+                    Primary::Audited => None,
+                }),
+            ),
+        ],
+    };
+    let buttons = Row::with_children(own)
         .push(small(
             widgets::secondary("Done").key(key(Op::KaraokeEdit)),
             "edit-done",
             idle.then(|| act(EditAct::Toggle)),
-        ));
+        ))
+        .spacing(space::S)
+        .align_y(Alignment::Center);
     let body = widgets::plated(
-        row![title, Space::new().width(Fill), buttons]
+        row![title.width(Fill), buttons]
             .spacing(space::M)
             .align_y(Alignment::Center),
         move |b: Rectangle, _: Cursor| {

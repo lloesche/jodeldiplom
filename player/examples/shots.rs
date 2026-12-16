@@ -10,7 +10,9 @@
 //! too: `*-2000`, `*-800`, `*-480`), Inspect's own shots in more windows
 //! too (`gui-karaoke-edit-inspector*-2000`, `-1080p`, `-1440p`, at scales
 //! 1.25 and 1.5 `-1.25`, `-1.5`, and `-800`, `-480`), a kind's
-//! chip carried over the pill box and off it (`gui-karaoke-edit-carry-*`);
+//! chip carried over the pill box and off it (`gui-karaoke-edit-carry-*`),
+//! the song's versions listed and a take shown read only
+//! (`gui-karaoke-edit-versions*`, `gui-karaoke-edit-take*`);
 //! the Karaoke tab with Enter Karaoke Mode hovered
 //! (`gui-karaoke-tab-hover`). Each screen at 1280 × 800 at scale
 //! 1, and as `gui-*-hidpi` at 1512 × 982 at scale 2.

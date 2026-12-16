@@ -200,38 +200,117 @@ fn a_save_back_to_the_audited_lines_is_audited_again() {
         )
     );
 }
-#[test]
-fn settings_switches_takes_without_changing_the_audit() {
-    let mut s = state();
-    let a = hand(&song(), Hand::Audited);
-    let mut b = song();
-    b.timing.origin = jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("ctc", 27));
-    if let Some(SongLyrics::Found { lyrics, shown, .. }) = s.karaoke.lyrics.get_mut(&path()) {
-        *lyrics = Arc::new(a.clone());
-        *shown = lyrics.clone();
-    }
-    takes::takes(&mut s, path(), vec![Arc::new(b.clone())]);
-    assert_eq!(*shown_lyrics(&s), a);
-    assert!(!s.karaoke.run_edited);
-    assert_eq!(takes::choose(&mut s, 0), takes::ChooseOutcome::Chosen);
-    assert!(
-        !s.karaoke.run_edited,
-        "re-selecting the same take keeps the run whole"
-    );
-    assert_eq!(takes::choose(&mut s, 1), takes::ChooseOutcome::Chosen);
-    assert!(
-        s.karaoke.run_edited,
-        "switching takes mid-run marks the run not whole"
-    );
-    assert_eq!(*shown_lyrics(&s), b);
-    op(&mut s, Op::KaraokeEdit);
-    assert_eq!(edit(&s).editor.lyrics, a);
-    op(&mut s, Op::KaraokeEdit);
-    assert_eq!(takes::choose(&mut s, 0), takes::ChooseOutcome::Chosen);
-    assert_eq!(*shown_lyrics(&s), a);
-    assert!(s.karaoke.written.is_empty());
+/// The song timed by aligner `version`: its first word a second earlier.
+fn take(version: u32) -> Lyrics {
+    let mut l = song();
+    l.lines[0].words[0].start = Some(9.0);
+    l.timing.origin = jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("ctc", version));
+    l
 }
 
+/// The names in the versions' list open.
+fn versions_listed(s: &State) -> Vec<String> {
+    let list = crate::view::choices::versions(s).expect("the list open");
+    list.entries.into_iter().map(|e| e.name).collect()
+}
+
+/// The band's list of versions: the draft first, then every take the song
+/// has (said while they are read), the one shown marked; its keys move
+/// through it, `enter` shows a take in the draft's place, read only
+/// (nothing saved, the history as it was), and the draft again; `esc`
+/// closes it, Edit Mode still on.
+#[test]
+fn the_versions_list_shows_the_draft_or_a_take_read_only() {
+    use crate::core::karaoke::TakeName;
+    use crate::view::choices::{versions, Mark};
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    act(&mut s, EditAct::Versions);
+    assert!(listing(&s));
+    assert_eq!(crate::core::keymap::contexts(&s)[0], Context::ChoiceList);
+    assert_eq!(versions_listed(&s), ["Draft"]);
+    assert!(versions(&s).unwrap().note.is_some(), "the takes read said");
+    let (v12, v24) = (take(12), take(24));
+    let id = reading(&s);
+    let takes = vec![Arc::new(v12), Arc::new(v24.clone())];
+    read(&mut s, id, Ok(takes), Some(vec![]));
+    assert_eq!(versions_listed(&s), ["Draft", "Aligner v12", "Aligner v24"]);
+    let list = versions(&s).unwrap();
+    assert!(list.note.is_none());
+    assert!(list.entries[0].mark == Mark::Chosen && list.entries[0].selected);
+    let before = depth(&s);
+    op(&mut s, Op::Down);
+    op(&mut s, Op::Down);
+    assert!(saves(&op(&mut s, Op::Open)).is_empty());
+    assert!(!listing(&s));
+    assert_eq!(*shown_lyrics(&s), v24);
+    assert_eq!(view(&s).unwrap().take, Some(TakeName::Aligner(24)));
+    assert_eq!(depth(&s), before);
+    act(&mut s, EditAct::Versions);
+    let list = versions(&s).unwrap();
+    assert!(list.entries[2].mark == Mark::Chosen && list.entries[2].selected);
+    op(&mut s, Op::Back);
+    assert!(!listing(&s) && on(&s), "esc closes the list, not Edit Mode");
+    act(&mut s, EditAct::Show(Showing::Draft));
+    assert_eq!(*shown_lyrics(&s), song());
+    assert_eq!(view(&s).unwrap().take, None);
+}
+
+/// Use this makes the take shown the draft and shows it: one step (undone,
+/// the draft as it was; redone, the take again), not saved until Save,
+/// which keeps it as the song's timing, confirmed by hand; the run is not
+/// sung whole.
+#[test]
+fn use_this_makes_the_take_shown_the_draft_in_one_step_kept_by_save() {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    let v12 = take(12);
+    let id = reading(&s);
+    read(&mut s, id, Ok(vec![Arc::new(v12.clone())]), Some(vec![]));
+    act(&mut s, EditAct::Show(Showing::Take(0)));
+    let (back, _) = depth(&s);
+    assert!(saves(&act(&mut s, EditAct::UseTake)).is_empty());
+    assert_eq!(edit(&s).showing(), Showing::Draft);
+    assert_eq!((&edit(&s).editor.lyrics, &*shown_lyrics(&s)), (&v12, &v12));
+    assert!(edit(&s).unsaved());
+    assert_eq!(view(&s).unwrap().primary, Primary::Save);
+    assert_eq!(depth(&s), (back + 1, 0));
+    op(&mut s, Op::Undo);
+    assert_eq!(edit(&s).editor.lyrics, song());
+    assert!(!edit(&s).unsaved());
+    op(&mut s, Op::Redo);
+    assert_eq!(edit(&s).editor.lyrics, v12);
+    let saved = saves(&act(&mut s, EditAct::Save)).remove(0);
+    assert_eq!(saved, Some(hand(&v12, Hand::Saved)));
+    assert!(s.karaoke.run_edited);
+}
+
+/// The versions' list waits for Edit Mode as its other buttons do: it does
+/// not open while a question is asked and closes as a word is held; no
+/// version is shown and no take used meanwhile.
+#[test]
+fn the_versions_list_waits_while_anything_is_held_written_or_asked() {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    let id = reading(&s);
+    read(&mut s, id, Ok(vec![Arc::new(take(12))]), Some(vec![]));
+    act(&mut s, EditAct::Versions);
+    hold(&mut s, (0, 1), Part::Middle);
+    assert!(!listing(&s), "closed as a word is held");
+    act(&mut s, EditAct::Show(Showing::Take(0)));
+    assert_eq!(edit(&s).showing(), Showing::Draft);
+    act(&mut s, EditAct::Drop);
+    ask_revert(&mut s);
+    act(&mut s, EditAct::Versions);
+    assert!(!listing(&s), "not opened while asked");
+    act(&mut s, EditAct::Stay);
+    act(&mut s, EditAct::Show(Showing::Take(0)));
+    let draft = edit(&s).editor.lyrics.clone();
+    edit_mut(&mut s).unwrap().doing = Doing::Asking(Ask::Leave);
+    act(&mut s, EditAct::UseTake);
+    assert_eq!(edit(&s).editor.lyrics, draft);
+    assert_eq!(edit(&s).showing(), Showing::Take(0));
+}
 /// The song's path.
 fn path() -> PathBuf {
     PathBuf::from("/m/a.flac")
@@ -539,17 +618,16 @@ fn editor_zoom_reset_and_follow_are_independent() {
     assert_eq!(edit(&s).editor, before);
 }
 
-/// `home` pauses a song playing and turns Edit Mode on, its keys in force
-/// before the mode's; `home` again turns it off; it comes and goes over
-/// [`SLIDE_MS`].
+/// `E` (or `home`, where the keyboard has one) pauses a song playing and
+/// turns Edit Mode on, its keys in force before the mode's; `E` again turns
+/// it off; it comes and goes over [`SLIDE_MS`].
 #[test]
-fn home_pauses_the_song_and_turns_edit_mode_on_and_off() {
+fn shift_e_pauses_the_song_and_turns_edit_mode_on_and_off() {
     let mut s = state();
     s.playing.state = PlayState::Playing;
-    assert_eq!(
-        lookup(&s, Key::plain(KeyCode::Home)),
-        Some(Meaning::Op(Op::KaraokeEdit))
-    );
+    for key in [Key::ch('E'), Key::plain(KeyCode::Home)] {
+        assert_eq!(lookup(&s, key), Some(Meaning::Op(Op::KaraokeEdit)));
+    }
     let fx = op(&mut s, Op::KaraokeEdit);
     assert!(fx.contains(&Effect::Engine(Command::Pause)));
     assert!(on(&s));
@@ -567,20 +645,20 @@ fn home_pauses_the_song_and_turns_edit_mode_on_and_off() {
 }
 
 /// Edit Mode is for listening: coming on it drops a game pause's count-in,
-/// its own pause (by `home` or in it) sets none, and none is left after it.
+/// its own pause (by `E` or in it) sets none, and none is left after it.
 #[test]
 fn edit_mode_leaves_no_count_in_on_resume() {
     let mut s = state();
     s.karaoke.count_in_on_resume = true;
     op(&mut s, Op::KaraokeEdit);
     assert!(!s.karaoke.count_in_on_resume, "dropped as it comes on");
-    // The engine's word of `home`'s pause.
+    // The engine's word of `E`'s pause.
     s.playing.state = PlayState::Playing;
     update(
         &mut s,
         Action::Engine(jodel_playback::Event::State(PlayState::Paused)),
     );
-    assert!(!s.karaoke.count_in_on_resume, "home's pause sets none");
+    assert!(!s.karaoke.count_in_on_resume, "E's pause sets none");
     op(&mut s, Op::KaraokeEdit);
     assert!(!on(&s));
     assert!(!s.karaoke.count_in_on_resume, "none after it");
@@ -797,11 +875,12 @@ fn words_are_selected_taken_out_and_written_and_lines_written() {
         lookup(&s, Key::plain(KeyCode::Enter)),
         Some(Meaning::Op(Op::Accept))
     );
-    for c in ['z', '.'] {
+    // `E` is a letter of the text, not leaving.
+    for c in ['z', '.', 'E'] {
         assert!(!matches!(
             lookup(&s, Key::ch(c)),
             Some(Meaning::Op(
-                Op::KaraokeEditZoomReset | Op::KaraokeEditFollow
+                Op::KaraokeEditZoomReset | Op::KaraokeEditFollow | Op::KaraokeEdit
             ))
         ));
     }
@@ -906,7 +985,7 @@ fn a_stale_read_cannot_replace_the_reopened_editors_takes() {
     assert!(read(&mut s, id, Err("old read".into()), None).is_empty());
     assert_eq!(reading(&s), retry);
     read(&mut s, retry, Ok(vec![Arc::new(b.clone())]), Some(vec![]));
-    act(&mut s, EditAct::Compare);
+    act(&mut s, EditAct::Show(Showing::Take(0)));
     assert_eq!(*shown_lyrics(&s), b);
 }
 
@@ -959,7 +1038,7 @@ fn inspector_is_read_only_and_rejects_stale_voice_results() {
     let kinds = |s: &State| rows_shown(s).iter().map(|r| r.kind).collect::<Vec<_>>();
     assert_eq!(kinds(&s), [TrackKind::Aligner(27)]);
     let before = edit(&s).editor.clone();
-    act(&mut s, EditAct::Compare);
+    act(&mut s, EditAct::Show(Showing::Take(0)));
     assert_eq!(rows_shown(&s)[0].kind, TrackKind::RawCtc);
     assert_eq!(rows_shown(&s)[0].marks[0].start, 2.);
     act(&mut s, EditAct::Inspect(Row(TrackKind::RawCtc)));
@@ -973,7 +1052,7 @@ fn inspector_is_read_only_and_rejects_stale_voice_results() {
     assert_eq!(p, &path());
     evidence(&mut s, serial + 1, Err(NoTracks::Unavailable("old".into())));
     assert_eq!(edit(&s).inspector.read.pending(), Some(*serial));
-    act(&mut s, EditAct::Compare);
+    act(&mut s, EditAct::Show(Showing::Draft));
     assert_eq!(edit(&s).editor, before);
     op(&mut s, Op::KaraokeEdit);
     op(&mut s, Op::KaraokeEdit);
@@ -1061,17 +1140,17 @@ fn comparing_is_read_only_and_returns_to_the_exact_draft() {
     drag(&mut s, (0, 1), Part::Middle, (0.2, 0.));
     let draft = (*shown_lyrics(&s)).clone();
     let before = depth(&s);
-    assert!(saves(&act(&mut s, EditAct::Compare)).is_empty());
+    assert!(saves(&act(&mut s, EditAct::Show(Showing::Take(0)))).is_empty());
     assert_eq!(*shown_lyrics(&s), old);
     assert!(saves(&act(&mut s, EditAct::Save)).is_empty());
     op(&mut s, Op::Undo);
     assert_eq!(depth(&s), before);
-    act(&mut s, EditAct::NextTake);
+    act(&mut s, EditAct::Show(Showing::Take(1)));
     assert_eq!(*shown_lyrics(&s), new);
-    act(&mut s, EditAct::Compare);
+    act(&mut s, EditAct::Show(Showing::Draft));
     assert_eq!(*shown_lyrics(&s), draft);
     assert!(edit(&s).editor.unsaved());
-    act(&mut s, EditAct::Compare);
+    act(&mut s, EditAct::Show(Showing::Take(0)));
     act(&mut s, EditAct::Toggle);
     assert_eq!(*shown_lyrics(&s), draft);
     assert_eq!(edit(&s).asking(), Some(Ask::Leave));
@@ -1107,7 +1186,7 @@ fn inspector_restores_the_mix_and_discards_preview_evidence() {
     act(&mut s, EditAct::Inspect(Solo));
     assert_eq!(crate::core::stems::lanes_due(&s), [0., 0., 1., 0.]);
     let raw = |s: &State| rows_shown(s).iter().any(|r| r.kind == TrackKind::RawCtc);
-    act(&mut s, EditAct::Compare);
+    act(&mut s, EditAct::Show(Showing::Take(0)));
     assert!(raw(&s));
     act(&mut s, EditAct::Toggle);
     act(&mut s, EditAct::Stay);
@@ -1170,7 +1249,7 @@ fn leaving_with_edits_not_saved_asks_save_discard_or_keep_editing() {
     drag(&mut s, (0, 1), Part::Middle, (0.2, 0.0));
     op(&mut s, Op::KaraokeEdit);
     assert_eq!(edit(&s).asking(), Some(Ask::Leave));
-    // Esc (or home) again: Keep editing.
+    // Esc (or E) again: Keep editing.
     op(&mut s, Op::Back);
     assert_eq!(edit(&s).asking(), None);
     assert!(on(&s));
@@ -1467,7 +1546,7 @@ fn a_wobble_short_of_a_semitone_changes_nothing() {
     assert_eq!(depth(&s), (0, 0));
 }
 
-/// A word held: `del` does not take it out (nor spoils its drag); `home`
+/// A word held: `del` does not take it out (nor spoils its drag); `E`
 /// lets it go first, so its drag is one step to undo (asked to save, as
 /// any edit), and leaving another way saves it.
 #[test]
@@ -1487,7 +1566,7 @@ fn keys_while_a_word_is_held_let_it_go_first() {
     op(&mut s, Op::KaraokeEditDelete);
     assert_eq!(edit(&s).editor.lyrics, dragged, "the word held stays");
     assert!(holding(&s));
-    // Home: let go (one step), then asked about the edit.
+    // E: let go (one step), then asked about the edit.
     op(&mut s, Op::KaraokeEdit);
     assert!(!holding(&s));
     assert_eq!(depth(&s), (1, 0));
@@ -1688,7 +1767,7 @@ fn labels_not_read_are_left_as_the_record_has_them() {
     if let Some(e) = edit_mut(&mut s) {
         e.takes = Takes::Read(vec![Arc::new(song())]);
     }
-    act(&mut s, EditAct::Compare);
+    act(&mut s, EditAct::Show(Showing::Take(0)));
     place(&mut s, Breath, (12.0, 13.0));
     assert!(edit(&s).labels.list().is_empty());
 }
@@ -1811,10 +1890,10 @@ fn delete_and_listen_wait_while_a_label_is_held() {
     if let Some(e) = edit_mut(&mut s) {
         e.takes = Takes::Read(vec![Arc::new(song())]);
     }
-    act(&mut s, EditAct::Compare);
+    act(&mut s, EditAct::Show(Showing::Take(0)));
     op(&mut s, Op::KaraokeEditDelete);
     assert_eq!(list(&s).len(), 2);
-    act(&mut s, EditAct::Compare);
+    act(&mut s, EditAct::Show(Showing::Draft));
     op(&mut s, Op::KaraokeEditDelete);
     assert_eq!(list(&s), [label(Breath, 12.0, 13.0)]);
 }
@@ -2221,7 +2300,7 @@ fn carrying_is_let_go_of_whatever_the_gates() {
     if let Some(e) = edit_mut(&mut s) {
         e.takes = Takes::Read(vec![Arc::new(song())]);
     }
-    act(&mut s, EditAct::Compare);
+    act(&mut s, EditAct::Show(Showing::Take(0)));
     act(&mut s, EditAct::Label(LabelAct::Place));
     assert!(edit(&s).carrying().is_none(), "let go of");
     assert!(
@@ -2231,7 +2310,7 @@ fn carrying_is_let_go_of_whatever_the_gates() {
     carry(&mut s, Spoken, over);
     assert!(edit(&s).carrying().is_none(), "nothing carried on a take");
     // A carried kind too short is placed as long as it may be at least.
-    act(&mut s, EditAct::Compare);
+    act(&mut s, EditAct::Show(Showing::Draft));
     carry(&mut s, Breath, Some((3.0, 3.01)));
     act(&mut s, EditAct::Label(LabelAct::Place));
     assert_eq!(

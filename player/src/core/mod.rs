@@ -572,8 +572,6 @@ pub enum SettingsRow {
     StoryMode,
     /// The karaoke game's theme ([`crate::theme::THEMES`]).
     Theme,
-    /// Which saved timing take the current song uses.
-    SongTake,
     /// An installed lyrics aligner, by its version
     /// ([`crate::work::lyrics::aligners::INSTALLED`]): off, run on new
     /// songs, or the default.
@@ -606,7 +604,6 @@ fn rows() -> Vec<SettingsRow> {
         SettingsRow::SkipPreset,
         SettingsRow::Theme,
         SettingsRow::StoryMode,
-        SettingsRow::SongTake,
     ];
     let aligners = crate::work::lyrics::aligners::INSTALLED.iter();
     rows.extend(aligners.map(|a| SettingsRow::Aligner(a.version())));
@@ -634,7 +631,6 @@ impl SettingsRow {
             SettingsRow::SkipPreset => "Its transition",
             SettingsRow::Theme => "Karaoke theme",
             SettingsRow::StoryMode => "Story Mode",
-            SettingsRow::SongTake => "Song version",
             SettingsRow::Aligner(v) => {
                 let installed = crate::work::lyrics::aligners::INSTALLED.iter();
                 return match installed.into_iter().find(|a| a.version() == v) {

@@ -269,7 +269,7 @@ fn request(state: &mut State, fx: &mut Vec<Effect>) {
 }
 
 /// The keys Inspect takes in Edit Mode, before Edit Mode's own: while its
-/// list of rows is open, `esc` and `home` close it and the keys that would
+/// list of rows is open, `esc` and `E` (or `home`) close it and the keys that would
 /// change the draft do nothing; `z` the game's zoom again and `.` the
 /// playhead followed again (not while anything is held or the view
 /// panned). Whether it took `op`.

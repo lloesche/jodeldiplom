@@ -29,8 +29,8 @@
 //!   during its reveal completes it, the next starts the song;
 //! - `p` held, the demo sings ([`super::singing::Demo`]): for showing the
 //!   game off, never a best;
-//! - `home` turns Edit Mode on, the song paused, to fix its lyrics with the
-//!   mouse while it is sung ([`edit`]);
+//! - `E` (or `home`) turns Edit Mode on, the song paused, to fix its lyrics
+//!   with the mouse while it is sung ([`edit`]);
 //! - `esc` is the only way out: back to the tab (the voice still at its
 //!   level), playback where it is (a count-in under way is called off).
 
@@ -89,8 +89,7 @@ pub fn song_index(state: &State) -> Option<usize> {
         .filter(|&i| i < state.queue.paths.len())
 }
 
-/// The path of the song the mode (and the Settings song-version picker) is
-/// about ([`song_index`]).
+/// The path of the song the mode is about ([`song_index`]).
 pub fn song_path(state: &State) -> Option<&Path> {
     let index = song_index(state)?;
     state.queue.paths.get(index).map(PathBuf::as_path)
@@ -207,16 +206,9 @@ pub struct KaraokeState {
     pub mic_list: Option<super::mics::MicList>,
     /// The lyrics known, by file.
     pub lyrics: HashMap<PathBuf, SongLyrics>,
-    /// Available performances for the songs still in view.
-    pub takes: HashMap<PathBuf, Vec<Arc<jodel_lyrics::Lyrics>>>,
-    /// Unique request number per pending version read.
-    pub take_reads: HashMap<PathBuf, u64>,
-
-    /// Last issued request.
+    /// The number of Edit Mode's last background read or write asked: only
+    /// the answer to the last one is taken.
     pub take_serial: u64,
-    /// Per-song take chosen in Settings for this session, re-applied when
-    /// the song's takes load again after leaving and returning to Karaoke.
-    pub chosen_takes: HashMap<PathBuf, TakeName>,
     /// The files whose lyrics were last wanted, in order.
     pub lyrics_wanted: Vec<PathBuf>,
     /// What Edit Mode saved last of each song, while that write is in
@@ -562,7 +554,7 @@ fn game_setting(state: &mut State, op: Op, fx: &mut Vec<Effect>) {
     state.info(said);
 }
 
-/// Carries out `op` in the mode: Edit Mode's first (`home`, and its keys
+/// Carries out `op` in the mode: Edit Mode's first (`E`, and its keys
 /// while it is on), then Next, play and pause, the sliders, the next or
 /// previous song (held at its start), scrubbing, and `esc`; quitting and the
 /// device volume as anywhere (`false`); nothing else (no tabs, screens or

@@ -2,15 +2,14 @@
 //! each section, in two columns where the window is wide; each row its
 //! label, what it is set to in words and its control (a switch, a check,
 //! a segmented choice, a value that opens a list); the device list, the
-//! theme list, the song version list or the data folder's list under its row
-//! while open; the
+//! theme list or the data folder's list under its row while open; the
 //! notes under the cards, and the keys at the top.
 //!
 //! A click on a row is the click the old screen's value took (what enter
 //! does on it); a click on one of a choice's segments steps the row to it;
-//! a click on a device, a theme, a song version or a folder chooses or opens
-//! it. The keys work as well, through the window, and the row or entry they
-//! are on is kept in view ([`reveal`]).
+//! a click on a device, a theme or a folder chooses or opens it. The keys work as
+//! well, through the window, and the row or entry they are on is kept in
+//! view ([`reveal`]).
 
 use iced::widget::{column, container, responsive, row, scrollable, text, Column, Space};
 use iced::{Alignment, Element, Fill, Length, Padding, Size, Widget as _};
@@ -46,20 +45,11 @@ const SCROLLED: &str = "settings";
 /// where it must be ([`Reveal`]).
 pub fn reveal(state: &State) -> Reveal {
     let target = match &state.settings.open {
-        Some(
-            SettingsList::Devices { cursor }
-            | SettingsList::Themes { cursor }
-            | SettingsList::Takes {
-                cursor: Some(cursor),
-                ..
-            },
-        ) => {
+        Some(SettingsList::Devices { cursor } | SettingsList::Themes { cursor }) => {
             format!("entry-{cursor}")
         }
         Some(SettingsList::Folders(pick)) => format!("entry-{}", pick.cursor),
-        Some(SettingsList::Takes { cursor: None, .. }) | None => {
-            format!("setting-{}", state.settings.row)
-        }
+        None => format!("setting-{}", state.settings.row),
     };
     Reveal::new(SCROLLED, target)
 }

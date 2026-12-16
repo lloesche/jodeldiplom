@@ -173,9 +173,11 @@ fn sung_notes(state: &mut State) {
 /// the guides down its panels), Edit Mode left (`-left`); "tonight" being written
 /// (`karaoke-edit-word`); the second line being written
 /// (`karaoke-edit-line`); leaving with the edits not saved
-/// (`karaoke-edit-ask`).
+/// (`karaoke-edit-ask`); the song's versions listed (`karaoke-edit-versions`,
+/// while the takes are read `-reading`), a take shown read only
+/// (`karaoke-edit-take`) and the list open over it (`-take-versions`).
 pub fn edit_shots(theme: &'static Theme) -> Vec<(&'static str, State)> {
-    use jodeldiplom::core::karaoke::edit::EditAct;
+    use jodeldiplom::core::karaoke::edit::{EditAct, Showing};
     use jodeldiplom::core::lyric_edit::Part;
     let act = |s: &mut State, what: EditAct| {
         jodeldiplom::core::update(s, Action::KaraokeEdit(what));
@@ -227,6 +229,18 @@ pub fn edit_shots(theme: &'static Theme) -> Vec<(&'static str, State)> {
             jodeldiplom::core::update(&mut inspector, Action::EditRead(Box::new(read)));
         }
     }
+    // The song's versions: their list open on the draft, a take shown
+    // read only (Use this beside it), and the list open over it; and the
+    // list while the takes are still read.
+    let mut versions = inspector.clone();
+    act(&mut versions, EditAct::Versions);
+    let mut take = inspector.clone();
+    act(&mut take, EditAct::Show(Showing::Take(0)));
+    sung_notes(&mut take);
+    let mut take_versions = take.clone();
+    act(&mut take_versions, EditAct::Versions);
+    let mut reading = base.clone();
+    act(&mut reading, EditAct::Versions);
     act(&mut inspector, EditAct::Audit);
     use jodeldiplom::core::karaoke::edit::inspect::{Act, Evidence};
     // Inspect open on a song its preparation has not kept the vocal tracks
@@ -407,6 +421,10 @@ pub fn edit_shots(theme: &'static Theme) -> Vec<(&'static str, State)> {
         ("karaoke-edit-word", word),
         ("karaoke-edit-line", line),
         ("karaoke-edit-ask", ask),
+        ("karaoke-edit-versions", versions),
+        ("karaoke-edit-versions-reading", reading),
+        ("karaoke-edit-take", take),
+        ("karaoke-edit-take-versions", take_versions),
     ]
 }
 

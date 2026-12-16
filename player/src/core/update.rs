@@ -191,17 +191,8 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         Action::Gpu(name) => {
             state.gpu = Gpu::Present(name);
         }
-        Action::Lyrics(path, answer) => karaoke::lyrics_arrived(state, path, answer, &mut fx),
+        Action::Lyrics(path, answer) => karaoke::lyrics_arrived(state, path, answer),
         Action::LyricsWritten(path, ack) => karaoke::lyrics_written(state, &path, ack),
-        Action::Takes(path, id, result) => {
-            if state.karaoke.take_reads.get(&path) == Some(&id) {
-                state.karaoke.take_reads.remove(&path);
-                match result {
-                    Ok(items) => karaoke::edit::takes::takes(state, path, items),
-                    Err(why) => state.info(why),
-                }
-            }
-        }
         Action::KaraokeEdit(what) => karaoke::edit::act(state, what, &mut fx),
         Action::EditRead(read) => karaoke::edit::takes::read(state, *read),
         Action::LabelsSeen(seen) => karaoke::edit::labels::seen(state, seen),
@@ -271,7 +262,6 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
     super::themes_tab::settle(state);
     super::shader_tab::settle(state);
     super::story_tab::settle(state, &mut fx);
-    settings::settle(state);
     work::prepare(state, &mut fx);
     work::want_stories(state, &mut fx);
     super::look_strengths::want(state, &mut fx);
@@ -351,7 +341,6 @@ fn is_input(action: &Action) -> bool {
         | Action::EngineGone(_)
         | Action::Rhythm(..)
         | Action::Gpu(_)
-        | Action::Takes(..)
         | Action::EditRead(_)
         | Action::LabelsSeen(_)
         | Action::DetectedRead(..)

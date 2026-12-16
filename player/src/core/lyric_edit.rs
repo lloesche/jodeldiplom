@@ -240,9 +240,13 @@ impl LyricEditor {
     }
 
     /// Whether the lyrics as edited differ from those last saved: their
-    /// words, or what is set on them by hand ([`same_words`]).
+    /// words, what is set on them by hand ([`same_words`]), or the aligner
+    /// that timed them (another take made the draft:
+    /// [`LyricEditor::replace`]).
     pub fn unsaved(&self) -> bool {
-        !same_words(&self.lyrics, &self.saved)
+        let origin = &self.lyrics.timing.origin;
+        let other_take = origin.aligner().is_some() && *origin != self.saved.timing.origin;
+        !same_words(&self.lyrics, &self.saved) || other_take
     }
 
     /// The lyrics as edited are saved now.
@@ -377,6 +381,18 @@ impl LyricEditor {
         !marked
             && found.is_some_and(|f| texts(f) == texts(&self.lyrics))
             && put_in(&self.lyrics) == self.put_in
+    }
+
+    /// `lyrics` (another timing of the song: a take) in place of the
+    /// lyrics, nothing selected, the lines it put in where a recogniser
+    /// heard them as found. What the lyrics were, where they changed.
+    pub fn replace(&mut self, lyrics: &Lyrics) -> Option<Lyrics> {
+        if *lyrics == self.lyrics {
+            return None;
+        }
+        self.put_in = put_in(lyrics);
+        self.selected = None;
+        Some(std::mem::replace(&mut self.lyrics, lyrics.clone()))
     }
 
     /// Every edit forgotten: `detected` (the song as the player detected

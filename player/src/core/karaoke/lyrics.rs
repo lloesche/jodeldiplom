@@ -9,8 +9,8 @@ use jodel_lyrics::{Detail, Hand, Lyrics, Origin, Source};
 
 use crate::core::lyric_edit::same_record;
 
-use super::{in_mode, song_index, song_path, SONGS_AHEAD};
-use crate::core::{Effect, Screen, Side, State};
+use super::{in_mode, song_index, SONGS_AHEAD};
+use crate::core::{Effect, Side, State};
 use crate::work::lyrics::{Answer, WriteAck};
 
 /// A write of Edit Mode's in flight, or one that failed
@@ -205,7 +205,7 @@ pub fn describe_found(source: &Source, shown: &Lyrics) -> String {
 }
 
 /// What a timing of a song's lyrics is, for its name where its takes are
-/// chosen (Settings, Edit Mode and Inspect: [`TakeName::label`]).
+/// chosen, in Edit Mode and in Inspect ([`TakeName::label`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TakeName {
     /// Confirmed by hand and audited.
@@ -232,8 +232,8 @@ impl TakeName {
         }
     }
 
-    /// How the take is named wherever takes are shown (Settings, Edit Mode,
-    /// Inspect).
+    /// How the take is named wherever takes are shown (Edit Mode's list of
+    /// the song's versions, Inspect's rows).
     pub fn label(self) -> String {
         match self {
             TakeName::Audited => "Audited".into(),
@@ -246,22 +246,14 @@ impl TakeName {
 
 /// The songs whose lyrics are wanted: while the tab or the mode shows, the one
 /// playing (or held), then the next [`SONGS_AHEAD`] in the queue (in the
-/// mode, the one before it after them: previous holds it, ready); while
-/// Settings shows, the Karaoke tab's songs if it is active, else the current
-/// song alone (for its version picker); while the Transition tab shows, its
-/// tracks' ([`crate::core::transition::tab::lyrics_wanted`]).
+/// mode, the one before it after them: previous holds it, ready); while the
+/// Transition tab shows, its tracks'
+/// ([`crate::core::transition::tab::lyrics_wanted`]).
 pub fn lyrics_wanted(state: &State) -> Vec<PathBuf> {
     if let Some(paths) = crate::core::transition::tab::lyrics_wanted(state) {
         return paths;
     }
-    if state.screen == Screen::Settings {
-        if state.side != Side::Karaoke {
-            return song_path(state)
-                .map(Path::to_path_buf)
-                .into_iter()
-                .collect();
-        }
-    } else if !(state.keys_on(Side::Karaoke) || in_mode(state)) {
+    if !(state.keys_on(Side::Karaoke) || in_mode(state)) {
         return Vec::new();
     }
     let mut out: Vec<PathBuf> = Vec::new();
@@ -293,8 +285,6 @@ pub(crate) fn want_lyrics(state: &mut State, fx: &mut Vec<Effect>) {
     k.lyrics.retain(|p, l| {
         (wanted.contains(p) || k.written.contains_key(p)) && !matches!(l, SongLyrics::Failed(_))
     });
-    k.takes.retain(|p, _| wanted.contains(p));
-    k.take_reads.retain(|p, _| wanted.contains(p));
     let ask: Vec<PathBuf> = wanted
         .iter()
         .filter(|p| !k.lyrics.contains_key(*p))
@@ -310,12 +300,7 @@ pub(crate) fn want_lyrics(state: &mut State, fx: &mut Vec<Effect>) {
 }
 
 /// A song's lyrics arrived.
-pub(crate) fn lyrics_arrived(
-    state: &mut State,
-    path: PathBuf,
-    answer: Answer,
-    fx: &mut Vec<Effect>,
-) {
+pub(crate) fn lyrics_arrived(state: &mut State, path: PathBuf, answer: Answer) {
     // Lyrics confirmed by hand are never replaced by a timing a worker
     // already had in flight, even of the same words at other times.
     let by_hand = |l: &Lyrics| l.timing.origin.hand().is_some();
@@ -381,7 +366,6 @@ pub(crate) fn lyrics_arrived(
         let k = &mut state.karaoke;
         if revert_landed {
             k.written.remove(&path);
-            k.chosen_takes.remove(&path);
         }
         if let (
             SongLyrics::Found {
@@ -417,15 +401,11 @@ pub(crate) fn lyrics_arrived(
                 *shown = Arc::clone(was);
             }
         }
-        let found = matches!(lyrics, SongLyrics::Found { .. });
         let again = match (&lyrics, revert_landed) {
             (SongLyrics::Found { lyrics, .. }, true) => Some(Arc::clone(lyrics)),
             _ => None,
         };
         k.lyrics.insert(path.clone(), lyrics);
-        if found {
-            super::edit::takes::request_read(state, path.clone(), fx);
-        }
         // Edit Mode on the song takes the words looked up after Revert
         // where its draft is still the edits.
         if let Some(again) = again {
@@ -545,7 +525,6 @@ fn reverted(state: &mut State, path: &Path, serial: u64) {
     );
     if by_ack && waiting(state, path, serial) {
         state.karaoke.written.remove(path);
-        state.karaoke.chosen_takes.remove(path);
     }
 }
 
@@ -554,10 +533,7 @@ fn reverted(state: &mut State, path: &Path, serial: u64) {
 /// lands it); an earlier write's, nothing.
 fn kept(state: &mut State, path: &Path, serial: u64) {
     match state.karaoke.written.get_mut(path) {
-        Some(Written::Edits { work, kept }) if work.serial == serial => {
-            *kept = true;
-            state.karaoke.chosen_takes.remove(path);
-        }
+        Some(Written::Edits { work, kept }) if work.serial == serial => *kept = true,
         // The save a Revert since took the place of: the record holds it
         // where that Revert fails.
         Some(Written::Reverted { before, .. })

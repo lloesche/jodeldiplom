@@ -45,16 +45,6 @@ impl App {
                 }
             }
             Effect::SaveLyricEdits(path, edits) => self.lyrics.edited(path, edits),
-            Effect::ReadTakes(path, id) => {
-                let songs = self.songs.clone();
-                self.outbox.spawn(move || {
-                    Action::Takes(
-                        path.clone(),
-                        id,
-                        crate::work::lyrics::versions::load(songs.as_ref(), &path),
-                    )
-                })
-            }
             Effect::Audition(path, clip) => {
                 if let Some(engine) = &mut self.engine {
                     let options = jodel_playback::PlayerOptions {

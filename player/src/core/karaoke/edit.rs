@@ -1,9 +1,9 @@
 //! Karaoke mode's Edit Mode: the song's lyrics fixed while it is sung.
 //!
-//! - **In and out:** `home` ([`Op::KaraokeEdit`]) pauses the song where it
-//!   plays and turns the mode on ([`EditMode`]); `home` (or `esc`, or its
-//!   Done button) again turns it off at any time. With edits not saved it
-//!   asks first ([`Ask::Leave`]): Save, Discard, or Keep editing. While it
+//! - **In and out:** `E` (shift and `e`, or `home`: [`Op::KaraokeEdit`])
+//!   pauses the song where it plays and turns the mode on ([`EditMode`]);
+//!   `E` (or `home`, `esc`, its Done button) again turns it off at any
+//!   time. With edits not saved it asks first ([`Ask::Leave`]): Save, Discard, or Keep editing. While it
 //!   is on, a fog lies over the backdrop and the voice's waveform, its
 //!   melody and its words slide in at the top ([`shown`]: in and out over
 //!   [`SLIDE_MS`]). A run of the game it is on in is not sung whole
@@ -29,14 +29,17 @@
 //!   unsaved, marks the song verified (every word heard correct); it is
 //!   refused while a word sung has no times (the aligner lost it: time it,
 //!   or mark it not to be sung). A change saved after an audit is saved, not
-//!   audited, until audited again (the record keeps the audit apart). B
-//!   shows an automatic take in the draft's place ([`Showing::Take`]), read
-//!   only: nothing changes the draft or its history until A shows it again.
+//!   audited, until audited again (the record keeps the audit apart).
 //!   Discard puts the lyrics as saved back. Revert ([`Ask::Revert`], asked
 //!   first) forgets every edit of the song: at once the song as the player
 //!   detected it (its timing kept apart from the edits, never timed for
 //!   it), its record set aside, Edit Mode and Inspect left as they are;
 //!   nothing else does.
+//! - **Versions** ([`takes`]): the band's list holds the draft and the
+//!   song's automatic takes; a take chosen shows in the draft's place
+//!   ([`Showing::Take`]), read only: nothing changes the draft or its
+//!   history until the draft is chosen again, or Use this makes that take
+//!   the draft (a change as any other, saved by Save).
 //! - **Inspect** ([`inspect`]): comparison rows under the waveform, read
 //!   only.
 //! - **Labels** ([`labels`]): what else is heard over a stretch, in rows
@@ -49,7 +52,7 @@
 //!   undo steps through the song being edited only): every change
 //!   passes through [`changed`], one step a gesture (a drag once let go of,
 //!   a text once kept, a key); undo and redo put the lyrics back as a draft
-//!   ([`put_back`]). Discard and Revert are steps too.
+//!   ([`put_back`]). Discard, Revert and Use this are steps too.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -157,8 +160,8 @@ pub(crate) enum Takes {
     Read(Vec<Arc<Lyrics>>),
 }
 
-/// Which timing the song shows in Edit Mode: the draft (A), or an
-/// automatic take in its place (B), read only.
+/// Which timing the song shows in Edit Mode: the draft, or an automatic
+/// take in its place, read only.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Showing {
     /// The draft: what is edited.
@@ -166,6 +169,24 @@ pub enum Showing {
     Draft,
     /// The take at this place among those read.
     Take(usize),
+}
+
+impl Showing {
+    /// Its place in the versions' list: the draft first, then each take.
+    pub fn entry(self) -> usize {
+        match self {
+            Showing::Draft => 0,
+            Showing::Take(i) => i + 1,
+        }
+    }
+
+    /// The version at `entry` in the versions' list ([`Showing::entry`]).
+    pub fn of_entry(entry: usize) -> Showing {
+        match entry.checked_sub(1) {
+            Some(i) => Showing::Take(i),
+            None => Showing::Draft,
+        }
+    }
 }
 
 /// Edit Mode, while it is on.
@@ -180,6 +201,9 @@ pub struct EditMode {
     takes: Takes,
     /// Which timing the song shows.
     showing: Showing,
+    /// The versions' list, while it is open: the entry the keys are on
+    /// ([`Showing::entry`]).
+    list: Option<usize>,
     /// Inspect's controls ([`inspect`]).
     pub(crate) inspector: inspect::Inspector,
     /// The labels of what else is heard ([`labels`]).
@@ -206,9 +230,19 @@ impl EditMode {
         }
     }
 
+    /// Whether its automatic takes are still being read.
+    pub(crate) fn reading(&self) -> bool {
+        matches!(self.takes, Takes::Reading(_))
+    }
+
     /// Which timing the song shows.
     pub fn showing(&self) -> Showing {
         self.showing
+    }
+
+    /// The versions' list, while it is open: the entry the keys are on.
+    pub fn list(&self) -> Option<usize> {
+        self.list
     }
 
     /// The timing the song shows: the draft, or the take shown in its place.
@@ -303,13 +337,16 @@ pub enum EditAct {
     Label(labels::LabelAct),
     /// `delete`: what is selected taken out, a word or a label.
     Delete,
-    /// A and B: the draft shown, or the first automatic take in its place.
-    Compare,
-    /// The next automatic take shown in the draft's place.
-    NextTake,
+    /// The versions' list opened or closed (its button in the band).
+    Versions,
+    /// A version chosen from the list: the draft, or an automatic take in
+    /// its place, read only.
+    Show(Showing),
+    /// Use this: the take shown made the draft.
+    UseTake,
     /// The song as saved confirmed correct: audited.
     Audit,
-    /// `home`, Done: Edit Mode on, or off (asked first with edits not
+    /// `E` (or `home`), Done: Edit Mode on, or off (asked first with edits not
     /// saved).
     Toggle,
     /// The edits saved (and, asked on leaving, Edit Mode off).
@@ -359,13 +396,15 @@ pub enum EditAct {
 
 impl EditAct {
     /// Whether it changes the draft or writes it (its words, its labels, a
-    /// question about them): never while a take is shown in its place.
+    /// question about them): never while a take is shown in its place. Use
+    /// this is not one of them: it takes the take shown, only while one is.
     fn drafts(&self) -> bool {
         match self {
             EditAct::Listen(..)
             | EditAct::Inspect(_)
-            | EditAct::Compare
-            | EditAct::NextTake
+            | EditAct::Versions
+            | EditAct::Show(_)
+            | EditAct::UseTake
             | EditAct::Toggle => false,
             EditAct::Label(a) => a.drafts(),
             EditAct::Delete
@@ -424,6 +463,11 @@ pub fn on(state: &State) -> bool {
 /// Whether a text is being written in Edit Mode (its field takes the keys).
 pub fn writing(state: &State) -> bool {
     edit_mode(state).is_some_and(|e| e.writing().is_some())
+}
+
+/// Whether Edit Mode's versions' list is open (its keys are in force).
+pub fn listing(state: &State) -> bool {
+    edit_mode(state).is_some_and(|e| e.list.is_some())
 }
 
 /// Whether a word is held in Edit Mode: the game's notes follow its drag
@@ -545,14 +589,16 @@ fn show(state: &mut State) {
 }
 
 /// Where `op` goes in Karaoke mode, Edit Mode asked first ([`Routed`]).
-/// Off, only `home` is its (turning it on). On, Inspect's keys first
+/// Off, only `E` (or `home`) is its (turning it on). On, the versions'
+/// list's keys first while it is open ([`takes::key`]), then Inspect's
 /// ([`inspect::apply`]); `N` and `P` wait for it to be left; while a text
 /// is written, `enter` keeps it and `esc` leaves it; while a question is
-/// asked, `enter` answers it (Save, Revert) and `home`, `esc`, undo and
-/// redo call it off; else `home` and `esc` leave it (what is held let go
-/// of first), `del` takes out what is selected ([`EditAct::Delete`]),
-/// `enter` starts no song (none under the fog), undo and redo are the
-/// app's (none while a take is shown in the draft's place).
+/// asked, `enter` answers it (Save, Revert) and `E`, `home`, `esc`, undo
+/// and redo call it off; else `E`, `home` and `esc` leave it (what is held
+/// let go of first), `del` takes out what is selected
+/// ([`EditAct::Delete`]), `enter` starts no song (none under the fog), undo
+/// and redo are the app's (none while a take is shown in the draft's
+/// place).
 pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> Routed {
     let Some((writing, asking)) = edit_mode(state).map(|e| (e.writing().is_some(), e.asking()))
     else {
@@ -562,7 +608,7 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> Routed {
         }
         return Routed::Mode;
     };
-    if !writing && asking.is_none() && inspect::apply(state, op) {
+    if takes::key(state, op) || (!writing && asking.is_none() && inspect::apply(state, op)) {
         return Routed::Taken;
     }
     let next = matches!(op, Op::Accept | Op::KaraokeNext | Op::Open);
@@ -634,8 +680,9 @@ pub(crate) fn act(state: &mut State, what: EditAct, fx: &mut Vec<Effect>) {
             show_draft(state);
             toggle(state)
         }
-        EditAct::Compare => takes::compare(state, false),
-        EditAct::NextTake => takes::compare(state, true),
+        EditAct::Versions => takes::toggle_list(state),
+        EditAct::Show(which) => takes::show_version(state, which),
+        EditAct::UseTake => takes::use_shown(state),
         EditAct::Listen(clip, hear) => listen(state, clip, hear, fx),
         EditAct::Inspect(a) => inspect::handle(state, a, fx),
         EditAct::Label(a) => labels::act(state, a),
@@ -750,14 +797,12 @@ fn enter(state: &mut State, fx: &mut Vec<Effect>) {
         editor.saved = saved;
     }
 
-    // Edit Mode takes ownership of what the song shows; drop any prior
-    // Settings take choice so leaving Edit Mode never snaps back to it.
-    k.chosen_takes.remove(&path);
     k.edit = Some(Box::new(EditMode {
         waveform: shown.clone(),
         editor,
         takes: Takes::Reading(id),
         showing: Showing::Draft,
+        list: None,
         inspector: inspect::Inspector {
             original: Some(shown.clone()),
             ..Default::default()
@@ -783,7 +828,7 @@ fn close(state: &mut State) {
     }
 }
 
-/// `home`: Edit Mode off, asked first with edits not saved.
+/// `E`: Edit Mode off, asked first with edits not saved.
 fn toggle(state: &mut State) {
     if edit_mode(state).is_some_and(EditMode::unsaved) {
         set_doing(state, Doing::Asking(Ask::Leave));
@@ -793,8 +838,8 @@ fn toggle(state: &mut State) {
 }
 
 /// The lyrics edited changed from `before` (an edit, a drag let go of,
-/// Discard, Revert): the one place every change of them passes through.
-/// Noted in the history (the action's step,
+/// Discard, Revert, Use this): the one place every change of them passes
+/// through. Noted in the history (the action's step,
 /// [`crate::core::history::History::note`]; its start shares the last
 /// step's end where they are the same), and shown at once as the song's.
 fn changed(state: &mut State, before: Lyrics) {
@@ -878,7 +923,9 @@ pub(crate) fn arrived(state: &mut State, path: &Path) {
 }
 
 /// After every action: while Edit Mode is on its song in Karaoke mode, the
-/// run of the game is edited ([`super::KaraokeState::run_edited`]). Left
+/// run of the game is edited ([`super::KaraokeState::run_edited`]: the
+/// timing it shows may change, a version chosen or made the draft), and
+/// its versions' list open only while it waits ([`takes::settle_list`]). Left
 /// any other way than its own (another song held at a song's end, Karaoke
 /// mode left round its keys) it goes, its edits not saved saved, and said:
 /// nothing done is lost (undo and Revert are there for what is not
@@ -889,6 +936,7 @@ pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
     }
     if in_mode(state) && on_its_song(state) {
         state.karaoke.run_edited = true;
+        takes::settle_list(state);
         return;
     }
     // What is held is let go of first: its drag is saved too.

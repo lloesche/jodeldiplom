@@ -1,8 +1,8 @@
 //! A list opened under the value it chooses, its entries each taking a
-//! click: the output devices, the karaoke game's themes, the current song's
-//! saved versions and the data folder's folders on the settings, the
-//! microphones on the Karaoke tab and the Mixer tab, a role's sound on the
-//! Themes tab. The window draws it (`gui::widgets::choices`).
+//! click: the output devices, the karaoke game's themes and the data
+//! folder's folders on the settings, the microphones on the Karaoke tab
+//! and the Mixer tab, a role's sound on the Themes tab, the song's
+//! versions in Edit Mode. The window draws it (`gui::widgets::choices`).
 
 use std::fmt;
 
@@ -12,7 +12,7 @@ use crate::theme::{Theme, THEMES};
 /// How an entry of a list is marked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
-    /// The one chosen (a device, a microphone, a theme, a song version).
+    /// The one chosen (a device, a microphone, a theme, the version shown).
     Chosen,
     /// Another to choose.
     Other,
@@ -101,6 +101,35 @@ pub fn mics(state: &State) -> Option<List> {
         entries,
         note: None,
     })
+}
+
+/// Edit Mode's versions of its song, where their list is open: the draft,
+/// then each automatic take (while they are read, said), the one shown
+/// marked, the one the keys are on selected.
+pub fn versions(state: &State) -> Option<List> {
+    use crate::core::karaoke::edit::edit_mode;
+    use crate::core::karaoke::TakeName;
+    let e = edit_mode(state)?;
+    let cursor = e.list()?;
+    let names = std::iter::once("Draft".to_owned())
+        .chain(e.takes().iter().map(|l| TakeName::of(l).label()));
+    let shown = e.showing().entry();
+    let entries = names
+        .enumerate()
+        .map(|(index, name)| Entry {
+            index,
+            mark: if index == shown {
+                Mark::Chosen
+            } else {
+                Mark::Other
+            },
+            name,
+            detail: String::new(),
+            selected: index == cursor,
+        })
+        .collect();
+    let note = e.reading().then(|| "reading the song's takes…".to_owned());
+    Some(List { entries, note })
 }
 
 /// The karaoke game's themes, each by its title and what it is, `chosen`
