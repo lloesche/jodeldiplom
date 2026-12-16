@@ -187,7 +187,7 @@ impl Listener {
         let queue = DispatchQueue::new("jodel.coreaudio.listener", DispatchQueueAttr::SERIAL);
         let block: RcBlock<Notice> = RcBlock::new(
             move |_count: u32, _addresses: NonNull<AudioObjectPropertyAddress>| {
-                let _ = catch_unwind(AssertUnwindSafe(|| on_change()));
+                let _ = catch_unwind(AssertUnwindSafe(&on_change));
             },
         );
         let added = on

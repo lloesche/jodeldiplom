@@ -116,8 +116,11 @@ fn a_device_back_at_another_rate_routes_the_next_track_there() {
     // The system runs the device at 44.1 kHz now: its stream is lost.
     device.rate.store(44_100, Ordering::SeqCst);
     device.fail.store(true, Ordering::SeqCst);
+    // The desk lets go of 48 kHz. Whoever asks next (the player opening
+    // again) has it read the device's new rate at once, so the moment with
+    // no format may be too short to see: either shows the stream was lost.
     let deadline = Instant::now() + TIMEOUT;
-    while mixer.format().is_some() {
+    while mixer.format().is_some_and(|f| f.rate == 48_000) {
         assert!(Instant::now() < deadline, "the device never failed");
         std::thread::sleep(Duration::from_millis(5));
     }
