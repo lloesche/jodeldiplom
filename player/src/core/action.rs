@@ -421,6 +421,8 @@ pub enum Action {
     /// The Ctrl key, as the frontend saw it: held in the browser, it
     /// previews the file selected ([`crate::core::preview`]).
     Ctrl(crate::core::preview::Ctrl),
+    /// The window took the keyboard's focus (`true`) or lost it.
+    Focused(bool),
     /// The key of a held row let go of (or the window left while it was
     /// held; [`crate::core::keymap::Binding::held`]): what it does ends,
     /// where it was going on (the demo stops singing at once,

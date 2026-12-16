@@ -857,8 +857,13 @@ fn a_found_result_sounds_only_with_no_music() {
     state.preview.on = Some(jodeldiplom::core::preview::On { path: None });
     found(&mut state);
     assert_eq!(frames(&mut frame, &state), 0, "a preview on");
-    // No music: the pluck.
+    // No music, the window behind another: none.
     state.preview.on = None;
+    update(&mut state, Action::Focused(false));
+    found(&mut state);
+    assert_eq!(frames(&mut frame, &state), 0, "the window unfocused");
+    // No music, the window in front: the pluck.
+    update(&mut state, Action::Focused(true));
     found(&mut state);
     frame(&state);
     ticks.tick();

@@ -769,6 +769,9 @@ pub struct State {
     pub fit: Fit,
     /// Milliseconds since the start, from [`Action::Tick`].
     pub now_ms: u64,
+    /// Whether the window has the keyboard's focus, as last reported
+    /// ([`Action::Focused`]): the preparation's sounds keep quiet without it.
+    pub focused: bool,
     /// The screen shown.
     pub screen: Screen,
     /// What the list pane shows.
@@ -991,6 +994,7 @@ impl State {
         State {
             fit: Fit::default(),
             now_ms: 0,
+            focused: true,
             screen: Screen::Main,
             side: Side::Browser,
             browser: BrowserState {

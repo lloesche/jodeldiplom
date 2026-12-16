@@ -72,7 +72,8 @@
 //!
 //! A result of a song's preparation found ([`crate::core::prep`]) sounds a
 //! soft pluck at once on the desk's frames ([`Sfx::found`]), only while no
-//! music plays: with a track playing or a preview on, none; one a frame
+//! music plays and the window has the focus: with a track playing, a
+//! preview on, or the player behind another window, none; one a frame
 //! at most, and only for a result just found (a window that was not drawn
 //! for a while plays none of what it missed).
 
@@ -185,7 +186,8 @@ impl Sfx {
 
     /// A result of a song's preparation found since the last frame: its
     /// sound on `desk`, at once, while no music plays (no track playing,
-    /// no preview), the result just found and the Effects strip up.
+    /// no preview) and the window has the focus, the result just found and
+    /// the Effects strip up.
     fn found(&mut self, state: &State, desk: &Desk<'_>) {
         let prep = &state.prep;
         let Some(seen) = self.found.replace(prep.found) else {
@@ -198,6 +200,7 @@ impl Sfx {
         if prep.found == seen
             || music
             || !fresh
+            || !state.focused
             || state.desk.setting(StripKind::Effects).gain() == 0.0
         {
             return;

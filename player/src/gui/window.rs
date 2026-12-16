@@ -517,9 +517,11 @@ impl Gui {
                     window::Event::Resized(size) => self.size = size,
                     window::Event::Rescaled(scale) => self.scale = scale,
                     window::Event::CloseRequested => return self.leave(),
+                    window::Event::Focused => self.act(Action::Focused(true)),
                     // Ctrl (or the demo key, a scrub key) let go of in another window is
                     // never seen: let go of here.
                     window::Event::Unfocused => {
+                        self.act(Action::Focused(false));
                         if self.app().is_some_and(|app| app.state.preview.ctrl) {
                             self.act(Action::Ctrl(Ctrl::Released));
                         }
@@ -877,6 +879,7 @@ impl Gui {
                 | window::Event::Resized(_)
                 | window::Event::Rescaled(_)
                 | window::Event::CloseRequested
+                | window::Event::Focused
                 | window::Event::Unfocused,
             ) => Some(Message::Event(event, id)),
             #[cfg(target_os = "macos")]

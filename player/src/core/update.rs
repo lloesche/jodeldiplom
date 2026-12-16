@@ -41,6 +41,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
     let selected = preview::watched(state);
     match action {
         Action::Ctrl(how) => preview::ctrl(state, how, &mut fx),
+        Action::Focused(on) => state.focused = on,
         Action::Released(op) => released(state, op, &mut fx),
         Action::Gesture(gesture) => state.history.gesture(gesture),
         Action::Op(op) => apply_op(state, op, &mut fx),
@@ -327,6 +328,7 @@ fn is_input(action: &Action) -> bool {
         // Ctrl alone is the preview's own; a key let go of, the pointer
         // moving and the sync's clicks heard press nothing.
         Action::Ctrl(_)
+        | Action::Focused(_)
         | Action::Released(_)
         | Action::Gesture(_)
         | Action::PointerMoved { .. }
