@@ -51,6 +51,9 @@ const LEAST_STRIP: f32 = 20.0;
 const CARD: f32 = 460.0;
 /// The versions' list at least this wide, in points.
 const VERSIONS: f32 = 220.0;
+/// Under this width, in points, the band is short of room for its words:
+/// Inspect shows as its icon and Done without its key.
+const NARROW: f32 = 560.0;
 /// The least width of the text field, in points.
 const LEAST_FIELD: f32 = 140.0;
 
@@ -202,17 +205,25 @@ fn bar<'a>(state: &State, shown: &EditShown, size: Size, inspecting: bool) -> El
     };
     let idle =
         shown.on && shown.held.is_none() && shown.writing.is_none() && shown.asking.is_none();
+    // A narrow window: Inspect as its icon and Done without its key, so
+    // the versions' button keeps its name.
+    let narrow = size.width < NARROW;
+    let inspect = match (narrow, inspecting) {
+        (true, _) => button::icon(Icon::Search),
+        (false, true) => widgets::secondary("Close inspector"),
+        (false, false) => widgets::secondary("Inspect"),
+    };
+    let done = match narrow {
+        true => widgets::secondary("Done"),
+        false => widgets::secondary("Done").key(key(Op::KaraokeEdit)),
+    };
     let title = row![
         Element::from(
-            widgets::secondary(if inspecting {
-                "Close inspector"
-            } else {
-                "Inspect"
-            })
-            .small()
-            .opacity(a)
-            .id("edit-inspect")
-            .on_press(act(EditAct::Inspect(edit::inspect::Act::Toggle)))
+            inspect
+                .small()
+                .opacity(a)
+                .id("edit-inspect")
+                .on_press(act(EditAct::Inspect(edit::inspect::Act::Toggle)))
         ),
         versions(state, shown, idle),
         // What the draft is gives way first in a narrow window.
@@ -274,11 +285,7 @@ fn bar<'a>(state: &State, shown: &EditShown, size: Size, inspecting: bool) -> El
         ],
     };
     let buttons = Row::with_children(own)
-        .push(small(
-            widgets::secondary("Done").key(key(Op::KaraokeEdit)),
-            "edit-done",
-            idle.then(|| act(EditAct::Toggle)),
-        ))
+        .push(small(done, "edit-done", idle.then(|| act(EditAct::Toggle))))
         .spacing(space::S)
         .align_y(Alignment::Center);
     let body = widgets::plated(
