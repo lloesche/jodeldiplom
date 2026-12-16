@@ -1180,3 +1180,47 @@ fn every_row_sounds_more_than_the_one_before() {
     assert!(streak_layers(Tier::TOP).iter().any(|l| l == "payout"));
     assert!(chime_layers(Tier::TOP).iter().any(|l| l == "choir"));
 }
+
+/// The note commands `out` was sent, each with its tag.
+fn tagged(out: &Sent) -> Vec<Tag> {
+    (out.0.iter())
+        .filter_map(|c| match c {
+            Command::At {
+                tag,
+                cue: Cue::Note { .. },
+                ..
+            } => Some(*tag),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A phrase's moment still to land is called off as the next phrase is
+/// decided, as its slam is, and nothing else: the top phrase's chime lands
+/// on the next beat and goes with no tag (never cut short); its name called
+/// and the jackpot wait for the downbeat with room before the next line and
+/// go with the moment's (those a track tags otherwise keep theirs); the next
+/// phrase decided (whatever its tier) cancels the moment's tag only.
+#[test]
+fn the_next_phrase_decided_calls_off_a_moment_still_to_land() {
+    let (mut c, mut phrase) = conductor();
+    c.time_by(grid([line(0, 7), line(14, 30), None, None]));
+    c.event(&mut phrase, BEAT / 2, Event::Phrase(Tier::TOP));
+    let tags = tagged(&phrase);
+    assert!(tags.contains(&Tag::NONE), "its chime: {tags:?}");
+    assert!(tags.contains(&tags::MOMENT), "its name called: {tags:?}");
+    let mut jackpot = Sent::default();
+    let hit = c.event(&mut jackpot, BEAT / 2, Event::Jackpot);
+    assert_eq!(hit, 8 * BEAT, "waits for the downbeat with room");
+    let tags = tagged(&jackpot);
+    assert!(tags.contains(&tags::MOMENT), "{tags:?}");
+    assert!(!tags.contains(&Tag::NONE), "every note of it: {tags:?}");
+    let mut next = Sent::default();
+    c.event(&mut next, 2 * BEAT, Event::PhraseDecided);
+    assert_eq!(
+        next.0,
+        [Command::Cancel {
+            tag: Some(tags::MOMENT)
+        }]
+    );
+}

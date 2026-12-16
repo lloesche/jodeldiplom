@@ -99,7 +99,7 @@ use jodel_synth::delay::DelaySettings;
 use jodel_synth::dynamics::CompressorSettings;
 use jodel_synth::hall::HallSettings;
 use jodel_synth::maths;
-use jodel_synth::{Bank, Command, Commands, Synth, GENTLE};
+use jodel_synth::{Bank, Command, Commands, Synth, Tag, GENTLE};
 
 pub use crate::events::EventId;
 pub use clock::Clock;
@@ -117,7 +117,7 @@ use crate::tiers::{self, Landing, Tier};
 use key::Pentatonic;
 use playing::{Cue, Played};
 use sounds::Origin;
-use tags::{PAYOUT, STREAK};
+use tags::{MOMENT, PAYOUT, STREAK};
 
 /// The synth's voices, and the notes that can wait in it.
 const VOICES: usize = 96;
@@ -221,6 +221,10 @@ pub enum Event {
     Saved,
     /// The streak lost from the rung of a tier.
     Lost(Tier),
+    /// A phrase decided, whatever its tier (none too): the moments of the
+    /// phrases before it still to land called off ([`tags::MOMENT`]), as
+    /// their slams are; its own tier's events come after it.
+    PhraseDecided,
     /// A phrase rated, its tier.
     Phrase(Tier),
     /// The top tier's jackpot.
@@ -461,6 +465,10 @@ impl Conductor {
                 self.fire(out, EventId::lost(from), once);
                 at
             }
+            Event::PhraseDecided => {
+                self.score(out).send(Command::Cancel { tag: Some(MOMENT) });
+                at
+            }
             Event::Phrase(tier) => self.fire(out, EventId::phrase(tier), once).hit,
             Event::Jackpot => self.fire(out, EventId::JACKPOT, once).hit,
             Event::Diploma(Diploma::Tick { k, of }) => {
@@ -613,19 +621,28 @@ impl Conductor {
         self.events = self.events.wrapping_add(1);
         self.seed = playing::announcer_seed(self.events);
         if let Some(word) = called.word() {
-            self.call_out(out, now, at, word);
+            self.call_out(out, (now, at), word, Tag::NONE);
         }
     }
 
-    /// `word` called out the same way, inside a jingle (its seed set).
-    pub(crate) fn call_out(&mut self, out: &mut dyn Commands, now: u64, at: u64, word: call::Word) {
+    /// `word` called out the same way, inside a jingle (its seed set), its
+    /// notes with `tag` (the jingle's: [`playing::moment_tag`]).
+    pub(crate) fn call_out(
+        &mut self,
+        out: &mut dyn Commands,
+        (now, at): (u64, u64),
+        word: call::Word,
+        tag: Tag,
+    ) {
         let span = call::span(word, self.clock.beat_len(), f64::from(self.rate));
         let gain = if self.clock.clear(at, span) {
             1.0
         } else {
             call::DUCK
         };
-        call::sing(&mut self.score(out), now, at, word, gain);
+        let mut s = self.score(out);
+        s.untagged = tag;
+        call::sing(&mut s, now, at, word, gain);
     }
 
     /// The score the sounds are written into, sending to `out`: its notes
@@ -643,6 +660,7 @@ impl Conductor {
             seed: &mut self.seed,
             origin: Origin::NONE,
             level: self.level,
+            untagged: Tag::NONE,
         }
     }
 }

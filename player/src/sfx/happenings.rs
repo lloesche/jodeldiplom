@@ -131,6 +131,9 @@ fn cue(m: &Happening, clock: f64, out: &mut Vec<Cued>) {
             }
             Cue::StreakLost(from) => push(Event::Lost(from), at),
             Cue::Phrase(shone) => {
+                // Whatever its tier: the moments before it still to land
+                // go, as their slams do ([`crate::gui::fx::Board`]).
+                push(Event::PhraseDecided, at);
                 let Some(tier) = shone.tier else {
                     return;
                 };
@@ -333,13 +336,18 @@ mod tests {
             at(phrase(None)),
         ];
         let c: Vec<(Event, Option<f64>)> = cues(&m, 3.0).iter().map(|c| (c.event, c.at)).collect();
+        // Each phrase decided first calls off the moments before it (a
+        // missed one too), then sounds its own tier.
         assert_eq!(
             c,
             [
                 (Event::Lost(Tier::ALL[0]), None),
+                (Event::PhraseDecided, None),
                 (Event::Phrase(Tier::named("Great")), None),
+                (Event::PhraseDecided, None),
                 (Event::Phrase(Tier::TOP), None),
                 (Event::Jackpot, None),
+                (Event::PhraseDecided, None),
             ]
         );
         assert!(Tier::ALL[..Tier::COUNT - 1]
@@ -368,6 +376,12 @@ mod tests {
         let f = happenings.frame(&singing, 60.2);
         assert!(!f.sought);
         let c: Vec<(Event, Option<f64>)> = f.cues.iter().map(|c| (c.event, c.at)).collect();
-        assert_eq!(c, [(Event::Phrase(Tier::named("Amazing")), None)]);
+        assert_eq!(
+            c,
+            [
+                (Event::PhraseDecided, None),
+                (Event::Phrase(Tier::named("Amazing")), None)
+            ]
+        );
     }
 }

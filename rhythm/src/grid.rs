@@ -34,15 +34,6 @@ pub enum When {
         /// How long it sounds (or shows), in the grid's units.
         length: f64,
     },
-    /// As [`When::Downbeat`], looking at most `max_bars` bars ahead from `at`;
-    /// if no singing-free downbeat exists within that window, lands on the
-    /// immediate next bar's first beat instead of deferring far into the song.
-    DownbeatWithin {
-        /// How long it sounds (or shows), in the grid's units.
-        length: f64,
-        /// Maximum number of bars from `at` to wait for a clear downbeat.
-        max_bars: u32,
-    },
 }
 
 /// The beat grid about a moment.
@@ -202,9 +193,6 @@ impl Grid {
     ///   `length` of room before any sung span, so it never lands over the
     ///   singing (past the last span known there is room); at `at` where
     ///   the grid is unsure.
-    /// - [`When::DownbeatWithin`]: as [`When::Downbeat`], looking at most
-    ///   `max_bars` bars ahead from `at` before falling back to the immediate
-    ///   next bar's first beat.
     pub fn land(&self, at: f64, when: When, sung: &[(f64, f64)]) -> f64 {
         if !self.is_sure()
             || !at.is_finite()
@@ -223,42 +211,26 @@ impl Grid {
                     next
                 }
             }
-            When::Downbeat { length } => self.land_downbeat(at, length, None, sung),
-            When::DownbeatWithin { length, max_bars } => {
-                self.land_downbeat(at, length, Some(max_bars), sung)
+            When::Downbeat { length } => {
+                if !length.is_finite() {
+                    return at;
+                }
+                let mut d = self.next_downbeat(at);
+                loop {
+                    if !d.is_finite() {
+                        return at;
+                    }
+                    let free = room(d, length, sung);
+                    if !free.is_finite() || free <= d {
+                        return d;
+                    }
+                    let next = self.next_downbeat(free);
+                    if !next.is_finite() || next <= d {
+                        return d;
+                    }
+                    d = next;
+                }
             }
-        }
-    }
-
-    fn land_downbeat(
-        &self,
-        at: f64,
-        length: f64,
-        max_bars: Option<u32>,
-        sung: &[(f64, f64)],
-    ) -> f64 {
-        if !length.is_finite() {
-            return at;
-        }
-        let first = self.next_downbeat(at);
-        let limit = max_bars.map(|bars| at + f64::from(bars) * f64::from(self.bar) * self.beat_len);
-        let mut d = first;
-        loop {
-            if !d.is_finite() {
-                return at;
-            }
-            if limit.is_some_and(|lim| d > lim + 1e-9) {
-                return first;
-            }
-            let free = room(d, length, sung);
-            if !free.is_finite() || free <= d {
-                return d;
-            }
-            let next = self.next_downbeat(free);
-            if !next.is_finite() || next <= d {
-                return d;
-            }
-            d = next;
         }
     }
 }
@@ -340,18 +312,6 @@ mod tests {
         assert_eq!(g.land(5.25, bar(1.0), &[(6.5, 8.0)]), 9.0);
         assert_eq!(g.land(5.25, bar(1.5), &[(6.5, 8.0), (10.0, 12.0)]), 13.0);
         assert_eq!(g.land(5.25, bar(1.0), &[(5.0, 20.0), (20.0, 21.0)]), 21.0);
-        // Bounded lookahead: waits up to `max_bars` bars for a clear downbeat,
-        // and falls back to the immediate next downbeat when singing runs past it.
-        let bounded = |length| When::DownbeatWithin {
-            length,
-            max_bars: 2,
-        };
-        assert_eq!(g.land(5.25, bounded(1.0), &[(6.5, 8.0)]), 9.0);
-        assert_eq!(g.land(5.25, bounded(1.5), &[(6.5, 8.0), (10.0, 12.0)]), 7.0);
-        assert_eq!(
-            g.land(5.25, bounded(1.0), &[(5.0, 20.0), (20.0, 21.0)]),
-            7.0
-        );
         // 3/4 from beat 1 (1.5 s): beat 8 is the second of its bar.
         let waltz = analysis(3, 1, 0.0).grid_at(5.25);
         assert_eq!(waltz.bar(), 3);

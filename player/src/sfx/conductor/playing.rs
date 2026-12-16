@@ -329,6 +329,19 @@ fn strike(
     }
 }
 
+/// The tag the notes of a jingle landing by `lands` go with where their
+/// track tags none: a phrase's moment waiting for a bar's first beat with
+/// room ([`Lands::Downbeat`]: the jackpot, its name called) goes with the
+/// moment's, called off as the next phrase is decided
+/// ([`super::Event::PhraseDecided`]); any other (a chime on the next beat,
+/// already landed by then) with none, never cut short.
+pub(crate) fn moment_tag(lands: Lands) -> Tag {
+    match lands {
+        Lands::Downbeat => super::tags::MOMENT,
+        Lands::Now | Lands::Beat | Lands::Payout => Tag::NONE,
+    }
+}
+
 /// The synth's tag of the one a track names ([`super::tags`]; none: none).
 fn tag(t: Option<TagName>) -> Tag {
     match t {
@@ -607,6 +620,14 @@ impl Conductor {
         self.play_landed(out, (place, filter), cue, landed)
     }
 
+    /// The score written into ([`Conductor::score`]), its notes no track
+    /// tags going with `tag`.
+    fn tagged<'a>(&'a mut self, out: &'a mut dyn Commands, tag: Tag) -> Score<'a> {
+        let mut s = self.score(out);
+        s.untagged = tag;
+        s
+    }
+
     /// The same, landed already (where its rule lands it).
     pub(crate) fn play_landed(
         &mut self,
@@ -627,6 +648,7 @@ impl Conductor {
         };
         debug_assert_eq!(m.tracks().len(), m.keys().tracks.len(), "a key a track");
         let jingle = m.key();
+        let tag = moment_tag(m.lands);
         // The instant a preview plays from, a frame: what starts at it (a
         // millisecond short, each rounded from its own beats and seconds)
         // or after it plays.
@@ -658,7 +680,7 @@ impl Conductor {
             }
             match track {
                 Track::Notes(t) => {
-                    let mut s = self.score(out);
+                    let mut s = self.tagged(out, tag);
                     for kn in t.notes.iter().enumerate() {
                         if !after(note_at(&s, (t, kn.1), from)) {
                             continue;
@@ -672,16 +694,21 @@ impl Conductor {
                 Track::Clink(c) => self.clink(out, (c, w, &slots), &cue),
                 Track::Trail(t) => {
                     let first = self.clock.next_step(cue.at + 1, 4);
-                    trail(&mut self.score(out), (t, w, slots(0)), first);
+                    trail(&mut self.tagged(out, tag), (t, w, slots(0)), first);
                 }
                 Track::Shower(sh) => {
-                    shower(&mut self.score(out), (sh, w, &slots), &cue, (from, bar));
+                    shower(
+                        &mut self.tagged(out, tag),
+                        (sh, w, &slots),
+                        &cue,
+                        (from, bar),
+                    );
                 }
-                Track::Climb(c) => climb(&mut self.score(out), (c, w, slots(0)), from, bar),
+                Track::Climb(c) => climb(&mut self.tagged(out, tag), (c, w, slots(0)), from, bar),
                 Track::Call(c) => {
                     if let Some(word) = super::call::word(&c.says) {
                         self.seed = seed(w, 0);
-                        self.call_out(out, cue.at, hit, word);
+                        self.call_out(out, (cue.at, hit), word, tag);
                     }
                 }
                 Track::Jingle(sub) => {

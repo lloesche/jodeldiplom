@@ -177,6 +177,9 @@ pub(crate) struct Score<'a> {
     pub(super) seed: &'a mut u32,
     pub(super) origin: Origin,
     pub(super) level: f32,
+    /// The tag a note no track tags goes with ([`Tag::NONE`]: none; a
+    /// phrase's moment: [`super::tags::MOMENT`]).
+    pub(super) untagged: Tag,
 }
 
 impl Score<'_> {
@@ -221,7 +224,11 @@ impl Score<'_> {
         });
         self.send(Command::At {
             frame: o.at + self.frames(n.at),
-            tag: n.tag,
+            tag: if n.tag == Tag::NONE {
+                self.untagged
+            } else {
+                n.tag
+            },
             cue: Cue::Note {
                 patch,
                 note: NoteOn {
