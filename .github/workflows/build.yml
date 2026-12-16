@@ -31,9 +31,14 @@ jobs:
   # The player's fonts (Sarasa Fixed J, Noto Emoji, Atkinson Hyperlegible
   # Next, and Karaoke mode's Nunito, Fredoka and M PLUS Rounded 1c) are
   # in the repository, in player/fonts.
+  # GitHub's Apple silicon runners are often short: a macOS job may get
+  # none and be called off. So on a branch the macOS job's result, a
+  # failure too, shows on the job but leaves the run green; a release tag
+  # needs its bundle, so there it counts.
   build:
     name: Build ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.platform == 'macos' && github.ref_type != 'tag' }}
     env:
       RUSTUP_TOOLCHAIN: '1.100.0'
       BUILD_PLATFORM: ${{ matrix.platform }}
