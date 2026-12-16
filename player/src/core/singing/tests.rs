@@ -763,3 +763,18 @@ fn in_another_key_the_notes_move_and_the_singing_is_held_to_them() {
     assert_eq!(s.word_at(1.5).map(|(_, c)| c), Some(6300.0));
     assert_eq!(s.shift(), -1);
 }
+
+/// Delayed pitch frames arriving more than [`Singing::RESTART_BACK`] behind
+/// `last_heard()` are flagged stale only during forward playback; a genuine
+/// backward seek (where `sung_now` itself moved back) is allowed through.
+#[test]
+fn stale_frame_distinguishes_worker_delay_from_seek_back() {
+    let (lyrics, m) = song();
+    let mut s = Singing::default();
+    s.prepare(Path::new("a"), &lyrics, &crate::core::singing::melodic(&m));
+    assert!(!s.is_stale_frame(5.0, 1.0));
+    s.hear(10.0, Some(6000.0));
+    assert!(s.is_stale_frame(10.2, 8.5), "delayed worker frame dropped");
+    assert!(!s.is_stale_frame(10.2, 9.5), "minor rollback allowed");
+    assert!(!s.is_stale_frame(8.5, 8.5), "real backward seek allowed");
+}

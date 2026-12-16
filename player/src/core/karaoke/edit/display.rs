@@ -165,7 +165,7 @@ pub fn view(state: &State) -> Option<EditShown> {
     let mut out = EditShown {
         shown: share,
         on: edit.is_some(),
-        zoom: edit.map(|e| e.inspector.lane_zoom_at(clock_ms(state), state.heard())),
+        zoom: edit.map(|e| e.inspector.lane_zoom_at(state.frame_ms(), state.heard())),
         selected: None,
         held: None,
         writing: None,

@@ -276,18 +276,20 @@ impl Grab {
             PanOf {
                 block,
                 overview: false,
-            } => Some(Action::TransitionGlide {
+            } => Some(Action::TransitionJump {
                 block,
                 time: lanes_time(state, block, bounds, at),
+                ease: true,
             }),
             PanOf {
                 block,
                 overview: true,
             } => {
                 let length = lanes::rhythmed(state, block).map_or(0.0, |r| r.length());
-                Some(Action::TransitionGlide {
+                Some(Action::TransitionJump {
                     block,
                     time: share_across(bounds, at) * length,
+                    ease: true,
                 })
             }
         }

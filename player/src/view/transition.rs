@@ -516,7 +516,7 @@ pub fn plots(state: &State, which: Block, heard: f64, follow: bool) -> Option<Pl
     // moved.
     let follow = (which == Block::Now
         && block.view.is_following()
-        && !block.view.is_easing(crate::core::karaoke::clock_ms(state))
+        && !block.view.is_easing(state.frame_ms())
         && viewport::slide(state).is_none()
         && follow)
         .then_some(crate::core::timeview::LEAD);

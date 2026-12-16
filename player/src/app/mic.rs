@@ -581,8 +581,7 @@ impl MicSession {
             self.pitch_song = Some(path.clone());
         }
         let anchors = state.playing.anchors_forgotten;
-        let anchor_changed = anchors != self.last_anchors;
-        if anchor_changed {
+        if anchors != self.last_anchors {
             self.last_anchors = anchors;
             self.pitch.reset();
         }
@@ -603,18 +602,12 @@ impl MicSession {
             self.pitch.reset();
             return;
         }
-        // Drain pitch readings finished by the background Yin worker. During
-        // continuous forward playback (no seek/jump and clock still ahead),
-        // ignore delayed frames more than 1 s behind `singing.last_heard()`
-        // so audio/worker jitter never triggers a spurious `Singing::restart`.
+        // Drain pitch readings finished by the background Yin worker, dropping
+        // delayed frames that would spuriously restart continuous forward play.
         let mut voiced = 0usize;
         self.pitch.drain(|frame| {
             let t = frame.at - frame.late;
-            if !anchor_changed
-                && singing
-                    .last_heard()
-                    .is_some_and(|last| sung_now >= last - 1.0 && t < last - 1.0)
-            {
+            if singing.is_stale_frame(sung_now, t) {
                 return;
             }
             voiced += usize::from(frame.cents.is_some());

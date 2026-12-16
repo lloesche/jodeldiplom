@@ -474,39 +474,27 @@ pub fn shown(state: &State) -> f32 {
 /// Whether what Edit Mode shows moves with every frame: sliding in or
 /// out, a word held, or a right-click jump easing to its destination.
 pub fn moving(state: &State) -> bool {
-    let now = clock_ms(state);
+    let now = state.frame_ms();
     let sliding = (state.karaoke.edit_slide).is_some_and(|s| now.saturating_sub(s.at) < SLIDE_MS);
     let easing = edit_mode(state).is_some_and(|e| e.inspector.view.is_easing(now));
     sliding || holding(state) || easing
 }
 
-/// When an active right-click jump ease in Edit Mode finishes, in
-/// milliseconds.
-pub fn due(state: &State) -> Option<u64> {
-    edit_mode(state).and_then(|e| e.inspector.view.ease_due())
-}
-
-/// The clock moved: a finished right-click jump ease is forgotten.
-pub(crate) fn tick(state: &mut State) {
-    let now = clock_ms(state);
+/// Seeks playback immediately to `target` while smoothly easing Edit Mode's
+/// displayed focus from its current animated position over
+/// [`crate::core::timeview::EASE_MS`].
+pub(super) fn seek_ease(state: &mut State, target: f64, fx: &mut Vec<Effect>) {
+    let now_ms = state.frame_ms();
+    let heard = state.heard();
     if let Some(e) = edit_mut(state) {
-        e.inspector.view.tick(now);
+        let from = e.inspector.lane_zoom_at(now_ms, heard).focus(heard);
+        e.inspector
+            .view
+            .ease_follow(from, target, now_ms, Some(target));
     }
-}
-
-/// Cancels any active right-click jump ease in Edit Mode.
-pub(crate) fn cancel_ease(state: &mut State) {
-    if let Some(e) = edit_mut(state) {
-        e.inspector.view.cancel_ease();
-    }
-}
-
-/// The engine confirmed a seek: any active ease in Edit Mode tracks the live
-/// playhead from now on.
-pub(crate) fn seeked(state: &mut State) {
-    if let Some(e) = edit_mut(state) {
-        e.inspector.view.seeked();
-    }
+    state.playing.position = target;
+    state.playing.forget_anchor();
+    fx.push(Effect::Engine(Command::Seek(target)));
 }
 
 /// The song the mode is about.
@@ -641,7 +629,9 @@ pub(crate) fn act(state: &mut State, what: EditAct, fx: &mut Vec<Effect>) {
         what,
         EditAct::Hold { .. } | EditAct::Label(labels::LabelAct::Press { .. })
     ) {
-        cancel_ease(state);
+        if let Some(e) = edit_mut(state) {
+            e.inspector.view.cancel_ease();
+        }
     }
     match what {
         EditAct::Toggle => {

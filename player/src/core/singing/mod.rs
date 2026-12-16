@@ -328,18 +328,31 @@ impl Singing {
         self.log.index().rescues.iter().map(|(&w, r)| (w, r))
     }
 
+    /// How far back a frame must fall before [`Singing::last_heard`] to start
+    /// the scoring over rather than rolling back recent frames.
+    pub const RESTART_BACK: f64 = 1.0;
+
     /// When the last frame was, in seconds into the song.
     pub fn last_heard(&self) -> Option<f64> {
         self.last
     }
 
-    /// A frame at `t` coming: from before the last by more than a second
+    /// Whether a delayed pitch frame at `t` arriving during continuous forward
+    /// playback (`sung_now` has not sought back) would spuriously trigger a
+    /// restart.
+    pub fn is_stale_frame(&self, sung_now: f64, t: f64) -> bool {
+        self.last.is_some_and(|last| {
+            sung_now >= last - Self::RESTART_BACK && t < last - Self::RESTART_BACK
+        })
+    }
+
+    /// A frame at `t` coming: from before the last by more than [`RESTART_BACK`]
     /// (the song started again, sought back far), the scoring starts over;
     /// by less (sought back a little, the delay nudged), what the frames
     /// from `t` on did is taken back (they are heard again), the score
     /// before them kept.
     fn sought(&mut self, t: f64) {
-        if self.last.is_some_and(|last| t < last - 1.0) {
+        if self.last.is_some_and(|last| t < last - Self::RESTART_BACK) {
             self.restart();
             return;
         }

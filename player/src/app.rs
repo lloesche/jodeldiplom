@@ -977,6 +977,9 @@ impl App {
     }
 
     fn engine_command(&mut self, command: Command) {
+        if matches!(command, Command::Seek(_)) {
+            self.position_at = self.clock.now();
+        }
         if matches!(
             command,
             Command::Resume

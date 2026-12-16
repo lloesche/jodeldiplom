@@ -906,6 +906,58 @@ pub struct State {
 }
 
 impl State {
+    /// The milliseconds of the frame being drawn (never behind [`State::now_ms`]).
+    pub fn frame_ms(&self) -> u64 {
+        self.drawn_ms.unwrap_or(0).max(self.now_ms)
+    }
+
+    /// The earliest completion time across active right-click viewport eases
+    /// (Edit Mode and currently active Transition blocks).
+    pub(crate) fn active_ease_due(&self) -> Option<u64> {
+        let edit_due = karaoke::edit::edit_mode(self).and_then(|e| e.inspector.view.ease_due());
+        let transition_due = [lanes::Block::Now, lanes::Block::Next, lanes::Block::Prev]
+            .into_iter()
+            .filter_map(|b| transition::tab::block(self, b).view.ease_due())
+            .min();
+        [edit_due, transition_due].into_iter().flatten().min()
+    }
+
+    /// Forgets finished viewport eases across Edit Mode and Transition blocks.
+    pub(crate) fn tick_eases(&mut self) {
+        let now = self.frame_ms();
+        if let Some(e) = self.karaoke.edit.as_mut() {
+            e.inspector.view.tick(now);
+        }
+        self.transition.now.view.tick(now);
+        self.transition.next.view.tick(now);
+        self.transition.prev.view.tick(now);
+    }
+
+    /// The engine confirmed a seek to `seconds`: drop matching pending seek
+    /// targets on playback-following views so active eases track live playback.
+    pub(crate) fn seeked_eases(&mut self, seconds: f64) {
+        if let Some(e) = self.karaoke.edit.as_mut() {
+            e.inspector.view.seeked(seconds);
+        }
+        self.transition.now.view.seeked(seconds);
+    }
+
+    /// Cancels active eases on views that follow the playing track.
+    pub(crate) fn cancel_playback_eases(&mut self) {
+        if let Some(e) = self.karaoke.edit.as_mut() {
+            e.inspector.view.cancel_ease();
+        }
+        self.transition.now.view.cancel_ease();
+    }
+
+    /// Cancels active eases on every viewport (Edit Mode and all Transition
+    /// blocks).
+    pub(crate) fn cancel_all_eases(&mut self) {
+        self.cancel_playback_eases();
+        self.transition.next.view.cancel_ease();
+        self.transition.prev.view.cancel_ease();
+    }
+
     /// When the soonest thing is due ([`State::now_ms`] clock): changed
     /// settings to send, a paused song's count-in, a preview to start
     /// (Ctrl held long enough), Karaoke mode's controls to fade out, its
@@ -917,8 +969,7 @@ impl State {
             self.preview.due,
             karaoke::controls::due(self),
             karaoke::pointer::due(self),
-            karaoke::edit::due(self),
-            transition::viewport::due(self),
+            self.active_ease_due(),
             prep::due(self),
         ]
         .into_iter()

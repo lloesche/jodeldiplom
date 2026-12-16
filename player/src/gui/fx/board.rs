@@ -38,6 +38,7 @@ pub struct Frame {
     listed: [f32; Fx::COUNT],
     fired: [bool; Fx::COUNT],
     by: [Option<By>; Fx::COUNT],
+    phrase_decided: bool,
     rose: u32,
     looks: Looks,
     /// The music.
@@ -69,6 +70,8 @@ pub struct Live {
     pub fired: bool,
     /// What fired it, if it did.
     pub by: Option<By>,
+    /// Whether any phrase was decided on this frame (any tier or missed).
+    pub phrase_decided: bool,
     /// The tiers the phrase rose.
     pub rose: u32,
     /// The singing's glow.
@@ -93,6 +96,7 @@ impl Frame {
             listed: self.listed[i],
             fired: self.fired[i],
             by: self.by[i],
+            phrase_decided: self.phrase_decided,
             rose: self.rose,
             glow: self.glow,
             music: self.music,
@@ -185,18 +189,6 @@ impl Board {
                 s.playing = None;
             }
         }
-        // A newer phrase decided supersedes any earlier phrase's unlanded slam
-        // (e.g. a deferred DIVA! waiting for a downbeat when the next phrase
-        // already finished at a lower tier or missed).
-        if step.phrase.is_some() {
-            let slam = &mut self.slots[Fx::Slam.index()];
-            if slam
-                .playing
-                .is_some_and(|p| matches!(p.by, By::Phrase(_)) && t < p.next)
-            {
-                slam.playing = None;
-            }
-        }
         let row = |t: Option<Tier>| t.and_then(|t| rows.clone().nth(t.index()).map(|(_, e)| e));
         if step.at_rung != self.rung {
             let to = row(step.at_rung);
@@ -227,6 +219,7 @@ impl Board {
             listed: [0.0; Fx::COUNT],
             fired: [false; Fx::COUNT],
             by: [None; Fx::COUNT],
+            phrase_decided: step.phrase.is_some(),
             rose: 0,
             looks: Looks::SPECS,
             music: *music,

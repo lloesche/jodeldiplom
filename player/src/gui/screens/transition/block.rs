@@ -116,6 +116,7 @@ pub(super) fn view<'a>(
                 Message::Act(Action::TransitionJump {
                     block,
                     time: share(bounds, at) * duration,
+                    ease: false,
                 })
             })
             .on_right_press(move |bounds, at| {

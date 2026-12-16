@@ -48,7 +48,7 @@ pub(crate) fn hold(state: &mut State, by: i8, fx: &mut Vec<Effect>) {
     if super::seek_refused(state) || nothing {
         return;
     }
-    super::edit::cancel_ease(state);
+    state.cancel_playback_eases();
     let s = state.karaoke.scrub.get_or_insert_default();
     if s.held[slot(by)] && s.toward == Some(by) {
         // The key repeats.

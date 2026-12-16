@@ -506,22 +506,16 @@ pub enum Action {
         /// Dragged to rather than pressed.
         extend: bool,
     },
-    /// A Transition block's overview was clicked: the playing track seeks
-    /// there, the next one's view goes there.
+    /// A Transition block's overview or lanes were clicked: the playing track
+    /// seeks there, the next one's view goes there (`ease`: smooth 300 ms
+    /// viewport glide for right-click jumps).
     TransitionJump {
         /// The block.
         block: super::lanes::Block,
         /// Seconds into its track.
         time: f64,
-    },
-    /// A Transition block's lanes or overview was right-clicked: the playing
-    /// track seeks there, the next one's view goes there, easing the viewport
-    /// over [`super::timeview::EASE_MS`].
-    TransitionGlide {
-        /// The block.
-        block: super::lanes::Block,
-        /// Seconds into its track.
-        time: f64,
+        /// Smoothly ease the viewport over [`super::timeview::EASE_MS`].
+        ease: bool,
     },
     /// The wheel over the Transition tab: zoom in (negative) or out; with
     /// `scroll` (over the whole track), the block's view moves by that

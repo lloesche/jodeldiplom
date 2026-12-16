@@ -1322,7 +1322,12 @@ fn a_press_on_the_whole_track_seeks_and_the_wheel_there_scrolls() {
         .max(r.analysis.duration);
     let at = Point::new(whole.x + whole.width * 0.25, whole.center_y());
     let messages = press_at(&mut gui, at, mouse::Button::Left);
-    let [Message::Act(Action::TransitionJump { block, time })] = messages[..] else {
+    let [Message::Act(Action::TransitionJump {
+        block,
+        time,
+        ease: false,
+    })] = messages[..]
+    else {
         panic!("{messages:?}");
     };
     assert_eq!(block, Block::Now);

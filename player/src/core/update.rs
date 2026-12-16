@@ -64,13 +64,9 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
                 apply_op(state, Op::Accept, &mut fx);
             }
         }
-        Action::TransitionJump { block, time } => match block {
-            lanes::Block::Now => viewport::seek(state, &mut fx, time, false),
-            _ => viewport::jump(state, block, time, false),
-        },
-        Action::TransitionGlide { block, time } => match block {
-            lanes::Block::Now => viewport::seek(state, &mut fx, time, true),
-            _ => viewport::jump(state, block, time, true),
+        Action::TransitionJump { block, time, ease } => match block {
+            lanes::Block::Now => viewport::seek(state, &mut fx, time, ease),
+            _ => viewport::jump(state, block, time, ease),
         },
         Action::TransitionWheel {
             block,
@@ -130,8 +126,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
                 // Held for Next or counting in: nothing to seek yet.
             } else if let Some(duration) = state.playing.duration() {
                 let seconds = fraction.clamp(0.0, 1.0) * duration;
-                karaoke::edit::cancel_ease(state);
-                viewport::cancel_ease(state, lanes::Block::Now);
+                state.cancel_playback_eases();
                 state.playing.position = seconds;
                 fx.push(Effect::Engine(Command::Seek(seconds)));
             }
@@ -155,6 +150,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         }
         Action::Tick(now) => {
             state.now_ms = now;
+            state.tick_eases();
             viewport::tick(state);
             karaoke::tick(state, &mut fx);
             preview::tick(state, &mut fx);
@@ -308,7 +304,6 @@ fn is_input(action: &Action) -> bool {
         | Action::ShowSide(_)
         | Action::TransitionPoint { .. }
         | Action::TransitionJump { .. }
-        | Action::TransitionGlide { .. }
         | Action::TransitionWheel { .. }
         | Action::Pan { .. }
         | Action::KaraokeSlide { .. }
@@ -483,8 +478,7 @@ pub(crate) fn apply_op(state: &mut State, op: Op, fx: &mut Vec<Effect>) {
                 if let Some(duration) = state.playing.duration() {
                     target = target.min(duration);
                 }
-                karaoke::edit::cancel_ease(state);
-                viewport::cancel_ease(state, lanes::Block::Now);
+                state.cancel_playback_eases();
                 state.playing.position = target;
                 fx.push(Effect::Engine(Command::Seek(target)));
             }
@@ -692,8 +686,7 @@ fn engine_event(state: &mut State, event: Event) {
             if new == PlayState::Stopped {
                 state.hold_for = None;
                 karaoke::scrub::ended(state);
-                karaoke::edit::cancel_ease(state);
-                viewport::cancel_ease(state, lanes::Block::Now);
+                state.cancel_playback_eases();
                 let playing = &mut state.playing;
                 playing.track = None;
                 playing.position = 0.0;
@@ -714,8 +707,7 @@ fn engine_event(state: &mut State, event: Event) {
             }
             draft::track_started(state, row);
             karaoke::scrub::ended(state);
-            karaoke::edit::cancel_ease(state);
-            viewport::cancel_all_eases(state);
+            state.cancel_all_eases();
             karaoke::track_started(state, row);
             // Another track has stems of its own (or none) to find out.
             state.desk.parts_failed.retain(|&i| i == start.index);
@@ -742,7 +734,7 @@ fn engine_event(state: &mut State, event: Event) {
         Event::Seeked { index, seconds } => {
             karaoke::scrub::ended(state);
             karaoke::seeked(state);
-            viewport::seeked(state);
+            state.seeked_eases(seconds);
             let playing = &mut state.playing;
             if playing.track.as_ref().is_some_and(|t| t.index == index) {
                 playing.position = seconds;
@@ -751,8 +743,7 @@ fn engine_event(state: &mut State, event: Event) {
             }
         }
         Event::Jumped { index, seconds } => {
-            karaoke::edit::cancel_ease(state);
-            viewport::cancel_ease(state, lanes::Block::Now);
+            state.cancel_playback_eases();
             let playing = &mut state.playing;
             if playing.track.as_ref().is_some_and(|t| t.index == index) {
                 playing.position = seconds;

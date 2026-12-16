@@ -542,7 +542,8 @@ fn engine_events_drive_the_now_playing_state() {
             &mut state,
             Action::TransitionJump {
                 block: Block::Now,
-                time: 12.5
+                time: 12.5,
+                ease: false,
             }
         )),
         vec![Command::Seek(12.5)]
@@ -557,7 +558,8 @@ fn engine_events_drive_the_now_playing_state() {
         &mut state,
         Action::TransitionJump {
             block: Block::Next,
-            time: 30.0
+            time: 30.0,
+            ease: false,
         }
     ))
     .is_empty());

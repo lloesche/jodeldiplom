@@ -238,14 +238,9 @@ impl Inspector {
     /// Its zoom of Edit Mode's lanes at `now_ms`, with `heard` seconds into
     /// the song: smoothly eased while a right-click jump is in progress.
     pub fn lane_zoom_at(&self, now_ms: u64, heard: f64) -> Zoom {
-        let held = if self.view.is_easing(now_ms) {
-            self.view.leading_at(0., Some(heard), now_ms)
-        } else {
-            self.view.leading(0., None)
-        };
         Zoom {
             by: self.magnification(),
-            held,
+            held: self.view.held_at(heard, now_ms),
         }
     }
 
@@ -372,8 +367,6 @@ pub(super) fn handle(state: &mut State, a: Act, fx: &mut Vec<Effect>) {
     .or_else(|| karaoke::rhythm_of(state).map(|r| r.length()))
     .filter(|&t| t > 0.)
     .unwrap_or(f64::INFINITY);
-    let now_ms = super::clock_ms(state);
-    let heard = state.heard();
     let Some(e) = edit_mut(state) else { return };
     let dragging = e.holding();
     let i = &mut e.inspector;
@@ -388,10 +381,6 @@ pub(super) fn handle(state: &mut State, a: Act, fx: &mut Vec<Effect>) {
             }
         }
         Act::PanStart if !dragging => {
-            if i.view.is_easing(now_ms) {
-                let at = i.lane_zoom_at(now_ms, heard).focus(heard);
-                i.view.hold(at);
-            }
             i.view.start_drag();
         }
         Act::PanTo(focus) if i.view.panning() && focus.is_finite() => {
@@ -399,16 +388,7 @@ pub(super) fn handle(state: &mut State, a: Act, fx: &mut Vec<Effect>) {
         }
         Act::PanEnd => i.view.end_pan(),
         Act::Jump(time) if seekable && time.is_finite() => {
-            let target = time.clamp(0., duration);
-            let from = i.lane_zoom_at(now_ms, heard).focus(heard);
-            if (target - from).abs() > 1e-6 {
-                i.view.ease_follow(from, now_ms, Some(target));
-            } else {
-                i.view.follow();
-            }
-            state.playing.position = target;
-            state.playing.forget_anchor();
-            fx.push(Effect::Engine(jodel_playback::Command::Seek(target)));
+            super::seek_ease(state, time.clamp(0., duration), fx);
         }
         Act::Zoom(lines) if !dragging && !i.view.panning() && lines.is_finite() => {
             i.zoom = (i.zoom + lines / 8.).clamp(-2., 4.);

@@ -128,6 +128,16 @@ fn draw(at: &At, live: &Live, slot: &mut Slot, out: &mut Out) {
         return;
     };
     let t = live.clock as f32;
+    // A newer phrase decided supersedes any earlier phrase's unlanded slam
+    // (matching the conductor's MOMENT cancellation).
+    if live.phrase_decided
+        && !live.fired
+        && slot
+            .playing
+            .is_some_and(|p| matches!(p.by, By::Phrase(_)) && t < p.next)
+    {
+        slot.playing = None;
+    }
     if let (true, Some(by)) = (live.fired, live.by) {
         let when = crate::tiers::lands(by.into(), f64::from(live.music.beat_length()));
         let lands = live.music.land(live.clock, when);

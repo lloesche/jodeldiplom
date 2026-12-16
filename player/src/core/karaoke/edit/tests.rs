@@ -2547,13 +2547,13 @@ fn right_click_jump_eases_retargets_and_cancels() {
     use jodel_playback::Event;
     let mut s = seekable_edit(10.0);
     let t0 = s.now_ms;
-    assert!(!moving(&s) && due(&s).is_none());
+    assert!(!moving(&s) && s.active_ease_due().is_none());
 
     // Paused right-click jump: seeks immediately and eases over EASE_MS.
     let fx = act(&mut s, EditAct::Inspect(inspect::Act::Jump(20.0)));
     assert!(fx.contains(&Effect::Engine(Command::Seek(20.0))));
     assert!(moving(&s), "scheduler stays active while paused");
-    assert_eq!(due(&s), Some(t0 + EASE_MS));
+    assert_eq!(s.active_ease_due(), Some(t0 + EASE_MS));
     let focus_of = |s: &State| view(s).unwrap().zoom.unwrap().focus(s.heard());
     assert!((focus_of(&s) - 10.0).abs() < 1e-9, "starts at old focus");
 
@@ -2575,7 +2575,7 @@ fn right_click_jump_eases_retargets_and_cancels() {
     // At EASE_MS: completes seamlessly and stops animating.
     update(&mut s, Action::Tick(t0 + EASE_MS));
     assert!(!moving(&s));
-    assert_eq!(due(&s), None);
+    assert_eq!(s.active_ease_due(), None);
     assert!((focus_of(&s) - 20.0).abs() < 1e-9);
 
     // Playing right-click jump: tracks live playback so it lands with no jump.
@@ -2602,6 +2602,8 @@ fn right_click_jump_eases_retargets_and_cancels() {
 
     // Retargeting mid-animation (including PanStart -> PanEnd -> Jump as the
     // pointer sends on a right-click): starts from the current animated focus.
+    // A paused right-click on a word mid-ease (PanStart -> PanEnd -> Listen)
+    // auditions without detaching Following.
     s.playing.state = PlayState::Paused;
     let t2 = t1 + 1000;
     update(&mut s, Action::Tick(t2));
@@ -2610,16 +2612,31 @@ fn right_click_jump_eases_retargets_and_cancels() {
     let mid = focus_of(&s);
     assert!(mid > 35.0 && mid < 40.0);
     act(&mut s, EditAct::Inspect(inspect::Act::PanStart));
-    assert!(!moving(&s), "PanStart cancels ease and holds current focus");
-    assert!((focus_of(&s) - mid).abs() < 1e-9, "no snap on PanStart");
     act(&mut s, EditAct::Inspect(inspect::Act::PanEnd));
+    act(&mut s, EditAct::Listen(Clip::Word(0, 1), Hear::Mix));
+    assert!(
+        edit(&s).inspector.view.is_following(),
+        "paused word audition mid-ease keeps Following"
+    );
     let t3 = t2 + EASE_MS / 2 + 20;
     update(&mut s, Action::Tick(t3));
+    let before_retarget = focus_of(&s);
     act(&mut s, EditAct::Inspect(inspect::Act::Jump(50.0)));
-    assert!((focus_of(&s) - mid).abs() < 1e-9, "retargets from mid");
+    assert!(
+        (focus_of(&s) - before_retarget).abs() < 1e-9,
+        "retargets from live animated focus"
+    );
     update(&mut s, Action::Tick(t3 + EASE_MS / 2));
-    let retarget_mid = mid + 0.875 * (50.0 - mid);
+    let retarget_mid = before_retarget + 0.875 * (50.0 - before_retarget);
     assert!((focus_of(&s) - retarget_mid).abs() < 1e-9);
+
+    // Actual pan drag (PanStart -> PanTo) cancels ease cleanly.
+    act(&mut s, EditAct::Inspect(inspect::Act::PanStart));
+    act(&mut s, EditAct::Inspect(inspect::Act::PanTo(retarget_mid)));
+    assert!(!moving(&s), "PanTo cancels ease and holds dragged focus");
+    assert!((focus_of(&s) - retarget_mid).abs() < 1e-9);
+    act(&mut s, EditAct::Inspect(inspect::Act::PanEnd));
+    act(&mut s, EditAct::Inspect(inspect::Act::Jump(50.0)));
 
     // Cancellation on zoom.
     act(&mut s, EditAct::Inspect(inspect::Act::Zoom(4.0)));

@@ -32,11 +32,6 @@ const WOBBLE_HZ: f64 = 5.0;
 /// is, never singing what was not heard.
 const GAP: f64 = 0.5;
 
-/// Extra margin after `heard - late` passes [`Demo::sang_to`] before dropping
-/// the handoff fence, so in-flight frames from the background pitch worker
-/// cannot leak past the fence and take back the end of what the demo sang.
-const HANDOFF_MARGIN: f64 = 0.5;
-
 /// The demo key: held or not, where its singing got to, and, let go of,
 /// where it had sung to.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -84,15 +79,13 @@ impl Demo {
         self.forget_sang();
     }
 
-    /// Once a frame, the song heard at `heard` seconds, the microphone's
-    /// voice coming `late`: the microphone has taken over once its frames
-    /// are past where the demo sang to, or the song's time went back from
-    /// there (a seek, another song).
-    pub fn follow(&mut self, heard: f64, late: f64) {
-        if let Some(to) = self.sang_to {
-            if heard - late > to + HANDOFF_MARGIN || heard < to - HOP {
-                self.sang_to = None;
-            }
+    /// Once a frame, the song heard at `heard` seconds: the fence stays up
+    /// while playback continues forward (so arbitrarily delayed pre-demo
+    /// worker frames never take back what the demo sang), and clears as soon
+    /// as the song's time goes back before it (a seek, another song).
+    pub fn follow(&mut self, heard: f64, _late: f64) {
+        if self.sang_to.is_some_and(|to| heard < to - HOP) {
+            self.sang_to = None;
         }
     }
 
