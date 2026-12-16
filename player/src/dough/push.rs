@@ -339,7 +339,14 @@ mod tests {
             assert!(sy.abs() < 0.9, "{sy}");
         }
         let at = stir.at(10);
-        assert_eq!(at.was, stir.source(9.0 / stir.steps() as f32));
+        // The step before's source (to its last bits: a sine worked out
+        // when built and one worked out when run may differ in the last).
+        let before = stir.source(9.0 / stir.steps() as f32);
+        assert!(
+            (0..2).all(|i| (at.was[i] - before[i]).abs() < 1e-5),
+            "{:?} {before:?}",
+            at.was
+        );
         assert!(at.twice < at.was[0] && at.was[0] < at.source[0]);
         // Sung shakily, the push is weaker.
         assert!(
