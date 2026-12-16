@@ -46,10 +46,8 @@ pub(crate) enum SongTakes<'a> {
     NoLyrics {
         /// Queue index of the song.
         index: usize,
-        /// Short status label (for the row's about line).
-        row_note: &'static str,
-        /// Detailed explanation (for the dropdown note).
-        list_note: String,
+        /// Why there are none.
+        why: NoLyrics<'a>,
     },
     /// Lyrics are loaded; saved takes are currently being read from disk.
     Loading {
@@ -85,6 +83,17 @@ pub(crate) enum SongTakes<'a> {
     },
 }
 
+/// Why a song has no lyrics to take versions of ([`SongTakes::NoLyrics`]).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum NoLyrics<'a> {
+    /// The song is instrumental.
+    Instrumental,
+    /// No lyrics were found for it.
+    NotFound,
+    /// Looking them up failed, and why.
+    Failed(&'a str),
+}
+
 /// Unified view of the current song's take state (used by Settings logic and
 /// presentation so neither duplicates `SongLyrics`/`written`/`take_reads` rules).
 pub(crate) fn song_takes(state: &State) -> SongTakes<'_> {
@@ -105,22 +114,19 @@ pub(crate) fn song_takes(state: &State) -> SongTakes<'_> {
         Some(SongLyrics::Instrumental) => {
             return SongTakes::NoLyrics {
                 index,
-                row_note: "instrumental",
-                list_note: "instrumental song".to_owned(),
+                why: NoLyrics::Instrumental,
             };
         }
         Some(SongLyrics::NotFound) => {
             return SongTakes::NoLyrics {
                 index,
-                row_note: "no lyrics found",
-                list_note: "no lyrics found for this song".to_owned(),
+                why: NoLyrics::NotFound,
             };
         }
         Some(SongLyrics::Failed(why)) => {
             return SongTakes::NoLyrics {
                 index,
-                row_note: "lyrics unavailable",
-                list_note: format!("lyrics unavailable: {why}"),
+                why: NoLyrics::Failed(why),
             };
         }
     };

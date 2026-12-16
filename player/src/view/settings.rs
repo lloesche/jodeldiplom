@@ -367,7 +367,7 @@ fn set(state: &State, row: SettingsRow) -> (Option<String>, Control) {
 /// The current song's saved timing takes, the active one marked and `cursor`
 /// selected.
 fn takes(state: &State, cursor: usize) -> List {
-    use crate::core::karaoke::edit::takes::{song_takes, SongTakes};
+    use crate::core::karaoke::edit::takes::{song_takes, NoLyrics, SongTakes};
     use crate::core::karaoke::TakeName;
     let empty = |note: String| List {
         entries: Vec::new(),
@@ -379,7 +379,13 @@ fn takes(state: &State, cursor: usize) -> List {
             return empty("save or discard pending Edit Mode changes first".to_owned());
         }
         SongTakes::LookingUp { .. } => return empty("looking up lyrics…".to_owned()),
-        SongTakes::NoLyrics { list_note, .. } => return empty(list_note),
+        SongTakes::NoLyrics { why, .. } => {
+            return empty(match why {
+                NoLyrics::Instrumental => "instrumental song".to_owned(),
+                NoLyrics::NotFound => "no lyrics found for this song".to_owned(),
+                NoLyrics::Failed(why) => format!("lyrics unavailable: {why}"),
+            });
+        }
         SongTakes::Loading { .. } => return empty("loading saved versions…".to_owned()),
         SongTakes::Unavailable { .. } => return empty("saved versions unavailable".to_owned()),
         SongTakes::Empty { .. } => return empty("no saved versions for this song".to_owned()),
@@ -414,7 +420,7 @@ fn takes(state: &State, cursor: usize) -> List {
 
 /// What the song-version row shows before its list opens.
 fn song_take_row(state: &State) -> (Option<String>, Control) {
-    use crate::core::karaoke::edit::takes::{song_takes, SongTakes};
+    use crate::core::karaoke::edit::takes::{song_takes, NoLyrics, SongTakes};
     let song_name = |index: usize| {
         let (title, artist) = crate::view::karaoke::title_and_artist(state, index);
         if artist.is_empty() {
@@ -436,12 +442,17 @@ fn song_take_row(state: &State) -> (Option<String>, Control) {
             Some(format!("{} · looking up lyrics…", song_name(index))),
             Control::Open("loading…".to_owned()),
         ),
-        SongTakes::NoLyrics {
-            index, row_note, ..
-        } => (
-            Some(format!("{} · {row_note}", song_name(index))),
-            Control::Open("none".to_owned()),
-        ),
+        SongTakes::NoLyrics { index, why } => {
+            let note = match why {
+                NoLyrics::Instrumental => "instrumental",
+                NoLyrics::NotFound => "no lyrics found",
+                NoLyrics::Failed(_) => "lyrics unavailable",
+            };
+            (
+                Some(format!("{} · {note}", song_name(index))),
+                Control::Open("none".to_owned()),
+            )
+        }
         SongTakes::Loading { index, shown }
         | SongTakes::Unavailable { index, shown }
         | SongTakes::Empty { index, shown }

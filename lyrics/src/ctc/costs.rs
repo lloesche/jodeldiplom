@@ -244,12 +244,12 @@ const PRECISE_START_PENALTY: f32 = 15.0;
 /// A line's words cost to start outside its window in `holds`, and its
 /// letters (and the blanks between them) to be there
 /// ([`super::CtcSettings::scaffold`]). When a held line also carries a
-/// precise synced start, its opening word (`w.at.word == 0`, when spelt,
-/// non-backing, and not pinned by hand) pays a soft entry cost outside
-/// `[t - PRECISE_START_BEFORE, t + PRECISE_START_AFTER]`. Lines that open
-/// with a backing vocal (e.g. `(Ooh) baby`) intentionally skip the prior:
-/// the LRC line timestamp marks the backing vocal rather than the following
-/// lead word, so pulling word 1 back to it would misplace the lead.
+/// precise synced start, its opening word (`w.at.word == 0`, when spelt and
+/// not pinned by hand) pays a soft entry cost outside
+/// `[t - PRECISE_START_BEFORE, t + PRECISE_START_AFTER]`. That holds for a
+/// backing opening word too (`(Ooh) baby`): the synced time marks where the
+/// line's text starts, the `(Ooh)`, and the lead words after it keep only
+/// the line's window.
 pub(super) fn scaffold(job: &Job, costs: &mut Costs, holds: &[Option<LineHold>]) {
     let penalty = job.settings.scaffold;
     if penalty <= 0.0 || holds.is_empty() {
@@ -278,16 +278,14 @@ pub(super) fn scaffold(job: &Job, costs: &mut Costs, holds: &[Option<LineHold>])
         };
         let within = job.clock.entry_window(hold.window.0, hold.window.1);
         costs.entry[token_state(range.start)].push((within, penalty));
-        if w.at.word == 0 {
-            let word = &job.lyrics[w.at];
-            if !word.backing && word.edit.pin.is_none() {
-                if let Some(at) = hold.start {
-                    let window = job
-                        .clock
-                        .entry_window(at - PRECISE_START_BEFORE, at + PRECISE_START_AFTER);
-                    costs.entry[token_state(range.start)].push((window, PRECISE_START_PENALTY));
-                }
-            }
+        if let Some(at) = hold
+            .start
+            .filter(|_| w.at.word == 0 && job.lyrics[w.at].edit.pin.is_none())
+        {
+            let window = job
+                .clock
+                .entry_window(at - PRECISE_START_BEFORE, at + PRECISE_START_AFTER);
+            costs.entry[token_state(range.start)].push((window, PRECISE_START_PENALTY));
         }
     }
 }
