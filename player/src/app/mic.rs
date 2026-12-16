@@ -114,9 +114,11 @@ pub(crate) struct MicSession {
     /// The singer's voice the cleaner gave since the last frame.
     sung: Vec<jodel_output::VoiceBlock>,
     /// The singer's pitch, tracked off the UI thread at the voice's rate,
-    /// and which song it is tracking.
+    /// which song it is tracking, and the playback anchor generation last
+    /// seen (so seeks/jumps flush stale queued pitch blocks).
     pitch: PitchWorker,
     pitch_song: Option<PathBuf>,
+    last_anchors: u64,
     /// The singing of the song in Karaoke mode, kept ([`crate::store::keep`]),
     /// and the background worker writing finished takes to disk.
     kept: Option<Kept>,
@@ -165,6 +167,7 @@ impl MicSession {
             sung: Vec::new(),
             pitch: PitchWorker::new(Arc::clone(&notify)),
             pitch_song: None,
+            last_anchors: 0,
             kept: None,
             keep_saver: KeepSaver::new(outbox),
             echo_recording: None,
@@ -546,19 +549,18 @@ impl MicSession {
         if game && !karaoke.loudness.contains_key(&path) {
             self.loudness.want(&path);
         }
+        // The original singer's phrases, for the shine (the game on): only
+        // read in, as the song's preparation kept them, off this thread, set
+        // as they come ([`MicSession::pump`]); requested as soon as notes are
+        // ready (even before the microphone finishes opening or the demo key
+        // is pressed) so the reference is already loaded by the first phrase.
+        if game && landed && singing.reference().is_none() {
+            self.shine.want(&path, (&lyrics, &waveform), shine_kept);
+        }
         // Without a microphone (nor the demo) the notes are still made (the
         // lane shows them), nothing heard.
         if !heard && !demo.held() {
             return;
-        }
-        // The original singer's phrases, for the shine (the game on, a
-        // microphone open or the demo singing): only read in, as the song's
-        // preparation kept them, off this thread, set as they come
-        // ([`MicSession::pump`]); not kept yet, none (no shine), asked of
-        // its preparation and read again once one is kept. Words not saved
-        // in Edit Mode: none, nothing read nor asked.
-        if game && landed && singing.reference().is_none() {
-            self.shine.want(&path, (&lyrics, &waveform), shine_kept);
         }
         // If a previous song's take is still waiting for its last in-flight
         // pitch blocks to drain in `save_kept`, don't overwrite it or reset
@@ -578,6 +580,12 @@ impl MicSession {
             self.pitch.reset();
             self.pitch_song = Some(path.clone());
         }
+        let anchors = state.playing.anchors_forgotten;
+        let anchor_changed = anchors != self.last_anchors;
+        if anchor_changed {
+            self.last_anchors = anchors;
+            self.pitch.reset();
+        }
         if scrubbed {
             self.pitch.reset();
             return;
@@ -595,9 +603,20 @@ impl MicSession {
             self.pitch.reset();
             return;
         }
-        // Drain pitch readings finished by the background Yin worker.
+        // Drain pitch readings finished by the background Yin worker. During
+        // continuous forward playback (no seek/jump and clock still ahead),
+        // ignore delayed frames more than 1 s behind `singing.last_heard()`
+        // so audio/worker jitter never triggers a spurious `Singing::restart`.
         let mut voiced = 0usize;
         self.pitch.drain(|frame| {
+            let t = frame.at - frame.late;
+            if !anchor_changed
+                && singing
+                    .last_heard()
+                    .is_some_and(|last| sung_now >= last - 1.0 && t < last - 1.0)
+            {
+                return;
+            }
             voiced += usize::from(frame.cents.is_some());
             demo.microphone(
                 (&mut *singing, &mut *estimate),

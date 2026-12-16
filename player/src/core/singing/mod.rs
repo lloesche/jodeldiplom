@@ -274,8 +274,13 @@ impl Singing {
 
     /// The original singer's phrases the shine holds these to (none: no
     /// shine); taken where it has a phrase a line ([`Reference::fits`]).
+    /// Phrases whose frames were already heard before the reference arrived
+    /// are scored at once.
     pub fn set_reference(&mut self, reference: Option<Arc<Reference>>) {
         self.reference = reference.filter(|r| r.fits(&self.notes));
+        if let (Some(_), Some(t)) = (&self.reference, self.last) {
+            self.shine_phrases(t);
+        }
     }
 
     /// The original singer's phrases, where known.
@@ -541,13 +546,16 @@ impl Singing {
     /// shine and the tier it counts as after the last one scored (the
     /// moments taken back by a seek back, started over by a restart).
     fn shine_phrases(&mut self, t: f64) {
+        let Some(reference) = self.reference.as_ref() else {
+            return;
+        };
         let ready = t - shine::FRAME_LATE - shine::measure::MASK_AROUND;
         while let Some(&(l, end)) = self.notes.phrases().get(self.tally.next_phrase) {
             if end > ready {
                 break;
             }
             self.tally.next_phrase += 1;
-            let Some(original) = self.reference.as_ref().and_then(|r| r.phrase(l)) else {
+            let Some(original) = reference.phrase(l) else {
                 continue;
             };
             let measured =

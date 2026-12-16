@@ -143,15 +143,21 @@ struct Hearing {
     mask: Vec<bool>,
 }
 
+/// How far past a phrase's start the first heard frame may fall and still
+/// count as hearing the phrase whole (so pressing the demo key right on the
+/// first word, or a song whose first word begins under [`MASK_AROUND`] from
+/// 0 s, still scores the opening phrase; seeking mid-phrase still skips it).
+const START_GRACE: f64 = 0.05;
+
 /// Line `l` of `notes` heard on `frames` (in time, one piece of singing);
-/// none where the frames do not reach over all of it (and [`MASK_AROUND`]
-/// each side), or it has no notes.
+/// none where the frames do not reach from its start (within [`START_GRACE`])
+/// through [`MASK_AROUND`] past its end, or it has no notes.
 fn hearing(notes: &Notes, l: usize, frames: &[Frame]) -> Option<Hearing> {
     let ln = notes.lines.get(l)?;
     let (first, last) = (ln.notes.first()?, ln.notes.last()?);
     let (start, end) = (first.start, last.end);
     let (from, to) = (frames.first()?.t, frames.last()?.t);
-    if start - MASK_AROUND < from || end + MASK_AROUND > to {
+    if from > start + START_GRACE || end + MASK_AROUND > to {
         return None;
     }
     let frame_at = |t: f64| frames.partition_point(|f| f.t < t);

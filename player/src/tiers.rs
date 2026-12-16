@@ -272,6 +272,11 @@ pub static TIERS: [TierSpec; 5] = [
 /// the room it asks for before a sung line.
 pub const MOMENT_BEATS: f64 = 3.0;
 
+/// How many bars a phrase's moment may look ahead for a singing-free downbeat
+/// before falling back to the immediate next downbeat so it never fires
+/// tens of seconds after the phrase ended.
+pub const MOMENT_MAX_BARS: u32 = 2;
+
 /// How a tier's moment lands: as its rung reached, or as a phrase
 /// reaching it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -300,8 +305,9 @@ impl From<By> for Landing {
 pub fn lands(landing: Landing, beat: f64) -> When {
     match landing {
         Landing::Rung => When::Beat,
-        Landing::Phrase => When::Downbeat {
+        Landing::Phrase => When::DownbeatWithin {
             length: MOMENT_BEATS * beat,
+            max_bars: MOMENT_MAX_BARS,
         },
     }
 }
@@ -497,7 +503,13 @@ mod tests {
         }
         assert_eq!(lands(By::Rung(0).into(), 0.5), When::Beat);
         let length = MOMENT_BEATS * 0.5;
-        assert_eq!(lands(By::Phrase(4).into(), 0.5), When::Downbeat { length });
+        assert_eq!(
+            lands(By::Phrase(4).into(), 0.5),
+            When::DownbeatWithin {
+                length,
+                max_bars: MOMENT_MAX_BARS,
+            }
+        );
     }
 
     #[test]

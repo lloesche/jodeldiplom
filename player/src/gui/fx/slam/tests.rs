@@ -506,3 +506,38 @@ fn the_taps_read_only_the_word_s_own_texels() {
         }
     }
 }
+
+/// A deferred phrase slam waiting for a later downbeat is cancelled if a
+/// newer phrase finishes with no slam (e.g. missed / lower tier) before it
+/// lands, so "DIVA!" never slams onto a missed phrase.
+#[test]
+fn a_newer_phrase_cancels_an_unlanded_phrase_slam() {
+    let mut board = Board::default();
+    let fire = 5.0;
+    let music = Music::steady(9.0, 120.0, 4, 1.0, fire); // next downbeat at 6.5 s
+    let at = over_at(AREA);
+    let (letters, _) = over(&mut board, &at, &step(Some(fire)), &music, fire);
+    assert!(letters.is_empty(), "waiting for downbeat at 6.5 s");
+    // Before 6.5 s, the next phrase ends missed (tier: None).
+    let missed = Step {
+        phrase: Some(Shone {
+            line: 1,
+            end: 5.5,
+            value: 0.0,
+            top: 0.94,
+            tier: None,
+        }),
+        ..Step::default()
+    };
+    let (letters, _) = over(&mut board, &at, &missed, &music, 5.8);
+    assert!(letters.is_empty());
+    // At and around 6.5 s, the cancelled DIVA! slam must not appear.
+    for k in 0..40 {
+        let t = 6.2 + f64::from(k) * 0.02;
+        let (letters, shake) = over(&mut board, &at, &step(None), &music, t);
+        assert!(
+            letters.is_empty() && shake == [0.0; 2],
+            "stale slam fired at {t}"
+        );
+    }
+}

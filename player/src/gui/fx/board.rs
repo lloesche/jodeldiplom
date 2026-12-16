@@ -185,6 +185,18 @@ impl Board {
                 s.playing = None;
             }
         }
+        // A newer phrase decided supersedes any earlier phrase's unlanded slam
+        // (e.g. a deferred DIVA! waiting for a downbeat when the next phrase
+        // already finished at a lower tier or missed).
+        if step.phrase.is_some() {
+            let slam = &mut self.slots[Fx::Slam.index()];
+            if slam
+                .playing
+                .is_some_and(|p| matches!(p.by, By::Phrase(_)) && t < p.next)
+            {
+                slam.playing = None;
+            }
+        }
         let row = |t: Option<Tier>| t.and_then(|t| rows.clone().nth(t.index()).map(|(_, e)| e));
         if step.at_rung != self.rung {
             let to = row(step.at_rung);

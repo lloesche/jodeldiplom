@@ -373,3 +373,60 @@ fn the_singing_scores_each_phrase_as_it_ends() {
     let tiers: Vec<_> = s.shone().map(|p| p.tier).collect();
     assert_eq!(tiers, [Some(first)]);
 }
+
+/// Phrases heard before the reference finishes loading are not skipped:
+/// setting the reference scores any already-completed phrases immediately.
+#[test]
+fn late_reference_still_scores_completed_phrases() {
+    let (lyrics, m) = song();
+    let mut s = Singing::default();
+    s.prepare(Path::new("a"), &lyrics, &melodic(&m));
+    let frames = sung(&s.notes, |_| 0.0, 0.6, always);
+    for &(t, c) in &frames[..400] {
+        s.hear(t, c);
+    }
+    assert_eq!(s.shone().count(), 0, "no reference yet");
+    s.set_reference(Some(reference_of(&s.notes, &frames)));
+    assert_eq!(s.shone().count(), 1, "line 0 scored once reference arrives");
+    assert_eq!(s.last_phrase().unwrap().line, 0);
+    // Continuing through line 1 scores line 1 as Diva after line 0.
+    for &(t, c) in &frames[400..] {
+        s.hear(t, c);
+    }
+    let tiers: Vec<_> = s.shone().map(|p| p.tier).collect();
+    assert_eq!(tiers, [Some(Tier::TOP.counted(None)), Some(Tier::TOP)]);
+}
+
+/// Starting frames right on a phrase's first note (e.g. pressing the demo
+/// key on the first word without prior microphone pre-roll) still scores
+/// that phrase, while starting mid-phrase still skips it.
+#[test]
+fn phrase_starting_right_at_first_frame_is_scored_but_mid_phrase_is_skipped() {
+    let (lyrics, m) = song();
+    let mut s = Singing::default();
+    s.prepare(Path::new("a"), &lyrics, &melodic(&m));
+    let frames = sung(&s.notes, |_| 0.0, 0.6, always);
+    let reference = reference_of(&s.notes, &frames);
+    s.set_reference(Some(Arc::clone(&reference)));
+    // Start right on line 0's first note (1.0 s), no 0.35 s pre-roll.
+    let at_start = frames.iter().position(|&(t, _)| t >= 1.0).unwrap();
+    for &(t, c) in &frames[at_start..400] {
+        s.hear(t, c);
+    }
+    assert_eq!(
+        s.shone().map(|p| p.line).collect::<Vec<_>>(),
+        [0],
+        "line 0 scored without pre-roll"
+    );
+    // Start mid-way through line 0 (1.5 s): line 0 skipped, line 1 scored.
+    s.restart();
+    let mid = frames.iter().position(|&(t, _)| t >= 1.5).unwrap();
+    for &(t, c) in &frames[mid..] {
+        s.hear(t, c);
+    }
+    assert_eq!(
+        s.shone().map(|p| p.line).collect::<Vec<_>>(),
+        [1],
+        "mid-phrase start skips line 0 and scores line 1"
+    );
+}

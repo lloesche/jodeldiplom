@@ -32,6 +32,11 @@ const WOBBLE_HZ: f64 = 5.0;
 /// is, never singing what was not heard.
 const GAP: f64 = 0.5;
 
+/// Extra margin after `heard - late` passes [`Demo::sang_to`] before dropping
+/// the handoff fence, so in-flight frames from the background pitch worker
+/// cannot leak past the fence and take back the end of what the demo sang.
+const HANDOFF_MARGIN: f64 = 0.5;
+
 /// The demo key: held or not, where its singing got to, and, let go of,
 /// where it had sung to.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -85,7 +90,7 @@ impl Demo {
     /// there (a seek, another song).
     pub fn follow(&mut self, heard: f64, late: f64) {
         if let Some(to) = self.sang_to {
-            if heard - late > to || heard < to - HOP {
+            if heard - late > to + HANDOFF_MARGIN || heard < to - HOP {
                 self.sang_to = None;
             }
         }
@@ -343,5 +348,36 @@ mod tests {
         demo.hold();
         frames(&mut demo, &mut singing, 0.0, 0.9);
         assert!(singing.last_heard().is_some() && singing.heard.is_empty());
+    }
+
+    /// Background pitch-worker frames still in flight right after `heard - late`
+    /// crosses `sang_to` stay behind the handoff fence and never take back what
+    /// the demo sang.
+    #[test]
+    fn late_worker_frames_after_demo_release_do_not_take_back_demo_singing() {
+        use crate::core::lag::estimate::Estimator;
+        let mut singing = a_line();
+        let mut estimate = Estimator::default();
+        let mut demo = Demo::default();
+        demo.hold();
+        frames(&mut demo, &mut singing, 0.0, 2.35);
+        demo.let_go();
+        let last = singing.last_heard().unwrap();
+        let late = 0.15;
+        let mut cursor = crate::core::singing::Cursor::default();
+        let _ = singing.happenings_since(&mut cursor);
+        // Playback clock is already past `last + late`, yet a delayed worker
+        // frame from before `last` arrives: must be ignored.
+        demo.follow(last + late + 0.05, late);
+        demo.microphone(
+            (&mut singing, &mut estimate),
+            (last + late - 0.05, late),
+            (None, false),
+        );
+        assert!(
+            !singing.happenings_since(&mut cursor).sought,
+            "delayed worker frame must not take back demo singing"
+        );
+        assert_eq!(singing.last_heard(), Some(last));
     }
 }
