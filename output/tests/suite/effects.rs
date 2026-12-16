@@ -176,18 +176,25 @@ fn the_microphone_hears_the_effects_as_what_plays() {
         std::thread::sleep(Duration::from_millis(10));
     };
     let bytes = std::fs::read(&file).unwrap();
-    let floats: Vec<f32> = bytes[80..]
+    let floats: Vec<f32> = bytes[jodel_dsp::wav::FLOAT_HEADER..]
         .as_chunks::<4>()
         .0
         .iter()
         .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .collect();
-    // Channel 1 of 3: what plays.
-    let reference: Vec<f32> = floats.as_chunks::<3>().0.iter().map(|f| f[1]).collect();
+    // Channel 1 of the recording's 5 (the microphone, left, right, the
+    // voice cancelled, suppressed): what plays on the left.
+    let reference: Vec<f32> = floats.as_chunks::<5>().0.iter().map(|f| f[1]).collect();
     let loud = reference.iter().filter(|v| v.abs() > 0.1).count();
     let quiet = reference.iter().filter(|v| v.abs() < 1e-4).count();
-    assert!(loud > 2_000, "the effect is in what plays: {loud}");
-    assert!(quiet > 20_000, "and only where it plays: {quiet}");
+    let status = singer.input.status();
+    // The tone is 7 200 frames, about 4 000 of them over 0.1. A runner too
+    // busy to keep up may drop a block of the microphone's here and there.
+    assert!(
+        loud > 2_000,
+        "the effect is in what plays: {loud} loud frames ({status:?})"
+    );
+    assert!(quiet > 40_000, "and only where it plays: {quiet}");
     assert_eq!(effects.view().commands, 1);
     // The microphone itself never reaches the device: what played is the
     // effect alone.
