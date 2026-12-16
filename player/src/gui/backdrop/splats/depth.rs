@@ -106,10 +106,13 @@ impl DepthProbe {
                 },
                 wgpu::TexelCopyBufferInfo {
                     buffer: &buffer,
+                    // The row's stride given, though there is one row:
+                    // left out, Metal is told a stride of 0, and there a
+                    // texel can land in another's place.
                     layout: wgpu::TexelCopyBufferLayout {
                         offset: i as u64 * TEXEL,
-                        bytes_per_row: None,
-                        rows_per_image: None,
+                        bytes_per_row: Some(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT),
+                        rows_per_image: Some(1),
                     },
                 },
                 wgpu::Extent3d {
@@ -163,5 +166,71 @@ impl DepthProbe {
             }
         }
         self.asked = waiting;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gui::backdrop::splats::SplatCamera;
+
+    /// Every point read gets the texel under it, in its own place, the
+    /// most points at once, in no order (each texel's value is where it is).
+    #[test]
+    fn each_point_reads_its_own_texel() {
+        let Some(gpu) = jodel_testkit::gpu::gpu() else {
+            return;
+        };
+        let (device, queue) = &*gpu;
+        let (w, h) = (97u32, 53u32);
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R32Float,
+            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let value = |x: u32, y: u32| (x + 1000 * y + 1) as f32;
+        let texels: Vec<f32> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| value(x, y)))
+            .collect();
+        queue.write_texture(
+            texture.as_image_copy(),
+            bytemuck::cast_slice(&texels),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w * 4),
+                rows_per_image: Some(h),
+            },
+            texture.size(),
+        );
+        // The window the texture's own size: a point is its texel.
+        let camera = SceneCamera::new(
+            SplatCamera {
+                size: [w, h, 0, 0],
+                ..SplatCamera::default()
+            },
+            1.0,
+            (w, h),
+        );
+        let at: Vec<[f32; 2]> = (0..PROBES as u32)
+            .map(|i| [((i * 37) % w) as f32 + 0.5, ((i * 11 + 5) % h) as f32 + 0.5])
+            .collect();
+        let mut probe = DepthProbe::default();
+        for round in 0..3 {
+            probe.ask((device, queue), &texture, Some(&camera), &at);
+            let _ = device.poll(wgpu::PollType::wait_indefinitely());
+            let read = probe.depths().expect("read back");
+            assert_eq!(read.at, at);
+            let want: Vec<f32> = at.iter().map(|p| value(p[0] as u32, p[1] as u32)).collect();
+            assert_eq!(read.depth, want, "round {round}");
+        }
     }
 }

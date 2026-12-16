@@ -179,16 +179,7 @@ impl Shown {
         if spread < 6.0 {
             return None;
         }
-        let moves: Vec<(f32, (i32, i32))> = (-reach..=reach)
-            .flat_map(|dy| (-reach..=reach).map(move |dx| (dx, dy)))
-            .map(|(dx, dy)| {
-                let d = cells()
-                    .map(|(x, y)| (px(self, x, y) - px(other, x + dx, y + dy)).abs())
-                    .sum::<f32>()
-                    / n;
-                (d, (dx, dy))
-            })
-            .collect();
+        let moves = self.moves_in(other, at, side, reach);
         let best = moves.iter().map(|m| m.0).fold(f32::INFINITY, f32::min);
         // Along a stripe the matches are about as good for pixels on end,
         // and which wins is the GPU's rounding: of the moves within a tenth
@@ -197,6 +188,32 @@ impl Shown {
             .filter(|m| m.0 <= best * 1.1)
             .map(|m| m.1)
             .min_by_key(|&(dx, dy)| dx.abs().max(dy.abs()))
+    }
+
+    /// How well the square of `side` pixels at `at` (its top left) matches
+    /// `other` moved by each of up to `reach` pixels each way: the mean
+    /// difference of brightness, with the move.
+    fn moves_in(
+        &self,
+        other: &Shown,
+        at: (i32, i32),
+        side: i32,
+        reach: i32,
+    ) -> Vec<(f32, (i32, i32))> {
+        let w = self.size.0 as i32;
+        let px = |s: &Shown, x: i32, y: i32| s.luma[(y * w + x) as usize];
+        let n = (side * side) as f32;
+        (-reach..=reach)
+            .flat_map(|dy| (-reach..=reach).map(move |dx| (dx, dy)))
+            .map(|(dx, dy)| {
+                let d = (0..side)
+                    .flat_map(|j| (0..side).map(move |i| (at.0 + i, at.1 + j)))
+                    .map(|(x, y)| (px(self, x, y) - px(other, x + dx, y + dy)).abs())
+                    .sum::<f32>()
+                    / n;
+                (d, (dx, dy))
+            })
+            .collect()
     }
 
     /// Where each of a grid of `across` × `down` squares of `side` pixels
@@ -432,10 +449,15 @@ fn a_dolly_enlarges_the_picture_and_the_gaussians_alike() {
         let tiles = splats.tiles_in(&picture, (5, 3), 40, 6);
         assert!(tiles.len() >= 12, "{name}: {tiles:?}");
         for (at, moved) in &tiles {
-            assert!(
-                moved.0.abs() <= 1 && moved.1.abs() <= 1,
-                "{name}: the square at {at:?} is {moved:?} off: {tiles:?}"
-            );
+            if moved.0.abs() <= 1 && moved.1.abs() <= 1 {
+                continue;
+            }
+            // How well each move near it matched, the best first.
+            let mut near = splats.moves_in(&picture, (at.0 - 20, at.1 - 20), 40, 6);
+            near.retain(|(_, m)| m.0.abs() <= 3 && m.1.abs() <= 3);
+            near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            near.truncate(12);
+            panic!("{name}: the square at {at:?} is {moved:?} off: {tiles:?}; matches {near:?}");
         }
         let off = splats.differs(&picture, 8);
         assert!(off < 10.0, "{name}: {off}");
