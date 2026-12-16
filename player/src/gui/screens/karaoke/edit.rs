@@ -52,7 +52,8 @@ const CARD: f32 = 460.0;
 /// The versions' list at least this wide, in points.
 const VERSIONS: f32 = 220.0;
 /// Under this width, in points, the band is short of room for its words:
-/// Inspect shows as its icon and Done without its key.
+/// Inspect shows as its icon, undo and redo are their keys alone, and Done
+/// shows without its key.
 const NARROW: f32 = 560.0;
 /// The least width of the text field, in points.
 const LEAST_FIELD: f32 = 140.0;
@@ -205,8 +206,9 @@ fn bar<'a>(state: &State, shown: &EditShown, size: Size, inspecting: bool) -> El
     };
     let idle =
         shown.on && shown.held.is_none() && shown.writing.is_none() && shown.asking.is_none();
-    // A narrow window: Inspect as its icon and Done without its key, so
-    // the versions' button keeps its name.
+    // A narrow window: Inspect as its icon, no undo and redo buttons (their
+    // keys still work) and Done without its key, so the versions' button
+    // keeps its name.
     let narrow = size.width < NARROW;
     let inspect = match (narrow, inspecting) {
         (true, _) => button::icon(Icon::Search),
@@ -252,37 +254,45 @@ fn bar<'a>(state: &State, shown: &EditShown, size: Size, inspecting: bool) -> El
             "edit-use-take",
             idle.then(|| act(EditAct::UseTake)),
         )],
-        None => vec![
-            small(
-                button::icon(Icon::Undo),
-                "edit-undo",
-                (idle && undo).then(|| op(Op::Undo)),
-            ),
-            small(
-                button::icon(Icon::Redo),
-                "edit-redo",
-                (idle && redo).then(|| op(Op::Redo)),
-            ),
-            small(
-                widgets::ghost("Revert"),
-                "edit-revert",
-                idle.then(|| act(EditAct::AskRevert)),
-            ),
-            small(
-                widgets::primary(match shown.primary {
-                    Primary::Save => "Save",
-                    Primary::Audit => "Audit",
-                    Primary::Audited => "Audited",
-                })
-                .leading(Icon::Check),
-                "edit-save",
-                idle.then_some(shown.primary).and_then(|p| match p {
-                    Primary::Save => Some(act(EditAct::Save)),
-                    Primary::Audit => Some(act(EditAct::Audit)),
-                    Primary::Audited => None,
-                }),
-            ),
-        ],
+        None => (!narrow)
+            .then(|| {
+                [
+                    small(
+                        button::icon(Icon::Undo),
+                        "edit-undo",
+                        (idle && undo).then(|| op(Op::Undo)),
+                    ),
+                    small(
+                        button::icon(Icon::Redo),
+                        "edit-redo",
+                        (idle && redo).then(|| op(Op::Redo)),
+                    ),
+                ]
+            })
+            .into_iter()
+            .flatten()
+            .chain([
+                small(
+                    widgets::ghost("Revert"),
+                    "edit-revert",
+                    idle.then(|| act(EditAct::AskRevert)),
+                ),
+                small(
+                    widgets::primary(match shown.primary {
+                        Primary::Save => "Save",
+                        Primary::Audit => "Audit",
+                        Primary::Audited => "Audited",
+                    })
+                    .leading(Icon::Check),
+                    "edit-save",
+                    idle.then_some(shown.primary).and_then(|p| match p {
+                        Primary::Save => Some(act(EditAct::Save)),
+                        Primary::Audit => Some(act(EditAct::Audit)),
+                        Primary::Audited => None,
+                    }),
+                ),
+            ])
+            .collect(),
     };
     let buttons = Row::with_children(own)
         .push(small(done, "edit-done", idle.then(|| act(EditAct::Toggle))))

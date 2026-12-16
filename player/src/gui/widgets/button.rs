@@ -321,7 +321,7 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
             Kind::Icon | Kind::Round if small => (Length::Fixed(height::SMALL_CONTROL), 0.0),
             Kind::Icon | Kind::Round => (Length::Fixed(height::CONTROL), 0.0),
             Kind::Chip => (width, space::M),
-            _ if small => (width, space::XS),
+            _ if small => (width, space::S),
             _ => (width, space::L),
         };
         let content = container(parts)
