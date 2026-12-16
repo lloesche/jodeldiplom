@@ -85,6 +85,24 @@ use jodeldiplom::theme::Theme;
 
 use headless::Headless;
 
+/// `state` in Karaoke mode counting in at half a second a number, heard
+/// at 0 s with the singing `on` seconds in: "1" up to 0.5, "2" up to 1.0,
+/// "3" up to 1.5 (half-way through each a quarter less).
+fn counting(state: &State, on: f64) -> State {
+    let mut k = state.clone();
+    k.side = Side::Karaoke;
+    k.screen = Screen::Karaoke;
+    k.karaoke.countdown =
+        (k.playing.track.as_ref()).map(|t| jodeldiplom::core::karaoke::Countdown {
+            index: t.index,
+            beat: 0.5,
+            on,
+            title: 0.0,
+            started: false,
+        });
+    k
+}
+
 // The fonts build.rs found: `EMBEDDED_FONTS`.
 include!(concat!(env!("OUT_DIR"), "/fonts.rs"));
 
@@ -1144,24 +1162,12 @@ fn main() {
                 jodeldiplom::core::update(&mut k, Action::Op(Op::KaraokeEnter));
                 k
             }),
-            ("karaoke-count", {
-                // Half-way through "2" of a count-in (heard at 0 s).
-                let mut k = state.clone();
-                k.side = Side::Karaoke;
-                k.screen = Screen::Karaoke;
-                k.karaoke.countdown =
-                    k.playing
-                        .track
-                        .as_ref()
-                        .map(|t| jodeldiplom::core::karaoke::Countdown {
-                            index: t.index,
-                            beat: 0.5,
-                            on: 0.75,
-                            title: 0.0,
-                            started: false,
-                        });
-                k
-            }),
+            // A count-in heard at 0 s: early in "3" and "1" (most of their
+            // beat still to come, however long the shot takes), half-way
+            // through "2"; each number on its patch.
+            ("karaoke-count-3", counting(&state, 1.45)),
+            ("karaoke-count", counting(&state, 0.75)),
+            ("karaoke-count-1", counting(&state, 0.45)),
             ("karaoke-loading", {
                 // The song playing with the game on where stories are
                 // made, its story not ready: the loading screen.

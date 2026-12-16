@@ -24,6 +24,10 @@ pub const COVER_PAD: usize = 2;
 /// are made again: sizes change with the screen.
 const GLYPHS_KEPT: usize = 4096;
 
+/// How much ink a column of a glyph needs, a share of its most inked
+/// column's, to be part of a stem ([`BigText::stem_middle`]).
+const STEM: f32 = 0.8;
+
 /// How tall a line of text is in the atlas, in its sizes (its coverage's
 /// rows, [`BigText::coverage`], less its pad).
 pub const LINE: f32 = 1.3;
@@ -303,6 +307,37 @@ impl BigText {
             }
         });
         (w, h, out)
+    }
+
+    /// Where the stem of `c` stands across at `px`, from the pen, its glyph
+    /// made at `base`: the middle of its widest run of columns inked at
+    /// least [`STEM`] of its most inked column's (a "1"'s upright, the
+    /// stroke the eye centres it on); none without ink.
+    pub fn stem_middle(&mut self, c: char, base: f32, px: f32) -> Option<f32> {
+        let g = self.glyph(c, base)?;
+        let (w, h) = (g.width, g.height);
+        let columns: Vec<u32> = (0..w)
+            .map(|x| (0..h).map(|y| u32::from(g.coverage[y * w + x])).sum())
+            .collect();
+        let most = *columns.iter().max().filter(|&&m| m > 0)?;
+        let full = |c: u32| c as f32 >= STEM * most as f32;
+        // The widest run of full columns: its first and one past its last.
+        let (mut best, mut from) = ((0, 0), None);
+        let fulls = columns.iter().map(|&c| full(c)).chain([false]);
+        for (x, is_full) in fulls.enumerate() {
+            match (from, is_full) {
+                (None, true) => from = Some(x),
+                (Some(a), false) => {
+                    if x - a > best.1 - best.0 {
+                        best = (a, x);
+                    }
+                    from = None;
+                }
+                _ => {}
+            }
+        }
+        let middle = g.left as f32 + (best.0 + best.1) as f32 / 2.0;
+        Some(middle * px / base.max(1.0))
     }
 
     /// The width of `text` at `px`, its glyphs made at `base`.

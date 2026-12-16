@@ -22,6 +22,11 @@ use iced::Color;
 /// height; the cue's.
 const COUNT: f32 = 0.26;
 const CUE: f32 = 0.13;
+/// How far a "1" stands from its box's middle toward its stem's on the
+/// patch (0: by its box, as every other number; 1: its stem on the
+/// patch's middle, [`BigText::stem_middle`]): the eye centres a "1" on its
+/// upright, its flag only reaching out from it.
+const ONE_TO_STEM: f32 = 0.5;
 /// How the round patch is sewn round the number: the air a share of half
 /// its ink's height, its stitches as far in as a piece's go.
 const SEWN: Stitching = Stitching {
@@ -40,6 +45,10 @@ struct Count {
     px: f32,
     /// Its line's top-left.
     at: (f32, f32),
+    /// Its middle across as the eye sees it, from its line's left: where
+    /// its patch's middle is (its box's; a "1"'s moved toward its stem,
+    /// [`ONE_TO_STEM`]).
+    middle: f32,
     /// How much of it shows.
     alpha: f32,
 }
@@ -68,15 +77,21 @@ fn placed(
     let px = most * (1.0 - 0.4 * shrink);
     let base = most.round();
     let digit = n.to_string();
+    // On its box's middle; a "1" moved toward its stem, which the eye
+    // centres it on (its flag only reaching out from it).
     let wide = text.measure_from(&digit, base, px);
+    let boxed = wide / 2.0;
+    let stem = (n == 1).then(|| text.stem_middle('1', base, px)).flatten();
+    let middle = stem.map_or(boxed, |stem| boxed + ONE_TO_STEM * (stem - boxed));
     Some(Count {
         text: digit,
         base,
         px,
         at: (
-            back + (behind - wide) / 2.0,
+            back + behind / 2.0 - middle,
             (lane.band.0 + lane.band.1 - px) / 2.0,
         ),
+        middle,
         alpha: 1.0 - t * t * t,
     })
 }
@@ -100,7 +115,7 @@ impl Stage {
         // digit's corners ([`Sewn::round`]).
         let (ink_top, ink_bottom) = shout.ink_band(&c.text, c.px);
         let wide = shout.measure_from(&c.text, c.base, c.px);
-        let middle = (c.at.0 + wide / 2.0, c.at.1 + (ink_top + ink_bottom) / 2.0);
+        let middle = (c.at.0 + c.middle, c.at.1 + (ink_top + ink_bottom) / 2.0);
         let scale = made::unit(area.3);
         let text = (wide / 2.0, (ink_bottom - ink_top) / 2.0);
         let sewn = Sewn::round(text, &SEWN, scale);
@@ -138,6 +153,17 @@ mod tests {
         }
     }
 
+    /// Where `text`'s ink is across at `px`, from its line's left: its
+    /// first and one past its last inked column.
+    fn ink_across(shout: &mut BigText, text: &str, px: f32) -> (f32, f32) {
+        let (w, h, cover) = shout.coverage(text, px);
+        let inked = |x: usize| (0..h).any(|y| cover[y * w + x] > 0);
+        let first = (0..w).find(|&x| inked(x)).expect("ink");
+        let last = (0..w).rev().find(|&x| inked(x)).expect("ink");
+        let pad = crate::gui::big_text::COVER_PAD as f32;
+        (first as f32 - pad, last as f32 + 1.0 - pad)
+    }
+
     /// The round patch's stitches keep clear of the number, with air:
     /// each number of the count-in as it starts and as it has shrunk, and
     /// the cue's (half as large), at every size the stage draws at.
@@ -162,8 +188,16 @@ mod tests {
                         let shout = stage.faces.get(Face::SHOUT);
                         let c = placed(shout, &p, area, false).unwrap();
                         let (ink_top, ink_bottom) = shout.ink_band(&c.text, c.px);
-                        let wide = shout.measure_from(&c.text, c.base, c.px);
-                        let text = [c.at.0, c.at.1 + ink_top, c.at.0 + wide, c.at.1 + ink_bottom];
+                        // Its ink as drawn, across: a number moved by its
+                        // stem off its box's middle has its box nearer the
+                        // stitches on a side its ink does not reach.
+                        let (left, right) = ink_across(shout, &c.text, c.px);
+                        let text = [
+                            c.at.0 + left,
+                            c.at.1 + ink_top,
+                            c.at.0 + right,
+                            c.at.1 + ink_bottom,
+                        ];
                         let clear = made::clear_of_stitches(felt, text);
                         assert!(
                             clear >= 0.03 * c.px,
@@ -174,6 +208,62 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Each number stands on its patch's middle as the eye sees it: the
+    /// patch's middle across is the number's; every number's is its box's
+    /// but a "1"'s, which is [`ONE_TO_STEM`] of the way from its box's to
+    /// its stem's (whatever font draws it: the tests may have another than
+    /// the player's).
+    #[test]
+    fn the_number_is_centred_as_the_eye_sees_it() {
+        let mut stage = Stage::default();
+        let area = (0.0, 0.0, 1280.0, 720.0);
+        for n in 1..=4 {
+            let mut p = picture(Vec::new(), Vec::new(), 1.0);
+            p.count = Some((n, 0.0));
+            let mut out = Vec::new();
+            stage.count(&mut out, &p, area, &crate::theme::CLASSIC);
+            let felt = out.iter().find(|i| i.is(Shape::Felt)).unwrap();
+            let patch = (felt.quad[0] + felt.quad[2]) / 2.0;
+            let shout = stage.faces.get(Face::SHOUT);
+            let c = placed(shout, &p, area, false).unwrap();
+            assert!(
+                (c.at.0 + c.middle - patch).abs() < 0.5,
+                "{n}: its ink's middle {} on the patch's {patch}",
+                c.at.0 + c.middle
+            );
+            let boxed = shout.measure_from(&c.text, c.base, c.px) / 2.0;
+            let want = match n {
+                1 => {
+                    let stem = shout.stem_middle('1', c.base, c.px).expect("a 1's stem");
+                    boxed + ONE_TO_STEM * (stem - boxed)
+                }
+                _ => boxed,
+            };
+            assert!(
+                (c.middle - want).abs() < 1e-3,
+                "{n}: its middle {} where {want}",
+                c.middle
+            );
+        }
+    }
+
+    /// A "1"'s stem is its upright, not its flag nor its foot: the middle
+    /// of the widest run of its columns inked nearly full height.
+    #[test]
+    fn a_one_s_stem_is_its_upright() {
+        let mut shout = BigText::of(Face::SHOUT);
+        let px = 200.0;
+        let stem = shout.stem_middle('1', px, px).expect("a 1's stem");
+        let (w, h, cover) = shout.coverage("1", px);
+        let column = |x: usize| (0..h).filter(|&y| cover[y * w + x] > 127).count();
+        let x = (stem + crate::gui::big_text::COVER_PAD as f32) as usize;
+        let tallest = (0..w).map(column).max().unwrap();
+        assert!(
+            column(x) * 10 >= tallest * 9,
+            "the column at its stem {stem} nearly as tall as the tallest"
+        );
     }
 
     /// The count before the singing comes back sits in the lane behind
