@@ -239,7 +239,9 @@ fn showing(app: &App) -> Showing {
     let state = &app.state;
     let playing = crate::core::karaoke::scrub::moving(state);
     let transition = state.screen == Screen::Main && state.side == Side::Transition;
-    if crate::core::karaoke::in_mode(state) || app.layer_moves() || (transition && playing) {
+    let transition_active =
+        transition && (playing || crate::core::transition::viewport::easing(state));
+    if crate::core::karaoke::in_mode(state) || app.layer_moves() || transition_active {
         Showing::Game
     } else if crate::core::karaoke::stage_on_tab(state) {
         Showing::Shader

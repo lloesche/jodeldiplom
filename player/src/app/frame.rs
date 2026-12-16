@@ -168,6 +168,7 @@ impl App {
             || core::desk::moving(&self.state, self.now_ms())
             || self.state.seek_drag.is_some()
             || self.state.transition.slide.is_some()
+            || core::transition::viewport::easing(&self.state)
             || self.state.karaoke.resume_at.is_some()
             // The sync's dots light up with its clicks.
             || self.clicks.is_some()
@@ -210,6 +211,7 @@ impl App {
         let state = &self.state;
         state.seek_drag.is_some()
             || state.transition.slide.is_some()
+            || core::transition::viewport::easing(state)
             || core::lanes::Block::BOTH.into_iter().any(|block| {
                 let of = core::timeview::PanOf {
                     block,
@@ -247,6 +249,7 @@ impl App {
             && core::transition::tab::block(state, core::lanes::Block::Now)
                 .view
                 .is_following()
+            && !core::transition::viewport::easing(state)
             && state.transition.slide.is_none();
         playing && (core::karaoke::on_tab(state) || transition)
     }

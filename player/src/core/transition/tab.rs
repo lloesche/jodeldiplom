@@ -120,7 +120,7 @@ impl TransitionTab {
         }
     }
 
-    fn get_mut(&mut self, block: Block) -> &mut BlockState {
+    pub(super) fn get_mut(&mut self, block: Block) -> &mut BlockState {
         match block {
             Block::Now => &mut self.now,
             Block::Next => &mut self.next,

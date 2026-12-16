@@ -514,6 +514,15 @@ pub enum Action {
         /// Seconds into its track.
         time: f64,
     },
+    /// A Transition block's lanes or overview was right-clicked: the playing
+    /// track seeks there, the next one's view goes there, easing the viewport
+    /// over [`super::timeview::EASE_MS`].
+    TransitionGlide {
+        /// The block.
+        block: super::lanes::Block,
+        /// Seconds into its track.
+        time: f64,
+    },
     /// The wheel over the Transition tab: zoom in (negative) or out; with
     /// `scroll` (over the whole track), the block's view moves by that
     /// many tenths instead.

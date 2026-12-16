@@ -2492,3 +2492,157 @@ fn only_words_settled_or_saved_are_landed_for_the_shine() {
     assert!(failed(&s).is_some());
     assert!(!shows_landed(&s, &path()), "a write that failed");
 }
+
+/// Edit Mode open on a loaded, seekable song paused at `position` seconds,
+/// after its entry slide has finished.
+fn seekable_edit(position: f64) -> State {
+    use crate::core::NowTrack;
+    use jodel_output::{SampleFormat, StreamFormat, StreamInfo};
+    use jodel_playback::{choose_route, Codec, Container, FileFacts, Settings, TrackInfo};
+    let mut s = state();
+    let info = TrackInfo {
+        path: path(),
+        container: Container::Flac,
+        codec: Codec::Flac,
+        rate: 48_000,
+        channels: 2,
+        bits: 24,
+        float: false,
+        bitrate: None,
+        frames: Some(48_000 * 120),
+        tags: Default::default(),
+        cover: None,
+    };
+    let format = StreamFormat::new(info.rate, 2, SampleFormat::S24In32);
+    let route = choose_route(&FileFacts::from(&info), format, &Settings::default()).unwrap();
+    let output = StreamInfo {
+        format,
+        backend: "null",
+        device_buffer_frames: 4_096,
+        ring_frames: 65_536,
+        realtime: true,
+    };
+    s.karaoke.held = None;
+    s.playing.track = Some(NowTrack {
+        index: 0,
+        info: Arc::new(info),
+        route,
+        output,
+        device: String::new(),
+    });
+    s.playing.state = PlayState::Paused;
+    s.playing.position = position;
+    op(&mut s, Op::KaraokeEdit);
+    update(&mut s, Action::Tick(SLIDE_MS + 1000));
+    s
+}
+
+/// Right-clicking in Edit Mode seeks playback immediately while easing the
+/// displayed focus over `EASE_MS` (both paused and playing), tracks live
+/// playback seamlessly into the end of the ease, retargets smoothly on a
+/// second jump, and cancels cleanly on pan, zoom, seek, or leaving.
+#[test]
+fn right_click_jump_eases_retargets_and_cancels() {
+    use crate::core::timeview::EASE_MS;
+    use jodel_playback::Event;
+    let mut s = seekable_edit(10.0);
+    let t0 = s.now_ms;
+    assert!(!moving(&s) && due(&s).is_none());
+
+    // Paused right-click jump: seeks immediately and eases over EASE_MS.
+    let fx = act(&mut s, EditAct::Inspect(inspect::Act::Jump(20.0)));
+    assert!(fx.contains(&Effect::Engine(Command::Seek(20.0))));
+    assert!(moving(&s), "scheduler stays active while paused");
+    assert_eq!(due(&s), Some(t0 + EASE_MS));
+    let focus_of = |s: &State| view(s).unwrap().zoom.unwrap().focus(s.heard());
+    assert!((focus_of(&s) - 10.0).abs() < 1e-9, "starts at old focus");
+
+    // Engine confirming the seek does not cancel the ease.
+    update(
+        &mut s,
+        Action::Engine(Event::Seeked {
+            index: 0,
+            seconds: 20.0,
+        }),
+    );
+    assert!(moving(&s));
+
+    // Halfway: cubic ease-out is 1 - 0.5^3 = 0.875.
+    update(&mut s, Action::Tick(t0 + EASE_MS / 2));
+    assert!(moving(&s));
+    assert!((focus_of(&s) - 18.75).abs() < 1e-9);
+
+    // At EASE_MS: completes seamlessly and stops animating.
+    update(&mut s, Action::Tick(t0 + EASE_MS));
+    assert!(!moving(&s));
+    assert_eq!(due(&s), None);
+    assert!((focus_of(&s) - 20.0).abs() < 1e-9);
+
+    // Playing right-click jump: tracks live playback so it lands with no jump.
+    s.playing.state = PlayState::Playing;
+    let t1 = t0 + 1000;
+    update(&mut s, Action::Tick(t1));
+    let fx = act(&mut s, EditAct::Inspect(inspect::Act::Jump(30.0)));
+    assert!(fx.contains(&Effect::Engine(Command::Seek(30.0))));
+    update(
+        &mut s,
+        Action::Engine(Event::Seeked {
+            index: 0,
+            seconds: 30.0,
+        }),
+    );
+    s.playing.position = 30.15;
+    update(&mut s, Action::Tick(t1 + EASE_MS / 2));
+    let expected = 20.0 + 0.875 * (30.15 - 20.0);
+    assert!((focus_of(&s) - expected).abs() < 1e-9);
+    s.playing.position = 30.30;
+    update(&mut s, Action::Tick(t1 + EASE_MS));
+    assert!(!moving(&s));
+    assert!((focus_of(&s) - 30.30).abs() < 1e-9);
+
+    // Retargeting mid-animation (including PanStart -> PanEnd -> Jump as the
+    // pointer sends on a right-click): starts from the current animated focus.
+    s.playing.state = PlayState::Paused;
+    let t2 = t1 + 1000;
+    update(&mut s, Action::Tick(t2));
+    act(&mut s, EditAct::Inspect(inspect::Act::Jump(40.0)));
+    update(&mut s, Action::Tick(t2 + EASE_MS / 2));
+    let mid = focus_of(&s);
+    assert!(mid > 35.0 && mid < 40.0);
+    act(&mut s, EditAct::Inspect(inspect::Act::PanStart));
+    assert!(!moving(&s), "PanStart cancels ease and holds current focus");
+    assert!((focus_of(&s) - mid).abs() < 1e-9, "no snap on PanStart");
+    act(&mut s, EditAct::Inspect(inspect::Act::PanEnd));
+    let t3 = t2 + EASE_MS / 2 + 20;
+    update(&mut s, Action::Tick(t3));
+    act(&mut s, EditAct::Inspect(inspect::Act::Jump(50.0)));
+    assert!((focus_of(&s) - mid).abs() < 1e-9, "retargets from mid");
+    update(&mut s, Action::Tick(t3 + EASE_MS / 2));
+    let retarget_mid = mid + 0.875 * (50.0 - mid);
+    assert!((focus_of(&s) - retarget_mid).abs() < 1e-9);
+
+    // Cancellation on zoom.
+    act(&mut s, EditAct::Inspect(inspect::Act::Zoom(4.0)));
+    assert!(!moving(&s));
+    assert!((focus_of(&s) - 50.0).abs() < 1e-9);
+
+    // Cancellation on external seek (SeekTo).
+    let t4 = t3 + 1000;
+    update(&mut s, Action::Tick(t4));
+    act(&mut s, EditAct::Inspect(inspect::Act::Jump(60.0)));
+    assert!(moving(&s));
+    update(&mut s, Action::SeekTo(0.25));
+    assert!(!moving(&s));
+    assert!((focus_of(&s) - 30.0).abs() < 1e-9);
+
+    // Right-clicking a word while playing also seeks immediately and eases.
+    s.playing.state = PlayState::Playing;
+    let t5 = t4 + 1000;
+    update(&mut s, Action::Tick(t5));
+    let fx = act(&mut s, EditAct::Listen(Clip::Word(0, 1), Hear::Mix));
+    assert!(fx.contains(&Effect::Engine(Command::Seek(11.0))));
+    assert!(moving(&s));
+    assert!((focus_of(&s) - 30.0).abs() < 1e-9);
+    update(&mut s, Action::Tick(t5 + EASE_MS / 2));
+    assert!((focus_of(&s) - (30.0 + 0.875 * (11.0 - 30.0))).abs() < 1e-9);
+}

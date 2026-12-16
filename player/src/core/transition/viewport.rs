@@ -45,10 +45,54 @@ pub fn slide(state: &State) -> Option<f64> {
     (p < 1.0).then(|| 1.0 - (1.0 - p).powi(3))
 }
 
-/// The clock: a slide that has ended is forgotten.
+/// The milliseconds used to evaluate right-click viewport easing.
+fn ease_ms(state: &State) -> u64 {
+    crate::core::karaoke::clock_ms(state)
+}
+
+/// Whether any block on the Transition tab has an active right-click jump ease.
+pub fn easing(state: &State) -> bool {
+    let now = ease_ms(state);
+    [Block::Now, Block::Next, Block::Prev]
+        .into_iter()
+        .any(|b| state.transition.get(b).view.is_easing(now))
+}
+
+/// When the earliest active Transition tab right-click jump ease ends, in
+/// milliseconds.
+pub fn due(state: &State) -> Option<u64> {
+    [Block::Now, Block::Next, Block::Prev]
+        .into_iter()
+        .filter_map(|b| state.transition.get(b).view.ease_due())
+        .min()
+}
+
+/// Cancels any active right-click jump ease on `which`.
+pub(crate) fn cancel_ease(state: &mut State, which: Block) {
+    state.transition.get_mut(which).view.cancel_ease();
+}
+
+/// Cancels any active right-click jump ease on every block.
+pub(crate) fn cancel_all_eases(state: &mut State) {
+    for which in [Block::Now, Block::Next, Block::Prev] {
+        state.transition.get_mut(which).view.cancel_ease();
+    }
+}
+
+/// The engine confirmed a seek: any active ease on the playing block tracks
+/// the live playhead from now on.
+pub(crate) fn seeked(state: &mut State) {
+    state.transition.now.view.seeked();
+}
+
+/// The clock: a slide or jump ease that has ended is forgotten.
 pub(crate) fn tick(state: &mut State) {
     if state.transition.slide.is_some() && slide(state).is_none() {
         state.transition.slide = None;
+    }
+    let now = ease_ms(state);
+    for which in [Block::Now, Block::Next, Block::Prev] {
+        state.transition.get_mut(which).view.tick(now);
     }
 }
 
@@ -145,7 +189,7 @@ pub fn window(state: &State, which: Block, heard: f64) -> (f64, f64) {
     };
     let start = block(state, which)
         .view
-        .leading(span, playhead)
+        .leading_at(span, playhead, ease_ms(state))
         .unwrap_or_else(|| {
             rhythmed(state, which).map_or(0.0, |r| first_bar(&r.analysis) - 0.05 * span)
         });
@@ -288,6 +332,8 @@ fn set_zoom(state: &mut State, z: usize, heard: f64) {
         let b = block_mut(state, which);
         if !b.view.is_following() {
             b.view.hold(centred_start(mid, span));
+        } else {
+            b.view.cancel_ease();
         }
     }
 }
@@ -354,6 +400,8 @@ fn zoom_block(state: &mut State, which: Block, by: isize, at: Option<f64>, heard
     if !whole(state, which) {
         let left = timeview::zoomed_start((start, end), span, at, 0.5);
         block_mut(state, which).view.hold(left);
+    } else {
+        block_mut(state, which).view.cancel_ease();
     }
 }
 
@@ -390,29 +438,50 @@ pub(crate) fn point(state: &mut State, which: Block, time: f64, extend: bool) ->
     double
 }
 
-/// The playing track's overview was clicked at `time`: playback goes there
-/// (unless Karaoke mode holds it), and the view follows the playhead.
+/// The playing track's view was clicked at `time`: playback goes there
+/// (unless Karaoke mode holds it), and the view follows the playhead
+/// (easing smoothly over [`timeview::EASE_MS`] when `ease` is set).
 /// With nothing to seek, the view goes there.
-pub(crate) fn seek(state: &mut State, fx: &mut Vec<Effect>, time: f64) {
+pub(crate) fn seek(state: &mut State, fx: &mut Vec<Effect>, time: f64, ease: bool) {
     let Some(duration) = state.playing.duration() else {
-        return jump(state, Block::Now, time);
+        return jump(state, Block::Now, time, ease);
     };
     if crate::core::karaoke::seek_refused(state) {
-        return jump(state, Block::Now, time);
+        return jump(state, Block::Now, time, ease);
     }
+    let whole_now = whole(state, Block::Now);
+    let span = span(state, Block::Now);
+    let from = window(state, Block::Now, state.heard()).0;
+    let now_ms = ease_ms(state);
     let seconds = time.clamp(0.0, duration);
     state.playing.position = seconds;
+    state.playing.forget_anchor();
     fx.push(Effect::Engine(Command::Seek(seconds)));
-    block_mut(state, Block::Now).view.follow();
+    let dest = timeview::lead_start(seconds, span);
+    if ease && !whole_now && (dest - from).abs() > 1e-6 {
+        block_mut(state, Block::Now)
+            .view
+            .ease_follow(from, now_ms, Some(seconds));
+    } else {
+        block_mut(state, Block::Now).view.follow();
+    }
 }
 
-/// The next track's overview was clicked at `time`: its view goes there.
-pub(crate) fn jump(state: &mut State, which: Block, time: f64) {
+/// The next track's view was clicked at `time`: its view goes there
+/// (easing smoothly over [`timeview::EASE_MS`] when `ease` is set).
+pub(crate) fn jump(state: &mut State, which: Block, time: f64, ease: bool) {
     if whole(state, which) {
         return;
     }
     let span = span(state, which);
-    block_mut(state, which).view.hold(centred_start(time, span));
+    let to = centred_start(time, span);
+    if ease {
+        let from = window(state, which, state.heard()).0;
+        let now_ms = ease_ms(state);
+        block_mut(state, which).view.ease_hold(from, to, now_ms);
+    } else {
+        block_mut(state, which).view.hold(to);
+    }
 }
 
 /// The view scrolls by a share of the span (the wheel with shift).
@@ -440,6 +509,7 @@ pub(crate) fn pan(state: &mut State, which: Block, overview: bool, input: PanInp
                 return;
             }
             let heard = state.heard();
+            let now_ms = ease_ms(state);
             let (start, end) = window(state, which, heard);
             let per_unit = if overview {
                 -duration(state, which) / f64::from(width)
@@ -447,7 +517,11 @@ pub(crate) fn pan(state: &mut State, which: Block, overview: bool, input: PanInp
                 (end - start) / f64::from(width)
             };
             state.transition.focus = which;
-            block_mut(state, which).view.start_pan(at, start, per_unit);
+            let b = block_mut(state, which);
+            if b.view.is_easing(now_ms) {
+                b.view.hold(start);
+            }
+            b.view.start_pan(at, start, per_unit);
         }
         PanInput::To(at) => block_mut(state, which).view.pan_to(at),
         PanInput::End => block_mut(state, which).view.end_pan(),
@@ -459,4 +533,188 @@ pub(crate) fn pan(state: &mut State, which: Block, overview: bool, input: PanInp
 pub(crate) fn wheel_zoom(state: &mut State, which: Block, by: isize, at: Option<f64>) {
     let heard = state.heard();
     zoom_block(state, which, by, at, heard);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::core::timeview::EASE_MS;
+    use crate::core::{update, Action, NowTrack, Rhythm, Rhythmed, Side};
+    use jodel_output::{SampleFormat, StreamFormat, StreamInfo};
+    use jodel_playback::{
+        choose_route, Codec, Container, Event, FileFacts, PlayState, Settings, TrackInfo,
+    };
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    fn analysed(duration: f64) -> Arc<Rhythmed> {
+        let beats: Vec<f64> = (0..400).map(|i| f64::from(i) * 0.5).collect();
+        let mut analysis = Analysis {
+            duration,
+            downbeats: (0..beats.len()).step_by(4).collect(),
+            beats,
+            confidence: 0.9,
+            ..Default::default()
+        };
+        analysis.derive();
+        Arc::new(Rhythmed::new(analysis, None))
+    }
+
+    fn tab_state() -> State {
+        let mut s = State::new("/m".into(), Config::default());
+        s.side = Side::Transition;
+        let now_path = PathBuf::from("/m/now.flac");
+        let next_path = PathBuf::from("/m/next.flac");
+        s.queue.paths = vec![now_path.clone(), next_path.clone()];
+        s.queue.current = Some(0);
+        s.rhythm
+            .insert(now_path.clone(), Rhythm::Ready(analysed(200.0)));
+        s.rhythm.insert(next_path, Rhythm::Ready(analysed(200.0)));
+        let info = TrackInfo {
+            path: now_path,
+            container: Container::Flac,
+            codec: Codec::Flac,
+            rate: 48_000,
+            channels: 2,
+            bits: 24,
+            float: false,
+            bitrate: None,
+            frames: Some(48_000 * 200),
+            tags: Default::default(),
+            cover: None,
+        };
+        let format = StreamFormat::new(info.rate, 2, SampleFormat::S24In32);
+        let route = choose_route(&FileFacts::from(&info), format, &Settings::default()).unwrap();
+        let output = StreamInfo {
+            format,
+            backend: "null",
+            device_buffer_frames: 4_096,
+            ring_frames: 65_536,
+            realtime: true,
+        };
+        s.playing.track = Some(NowTrack {
+            index: 0,
+            info: Arc::new(info),
+            route,
+            output,
+            device: String::new(),
+        });
+        s.playing.state = PlayState::Paused;
+        s.playing.position = 20.0;
+        s
+    }
+
+    /// Right-clicking a Transition block (`TransitionGlide`) seeks playback
+    /// immediately (for `Block::Now`) while easing the viewport over `EASE_MS`,
+    /// retargets smoothly mid-glide, and cancels on pan or external seek.
+    #[test]
+    fn transition_right_click_eases_retargets_and_cancels() {
+        let mut s = tab_state();
+        update(&mut s, Action::Tick(1000));
+        let span = span(&s, Block::Now);
+        let start0 = window(&s, Block::Now, s.heard()).0;
+        assert!(!easing(&s) && due(&s).is_none());
+
+        // Right-click jump on Block::Now while paused.
+        let fx = update(
+            &mut s,
+            Action::TransitionGlide {
+                block: Block::Now,
+                time: 60.0,
+            },
+        );
+        assert!(fx.contains(&Effect::Engine(Command::Seek(60.0))));
+        assert!(block(&s, Block::Now).view.is_following());
+        assert!(easing(&s));
+        assert_eq!(due(&s), Some(1000 + EASE_MS));
+        let dest = timeview::lead_start(60.0, span);
+        assert!((window(&s, Block::Now, s.heard()).0 - start0).abs() < 1e-9);
+
+        update(
+            &mut s,
+            Action::Engine(Event::Seeked {
+                index: 0,
+                seconds: 60.0,
+            }),
+        );
+        assert!(easing(&s));
+        update(&mut s, Action::Tick(1000 + EASE_MS / 2));
+        let mid = start0 + 0.875 * (dest - start0);
+        assert!((window(&s, Block::Now, s.heard()).0 - mid).abs() < 1e-9);
+
+        // Retarget mid-ease.
+        update(
+            &mut s,
+            Action::TransitionGlide {
+                block: Block::Now,
+                time: 90.0,
+            },
+        );
+        let dest2 = timeview::lead_start(90.0, span);
+        assert!((window(&s, Block::Now, s.heard()).0 - mid).abs() < 1e-9);
+        update(&mut s, Action::Tick(1000 + EASE_MS / 2 + EASE_MS));
+        assert!(!easing(&s) && due(&s).is_none());
+        assert!((window(&s, Block::Now, s.heard()).0 - dest2).abs() < 1e-9);
+
+        // Cancellation on pan start holds the current eased position without snapping.
+        update(&mut s, Action::Tick(3000));
+        update(
+            &mut s,
+            Action::TransitionGlide {
+                block: Block::Now,
+                time: 120.0,
+            },
+        );
+        update(&mut s, Action::Tick(3000 + EASE_MS / 2));
+        let at_pan = window(&s, Block::Now, s.heard()).0;
+        assert!(at_pan > dest2 && at_pan < timeview::lead_start(120.0, span));
+        update(
+            &mut s,
+            Action::Pan {
+                of: timeview::PanOf {
+                    block: Block::Now,
+                    overview: false,
+                },
+                input: PanInput::Start {
+                    at: 200.0,
+                    width: 800.0,
+                },
+            },
+        );
+        assert!(!easing(&s));
+        assert!((window(&s, Block::Now, s.heard()).0 - at_pan).abs() < 1e-9);
+        update(
+            &mut s,
+            Action::Pan {
+                of: timeview::PanOf {
+                    block: Block::Now,
+                    overview: false,
+                },
+                input: PanInput::End,
+            },
+        );
+
+        // Right-click jump on Block::Next eases without seeking playback.
+        update(&mut s, Action::Tick(4000));
+        let next0 = window(&s, Block::Next, s.heard()).0;
+        let fx = update(
+            &mut s,
+            Action::TransitionGlide {
+                block: Block::Next,
+                time: 80.0,
+            },
+        );
+        assert!(fx.is_empty());
+        assert!(easing(&s));
+        let next_dest = centred_start(80.0, span);
+        update(&mut s, Action::Tick(4000 + EASE_MS / 2));
+        assert!(
+            (window(&s, Block::Next, s.heard()).0 - (next0 + 0.875 * (next_dest - next0))).abs()
+                < 1e-9
+        );
+        update(&mut s, Action::Tick(4000 + EASE_MS));
+        assert!(!easing(&s));
+        assert!((window(&s, Block::Next, s.heard()).0 - next_dest).abs() < 1e-9);
+    }
 }

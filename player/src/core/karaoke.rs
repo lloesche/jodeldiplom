@@ -868,6 +868,7 @@ pub(crate) fn restarting_paused(state: &mut State) {
 /// then goes on at once, with no count-in.
 pub(crate) fn seeked(state: &mut State) {
     state.karaoke.count_in_on_resume = false;
+    edit::seeked(state);
 }
 
 /// The engine failed and stopped (whatever track it was at: one a file
@@ -884,6 +885,7 @@ pub(crate) fn failed(state: &mut State) {
 /// goes on once its count-in is.
 pub(crate) fn tick(state: &mut State, fx: &mut Vec<Effect>) {
     note_heard(state);
+    edit::tick(state);
     if let Some(at) = state.karaoke.resume_at {
         if !in_mode(state) || state.playing.state != PlayState::Paused {
             state.karaoke.resume_at = None;

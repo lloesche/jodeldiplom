@@ -917,6 +917,8 @@ impl State {
             self.preview.due,
             karaoke::controls::due(self),
             karaoke::pointer::due(self),
+            karaoke::edit::due(self),
+            transition::viewport::due(self),
             prep::due(self),
         ]
         .into_iter()

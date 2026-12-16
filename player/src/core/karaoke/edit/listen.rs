@@ -148,9 +148,18 @@ pub(super) fn listen(state: &mut State, clip: Clip, hear: Hear, fx: &mut Vec<Eff
         if !seekable(state) {
             return;
         }
+        let now_ms = clock_ms(state);
+        let heard = state.heard();
         if let Some(e) = edit_mut(state) {
-            e.inspector.view.follow();
+            let from = e.inspector.lane_zoom_at(now_ms, heard).focus(heard);
+            if (a - from).abs() > 1e-6 {
+                e.inspector.view.ease_follow(from, now_ms, Some(a));
+            } else {
+                e.inspector.view.follow();
+            }
         }
+        state.playing.position = a;
+        state.playing.forget_anchor();
         fx.push(Effect::Engine(Command::Seek(a)));
     } else {
         let clip = Audition {

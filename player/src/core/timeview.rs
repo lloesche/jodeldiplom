@@ -17,11 +17,37 @@ use crate::core::lanes::Block;
 /// and before a time brought into view.
 pub const LEAD: f64 = 1.0 / 3.0;
 
+/// How long a right-click jump eases the view to its destination, in
+/// milliseconds.
+pub const EASE_MS: u64 = 300;
+
 /// Where a view of a song's time is, and the drag of it under way.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TimeView {
     place: Place,
     pan: Option<Drag>,
+    ease: Option<Ease>,
+}
+
+/// A smooth ease-out glide of the view from `from` towards its place,
+/// started at `at` (milliseconds on the app's clock).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Ease {
+    /// Where the view stood when the jump started (seconds).
+    from: f64,
+    /// When the jump started, in milliseconds.
+    at: u64,
+    /// Where a seek is headed while the engine has not reported it yet
+    /// (seconds into the track); `None` once heard or when easing to a
+    /// held place.
+    pending: Option<f64>,
+}
+
+/// Cubic ease-out factor (0 to 1) for an ease started at `at` evaluated at
+/// `now_ms`; `None` once [`EASE_MS`] has elapsed.
+fn ease_progress(at: u64, now_ms: u64) -> Option<f64> {
+    let p = now_ms.saturating_sub(at) as f64 / EASE_MS as f64;
+    (p < 1.0).then(|| 1.0 - (1.0 - p).powi(3))
 }
 
 /// A drag of a view under way.
@@ -57,6 +83,7 @@ impl TimeView {
         TimeView {
             place: Place::Held(start),
             pan: None,
+            ease: None,
         }
     }
 
@@ -75,14 +102,107 @@ impl TimeView {
         }
     }
 
-    /// Held with `start` at its left edge.
-    pub fn hold(&mut self, start: f64) {
-        self.place = Place::Held(start);
+    /// Like [`TimeView::leading`], with any active ease-out jump evaluated at
+    /// `now_ms`. When easing to a following playhead, playback advancing
+    /// during the animation is tracked seamlessly so the glide lands directly
+    /// on the live playhead.
+    pub fn leading_at(&self, span: f64, playhead: Option<f64>, now_ms: u64) -> Option<f64> {
+        let target = match self.place {
+            Place::Held(start) => Some(start),
+            Place::Following => {
+                let head = match (playhead, self.ease.and_then(|e| e.pending)) {
+                    (Some(p), Some(dest)) if (p - dest).abs() > 0.5 => Some(dest),
+                    (Some(p), _) => Some(p),
+                    (None, Some(dest)) => Some(dest),
+                    (None, None) => None,
+                };
+                head.map(|p| {
+                    let left = p - LEAD * span;
+                    if self.ease.is_some() && span > 0.0 {
+                        left.max(0.0)
+                    } else {
+                        left
+                    }
+                })
+            }
+        }?;
+        let Some(ease) = self.ease else {
+            return Some(target);
+        };
+        let Some(u) = ease_progress(ease.at, now_ms) else {
+            return Some(target);
+        };
+        Some(ease.from + u * (target - ease.from))
     }
 
-    /// Following the playhead again.
+    /// Held with `start` at its left edge, cancelling any active ease.
+    pub fn hold(&mut self, start: f64) {
+        self.place = Place::Held(start);
+        self.ease = None;
+    }
+
+    /// Following the playhead again, cancelling any active ease.
     pub fn follow(&mut self) {
         self.place = Place::Following;
+        self.ease = None;
+    }
+
+    /// Following the playhead again, smoothly easing from `from` over
+    /// [`EASE_MS`] starting at `at` (milliseconds). `dest` is the seek target
+    /// while the engine has not reported it yet.
+    pub fn ease_follow(&mut self, from: f64, at: u64, dest: Option<f64>) {
+        self.place = Place::Following;
+        self.ease = from.is_finite().then_some(Ease {
+            from,
+            at,
+            pending: dest.filter(|d| d.is_finite()),
+        });
+    }
+
+    /// Held with `to` at its left edge, smoothly easing from `from` over
+    /// [`EASE_MS`] starting at `at` (milliseconds).
+    pub fn ease_hold(&mut self, from: f64, to: f64, at: u64) {
+        self.place = Place::Held(to);
+        self.ease = (from.is_finite() && (to - from).abs() > 1e-6).then_some(Ease {
+            from,
+            at,
+            pending: None,
+        });
+    }
+
+    /// Cancels any active ease without changing whether the view is held or
+    /// following.
+    pub fn cancel_ease(&mut self) {
+        self.ease = None;
+    }
+
+    /// The engine reported that a seek completed: drop any pending seek target
+    /// so an active ease tracks the live playhead from now on.
+    pub fn seeked(&mut self) {
+        if let Some(ease) = self.ease.as_mut() {
+            ease.pending = None;
+        }
+    }
+
+    /// Forgets an ease once [`EASE_MS`] has elapsed at `now_ms`.
+    pub fn tick(&mut self, now_ms: u64) {
+        if self
+            .ease
+            .is_some_and(|e| now_ms.saturating_sub(e.at) >= EASE_MS)
+        {
+            self.ease = None;
+        }
+    }
+
+    /// Whether an ease is still in progress at `now_ms`.
+    pub fn is_easing(&self, now_ms: u64) -> bool {
+        self.ease
+            .is_some_and(|e| now_ms.saturating_sub(e.at) < EASE_MS)
+    }
+
+    /// When an active ease ends, in milliseconds, for the scheduler's wake-up.
+    pub fn ease_due(&self) -> Option<u64> {
+        self.ease.map(|e| e.at.saturating_add(EASE_MS))
     }
 
     /// Held with `time` [`LEAD`] of the way into a view `span` across.
@@ -417,5 +537,55 @@ mod tests {
         assert!(fit_lyrics(&LyricsFit { letters: 0, ..fit }).is_none());
         let none = LyricsFit { words: &[], ..fit };
         assert_eq!(fit_lyrics(&none).unwrap().said(), NOTHING_TO_FIT);
+    }
+
+    /// A right-click jump eases smoothly over [`EASE_MS`] with cubic ease-out,
+    /// tracks a moving playhead seamlessly to zero-jump completion, retargets
+    /// from the current animated position, and cancels cleanly.
+    #[test]
+    fn ease_follow_and_hold_interpolate_retarget_and_cancel() {
+        let mut v = TimeView::default();
+        v.ease_follow(10.0, 1000, Some(20.0));
+        assert!(v.is_following());
+        assert!(v.is_easing(1000));
+        assert_eq!(v.ease_due(), Some(1000 + EASE_MS));
+        // Before the engine reports the seek, a stale playhead does not pull
+        // the animation backwards.
+        assert!((v.leading_at(0.0, Some(10.0), 1000).unwrap() - 10.0).abs() < 1e-9);
+        assert!((v.leading_at(0.0, Some(10.0), 1150).unwrap() - 18.75).abs() < 1e-9);
+        // Once the engine confirms the seek, playback advancing is tracked so
+        // the animation lands directly on the moving playhead.
+        v.seeked();
+        let mid = v.leading_at(0.0, Some(20.15), 1150).unwrap();
+        let expected_mid = 10.0 + 0.875 * (20.15 - 10.0);
+        assert!((mid - expected_mid).abs() < 1e-9, "{mid} vs {expected_mid}");
+        assert!(!v.is_easing(1300));
+        assert!((v.leading_at(0.0, Some(20.3), 1300).unwrap() - 20.3).abs() < 1e-9);
+        v.tick(1300);
+        assert_eq!(v.ease_due(), None);
+
+        // Retargeting mid-ease starts from the current animated position.
+        v.ease_follow(10.0, 2000, Some(20.0));
+        let cur = v.leading_at(0.0, Some(20.0), 2150).unwrap();
+        assert!((cur - 18.75).abs() < 1e-9);
+        v.ease_follow(cur, 2150, Some(30.0));
+        assert!((v.leading_at(0.0, Some(30.0), 2150).unwrap() - 18.75).abs() < 1e-9);
+        let retarget_mid = v.leading_at(0.0, Some(30.0), 2300).unwrap();
+        assert!((retarget_mid - (18.75 + 0.875 * 11.25)).abs() < 1e-9);
+
+        // Held ease: interpolates, clamps nothing past target, and cancels on
+        // hold/follow/cancel_ease.
+        v.ease_hold(5.0, 25.0, 3000);
+        assert!(!v.is_following());
+        assert!((v.leading_at(10.0, None, 3150).unwrap() - 22.5).abs() < 1e-9);
+        v.cancel_ease();
+        assert!(!v.is_easing(3150));
+        assert_eq!(v.leading_at(10.0, None, 3150), Some(25.0));
+
+        // Clamping near the start of a track when span > 0: eases smoothly to 0.
+        v.ease_follow(20.0, 4000, Some(2.0));
+        let near_start = v.leading_at(30.0, Some(2.0), 4150).unwrap();
+        assert!((near_start - (20.0 + 0.875 * (0.0 - 20.0))).abs() < 1e-9);
+        assert_eq!(v.leading_at(30.0, Some(2.0), 4300), Some(0.0));
     }
 }

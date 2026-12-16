@@ -472,11 +472,41 @@ pub fn shown(state: &State) -> f32 {
 }
 
 /// Whether what Edit Mode shows moves with every frame: sliding in or
-/// out, or a word held.
+/// out, a word held, or a right-click jump easing to its destination.
 pub fn moving(state: &State) -> bool {
-    let sliding =
-        (state.karaoke.edit_slide).is_some_and(|s| clock_ms(state).saturating_sub(s.at) < SLIDE_MS);
-    sliding || holding(state)
+    let now = clock_ms(state);
+    let sliding = (state.karaoke.edit_slide).is_some_and(|s| now.saturating_sub(s.at) < SLIDE_MS);
+    let easing = edit_mode(state).is_some_and(|e| e.inspector.view.is_easing(now));
+    sliding || holding(state) || easing
+}
+
+/// When an active right-click jump ease in Edit Mode finishes, in
+/// milliseconds.
+pub fn due(state: &State) -> Option<u64> {
+    edit_mode(state).and_then(|e| e.inspector.view.ease_due())
+}
+
+/// The clock moved: a finished right-click jump ease is forgotten.
+pub(crate) fn tick(state: &mut State) {
+    let now = clock_ms(state);
+    if let Some(e) = edit_mut(state) {
+        e.inspector.view.tick(now);
+    }
+}
+
+/// Cancels any active right-click jump ease in Edit Mode.
+pub(crate) fn cancel_ease(state: &mut State) {
+    if let Some(e) = edit_mut(state) {
+        e.inspector.view.cancel_ease();
+    }
+}
+
+/// The engine confirmed a seek: any active ease in Edit Mode tracks the live
+/// playhead from now on.
+pub(crate) fn seeked(state: &mut State) {
+    if let Some(e) = edit_mut(state) {
+        e.inspector.view.seeked();
+    }
 }
 
 /// The song the mode is about.
@@ -606,6 +636,12 @@ pub(crate) fn act(state: &mut State, what: EditAct, fx: &mut Vec<Effect>) {
     // A press anywhere while a text is written keeps it first.
     if matches!(what, EditAct::Hold { .. } | EditAct::PressLine(_)) && writing(state) {
         keep(state);
+    }
+    if matches!(
+        what,
+        EditAct::Hold { .. } | EditAct::Label(labels::LabelAct::Press { .. })
+    ) {
+        cancel_ease(state);
     }
     match what {
         EditAct::Toggle => {

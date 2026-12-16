@@ -60,5 +60,6 @@ pub(crate) fn jump_bar(state: &mut State, offset: isize, at_end: bool, fx: &mut 
     } else {
         jodel_playback::JumpAt::Now
     };
+    super::viewport::cancel_ease(state, Block::Now);
     fx.push(Effect::Engine(Command::Jump { index, to, at }));
 }
