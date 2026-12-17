@@ -114,7 +114,11 @@ fn the_key_slider_is_a_row_of_the_tab() {
     );
     // A press at its track's right end: +6.
     let track = Rectangle::new(Point::new(400.0, 200.0), Size::new(300.0, 16.0));
-    let press = Grab::Slider(Slider::Key, track).moved(Point::new(700.0, 208.0), &state);
+    let press = Grab::Slider(Slider::Key, track).moved(
+        Point::new(700.0, 208.0),
+        &state,
+        &jodeldiplom::gui::pointer::Shown::default(),
+    );
     let fx = update(&mut state, press.expect("an action"));
     assert_eq!(keys_sent(&fx), [6]);
     update(&mut state, Action::KaraokeSlideEnd);

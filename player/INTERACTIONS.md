@@ -1737,25 +1737,34 @@ really found, as its workers tell it: never a progress they did not tell.
   following again); a right-drag pans the view (the time under the
   pointer stays under it). A left-drag on the waveform, the spectrogram
   or any row marks a stretch: a band of the accent across all of them at
-  once, on the one time map, kept until `esc` (Edit Mode staying on), a
-  click off it or a new mark (zoom and pan keep it); its edges (the
-  arrows across showing over them) drag it longer or shorter, by as far
-  as the pointer goes, as a pill's. A new mark let go of is heard, and a
+  once, on the one time map, kept until `esc` (Edit Mode staying on; one
+  pressed while it is drawn ends it for the rest of that drag), a click
+  off it or a new mark (zoom and pan keep it); its edges (the arrows
+  across showing over them) drag it longer or shorter, kept as far from
+  the pointer as pressed, as a pill's; drawn or dragged, it goes by the
+  time map as drawn now (the song playing on, the wheel zooming). A new
+  mark let go of is heard, and a
   click inside it hears it again (`shift` held: the voice alone), as a
   right-click hears a word (playing, a seek to its start instead). A
   click on a word of the Raw CTC row or an aligner's marks that word's
   stretch as that row timed it (not the draft), and hears it. Pressed
-  inside (the open hand) and dragged down onto the pill lane, the word
-  it would place shows there exactly over the stretch, the pills it
+  inside (the open hand, shown only while it can be carried: the draft
+  shown and timed) and dragged down onto the pill lane, the word it
+  would place shows there exactly over the stretch, the pills it
   overlaps trimmed back to its edges (one covered whole a guide), the
-  guides down the rows as for a held pill, the game's notes following
+  mark's own edges down the rows where a held pill's guides lie, the
+  game's notes following
   without the scoring starting over; let go of there it is placed and
   written at once in the word's field (as a double click writes a word),
   its text selected: the word clicked, else the word of the take shown's
   aligner overlapping the stretch most, else a word left out whose guide
-  lies there (that word itself placed), else none. It joins the line
-  whose span holds the stretch's middle (between two lines, the nearer),
-  between its neighbours by time. `enter` keeps it, the drop and its
+  lies there, else none. A word of the draft the stretch overlaps of the
+  same text (case and the punctuation round it aside) is moved there,
+  never doubled (shown so while carried), as is a word left out of it
+  whose guide lies there; any other text is a new word in the line whose
+  span holds the stretch's middle (between two lines, the nearer),
+  between its neighbours by time. `enter` places what was written by
+  that rule (the text changed, the outcome follows it), the drop and its
   text one step; `esc`, or kept with no text, takes it away, the draft
   exactly as before (the mark kept). Let go of anywhere else, nothing is
   placed and the mark stays. While a take shows in the draft's place,
@@ -1789,19 +1798,23 @@ really found, as its workers tell it: never a progress they did not tell.
     `a_stretch_carried_onto_the_lane_places_a_word_written_at_once`,
     `a_stretch_let_go_of_off_the_lane_places_nothing`,
     `a_take_shown_takes_no_drop`,
-    `a_word_dropped_and_left_another_way_is_kept`
+    `a_word_dropped_and_left_another_way_is_kept`,
+    `esc_while_drawing_sticks_for_the_rest_of_the_drag`,
+    `a_word_of_the_same_text_is_moved_not_doubled`
     (`core::karaoke::edit::stretch`)
   - `a_word_placed_joins_the_line_that_holds_it_between_its_neighbours`,
     `the_words_it_overlaps_are_trimmed_back_to_its_edges`,
+    `a_word_of_the_same_text_is_moved_and_another_put_in`,
     `a_word_left_out_is_placed_itself`,
     `the_text_is_the_word_clicked_else_the_take_s_else_a_guide_s`
     (`core::lyric_edit::place`)
   - `editor_right_click_seeks_only_the_loaded_song` (karaoke)
   - `an_edit_pan_follows_the_pointer_and_a_click_listens`,
-    `a_stretch_is_drawn_resized_carried_and_clicked_by_the_one_time_map`
+    `a_stretch_is_drawn_resized_carried_and_clicked_by_the_lanes_as_drawn_now`
     (`gui::pointer`)
-  - `a_press_takes_a_stretch_s_edge_its_inside_or_an_aligner_s_word`,
-    `wheel_targets_only_the_waveform_and_rows`,
+  - `a_press_takes_a_stretch_s_edge_its_inside_or_an_aligner_s_word`
+    (`gui::screens::karaoke::edit::stretch`)
+  - `wheel_targets_only_the_waveform_and_rows`,
     `transcript_boxes_clip_at_the_viewport_and_hover_shows_the_whole_clip`,
     `the_first_view_after_opening_shows_the_rows`
     (`gui::screens::karaoke::edit::inspect`)

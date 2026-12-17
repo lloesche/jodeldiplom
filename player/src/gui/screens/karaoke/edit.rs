@@ -25,6 +25,7 @@ use iced::mouse::Cursor;
 pub(crate) mod inspect;
 mod labels;
 mod ruler;
+mod stretch;
 use iced::widget::{column, container, mouse_area, opaque, pin, row, text, Row, Space, Stack};
 use iced::{Alignment, Color, Element, Fill, Padding, Rectangle, Size, Widget as _};
 
@@ -158,9 +159,7 @@ pub fn view<'a>(
     // The ruler under the band, over the waveform, Inspect open or not.
     let ruler =
         (axis.as_ref()).and_then(|a| ruler::ruler(state, &panels, a, (size.width, shown.shown)));
-    let lane = stage.lane_glass();
-    let panel =
-        axis.and_then(|axis| inspect::panel(state, (&panels, size.width), &rows, (axis, lane)));
+    let panel = axis.and_then(|axis| inspect::panel(state, (&panels, size.width), &rows, axis));
     let mut layers: Vec<Element<'a, Message>> = vec![bar(state, &shown, size, panels.is_open())];
     layers.extend(ruler);
     layers.extend(panel);

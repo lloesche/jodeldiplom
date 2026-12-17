@@ -924,10 +924,7 @@ fn words_are_selected_taken_out_and_written_and_lines_written() {
     act(&mut s, EditAct::PressLine(1));
     assert_eq!(
         edit(&s).writing(),
-        Some(&Writing {
-            target: Target::Line(1),
-            text: "five".into()
-        })
+        Some(&Writing::of(Target::Line(1), "five".into()))
     );
     act(&mut s, EditAct::Draft("(oh) five alive".into()));
     hold(&mut s, (0, 0), Part::Middle);

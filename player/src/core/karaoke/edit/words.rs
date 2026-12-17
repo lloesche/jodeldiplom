@@ -130,10 +130,7 @@ pub(super) fn drop_held(state: &mut State) {
     }
     if edit.clicked.press(Target::Word(held.word), now) {
         let text = edit.editor.lyrics[held.word].text.clone();
-        edit.doing = Doing::Writing(Writing {
-            target: Target::Word(held.word),
-            text,
-        });
+        edit.doing = Doing::Writing(Writing::of(Target::Word(held.word), text));
     }
 }
 
@@ -152,30 +149,31 @@ pub(super) fn press_line(state: &mut State, sung: usize) {
     };
     if edit.clicked.press(Target::Line(line), now) {
         let text = edit.editor.lyrics.lines[line].text();
-        edit.doing = Doing::Writing(Writing {
-            target: Target::Line(line),
-            text,
-        });
+        edit.doing = Doing::Writing(Writing::of(Target::Line(line), text));
     }
 }
 
 /// What was written kept: the word's text (none takes it out, several
 /// put the rest in after it) or the line's, a change; of a word dropped
-/// from the stretch marked, the drop and its text one change
+/// from the stretch marked, placed over it as written
 /// ([`super::stretch::keep`]).
 pub(super) fn keep(state: &mut State) {
     let Some(edit) = edit_mut(state) else {
         return;
     };
-    let Writing { target, text } = match std::mem::take(&mut edit.doing) {
+    let Writing {
+        target,
+        text,
+        dropped,
+    } = match std::mem::take(&mut edit.doing) {
         Doing::Writing(writing) => writing,
         other => {
             edit.doing = other;
             return;
         }
     };
-    if let Some(dropped) = edit.dropped.take() {
-        return super::stretch::keep(state, target, text, *dropped);
+    if let Some(dropped) = dropped {
+        return super::stretch::keep(state, text, *dropped);
     }
     let (at, change) = match target {
         Target::Word(at) => (at, Change::ReplaceWord(text)),
@@ -189,13 +187,17 @@ pub(super) fn keep(state: &mut State) {
 
 /// What was written left, the text as it was; a word dropped from the
 /// stretch marked taken away again, the draft exactly as before the drop
-/// ([`super::stretch::put_back`]).
+/// ([`super::stretch::undrop`]).
 pub(super) fn cancel(state: &mut State) {
-    let Some(edit) = edit_mut(state).filter(|e| matches!(e.doing, Doing::Writing(_))) else {
+    let Some(edit) = edit_mut(state) else {
         return;
     };
-    edit.doing = Doing::Idle;
-    if let Some(dropped) = edit.dropped.take() {
-        super::stretch::put_back(state, *dropped);
+    match std::mem::take(&mut edit.doing) {
+        Doing::Writing(Writing {
+            dropped: Some(dropped),
+            ..
+        }) => super::stretch::undrop(state, dropped.before),
+        Doing::Writing(_) => {}
+        other => edit.doing = other,
     }
 }

@@ -6,6 +6,8 @@ use super::super::tests::{
     act, depth, edit, op, path, read, reading, shown_lyrics, song, state, take,
 };
 use super::*;
+use crate::core::history::Gesture;
+use crate::core::{update, Action};
 
 fn stretch(s: &mut State, what: StretchAct) -> Vec<Effect> {
     act(s, EditAct::Stretch(what))
@@ -115,8 +117,8 @@ fn marked_and(s: &mut State) {
     stretch(s, word);
 }
 
-/// The stretch carried: off the pill lane the draft as it was (the guides
-/// down the rows at its edges all the same), over it the word it places
+/// The stretch carried: off the pill lane the draft as it was (its own
+/// edges show where it lands, no guides over them), over it the word it places
 /// shown exactly over the stretch, "three" trimmed back to its start, the
 /// game's notes following without the scoring starting over. Let go of
 /// there, it is written at once with the word clicked; `esc` puts the
@@ -130,7 +132,7 @@ fn a_stretch_carried_onto_the_lane_places_a_word_written_at_once() {
     let before = depth(&s);
     stretch(&mut s, StretchAct::Carry(false));
     assert!(holding(&s));
-    assert_eq!(edit(&s).held_span(), Some((12.3, 12.9)));
+    assert_eq!(edit(&s).held_span(), None, "the mark's own edges show");
     assert_eq!(edit(&s).editor.lyrics, song());
     stretch(&mut s, StretchAct::Carry(true));
     let shown = shown_lyrics(&s);
@@ -144,14 +146,8 @@ fn a_stretch_carried_onto_the_lane_places_a_word_written_at_once() {
     stretch(&mut s, StretchAct::Carry(true));
     stretch(&mut s, StretchAct::Let);
     let at = WordAt { line: 0, word: 3 };
-    let written = edit(&s).writing().cloned();
-    assert_eq!(
-        written,
-        Some(Writing {
-            target: Target::Word(at),
-            text: "and".into()
-        })
-    );
+    let written = edit(&s).writing().map(|w| (w.target, w.text.as_str()));
+    assert_eq!(written, Some((Target::Word(at), "and")));
     assert!(!holding(&s));
     assert_eq!(depth(&s), before, "no step while written");
     // `esc`: as if it was never dropped.
@@ -242,4 +238,66 @@ fn a_word_dropped_and_left_another_way_is_kept() {
         _ => None,
     });
     assert_eq!(saved.as_deref(), Some("one two three and"));
+}
+
+/// `esc` while a stretch is drawn takes it away for good: the rest of the
+/// drag marks nothing and its release hears nothing; the next drag marks
+/// anew.
+#[test]
+fn esc_while_drawing_sticks_for_the_rest_of_the_drag() {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    let gesture = |s: &mut State, g| {
+        update(s, Action::Gesture(g));
+    };
+    gesture(&mut s, Gesture::Hold);
+    stretch(&mut s, StretchAct::Draw(11.0, 11.4));
+    stretch(&mut s, StretchAct::Draw(11.0, 11.8));
+    assert_eq!(marked(&s), Some((11.0, 11.8)));
+    op(&mut s, Op::Back);
+    assert!(on(&s) && marked(&s).is_none());
+    stretch(&mut s, StretchAct::Draw(11.0, 12.0));
+    assert!(stretch(&mut s, StretchAct::Drawn(Hear::Mix)).is_empty());
+    assert_eq!(marked(&s), None);
+    gesture(&mut s, Gesture::Release);
+    gesture(&mut s, Gesture::Hold);
+    stretch(&mut s, StretchAct::Draw(12.0, 12.4));
+    assert_eq!(marked(&s), Some((12.0, 12.4)));
+    gesture(&mut s, Gesture::Release);
+}
+
+/// Over "two" (11–11.5 s) marked from its aligner's word "Two": carried,
+/// the draft shows "two" moved there, no second pill; kept as it is, one
+/// step, nothing doubled; written as another word, that word is put in
+/// beside "two" (trimmed) instead, still one step.
+#[test]
+fn a_word_of_the_same_text_is_moved_not_doubled() {
+    let mut s = state();
+    op(&mut s, Op::KaraokeEdit);
+    let before = depth(&s);
+    let word = StretchAct::Word {
+        span: (11.2, 11.8),
+        text: "Two".into(),
+        hear: Hear::Mix,
+    };
+    stretch(&mut s, word);
+    stretch(&mut s, StretchAct::Carry(true));
+    let shown = shown_lyrics(&s);
+    assert_eq!(shown.lines[0].text(), "one two three", "no second pill");
+    let two = &shown.lines[0].words[1];
+    assert_eq!((two.start, two.end), (Some(11.2), Some(11.8)));
+    stretch(&mut s, StretchAct::Let);
+    op(&mut s, Op::Accept);
+    assert_eq!(edit(&s).editor.lyrics.lines[0].text(), "one two three");
+    assert_eq!(depth(&s), (before.0 + 1, 0));
+    op(&mut s, Op::Undo);
+    assert_eq!(edit(&s).editor.lyrics, song());
+    stretch(&mut s, StretchAct::Carry(true));
+    stretch(&mut s, StretchAct::Let);
+    act(&mut s, EditAct::Draft("too".into()));
+    op(&mut s, Op::Accept);
+    let kept = &edit(&s).editor.lyrics;
+    assert_eq!(kept.lines[0].text(), "one two too three");
+    assert_eq!(kept.lines[0].words[1].end, Some(11.2), "two trimmed");
+    assert_eq!(depth(&s), (before.0 + 1, 0));
 }

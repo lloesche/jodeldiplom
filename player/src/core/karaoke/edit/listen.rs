@@ -172,11 +172,12 @@ fn idle(state: &State) -> Option<&EditMode> {
     edit_mode(state).filter(|e| matches!(e.doing, Doing::Idle) && on_its_song(state))
 }
 
-/// `of`, from `a` to `b` seconds, heard: a playing song seeks to `a` and
-/// carries on; otherwise it is auditioned on its own input, `hear` heard,
-/// leaving the transport and the draft untouched.
+/// `of`, from `a` to `b` seconds, heard (Edit Mode found [`idle`] by the
+/// caller): a playing song seeks to `a` and carries on; otherwise it is
+/// auditioned on its own input, `hear` heard, leaving the transport and the
+/// draft untouched.
 fn excerpt(state: &mut State, of: Excerpt, (a, b): (f64, f64), hear: Hear, fx: &mut Vec<Effect>) {
-    let Some(e) = idle(state) else {
+    let Some(e) = edit_mode(state) else {
         return;
     };
     if state.playing.state == PlayState::Playing {

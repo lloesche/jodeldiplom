@@ -560,7 +560,14 @@ impl Gui {
             }
             iced::Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 if let Phase::Running(app) = &mut self.phase {
-                    self.paint.dirty |= self.pointer.moved(app, position);
+                    // Edit Mode's lanes as drawn now: the stretch drawn or
+                    // dragged goes by them.
+                    let stage = &self.stage;
+                    let shown = || super::pointer::Shown {
+                        axis: stage.axis(),
+                        lane: stage.lane_glass(),
+                    };
+                    self.paint.dirty |= self.pointer.moved(app, position, shown);
                     // Where a chip carried lands by the lane as drawn now.
                     self.paint.dirty |= self.pointer.aim(app, || self.stage.label_drop());
                     // The chip carried follows the pointer.

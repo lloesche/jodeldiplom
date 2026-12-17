@@ -466,34 +466,20 @@ impl StageView {
     /// window's points, and Edit Mode's time map (none out of Edit Mode,
     /// or with room for no row of labels).
     pub fn label_drop(&self) -> Option<(Rectangle, Axis)> {
-        let (rows, axis) = {
-            let shared = self.lock();
-            (shared.stage.edit_targets().scroll.showing, shared.axis())
-        };
+        let shared = self.lock();
         // With room for no row, nothing is placed (it would not show).
-        if rows == Some(0) {
+        if shared.stage.edit_targets().scroll.showing == Some(0) {
             return None;
         }
-        Some((self.lane_glass()?, axis?))
+        Some((glass(&shared)?, shared.axis()?))
     }
 
     /// The pill lane's glass as the frame shown drew it, in the window's
     /// points: where a stretch carried from Edit Mode's waveform or rows is
     /// let go of to place a word (none out of Edit Mode).
     pub fn lane_glass(&self) -> Option<Rectangle> {
-        let shared = self.lock();
-        let targets = shared.stage.edit_targets();
-        if !shared.shown || !targets.on {
-            return None;
-        }
-        let s = shared.scale.max(0.1);
-        let [x0, y0, x1, y1] = targets.glass;
-        Some(Rectangle::new(
-            Point::new(x0 / s, y0 / s),
-            Size::new((x1 - x0) / s, (y1 - y0) / s),
-        ))
+        glass(&self.lock())
     }
-
     /// The pointer over the stage at `at` (the window's points) in Edit
     /// Mode: what it is over, as the frame shown drew it.
     fn edit_over(&self, at: Point) -> Option<Hit> {
@@ -584,6 +570,20 @@ impl StageView {
     }
 }
 
+/// The pill lane's glass as `shared`'s frame shown drew it, in the
+/// window's points (none out of Edit Mode).
+fn glass(shared: &Shared) -> Option<Rectangle> {
+    let targets = shared.stage.edit_targets();
+    if !shared.shown || !targets.on {
+        return None;
+    }
+    let s = shared.scale.max(0.1);
+    let [x0, y0, x1, y1] = targets.glass;
+    Some(Rectangle::new(
+        Point::new(x0 / s, y0 / s),
+        Size::new((x1 - x0) / s, (y1 - y0) / s),
+    ))
+}
 /// `new` stage after `old`'s, not yet on the GPU: the text `old` put into
 /// the atlas is still to be sent over first (the stage counts on it), even
 /// where no stage shows now.

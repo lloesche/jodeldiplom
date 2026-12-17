@@ -18,7 +18,8 @@
 //!   anywhere else, the draft as it was. Let go of over the lane
 //!   ([`StretchAct::Let`]), that word is placed and written at once, its
 //!   text first [`crate::core::lyric_edit::prefill`]'s ([`Dropped`]): `enter`
-//!   keeps it (the drop and the text one step of the history), `esc` puts
+//!   places the text kept (a word of it the stretch overlaps moved there,
+//!   never doubled; the drop and the text one step of the history), `esc` puts
 //!   the draft back exactly as before the carry. Anywhere else nothing is
 //!   placed, the mark kept. Never while a take is shown in the draft's
 //!   place.
@@ -90,7 +91,8 @@ pub fn mark_at(marks: &[Mark], time: f64) -> Option<&Mark> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum StretchAct {
     /// Drawn by the pointer from the first time to the second (in either
-    /// order): the stretch marked in place of any.
+    /// order): the stretch marked in place of any as a gesture's drawing
+    /// begins, then drawn on while it goes on (not once `esc` took it away).
     Draw(f64, f64),
     /// The pointer drawing it let go of: the stretch drawn heard.
     Drawn(Hear),
@@ -134,9 +136,7 @@ impl StretchAct {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Carried {
     /// The draft as the carry found it.
-    from: Lyrics,
-    /// What was selected then.
-    selected: Option<Selected>,
+    before: Before,
     /// Where it lands over the pill lane: the draft with the word placed,
     /// where it is, its text; none where no line takes it.
     lands: Option<(Lyrics, WordAt, String)>,
@@ -145,11 +145,16 @@ pub struct Carried {
 }
 
 /// A word dropped from the stretch onto the pill lane, its text being
-/// written: the draft as it was before the carry, and what was selected.
+/// written ([`Writing::dropped`]): the draft as it was before the carry,
+/// and the stretch, where the text kept is placed
+/// ([`crate::core::lyric_edit::place`]: a word of that text it overlaps
+/// moved there, else a new one).
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Dropped {
-    lyrics: Lyrics,
-    selected: Option<Selected>,
+pub struct Dropped {
+    /// The draft before the carry.
+    pub(super) before: Before,
+    /// The stretch.
+    span: (f64, f64),
 }
 
 impl EditMode {
@@ -158,17 +163,12 @@ impl EditMode {
         self.stretch.as_ref()
     }
 
-    /// Whether it carries the stretch marked toward the pill lane.
-    pub fn carrying_stretch(&self) -> bool {
-        matches!(self.doing, Doing::Held(Holding::Stretch(_)))
-    }
-
-    /// The take of the aligner whose timing shows (the take shown, the
-    /// draft's own, or the one its hand work corrected), as it timed the
-    /// song: the kept take where there is one, else the timing shown.
+    /// The take of the aligner whose timing the draft is (or whose timing
+    /// its hand work corrected), as it timed the song: the kept take where
+    /// there is one, else the draft itself.
     fn aligner_take(&self) -> Option<&Lyrics> {
-        let shown = self.displayed();
-        let maker = match &shown.timing.origin {
+        let draft = &self.editor.lyrics;
+        let maker = match &draft.timing.origin {
             jodel_lyrics::Origin::Hand {
                 corrected: Some(m), ..
             } => Some(m),
@@ -177,28 +177,39 @@ impl EditMode {
         (self.takes().iter())
             .map(|t| &**t)
             .find(|t| t.timing.origin.aligner() == Some(maker))
-            .or_else(|| shown.timing.origin.aligner().is_some().then_some(shown))
+            .or_else(|| draft.timing.origin.aligner().is_some().then_some(draft))
     }
 
-    /// Where a word over `stretch` lands among the draft's words, and its
-    /// text ([`prefill`], [`place`]).
+    /// Where a word over `stretch` lands among the draft's words, written
+    /// with its text first ([`prefill`]: placed by it, [`place`]).
     fn lands(&self, stretch: &Stretch) -> Option<(Lyrics, WordAt, String)> {
         let draft = &self.editor.lyrics;
         let span = stretch.span();
-        let first = prefill(stretch.word.as_deref(), self.aligner_take(), draft, span);
-        let (lyrics, at) = place(draft, span, &first.text, first.guide)?;
+        let text = prefill(stretch.word.as_deref(), self.aligner_take(), draft, span);
+        let (lyrics, at) = place(draft, span, &text)?;
         let text = lyrics[at].text.clone();
         Some((lyrics, at, text))
     }
+}
+
+/// Whether the stretch marked may be carried onto the pill lane now: one is
+/// marked, Edit Mode does nothing else on its song, the draft shown (no
+/// take in its place) with its words timed.
+pub fn carries(state: &State) -> bool {
+    on_its_song(state)
+        && edit_mode(state).is_some_and(|e| {
+            e.stretch.is_some()
+                && matches!(e.doing, Doing::Idle)
+                && e.showing() == Showing::Draft
+                && crate::core::lyric_edit::ready(&e.editor.lyrics)
+        })
 }
 
 /// Carries out `what` (Edit Mode's gates passed: no take shown in the
 /// draft's place where it drafts).
 pub(super) fn act(state: &mut State, what: StretchAct, fx: &mut Vec<Effect>) {
     match what {
-        StretchAct::Draw(a, b) => {
-            mark(state, (a, b), None, true);
-        }
+        StretchAct::Draw(a, b) => draw(state, (a, b)),
         StretchAct::Drawn(hear) => {
             let drawn = marking(state)
                 .and_then(|e| e.stretch.as_mut())
@@ -228,6 +239,25 @@ pub(super) fn act(state: &mut State, what: StretchAct, fx: &mut Vec<Effect>) {
 /// asked.
 fn marking(state: &mut State) -> Option<&mut EditMode> {
     edit_mut(state).filter(|e| matches!(e.doing, Doing::Idle | Doing::Writing(_)))
+}
+
+/// The pointer drawing from `a` to `b`: the first of its gesture's draws
+/// marks a new stretch; the rest draw on the one it marked while it is
+/// still marked and drawn (`esc` took it away: nothing more of the gesture
+/// marks one). Draws outside the pointer's gestures each mark one.
+fn draw(state: &mut State, span: (f64, f64)) {
+    let gesture = state.history.held();
+    let Some(e) = marking(state) else {
+        return;
+    };
+    if gesture.is_none() || e.drew != gesture {
+        e.drew = gesture;
+        mark(state, span, None, true);
+    } else if let (Some(s), Some((start, end))) = (e.stretch.as_mut(), labels::span(span)) {
+        if s.drawing {
+            (s.start, s.end) = (start, end);
+        }
+    }
 }
 
 /// `span` marked in place of any stretch (`word`: the word of an aligner's
@@ -263,27 +293,26 @@ fn edge(state: &mut State, part: Part, time: f64) {
 }
 
 /// The stretch carried, over the pill lane (`over`) or not: the carry
-/// begun where Edit Mode was idle on its song, its draft timed; over the
-/// lane, the draft shown with the word placed where it lands (none where no
-/// line takes it); off it, as it was.
+/// begun where it may be ([`carries`]); over the lane, the draft shown with
+/// the word placed where it lands (none where no line takes it); off it,
+/// as it was.
 fn carry(state: &mut State, over: bool) {
-    let ready = edit_mode(state).is_some_and(|e| crate::core::lyric_edit::ready(&e.editor.lyrics));
-    if !ready || !on_its_song(state) {
-        return;
-    }
+    let begins = carries(state);
     let Some(e) = edit_mut(state) else {
         return;
     };
-    if matches!(e.doing, Doing::Idle) {
-        let Some(lands) = e.stretch.as_ref().map(|s| e.lands(s)) else {
-            return;
-        };
-        e.doing = Doing::Held(Holding::Stretch(Box::new(Carried {
-            from: e.editor.lyrics.clone(),
+    if begins {
+        let lands = e.stretch.as_ref().and_then(|s| e.lands(s));
+        let before = Before {
+            lyrics: e.editor.lyrics.clone(),
             selected: e.editor.selected,
+        };
+        let carried = Carried {
+            before,
             lands,
             over: false,
-        })));
+        };
+        e.doing = Doing::Held(Holding::Stretch(Box::new(carried)));
     }
     let Doing::Held(Holding::Stretch(c)) = &mut e.doing else {
         return;
@@ -298,46 +327,62 @@ fn carry(state: &mut State, over: bool) {
             e.editor.selected = Some(Selected::Word(*at));
         }
         _ => {
-            e.editor.lyrics = c.from.clone();
-            e.editor.selected = c.selected;
+            e.editor.lyrics = c.before.lyrics.clone();
+            e.editor.selected = c.before.selected;
         }
     }
     show(state);
 }
 
 /// The stretch carried let go of: over the pill lane where it lands (and
-/// `place`), the word placed there written at once ([`Dropped`]);
-/// anywhere else (or `esc`, Edit Mode left), the draft as it was.
+/// `place`), the word placed there written at once, what was before kept
+/// with it ([`Dropped`]); anywhere else (or `esc`, Edit Mode left),
+/// the draft as it was.
 pub(super) fn let_go(state: &mut State, place: bool) {
     let Some(e) = edit_mut(state) else {
         return;
     };
     let c = match std::mem::take(&mut e.doing) {
-        Doing::Held(Holding::Stretch(c)) => c,
+        Doing::Held(Holding::Stretch(c)) => *c,
         other => {
             e.doing = other;
             return;
         }
     };
-    let c = *c;
-    match c.lands.filter(|_| c.over && place) {
-        Some((_, at, text)) => {
-            e.dropped = Some(Box::new(Dropped {
-                lyrics: c.from,
-                selected: c.selected,
-            }));
+    let span = e.stretch.as_ref().map(Stretch::span);
+    match (c.lands.filter(|_| c.over && place), span) {
+        (Some((_, at, text)), Some(span)) => {
             e.editor.select(at);
+            let dropped = Dropped {
+                before: c.before,
+                span,
+            };
             e.doing = Doing::Writing(Writing {
                 target: Target::Word(at),
                 text,
+                dropped: Some(Box::new(dropped)),
             });
         }
-        None => {
-            e.editor.lyrics = c.from;
-            e.editor.selected = c.selected;
-            show(state);
-        }
+        _ => undrop(state, c.before),
     }
+}
+
+/// The word dropped written: `text` placed over the stretch in the draft
+/// as it was before the carry ([`place`]: a word of that text the stretch
+/// overlaps moved there, else a new one), written as typed; one change
+/// from that draft. No text: as if it was never dropped.
+pub(super) fn keep(state: &mut State, text: String, dropped: Dropped) {
+    let placed = place(&dropped.before.lyrics, dropped.span, &text);
+    let Some((lyrics, at)) = placed.filter(|_| !text.trim().is_empty()) else {
+        return undrop(state, dropped.before);
+    };
+    let Some(e) = edit_mut(state) else {
+        return;
+    };
+    e.editor.lyrics = lyrics;
+    e.editor.select(at);
+    let _ = e.editor.apply(Change::ReplaceWord(text));
+    changed(state, dropped.before.lyrics);
 }
 
 /// `esc` with a stretch marked: the carry let go of (nothing placed), no
@@ -349,32 +394,15 @@ pub(super) fn clear(state: &mut State) {
     }
 }
 
-/// The word dropped written: `text` kept at `target` (none: as if it was
-/// never dropped), the drop and the text one change from the draft as it
-/// was before the carry.
-pub(super) fn keep(state: &mut State, target: Target, text: String, dropped: Dropped) {
+/// The draft put back as it was `before` the stretch was carried (let go
+/// of elsewhere, or the word dropped left), what was selected then selected
+/// again, Edit Mode idle: no change.
+pub(super) fn undrop(state: &mut State, before: Before) {
     let Some(e) = edit_mut(state) else {
         return;
     };
-    let Target::Word(at) = target else {
-        return put_back(state, dropped);
-    };
-    if text.trim().is_empty() {
-        return put_back(state, dropped);
-    }
-    e.editor.select(at);
-    let _ = e.editor.apply(Change::ReplaceWord(text));
-    changed(state, dropped.lyrics);
-}
-
-/// The word dropped left: the draft as it was before the carry, what was
-/// selected then selected again, no change.
-pub(super) fn put_back(state: &mut State, dropped: Dropped) {
-    let Some(e) = edit_mut(state) else {
-        return;
-    };
-    e.editor.lyrics = dropped.lyrics;
-    e.editor.selected = dropped.selected;
+    e.editor.lyrics = before.lyrics;
+    e.editor.selected = before.selected;
     e.doing = Doing::Idle;
     show(state);
 }

@@ -25,9 +25,10 @@
 //!   edit, even where what is left is the text as found
 //!   ([`LyricEditor::as_found`]), and the edits keep the others as lines of
 //!   the text.
-//! - **Placed:** a word placed by hand over a stretch ([`place`]) joins the
-//!   line that holds it, between its neighbours, the words it overlaps
-//!   trimmed back to its edges; written first with [`prefill`]'s text.
+//! - **Placed:** a word placed by hand over a stretch ([`place`]): one of
+//!   the same text it overlaps moved there, else a new one in the line that
+//!   holds it, between its neighbours; the words it overlaps trimmed back
+//!   to its edges; written first with [`prefill`]'s text.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -648,7 +649,7 @@ pub(crate) fn same_words(a: &Lyrics, b: &Lyrics) -> bool {
 }
 
 mod place;
-pub use place::{place, prefill, Prefill};
+pub use place::{place, prefill, same_word};
 
 #[cfg(test)]
 mod tests;

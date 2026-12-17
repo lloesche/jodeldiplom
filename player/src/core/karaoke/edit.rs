@@ -93,12 +93,38 @@ pub enum Target {
 }
 
 /// A text being written: a word's or a line's, and as written so far.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Writing {
     /// Whose.
     pub target: Target,
     /// The text as written so far.
     pub text: String,
+    /// Of a word dropped from the stretch marked, the draft as it was
+    /// before and the stretch ([`stretch::Dropped`]): `esc` (or no text
+    /// kept) puts the draft back exactly; the text kept is placed over the
+    /// stretch anew, one change from it.
+    pub dropped: Option<Box<stretch::Dropped>>,
+}
+
+impl Writing {
+    /// `target`'s text, as it is, written.
+    fn of(target: Target, text: String) -> Writing {
+        Writing {
+            target,
+            text,
+            dropped: None,
+        }
+    }
+}
+
+/// The draft as it was before the pointer changed it under a gesture, and
+/// what was selected then: what letting go elsewhere or `esc` puts back.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Before {
+    /// The draft.
+    lyrics: Lyrics,
+    /// What was selected.
+    selected: Option<Selected>,
 }
 
 /// A question Edit Mode asks.
@@ -143,14 +169,15 @@ pub enum Holding {
     Stretch(Box<stretch::Carried>),
 }
 
-/// What Edit Mode is doing: nothing but showing, a word or a label held, a
-/// text written, a question asked; one at a time.
+/// What Edit Mode is doing: nothing but showing, something held by the
+/// pointer (a word, a label, the stretch marked), a text written, a
+/// question asked; one at a time.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Doing {
     /// Waiting for the pointer or a key.
     #[default]
     Idle,
-    /// A word or a label held by the pointer.
+    /// Something held by the pointer: a word, a label, the stretch marked.
     Held(Holding),
     /// A text being written.
     Writing(Writing),
@@ -228,9 +255,8 @@ pub struct EditMode {
     clicked: DoubleClick<Target>,
     /// The stretch marked on the waveform and the rows ([`stretch`]).
     pub(crate) stretch: Option<stretch::Stretch>,
-    /// While the text of a word dropped from the stretch is written: the
-    /// draft as it was before ([`stretch::Dropped`]).
-    pub(crate) dropped: Option<Box<stretch::Dropped>>,
+    /// The pointer's gesture that drew a stretch last ([`stretch`]).
+    drew: Option<u64>,
 }
 
 impl EditMode {
@@ -306,7 +332,8 @@ impl EditMode {
         }
     }
 
-    /// Whether the pointer holds anything (a word, a label).
+    /// Whether the pointer holds anything (a word, a label, the stretch
+    /// marked).
     pub fn holding(&self) -> bool {
         matches!(self.doing, Doing::Held(_))
     }
@@ -326,7 +353,7 @@ impl EditMode {
                 let label = self.labels.get(held.label())?;
                 Some((label.start, label.end))
             }
-            Doing::Held(Holding::Stretch(_)) => self.stretch.as_ref().map(|s| s.span()),
+
             _ => self.carried().map(|(label, _)| (label.start, label.end)),
         }
     }
@@ -506,11 +533,12 @@ pub fn listing(state: &State) -> bool {
     edit_mode(state).is_some_and(|e| e.list.is_some())
 }
 
-/// Whether a word is held in Edit Mode, or the stretch marked carried over
-/// the pill lane: the game's notes follow the draft as it goes without the
-/// scoring starting over ([`crate::core::singing::Singing::renote`]).
+/// Whether the draft follows the pointer in Edit Mode (a word held, or the
+/// stretch marked carried): the game's notes follow it as it goes without
+/// the scoring starting over ([`crate::core::singing::Singing::renote`]).
 pub fn holding(state: &State) -> bool {
-    edit_mode(state).is_some_and(|e| e.held().is_some() || e.carrying_stretch())
+    edit_mode(state)
+        .is_some_and(|e| matches!(e.doing, Doing::Held(Holding::Word(_) | Holding::Stretch(_))))
 }
 
 /// Whether the words the song at `path` shows are as settled or saved: no
@@ -672,10 +700,7 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> Routed {
         match op {
             // `esc` with a stretch marked: no stretch (nothing carried
             // placed), Edit Mode left only by the next.
-            Op::Back if marked => {
-                let_go(state);
-                stretch::clear(state);
-            }
+            Op::Back if marked => stretch::clear(state),
             // What is held is let go of first (its drag one change).
             Op::KaraokeEdit | Op::Back => {
                 let_go(state);
@@ -863,7 +888,7 @@ fn enter(state: &mut State, fx: &mut Vec<Effect>) {
         doing: Doing::Idle,
         clicked: DoubleClick::default(),
         stretch: None,
-        dropped: None,
+        drew: None,
     }));
     k.edit_slide = Some(Slide { on: true, at });
     set_shown(state, &path, shown);
@@ -931,7 +956,7 @@ pub(crate) fn put_back(
     edit.editor.put(lyrics);
     edit.editor.noted = Some(Arc::clone(lyrics));
     edit.doing = Doing::Idle;
-    edit.dropped = None;
+
     set_shown(state, path, Arc::clone(lyrics));
     true
 }
@@ -992,17 +1017,8 @@ pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
         takes::settle_list(state);
         return;
     }
-    // What is held is let go of first: its drag is saved too, and a word
-    // dropped from the stretch as it is written.
+    // What is held is let go of first: its drag is saved too.
     let_go(state);
-    if state
-        .karaoke
-        .edit
-        .as_ref()
-        .is_some_and(|e| e.dropped.is_some())
-    {
-        keep(state);
-    }
     let saved = write(state, fx, Hand::Saved);
     close(state);
     if saved {

@@ -1199,11 +1199,14 @@ excerpt player; a click on a word of the Raw CTC row or an aligner's marks
 that word as that row timed it, and hears it. Dragged from inside down onto
 the pill lane, the stretch shows the word it would place there exactly over
 it, the pills it overlaps trimmed back to its edges (`core::lyric_edit::place`);
-let go of there, the word is placed into the line whose span holds it (the
-nearer in a gap), between its neighbours, and written at once, its text
-selected: the word clicked, else the take shown's aligner's word overlapping
-most, else a word left out whose guide lies there, else none. `enter` keeps
-it as one undo step, `esc` takes it away as if never dropped; let go of
+let go of there, it is written at once, its text selected: the word clicked,
+else the draft's aligner's word overlapping most, else a word left out whose
+guide lies there, else none. `enter` places what was written: a word of the
+draft the stretch overlaps of the same text (case and punctuation aside) is
+moved there, never doubled (and shown so while carried); any other text is a
+new word in the line whose span holds it (the nearer in a gap), between its
+neighbours. One undo step either way; `esc` takes it away as if never
+dropped; let go of
 anywhere else, nothing is placed. Never while a take shows read only. In the
 pill box, under the words,
 **labels** (`core::karaoke::edit::labels`, drawn by `gui::stage::edit`)
