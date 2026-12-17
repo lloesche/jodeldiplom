@@ -173,7 +173,7 @@ pub fn view<'a>(
 fn versions<'a>(state: &State, shown: &EditShown, idle: bool) -> Element<'a, Message> {
     let value = match shown.take {
         Some(take) => format!("{} · read only", take.label()),
-        None => "Draft".to_owned(),
+        None => edit::edit_mode(state).map_or_else(String::new, |e| e.draft_name()),
     };
     let chip = choices::opener::<Message>(value, text::Ellipsis::End);
     let anchor = if idle {

@@ -1575,7 +1575,7 @@ really found, as its workers tell it: never a progress they did not tell.
   is a whole record, in the same format; the song's folder is
   `songs/ab/cd/<key>` in the data folder). A Save that brings back the lines
   last audited is audited again, as the record has it.
-  The band's versions button says what the song shows (Draft, or a take
+  The band's versions button says what the song shows (the draft named by what it came from, "Aligner v45" and "· edited" once changed by hand; or a take
   and "read only") and opens the list every value opens (`↑` `↓`,
   `enter`, `esc`, a click): the draft first, then every take the song has
   (Audited, Saved, Aligner vN, Original), the one shown marked, said while

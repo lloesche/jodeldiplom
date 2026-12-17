@@ -1136,7 +1136,7 @@ edits file the player cannot read is never written over. Leaving Edit Mode
 editing; left any other way (the song gone on to the next, Karaoke mode
 left round its keys) its edits are saved, and said: nothing done is lost.
 `enter` starts no song in Edit Mode, and `N` `P` wait for it to be left.
-The band's versions button (Draft, or a take and "read only") opens the
+The band's versions button (the draft named by what it came from, such as "Aligner v45 · edited"; or a take and "read only") opens the
 list of the song's versions, as every value's list opens: the draft, then
 every automatic take the song has (only those that ran for it). A take
 chosen shows in the draft's place, read only, and **Use this** stands in

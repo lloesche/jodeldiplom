@@ -228,13 +228,17 @@ fn the_versions_list_shows_the_draft_or_a_take_read_only() {
     act(&mut s, EditAct::Versions);
     assert!(listing(&s));
     assert_eq!(crate::core::keymap::contexts(&s)[0], Context::ChoiceList);
-    assert_eq!(versions_listed(&s), ["Draft"]);
+    let draft = edit(&s).draft_name();
+    assert_eq!(versions_listed(&s), [draft.as_str()]);
     assert!(versions(&s).unwrap().note.is_some(), "the takes read said");
     let (v12, v24) = (take(12), take(24));
     let id = reading(&s);
     let takes = vec![Arc::new(v12), Arc::new(v24.clone())];
     read(&mut s, id, Ok(takes), Some(vec![]));
-    assert_eq!(versions_listed(&s), ["Draft", "Aligner v12", "Aligner v24"]);
+    assert_eq!(
+        versions_listed(&s),
+        [draft.as_str(), "Aligner v12", "Aligner v24"]
+    );
     let list = versions(&s).unwrap();
     assert!(list.note.is_none());
     assert!(list.entries[0].mark == Mark::Chosen && list.entries[0].selected);

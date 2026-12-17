@@ -261,9 +261,9 @@ draft, and the versions button in its band says so.
 - In **Inspect**, open **Tracks** and select **Spectrogram** to see the
   isolated vocal on the waveform timeline. Higher frequencies appear
   toward the top. Look for brief bright streaks at consonant onsets.
-- The versions button opens a list: **Draft**, then every automatic take the
+- The versions button opens a list: the draft (named by what it came from, such as **Aligner v45 · edited**), then every automatic take the
   song has. A take chosen shows read only at the same playback position;
-  **Draft** returns to the editable song. Previewing leaves the draft and
+  the draft returns to the editable song. Previewing leaves the draft and
   undo stack alone, and closing Edit Mode shows the draft again. **Use this**
   makes the take shown the draft (one undo step); **Save** keeps it as the
   song's timing.

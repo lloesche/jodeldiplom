@@ -111,8 +111,8 @@ pub fn versions(state: &State) -> Option<List> {
     use crate::core::karaoke::TakeName;
     let e = edit_mode(state)?;
     let cursor = e.list()?;
-    let names = std::iter::once("Draft".to_owned())
-        .chain(e.takes().iter().map(|l| TakeName::of(l).label()));
+    let names =
+        std::iter::once(e.draft_name()).chain(e.takes().iter().map(|l| TakeName::of(l).label()));
     let shown = e.showing().entry();
     let entries = names
         .enumerate()

@@ -62,7 +62,8 @@ use jodel_lyrics::{Hand, Lyrics, WordAt};
 use jodel_playback::{Command, PlayState};
 
 use super::{
-    in_mode, result::clock_ms, song_index, song_path, BeforeRevert, Lands, SongLyrics, Written,
+    in_mode, result::clock_ms, song_index, song_path, BeforeRevert, Lands, SongLyrics, TakeName,
+    Written,
 };
 use crate::core::history::Snapshot;
 use crate::core::keymap::{self, Context, Op};
@@ -251,6 +252,26 @@ impl EditMode {
         match self.showing {
             Showing::Take(i) => self.takes().get(i).map_or(&self.editor.lyrics, |l| l),
             Showing::Draft => &self.editor.lyrics,
+        }
+    }
+
+    /// How the timing being edited is named in the versions' list: what
+    /// it came from ("Aligner v45"; a hand correction of an aligner's
+    /// named after it), "· edited" once changed by hand.
+    pub fn draft_name(&self) -> String {
+        let lyrics = &self.editor.lyrics;
+        let (name, by_hand) = match &lyrics.timing.origin {
+            jodel_lyrics::Origin::Hand {
+                corrected: Some(m),
+                status,
+                ..
+            } if *status != Hand::Audited => (TakeName::Aligner(m.version).label(), true),
+            _ => (TakeName::of(lyrics).label(), false),
+        };
+        if by_hand || self.editor.unsaved() {
+            format!("{name} · edited")
+        } else {
+            name
         }
     }
 
