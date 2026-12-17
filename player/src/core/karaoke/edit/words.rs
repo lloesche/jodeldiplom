@@ -160,7 +160,9 @@ pub(super) fn press_line(state: &mut State, sung: usize) {
 }
 
 /// What was written kept: the word's text (none takes it out, several
-/// put the rest in after it) or the line's, a change.
+/// put the rest in after it) or the line's, a change; of a word dropped
+/// from the stretch marked, the drop and its text one change
+/// ([`super::stretch::keep`]).
 pub(super) fn keep(state: &mut State) {
     let Some(edit) = edit_mut(state) else {
         return;
@@ -172,6 +174,9 @@ pub(super) fn keep(state: &mut State) {
             return;
         }
     };
+    if let Some(dropped) = edit.dropped.take() {
+        return super::stretch::keep(state, target, text, *dropped);
+    }
     let (at, change) = match target {
         Target::Word(at) => (at, Change::ReplaceWord(text)),
         Target::Line(line) => (WordAt { line, word: 0 }, Change::ReplaceLine(text)),
@@ -179,5 +184,18 @@ pub(super) fn keep(state: &mut State) {
     edit.editor.select(at);
     if let Some(before) = edit.editor.apply(change) {
         changed(state, before);
+    }
+}
+
+/// What was written left, the text as it was; a word dropped from the
+/// stretch marked taken away again, the draft exactly as before the drop
+/// ([`super::stretch::put_back`]).
+pub(super) fn cancel(state: &mut State) {
+    let Some(edit) = edit_mut(state).filter(|e| matches!(e.doing, Doing::Writing(_))) else {
+        return;
+    };
+    edit.doing = Doing::Idle;
+    if let Some(dropped) = edit.dropped.take() {
+        super::stretch::put_back(state, *dropped);
     }
 }

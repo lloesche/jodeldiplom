@@ -1,6 +1,8 @@
 //! A right-click on the pill box heard ([`EditAct::Listen`]): a word's
 //! stretch or a label's, the song's mix or its voice alone ([`Hear`]);
-//! while the song plays, a seek there instead (whichever was asked).
+//! while the song plays, a seek there instead (whichever was asked). The
+//! stretch marked on the waveform and the rows is heard the same way
+//! ([`stretch`]).
 
 use super::*;
 
@@ -40,6 +42,8 @@ pub enum Excerpt {
     },
     /// A label.
     Label(labels::Label),
+    /// The stretch marked ([`super::stretch`]).
+    Stretch,
 }
 
 /// An excerpt asked for ([`Effect::Audition`]), as it was then: it plays
@@ -81,6 +85,11 @@ impl EditMode {
                 self.labels.list().contains(label).then_some(())?;
                 None
             }
+            Excerpt::Stretch => {
+                let span = self.stretch.as_ref().map(|s| s.span());
+                (span == Some((clip.span.start, clip.span.end))).then_some(())?;
+                None
+            }
         };
         Some(Heard {
             word,
@@ -110,8 +119,7 @@ pub(super) fn seekable(state: &State) -> bool {
 /// song seeks there and carries on; otherwise it is auditioned on its own
 /// input, `hear` heard, leaving the transport and the draft untouched.
 pub(super) fn listen(state: &mut State, clip: Clip, hear: Hear, fx: &mut Vec<Effect>) {
-    let Some(e) = edit_mode(state).filter(|e| matches!(e.doing, Doing::Idle) && on_its_song(state))
-    else {
+    let Some(e) = idle(state) else {
         return;
     };
     let (of, times, untimed) = match clip {
@@ -144,18 +152,44 @@ pub(super) fn listen(state: &mut State, clip: Clip, hear: Hear, fx: &mut Vec<Eff
     else {
         return state.info(untimed);
     };
+    excerpt(state, of, (a, b), hear, fx);
+}
+
+/// The stretch marked heard ([`super::stretch`]), as a word is: while the
+/// song plays, a seek to its start.
+pub(super) fn stretch(state: &mut State, hear: Hear, fx: &mut Vec<Effect>) {
+    let Some(span) = idle(state)
+        .and_then(|e| e.stretch.as_ref())
+        .map(|s| s.span())
+    else {
+        return;
+    };
+    excerpt(state, Excerpt::Stretch, span, hear, fx);
+}
+
+/// Edit Mode on its song, doing nothing else: what may be heard.
+fn idle(state: &State) -> Option<&EditMode> {
+    edit_mode(state).filter(|e| matches!(e.doing, Doing::Idle) && on_its_song(state))
+}
+
+/// `of`, from `a` to `b` seconds, heard: a playing song seeks to `a` and
+/// carries on; otherwise it is auditioned on its own input, `hear` heard,
+/// leaving the transport and the draft untouched.
+fn excerpt(state: &mut State, of: Excerpt, (a, b): (f64, f64), hear: Hear, fx: &mut Vec<Effect>) {
+    let Some(e) = idle(state) else {
+        return;
+    };
     if state.playing.state == PlayState::Playing {
-        if !seekable(state) {
-            return;
+        if seekable(state) {
+            super::seek_ease(state, a, fx);
         }
-        super::seek_ease(state, a, fx);
-    } else {
-        let clip = Audition {
-            showing: e.showing,
-            of,
-            span: a..b,
-            hear,
-        };
-        fx.push(Effect::Audition(e.editor.path.clone(), clip));
+        return;
     }
+    let clip = Audition {
+        showing: e.showing,
+        of,
+        span: a..b,
+        hear,
+    };
+    fx.push(Effect::Audition(e.editor.path.clone(), clip));
 }

@@ -201,7 +201,7 @@ fn a_save_back_to_the_audited_lines_is_audited_again() {
     );
 }
 /// The song timed by aligner `version`: its first word a second earlier.
-fn take(version: u32) -> Lyrics {
+pub(super) fn take(version: u32) -> Lyrics {
     let mut l = song();
     l.lines[0].words[0].start = Some(9.0);
     l.timing.origin = jodel_lyrics::Origin::Aligner(jodel_lyrics::Maker::new("ctc", version));
@@ -316,13 +316,13 @@ fn the_versions_list_waits_while_anything_is_held_written_or_asked() {
     assert_eq!(edit(&s).showing(), Showing::Take(0));
 }
 /// The song's path.
-fn path() -> PathBuf {
+pub(super) fn path() -> PathBuf {
     PathBuf::from("/m/a.flac")
 }
 
 /// "one two three / four five", each word a second from 10 s, half a
 /// second long.
-fn song() -> Lyrics {
+pub(super) fn song() -> Lyrics {
     let mut l = Lyrics::parse_text("one two three\nfour five\n", Source::Lrclib);
     for (k, w) in l.lines.iter_mut().flat_map(|l| &mut l.words).enumerate() {
         (w.start, w.end, w.confidence) = (Some(10.0 + k as f64), Some(10.5 + k as f64), 0.9);
@@ -333,7 +333,7 @@ fn song() -> Lyrics {
 /// Karaoke mode on a queue of one song, "one two three / four five" on
 /// it, its text as found at hand, its notes made from a melody on C4 (but
 /// "two" on E4), the song paused in its first line.
-fn state() -> State {
+pub(super) fn state() -> State {
     let mut s = State::new("/m".into(), Config::default());
     s.side = Side::Karaoke;
     s.screen = Screen::Karaoke;
@@ -361,11 +361,11 @@ fn state() -> State {
     s
 }
 
-fn op(s: &mut State, op: Op) -> Vec<Effect> {
+pub(super) fn op(s: &mut State, op: Op) -> Vec<Effect> {
     update(s, Action::Op(op))
 }
 
-fn act(s: &mut State, what: EditAct) -> Vec<Effect> {
+pub(super) fn act(s: &mut State, what: EditAct) -> Vec<Effect> {
     update(s, Action::KaraokeEdit(what))
 }
 
@@ -469,12 +469,12 @@ fn right_click_follows_transport_and_the_visible_take() {
     assert_eq!(edit(&s).editor, before);
 }
 
-fn edit(s: &State) -> &EditMode {
+pub(super) fn edit(s: &State) -> &EditMode {
     edit_mode(s).expect("Edit Mode on")
 }
 
 /// The song's lyrics as it shows them.
-fn shown_lyrics(s: &State) -> Arc<Lyrics> {
+pub(super) fn shown_lyrics(s: &State) -> Arc<Lyrics> {
     match s.karaoke.lyrics.get(&path()) {
         Some(SongLyrics::Found { shown, .. }) => Arc::clone(shown),
         _ => panic!("no lyrics"),
@@ -503,7 +503,7 @@ fn written(fx: &[Effect]) -> Vec<Option<crate::work::lyrics::edits::HandWork>> {
 }
 
 /// The number of the background read Edit Mode waits for.
-fn reading(s: &State) -> u64 {
+pub(super) fn reading(s: &State) -> u64 {
     match edit(s).takes {
         Takes::Reading(id) => id,
         Takes::Read(_) => panic!("nothing read"),
@@ -512,7 +512,7 @@ fn reading(s: &State) -> u64 {
 
 /// The background read `id` of the song answered: `takes`, and the record's
 /// labels `labels`; the song as detected, as it is shown ([`song`]).
-fn read(
+pub(super) fn read(
     s: &mut State,
     id: u64,
     takes: Result<Vec<Arc<Lyrics>>, String>,
@@ -588,7 +588,7 @@ fn word(s: &State, line: usize, word: usize) -> jodel_lyrics::Word {
 }
 
 /// The undo and redo there are of the song.
-fn depth(s: &State) -> (usize, usize) {
+pub(super) fn depth(s: &State) -> (usize, usize) {
     s.history.depth(Scope::lyrics(&path()))
 }
 

@@ -14,6 +14,7 @@ use crate::app::App;
 use crate::core::desk::Channel;
 use crate::core::history::Gesture;
 use crate::core::karaoke::edit::labels::{LabelAct, LabelKind, Seen};
+use crate::core::karaoke::edit::stretch::{Grip, StretchAct};
 use crate::core::karaoke::edit::{inspect::Act as Inspect, Clip, EditAct, Hear};
 use crate::core::lanes::{self, Block};
 use crate::core::lyric_edit::Part;
@@ -113,6 +114,15 @@ pub enum Grab {
         /// Where it was picked up.
         from: Point,
     },
+    /// Edit Mode's waveform or one of Inspect's rows pressed with the main
+    /// button at `from`, by its time map: on the stretch marked
+    /// ([`crate::core::karaoke::edit::stretch`]) or off it as the core found
+    /// it there (`grip`). Dragged (past [`SLOP`]): an edge to where the
+    /// pointer goes from the press, the stretch carried from inside it
+    /// (over the pill lane's glass `lane`, or not), a new one drawn from off
+    /// it; a click: inside it heard again, off it on a word of an aligner's
+    /// row (`word`) that word's stretch marked and heard, else none marked.
+    Stretch(Box<StretchGrab>),
     /// A Transition view held with the secondary button. A release
     /// within the click tolerance seeks to the initial press.
     Pan {
@@ -175,6 +185,28 @@ pub enum Grab {
     },
 }
 
+/// What a press on Edit Mode's waveform or rows holds ([`Grab::Stretch`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct StretchGrab {
+    /// Edit Mode's time map, as pressed.
+    pub axis: Axis,
+    /// Where it was pressed.
+    pub from: Point,
+    /// What of the stretch marked it is on.
+    pub grip: Grip,
+    /// The time of the edge pressed (an edge's grip; else the press's).
+    pub edge: f64,
+    /// The word of an aligner's row under the press, off the stretch: its
+    /// start and its end, and its text.
+    pub word: Option<((f64, f64), String)>,
+    /// The pill lane's glass (the window's points), where the stretch
+    /// carried lands.
+    pub lane: Option<Rectangle>,
+    /// What of the song a drawn stretch is heard with (the keys held as it
+    /// was pressed).
+    pub hear: Hear,
+}
+
 impl Grab {
     /// Edit Mode's lanes held with the secondary button at `at`, by their
     /// time map `axis` (the window's points): dragged, the view pans; let go
@@ -198,6 +230,7 @@ impl Grab {
             | Grab::KaraokeWord { .. }
             | Grab::Label { .. }
             | Grab::LabelKind { .. }
+            | Grab::Stretch(_)
             | Grab::SynthKnob(..)
             | Grab::SeqKnob(..)
             | Grab::ShaderKnob(..)
@@ -218,7 +251,7 @@ impl Grab {
             | Grab::SeqKnob(..)
             | Grab::ShaderKnob(..)
             | Grab::Piano(_) => self.moved(at, state),
-            Grab::QueueRow { .. } => None,
+            Grab::QueueRow { .. } | Grab::Stretch(_) => None,
             Grab::Scene { pan, .. } => Some(Action::Story(StoryAction::Hold { pan })),
             Grab::Lanes { block, bounds } => Some(Action::TransitionPoint {
                 block,
@@ -258,6 +291,19 @@ impl Grab {
     /// a word or a label heard as `hear` asks, the keys held as it was
     /// pressed).
     fn clicked(&self, at: Point, state: &State, hear: Hear) -> Option<Action> {
+        if let Grab::Stretch(s) = self {
+            return Some(Action::KaraokeEdit(EditAct::Stretch(
+                match (s.grip, &s.word) {
+                    (Grip::Outside, Some((span, text))) => StretchAct::Word {
+                        span: *span,
+                        text: text.clone(),
+                        hear,
+                    },
+                    (Grip::Outside, None) => StretchAct::Clear,
+                    (Grip::Start | Grip::End | Grip::Inside, _) => StretchAct::Play(hear),
+                },
+            )));
+        }
         if let Grab::EditPan {
             ref axis,
             from,
@@ -330,6 +376,16 @@ impl Grab {
                 .then(|| Action::KaraokeEdit(EditAct::Label(LabelAct::Drag(axis.time(at.x))))),
             // Carried by the pointer's own ([`PointerState::moved`]).
             Grab::LabelKind { .. } => None,
+            // A tremble of a few points is no drag: it may yet be a click.
+            Grab::Stretch(ref s) => left(s.from, at).then(|| {
+                let (pressed, now) = (s.axis.time(s.from.x), s.axis.time(at.x));
+                Action::KaraokeEdit(EditAct::Stretch(match s.grip {
+                    Grip::Start => StretchAct::Edge(Part::Start, s.edge + now - pressed),
+                    Grip::End => StretchAct::Edge(Part::End, s.edge + now - pressed),
+                    Grip::Inside => StretchAct::Carry(s.lane.is_some_and(|g| g.contains(at))),
+                    Grip::Outside => StretchAct::Draw(pressed, now),
+                }))
+            }),
             Grab::Pan { of, .. } => Some(Action::Pan {
                 of,
                 input: PanInput::To(at.x),
@@ -391,6 +447,13 @@ impl Grab {
             Grab::Label { .. } => Some(Action::KaraokeEdit(EditAct::Drop)),
             // Let go of by the pointer's own ([`PointerState::up`]).
             Grab::LabelKind { .. } => None,
+            // A stretch drawn heard; one carried let go of; an edge, nothing.
+            Grab::Stretch(ref s) => match s.grip {
+                Grip::Outside => Some(StretchAct::Drawn(s.hear)),
+                Grip::Inside => Some(StretchAct::Let),
+                Grip::Start | Grip::End => None,
+            }
+            .map(|a| Action::KaraokeEdit(EditAct::Stretch(a))),
             Grab::SynthKnob(..) => Some(Action::Synth(SynthAction::SlideEnd)),
             Grab::SeqKnob(..) => Some(Action::Sequencer(SeqAction::Grid(GridAction::KnobEnd))),
             Grab::ShaderKnob(..) => Some(Action::Shader(ShaderAction::SlideEnd)),
@@ -416,7 +479,7 @@ impl Grab {
             Grab::Label { .. } => crate::core::karaoke::edit::edit_mode(state)
                 .is_some_and(|e| e.label_held().is_some()),
             // Held until let go of, wherever it goes.
-            Grab::LabelKind { .. } => true,
+            Grab::LabelKind { .. } | Grab::Stretch(_) => true,
             Grab::SynthKnob(..) => state.synth.dragging.is_some(),
             Grab::SeqKnob(..) => state.sequencer.dragging.is_some(),
             Grab::ShaderKnob(..) => state.shader.dragging.is_some(),
@@ -568,6 +631,10 @@ impl PointerState {
     pub fn grab(&mut self, app: &mut App, grab: Grab, at: Point, hear: Hear) -> bool {
         if self.grab.is_some() {
             return false;
+        }
+        let mut grab = grab;
+        if let Grab::Stretch(s) = &mut grab {
+            s.hear = hear;
         }
         self.click = grab.clicked(at, &app.state, hear).map(|click| (at, click));
         // A chip picked up is told carried off the pill box by its press.
@@ -826,6 +893,90 @@ mod tests {
         let (a, b) = (later.time(600.), later.time(680.));
         assert_eq!(over, Some((a.min(b), a.max(b))), "by the lane as drawn now");
     }
+    /// A main press on Edit Mode's waveform or rows: off the stretch
+    /// marked, a click marks the aligner's word under it (heard as the keys
+    /// said) or clears the mark, a drag draws a new one from the time
+    /// pressed, heard as it is let go of; on an edge, a drag moves it by as
+    /// far as the pointer goes; inside, a click hears it again and a drag
+    /// carries it, over the pill lane's glass or not, let go of at the end.
+    /// A tremble of a few points is no drag.
+    #[test]
+    fn a_stretch_is_drawn_resized_carried_and_clicked_by_the_one_time_map() {
+        let state = State::new("/m".into(), Default::default());
+        let lane = crate::gui::stage::SongMap {
+            map: crate::gui::stage::LaneMap::steady(50.),
+            head: 100.,
+            dir: 1.,
+        };
+        let axis = Axis::of(&lane, crate::gui::stage::Zoom { by: 1., held: None }, 2.);
+        let glass = Rectangle::new(Point::new(0., 400.), iced::Size::new(1000., 200.));
+        let from = Point::new(150., 80.);
+        let grab = |grip, word| {
+            Grab::Stretch(Box::new(StretchGrab {
+                axis: axis.clone(),
+                from,
+                grip,
+                edge: 3.5,
+                word,
+                lane: Some(glass),
+                hear: Hear::Voice,
+            }))
+        };
+        let stretch = |a: Option<Action>| match a {
+            Some(Action::KaraokeEdit(EditAct::Stretch(s))) => Some(s),
+            _ => None,
+        };
+        let hey = Some(((2.0, 2.4), "hey".to_owned()));
+        let off = grab(Grip::Outside, hey.clone());
+        assert_eq!(off.button(), MouseButton::Left);
+        assert!(off.taken(&state) && off.pressed(from, &state).is_none());
+        assert_eq!(
+            stretch(off.clicked(from, &state, Hear::Mix)),
+            Some(StretchAct::Word {
+                span: (2.0, 2.4),
+                text: "hey".into(),
+                hear: Hear::Mix
+            })
+        );
+        assert_eq!(
+            stretch(grab(Grip::Outside, None).clicked(from, &state, Hear::Mix)),
+            Some(StretchAct::Clear)
+        );
+        assert!(
+            off.moved(Point::new(152., 81.), &state).is_none(),
+            "a tremble"
+        );
+        // 50 points a second: 150 is 3 s, 250 is 5 s.
+        assert_eq!(
+            stretch(off.moved(Point::new(250., 90.), &state)),
+            Some(StretchAct::Draw(3.0, 5.0))
+        );
+        assert_eq!(
+            stretch(off.released(from)),
+            Some(StretchAct::Drawn(Hear::Voice))
+        );
+        let end = grab(Grip::End, None);
+        assert_eq!(
+            stretch(end.moved(Point::new(175., 80.), &state)),
+            Some(StretchAct::Edge(Part::End, 4.0))
+        );
+        assert!(end.released(from).is_none());
+        let inside = grab(Grip::Inside, None);
+        assert_eq!(
+            stretch(inside.clicked(from, &state, Hear::Voice)),
+            Some(StretchAct::Play(Hear::Voice))
+        );
+        assert_eq!(
+            stretch(inside.moved(Point::new(150., 300.), &state)),
+            Some(StretchAct::Carry(false))
+        );
+        assert_eq!(
+            stretch(inside.moved(Point::new(150., 450.), &state)),
+            Some(StretchAct::Carry(true))
+        );
+        assert_eq!(stretch(inside.released(from)), Some(StretchAct::Let));
+    }
+
     /// A seek grab reads the share across its track wherever the pointer
     /// is: before the track 0, past it 1; the drag as it moves, the seek
     /// as it is let go of.

@@ -1735,7 +1735,32 @@ really found, as its workers tell it: never a progress they did not tell.
   only while paused or stopped); a
   right-click off every word jumps there (only on the song loaded,
   following again); a right-drag pans the view (the time under the
-  pointer stays under it). `z` the game's zoom again, `.` the playhead
+  pointer stays under it). A left-drag on the waveform, the spectrogram
+  or any row marks a stretch: a band of the accent across all of them at
+  once, on the one time map, kept until `esc` (Edit Mode staying on), a
+  click off it or a new mark (zoom and pan keep it); its edges (the
+  arrows across showing over them) drag it longer or shorter, by as far
+  as the pointer goes, as a pill's. A new mark let go of is heard, and a
+  click inside it hears it again (`shift` held: the voice alone), as a
+  right-click hears a word (playing, a seek to its start instead). A
+  click on a word of the Raw CTC row or an aligner's marks that word's
+  stretch as that row timed it (not the draft), and hears it. Pressed
+  inside (the open hand) and dragged down onto the pill lane, the word
+  it would place shows there exactly over the stretch, the pills it
+  overlaps trimmed back to its edges (one covered whole a guide), the
+  guides down the rows as for a held pill, the game's notes following
+  without the scoring starting over; let go of there it is placed and
+  written at once in the word's field (as a double click writes a word),
+  its text selected: the word clicked, else the word of the take shown's
+  aligner overlapping the stretch most, else a word left out whose guide
+  lies there (that word itself placed), else none. It joins the line
+  whose span holds the stretch's middle (between two lines, the nearer),
+  between its neighbours by time. `enter` keeps it, the drop and its
+  text one step; `esc`, or kept with no text, takes it away, the draft
+  exactly as before (the mark kept). Let go of anywhere else, nothing is
+  placed and the mark stays. While a take shows in the draft's place,
+  marking and hearing work and nothing is dropped; with the Tracks menu
+  open a press only closes it. `z` the game's zoom again, `.` the playhead
   followed again, each leaving the other as it is. Solo vocals plays the
   voice alone (Restore mix, or closing Inspect, gives the mix back;
   refused, and said why, where the mixer or the song keeps the voice from
@@ -1759,9 +1784,24 @@ really found, as its workers tell it: never a progress they did not tell.
     `next_rows_pages_round_the_rows_shown`,
     `comparing_is_read_only_and_returns_to_the_exact_draft`
     (`core::karaoke::edit`)
+  - `a_stretch_s_edges_inside_and_marks_are_found_in_time`,
+    `a_stretch_is_marked_drawn_resized_heard_and_cleared`,
+    `a_stretch_carried_onto_the_lane_places_a_word_written_at_once`,
+    `a_stretch_let_go_of_off_the_lane_places_nothing`,
+    `a_take_shown_takes_no_drop`,
+    `a_word_dropped_and_left_another_way_is_kept`
+    (`core::karaoke::edit::stretch`)
+  - `a_word_placed_joins_the_line_that_holds_it_between_its_neighbours`,
+    `the_words_it_overlaps_are_trimmed_back_to_its_edges`,
+    `a_word_left_out_is_placed_itself`,
+    `the_text_is_the_word_clicked_else_the_take_s_else_a_guide_s`
+    (`core::lyric_edit::place`)
   - `editor_right_click_seeks_only_the_loaded_song` (karaoke)
-  - `an_edit_pan_follows_the_pointer_and_a_click_listens` (`gui::pointer`)
-  - `wheel_targets_only_the_waveform_and_rows`,
+  - `an_edit_pan_follows_the_pointer_and_a_click_listens`,
+    `a_stretch_is_drawn_resized_carried_and_clicked_by_the_one_time_map`
+    (`gui::pointer`)
+  - `a_press_takes_a_stretch_s_edge_its_inside_or_an_aligner_s_word`,
+    `wheel_targets_only_the_waveform_and_rows`,
     `transcript_boxes_clip_at_the_viewport_and_hover_shows_the_whole_clip`,
     `the_first_view_after_opening_shows_the_rows`
     (`gui::screens::karaoke::edit::inspect`)
@@ -1789,7 +1829,8 @@ really found, as its workers tell it: never a progress they did not tell.
   a voice), for the dataset the audits make. Each is a pill in its kind's
   colour with its kind's name. The labels' palette lies just over the pill
   box, a chip of each kind; a label comes to be only by a chip picked up
-  there and dragged onto the pill box. Picked up, the pill box's glass is
+  there and dragged onto the pill box (a stretch marked over Inspect,
+  K27c, dropped there places a word, never a label). Picked up, the pill box's glass is
   stitched in the accent (it takes the drop); over it the label lies
   where it would land, in the row it would take, laid as the others are,
   as long as the chip is wide at the zoom there and held where it was

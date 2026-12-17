@@ -150,7 +150,7 @@ fn sent(s: &State, (size, scale): (Size, f32), y: f32, event: mouse::Event) -> V
     let mut sim = iced_test::simulator::Simulator::with_size(
         crate::gui::iced_settings(),
         size,
-        panel(s, (&panels, size.width), &rows(s), axis).unwrap(),
+        panel(s, (&panels, size.width), &rows(s), (axis, None)).unwrap(),
     );
     sim.point_at(Point::new(500., y));
     sim.simulate([iced::Event::Mouse(event)]);
@@ -208,6 +208,11 @@ fn wheel_targets_only_the_waveform_and_rows() {
             let panned = (sent(&s, at, y, right).into_iter())
                 .any(|m| matches!(m, Message::Grab(Grab::EditPan { .. }, _)));
             assert_eq!(panned, pans, "{scale}: pan at y={y}");
+            // A left press marks a stretch where the right one pans.
+            let left = mouse::Event::ButtonPressed(mouse::Button::Left);
+            let marks = (sent(&s, at, y, left).into_iter())
+                .any(|m| matches!(m, Message::Grab(Grab::Stretch(_), _)));
+            assert_eq!(marks, pans, "{scale}: mark at y={y}");
         }
     }
     send(&mut s, Act::Toggle);
@@ -487,4 +492,48 @@ fn the_panels_share_the_pill_box_s_sides_and_its_time() {
     update(&mut s, Action::KaraokeEdit(EditAct::Inspect(Act::Toggle)));
     let size = Size::new(1280., 800.);
     assert!(Panels::of(&s, (size, 1.), &all).felt().is_none());
+}
+
+/// A left press on the waveform or a row takes what of the stretch marked
+/// is under it: an edge (the arrows across showing there, its time as
+/// marked kept to drag by), its inside (the open hand: carried), else off
+/// it, where on an aligner's row the word there is taken as that row timed
+/// it, and nothing elsewhere.
+#[test]
+fn a_press_takes_a_stretch_s_edge_its_inside_or_an_aligner_s_word() {
+    use edit::inspect::Mark;
+    use iced::mouse::Interaction;
+    // 200 points a second, 0 s at 0.
+    let lane = crate::gui::stage::SongMap {
+        map: crate::gui::stage::LaneMap::steady(200.),
+        head: 0.,
+        dir: 1.,
+    };
+    let axis = Axis::of(&lane, crate::gui::stage::Zoom { by: 1., held: None }, 0.);
+    let marks = Arc::new(vec![Mark::new(2.0, 2.5, "hey".into())]);
+    let rows = vec![(100., 120., marks)];
+    let grab = |mark, at| match stretch_press(&axis, (mark, &rows), None, at) {
+        Grab::Stretch(g) => *g,
+        _ => unreachable!(),
+    };
+    let x = |t: f64| axis.x(t);
+    let g = grab(None, Point::new(x(2.2), 110.));
+    assert_eq!(g.grip, Grip::Outside);
+    assert_eq!(g.word, Some(((2.0, 2.5), "hey".to_owned())));
+    assert_eq!(
+        grab(None, Point::new(x(2.2), 130.)).word,
+        None,
+        "off the row"
+    );
+    let mark = Some((3.0, 4.0));
+    let g = grab(mark, Point::new(x(3.0) + 3., 50.));
+    assert_eq!((g.grip, g.edge), (Grip::Start, 3.0));
+    let g = grab(mark, Point::new(x(4.0) - 4., 50.));
+    assert_eq!((g.grip, g.edge), (Grip::End, 4.0));
+    let g = grab(mark, Point::new(x(3.5), 110.));
+    assert_eq!((g.grip, g.word), (Grip::Inside, None));
+    let look = |at: f64| stretch_look(&axis, mark, Point::new(x(at), 50.));
+    assert_eq!(look(3.01), Interaction::ResizingHorizontally);
+    assert_eq!(look(3.5), Interaction::Grab);
+    assert_eq!(look(5.0), Interaction::None);
 }

@@ -175,8 +175,12 @@ fn sung_notes(state: &mut State) {
 /// (`karaoke-edit-line`); leaving with the edits not saved
 /// (`karaoke-edit-ask`); the song's versions listed (`karaoke-edit-versions`,
 /// while the takes are read `-reading`), a take shown read only
-/// (`karaoke-edit-take`) and the list open over it (`-take-versions`).
+/// (`karaoke-edit-take`) and the list open over it (`-take-versions`); a
+/// stretch marked over the waveform and the rows (`-inspector-mark`, with
+/// Inspect closed `karaoke-edit-mark`), carried onto the pill lane
+/// (`-mark-carried`) and let go of there (`-mark-dropped`).
 pub fn edit_shots(theme: &'static Theme) -> Vec<(&'static str, State)> {
+    use jodeldiplom::core::karaoke::edit::stretch::StretchAct;
     use jodeldiplom::core::karaoke::edit::{EditAct, Showing};
     use jodeldiplom::core::lyric_edit::Part;
     let act = |s: &mut State, what: EditAct| {
@@ -375,6 +379,23 @@ pub fn edit_shots(theme: &'static Theme) -> Vec<(&'static str, State)> {
         act(&mut held, EditAct::Label(press));
         act(&mut held, EditAct::Label(LabelAct::Drag(64.7)));
     }
+    // A stretch marked over the waveform and the rows (the end of "roll,"
+    // into "take"), carried down onto the pill lane (the word it places
+    // shown there, "roll," and "take" trimmed back to its edges, the
+    // guides down the rows), and let go of there (the word written at
+    // once, its text selected); and marked with Inspect closed.
+    let mark = |s: &State| {
+        let mut s = s.clone();
+        act(&mut s, EditAct::Stretch(StretchAct::Draw(63.7, 64.3)));
+        s
+    };
+    let marked = mark(&inspector);
+    let mut carried = marked.clone();
+    act(&mut carried, EditAct::Stretch(StretchAct::Carry(true)));
+    sung_notes(&mut carried);
+    let mut dropped = carried.clone();
+    act(&mut dropped, EditAct::Stretch(StretchAct::Let));
+    sung_notes(&mut dropped);
     let mut left = inspector.clone();
     left.karaoke.edit = None;
     left.karaoke.edit_slide = None;
@@ -416,6 +437,7 @@ pub fn edit_shots(theme: &'static Theme) -> Vec<(&'static str, State)> {
     let (ruler_out, ruler_in) = (zoomed(-64.0), zoomed(64.0));
     let mut no_tempo = base.clone();
     no_tempo.config.bpm = false;
+    let marked_closed = mark(&base);
     vec![
         ("karaoke-edit-ruler-out", ruler_out),
         ("karaoke-edit-ruler-in", ruler_in),
@@ -427,6 +449,10 @@ pub fn edit_shots(theme: &'static Theme) -> Vec<(&'static str, State)> {
         ("karaoke-edit-inspector-paged", paged),
         ("karaoke-edit-inspector-held", held),
         ("karaoke-edit-inspector-left", left),
+        ("karaoke-edit-inspector-mark", marked),
+        ("karaoke-edit-inspector-mark-carried", carried),
+        ("karaoke-edit-inspector-mark-dropped", dropped),
+        ("karaoke-edit-mark", marked_closed),
         (
             "karaoke-edit-inspector-unprepared",
             unprepared.expect("Inspect asked for the vocal tracks"),

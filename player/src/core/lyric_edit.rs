@@ -25,6 +25,9 @@
 //!   edit, even where what is left is the text as found
 //!   ([`LyricEditor::as_found`]), and the edits keep the others as lines of
 //!   the text.
+//! - **Placed:** a word placed by hand over a stretch ([`place`]) joins the
+//!   line that holds it, between its neighbours, the words it overlaps
+//!   trimmed back to its edges; written first with [`prefill`]'s text.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -643,6 +646,9 @@ pub(crate) fn same_words(a: &Lyrics, b: &Lyrics) -> bool {
     };
     a.words().count() == b.words().count() && a.words().zip(b.words()).all(|(v, w)| same(v, w))
 }
+
+mod place;
+pub use place::{place, prefill, Prefill};
 
 #[cfg(test)]
 mod tests;

@@ -14,6 +14,8 @@
 //!   it goes ([`crate::core::karaoke::edit::shown`]);
 //! - over the pill box, the labels' palette ([`labels`]); while a pill is
 //!   held, dotted guides at its edges down Inspect ([`inspect::panel`]);
+//! - the stretch marked over the waveform and Inspect's rows, a left drag
+//!   there marking one or carrying it onto the pill lane ([`inspect::panel`]);
 //! - a text field over the word or the line being written ([`FIELD`],
 //!   where the stage drew it);
 //! - its question on a card of felt in the middle ([`question`]): leaving
@@ -156,7 +158,9 @@ pub fn view<'a>(
     // The ruler under the band, over the waveform, Inspect open or not.
     let ruler =
         (axis.as_ref()).and_then(|a| ruler::ruler(state, &panels, a, (size.width, shown.shown)));
-    let panel = axis.and_then(|axis| inspect::panel(state, (&panels, size.width), &rows, axis));
+    let lane = stage.lane_glass();
+    let panel =
+        axis.and_then(|axis| inspect::panel(state, (&panels, size.width), &rows, (axis, lane)));
     let mut layers: Vec<Element<'a, Message>> = vec![bar(state, &shown, size, panels.is_open())];
     layers.extend(ruler);
     layers.extend(panel);

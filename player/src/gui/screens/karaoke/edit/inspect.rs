@@ -22,11 +22,14 @@
 //! while what they are made from is the same) and handed down.
 use super::*;
 use crate::gui::lanes::inspect::Plot;
-use crate::gui::pointer::Grab;
+use crate::gui::pointer::{Grab, StretchGrab};
 use crate::gui::stage::Axis;
 use crate::view::karaoke::inspect::shown;
 use edit::inspect::{Act, Inspector, Track, TrackKind};
+use edit::stretch::Grip;
 use iced::widget::{mouse_area, scrollable, Column};
+use iced::Point;
+use std::sync::Arc;
 
 /// The width of the rows' names at their left, in points.
 const LABEL: f32 = 84.;
@@ -465,22 +468,42 @@ fn transcripts<'a>(
 /// Inspect over the stage as `panels` lays it (in a window `width` points
 /// wide), its rows of `all`: the waveform's zoom readout and its gestures,
 /// and while open the panel under it (its controls, its rows' names and
-/// transcripts, on the felt the stage lays: [`Panels::felt`]) with, while a
-/// pill is held, the guides at its edges down both ([`guides`]).
+/// transcripts, on the felt the stage lays: [`Panels::felt`]) with the
+/// stretch marked over both ([`marked`]) and, while a pill is held, the
+/// guides at its edges down both ([`guides`]). A left press on them marks
+/// a stretch or takes the one marked ([`stretch_press`]), its drag carried
+/// onto the pill lane's glass `lane` (the window's points).
 pub(super) fn panel<'a>(
     state: &State,
     (panels, width): (&Panels, f32),
     all: &[Track],
-    axis: Axis,
+    (axis, lane): (Axis, Option<Rectangle>),
 ) -> Option<Element<'a, Message>> {
     let e = edit::edit_mode(state)?;
     let i = &e.inspector;
     let pan = axis.clone();
+    // Where the words of the aligners' rows shown lie down the window.
+    let words = aligned_rows(panels);
+    let mark = e.stretch().map(|s| s.span());
+    // With the Tracks menu open, a press anywhere closes it.
+    let marks = !i.tracks;
     let gestures = move || {
         let axis = pan.clone();
-        widgets::area()
-            .on_right_press(move |_, at| Message::Grab(Grab::edit_pan(axis.clone(), at, None), at))
-            .on_scroll(|_, _, delta| Message::Act(crate::gui::pointer::edit_zoom(delta)))
+        let area = widgets::area()
+            .on_right_press({
+                let axis = axis.clone();
+                move |_, at| Message::Grab(Grab::edit_pan(axis.clone(), at, None), at)
+            })
+            .on_scroll(|_, _, delta| Message::Act(crate::gui::pointer::edit_zoom(delta)));
+        if !marks {
+            return area;
+        }
+        let (looks, words) = (axis.clone(), words.clone());
+        area.looks(move |at| stretch_look(&looks, mark, at))
+            .on_press(move |_, at| {
+                let grab = stretch_press(&axis, (mark, &words), lane, at);
+                Message::Grab(grab, at)
+            })
     };
     let msg = |a| act(EditAct::Inspect(a));
     let (top, height) = panels.wave;
@@ -498,11 +521,20 @@ pub(super) fn panel<'a>(
         .clip(true)
         .align_y(Alignment::Center)
     };
+    let band = |rows: Option<(f32, f32)>| {
+        let spans = [Some((top, top + height)), rows].into_iter().flatten();
+        marked(e, &axis, spans, (panels.lanes, width))
+    };
     let Some(o) = &panels.open else {
         let waveform = iced::widget::stack![readout((LABEL, height)), gestures().boxed()]
             .width((width - 2. * space::XL).max(1.))
             .height(height);
-        return Some(pin(waveform).x(panels.names).y(top).boxed());
+        let waveform = pin(waveform).x(panels.names).y(top).boxed();
+        let mut stack = Stack::<Element<'a, Message>>::new();
+        if let Some(band) = band(None) {
+            stack = stack.push(band);
+        }
+        return Some(stack.push(waveform).width(Fill).height(Fill).boxed());
     };
     let [wave_felt, felt] = o.felt;
     let left = felt.x;
@@ -611,10 +643,16 @@ pub(super) fn panel<'a>(
                 .boxed(),
         );
     }
+    let (wave, rows) = ((top, top + height), (o.rows_y, o.rows_y + l.height));
+    // The stretch marked over the waveform and the rows, their gestures
+    // over it.
+    let stack = match band(Some(rows)) {
+        Some(band) => stack.push(band),
+        None => stack,
+    };
     let stack = stack
         .push(waveform)
         .push(pin(panel).x(left).y(felt.y).boxed());
-    let (wave, rows) = ((top, top + height), (o.rows_y, o.rows_y + l.height));
     let stack = match guides(e, &axis, (wave, rows), (panels.lanes, width)) {
         Some(lines) => stack.push(lines),
         None => stack,
@@ -712,6 +750,162 @@ fn guides<'a>(
         .width(width)
         .height(bottom - top);
     Some(pin(lines).y(top).boxed())
+}
+
+/// An aligner's row as Inspect shows it: its top and bottom down the
+/// window, and its marks.
+type AlignedRow = (f32, f32, Arc<Vec<edit::inspect::Mark>>);
+
+/// How far, in points, a press or the pointer still takes a stretch's edge.
+const EDGE: f32 = 6.;
+
+/// The aligners' rows Inspect shows as `panels` lays them (their words
+/// clicked mark their stretches): each one's top and bottom down the
+/// window, and its marks.
+fn aligned_rows(panels: &Panels) -> Vec<AlignedRow> {
+    let Some(o) = &panels.open else {
+        return Vec::new();
+    };
+    let mut top = o.rows_y;
+    let mut rows = Vec::new();
+    for r in &o.shown.rows {
+        let bottom = top + o.shown.step * r.units() as f32;
+        if matches!(r.kind, TrackKind::RawCtc | TrackKind::Aligner(_)) {
+            rows.push((top, bottom, Arc::clone(&r.marks)));
+        }
+        top = bottom;
+    }
+    rows
+}
+
+/// What of the stretch `mark` the pointer at `at` is on, by the time map
+/// `axis`: an edge within [`EDGE`] points of it, inside, or off it.
+fn grip_at(axis: &Axis, mark: Option<(f64, f64)>, at: Point) -> Grip {
+    let time = axis.time(at.x);
+    let reach = axis.time(at.x + EDGE) - time;
+    mark.map_or(Grip::Outside, |m| edit::stretch::grip(m, time, reach))
+}
+
+/// How the pointer looks at `at` over the waveform and the rows: the
+/// arrows across over an edge of the stretch `mark` (it is made longer or
+/// shorter), the open hand inside it (it is carried), else as ever.
+fn stretch_look(axis: &Axis, mark: Option<(f64, f64)>, at: Point) -> iced::mouse::Interaction {
+    match grip_at(axis, mark, at) {
+        Grip::Start | Grip::End => iced::mouse::Interaction::ResizingHorizontally,
+        Grip::Inside => iced::mouse::Interaction::Grab,
+        Grip::Outside => iced::mouse::Interaction::None,
+    }
+}
+
+/// What a main press at `at` on the waveform or the rows holds, by the time
+/// map `axis`: what of the stretch `mark` it is on, the edge's time, and
+/// off it the word of an aligner's row under it (`rows`:
+/// [`aligned_rows`]); the pill lane's glass `lane`, where a stretch carried
+/// lands.
+fn stretch_press(
+    axis: &Axis,
+    (mark, rows): (Option<(f64, f64)>, &[AlignedRow]),
+    lane: Option<Rectangle>,
+    at: Point,
+) -> Grab {
+    let grip = grip_at(axis, mark, at);
+    let time = axis.time(at.x);
+    let edge = match (grip, mark) {
+        (Grip::Start, Some((a, _))) => a,
+        (Grip::End, Some((_, b))) => b,
+        _ => time,
+    };
+    let word = (grip == Grip::Outside)
+        .then(|| {
+            rows.iter()
+                .find(|(top, bottom, _)| (*top..*bottom).contains(&at.y))
+        })
+        .flatten()
+        .and_then(|(_, _, marks)| edit::stretch::mark_at(marks, time))
+        .map(|m| ((m.start, m.end), m.text.clone()));
+    Grab::Stretch(Box::new(StretchGrab {
+        axis: axis.clone(),
+        from: at,
+        grip,
+        edge,
+        word,
+        lane,
+        hear: edit::Hear::Mix,
+    }))
+}
+
+/// How much of the accent the stretch marked is filled with, and its
+/// edges drawn in.
+const MARK_FILL: f32 = 0.18;
+const MARK_EDGE: f32 = 0.85;
+
+/// The stretch marked, drawn: a band of the accent between its edges down
+/// each of `spans` (its top and bottom), its edges in a line of it.
+struct Marked {
+    /// Where it lies across (its left and its right, cut to the lanes).
+    x: (f32, f32),
+    /// Its edges across, where they show.
+    edges: Vec<f32>,
+    /// Down which spans, from the canvas's top.
+    spans: Vec<(f32, f32)>,
+}
+
+impl iced::widget::canvas::Program<Message> for Marked {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &iced::Renderer,
+        _theme: &iced::Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        let mut frame = iced::widget::canvas::Frame::new(renderer, bounds.size());
+        let fill = look::alpha(look::accent(), MARK_FILL);
+        let edge = look::alpha(look::accent(), MARK_EDGE);
+        let (x0, x1) = self.x;
+        for &(top, bottom) in &self.spans {
+            let at = iced::Point::new(x0, top);
+            frame.fill_rectangle(at, Size::new(x1 - x0, bottom - top), fill);
+            for &x in &self.edges {
+                let at = iced::Point::new(x - 0.75, top);
+                frame.fill_rectangle(at, Size::new(1.5, bottom - top), edge);
+            }
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
+/// The stretch `e` has marked ([`edit::stretch`]), by the one time map
+/// `axis`, down each of `spans` (their tops and bottoms down the window)
+/// where their lanes run across (`lanes`: right of the names), in a window
+/// `width` wide; none while none is marked or it is out of view.
+fn marked<'a>(
+    e: &edit::EditMode,
+    axis: &Axis,
+    spans: impl Iterator<Item = (f32, f32)>,
+    ((left, right), width): ((f32, f32), f32),
+) -> Option<Element<'a, Message>> {
+    let (start, end) = e.stretch()?.span();
+    let (a, b) = (axis.x(start), axis.x(end));
+    let x = (a.min(b).max(left), a.max(b).min(right));
+    let spans: Vec<(f32, f32)> = spans.filter(|(t, b)| b > t).collect();
+    let top = spans.iter().map(|s| s.0).fold(f32::INFINITY, f32::min);
+    let bottom = spans.iter().map(|s| s.1).fold(f32::NEG_INFINITY, f32::max);
+    if x.1 <= x.0 || bottom <= top {
+        return None;
+    }
+    let edges = [a, b].into_iter().filter(|x| (left..=right).contains(x));
+    let drawn = Marked {
+        x,
+        edges: edges.collect(),
+        spans: spans.iter().map(|&(t, b)| (t - top, b - top)).collect(),
+    };
+    let canvas = iced::widget::canvas(drawn)
+        .width(width)
+        .height(bottom - top);
+    Some(pin(canvas).y(top).boxed())
 }
 
 /// The Tracks menu over its button: every row of `all`, checked while it

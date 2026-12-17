@@ -1189,7 +1189,23 @@ again), the line sung and the next are not shown, and Inspect's rows take
 no more room than leaves the lane over the progress bar (a window 500
 points high is too short for that: the lane, its size kept, reaches onto
 the bar there). While a pill is held, dotted guides at its edges run down
-the waveform and the rows. In the pill box, under the words,
+the waveform and the rows. A left-drag on the waveform, the spectrogram or
+any row **marks a stretch** (`core::karaoke::edit::stretch`): a band of the
+accent across all of them, kept through zoom and pan until `esc`, a click
+off it or a new mark, its edges dragged longer or shorter. A new mark is
+heard as it is let go of and a click inside hears it again (`shift`: the
+voice alone; while playing, a seek to its start), by the right-click's own
+excerpt player; a click on a word of the Raw CTC row or an aligner's marks
+that word as that row timed it, and hears it. Dragged from inside down onto
+the pill lane, the stretch shows the word it would place there exactly over
+it, the pills it overlaps trimmed back to its edges (`core::lyric_edit::place`);
+let go of there, the word is placed into the line whose span holds it (the
+nearer in a gap), between its neighbours, and written at once, its text
+selected: the word clicked, else the take shown's aligner's word overlapping
+most, else a word left out whose guide lies there, else none. `enter` keeps
+it as one undo step, `esc` takes it away as if never dropped; let go of
+anywhere else, nothing is placed. Never while a take shows read only. In the
+pill box, under the words,
 **labels** (`core::karaoke::edit::labels`, drawn by `gui::stage::edit`)
 mark what else is heard over a stretch (a breath, backing vocals, a shout,
 …: ten kinds on the palette over the pill box). A label comes to be only by
@@ -1236,6 +1252,9 @@ the text as found, which timed again would put it back.
 | `z` | restore the default Karaoke zoom |
 | `.` | follow the playhead again |
 | right-click a word or a label | hear it (while playing: seek there); `shift` held, the voice alone (paused or stopped) |
+| left-drag on the waveform or Inspect's rows | mark a stretch, heard as it is let go of; its edges drag it longer or shorter |
+| a click inside the stretch, on an aligner's word, off it | hear it again; mark that word as its row timed it; no mark (`esc` too) |
+| drag the stretch from inside onto the pill lane | a word placed there and written (`enter` keeps it, `esc` takes it away) |
 | drag a kind's chip from the labels' palette onto the pill box | a label of it there, as long as the chip is wide |
 | drag a label's edge, its body | longer or shorter, earlier or later (as a word's pill, by the pointer's move) |
 | wheel over the labels' band (more rows than show) | scroll its rows |

@@ -125,6 +125,24 @@ impl Headless {
         self.cache = ui.into_cache();
     }
 
+    /// The text field `id` of `gui`'s widgets focused and its text
+    /// selected, as the window does as a text comes to be written (typing
+    /// replaces it).
+    pub fn select_field(&mut self, gui: &Gui, size: Size, id: &'static str) {
+        use iced_test::core::widget::{operation, Id};
+        let cache = std::mem::take(&mut self.cache);
+        let mut ui = UserInterface::build(gui.view(), size, cache, &mut self.renderer);
+        ui.operate(
+            &self.renderer,
+            &mut operation::focusable::focus::<()>(Id::new(id)),
+        );
+        ui.operate(
+            &self.renderer,
+            &mut operation::text_input::select_all::<()>(Id::new(id)),
+        );
+        self.cache = ui.into_cache();
+    }
+
     /// [`Headless::settled`] with the pointer at `pointer`: what eases in
     /// under it (a row's felt, a button's lift) come to rest.
     pub fn hovered(&mut self, gui: &Gui, size: Size, pointer: iced::Point) -> Took {

@@ -16,6 +16,8 @@ use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Widg
 type Said<'a, Message> = Box<dyn Fn(Rectangle, Point) -> Message + 'a>;
 /// What a turn of the wheel says: the same, and the turn.
 type Turned<'a, Message> = Box<dyn Fn(Rectangle, Point, ScrollDelta) -> Message + 'a>;
+/// How the pointer looks over it, by where it is.
+type Looks<'a> = Box<dyn Fn(Point) -> mouse::Interaction + 'a>;
 
 /// An area filling what it is given, taking nothing yet.
 pub fn area<'a, Message>() -> Area<'a, Message> {
@@ -25,6 +27,7 @@ pub fn area<'a, Message>() -> Area<'a, Message> {
         on_scroll: None,
         id: None,
         interaction: mouse::Interaction::None,
+        looks: None,
     }
 }
 
@@ -35,6 +38,7 @@ pub struct Area<'a, Message> {
     on_scroll: Option<Turned<'a, Message>>,
     id: Option<Id>,
     interaction: mouse::Interaction,
+    looks: Option<Looks<'a>>,
 }
 
 impl<'a, Message> Area<'a, Message> {
@@ -71,6 +75,13 @@ impl<'a, Message> Area<'a, Message> {
     /// arrows over an edge it moves).
     pub fn interaction(mut self, interaction: mouse::Interaction) -> Self {
         self.interaction = interaction;
+        self
+    }
+
+    /// The pointer looks as `looks` says where it is (the window's points),
+    /// in place of one look all over it (arrows over a stretch's edges).
+    pub fn looks(mut self, looks: impl Fn(Point) -> mouse::Interaction + 'a) -> Self {
+        self.looks = Some(Box::new(looks));
         self
     }
 }
@@ -139,10 +150,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Area<'_, Message> {
         _viewport: &Rectangle,
         _renderer: &Renderer,
     ) -> mouse::Interaction {
-        if cursor.is_over(layout.bounds()) {
-            self.interaction
-        } else {
-            mouse::Interaction::None
+        match cursor.position_over(layout.bounds()) {
+            Some(at) => self
+                .looks
+                .as_ref()
+                .map_or(self.interaction, |looks| looks(at)),
+            None => mouse::Interaction::None,
         }
     }
 

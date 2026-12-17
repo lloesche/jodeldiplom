@@ -183,6 +183,12 @@ impl Shots {
         let _ = self.gui.update(Message::Frame(Instant::now()));
         self.headless.frame(&self.gui, size);
         self.headless.keep_in_view(&self.gui, size);
+        // A text written in Edit Mode: its field focused, the text in it
+        // selected, as the window has it.
+        if jodeldiplom::core::karaoke::edit::writing(state) {
+            let field = jodeldiplom::gui::karaoke_edit::FIELD;
+            self.headless.select_field(&self.gui, size, field);
+        }
     }
 
     /// The last frame drawn rendered as `gui-{name}.png`, the outline of

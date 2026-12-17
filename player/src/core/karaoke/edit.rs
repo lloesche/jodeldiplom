@@ -43,6 +43,9 @@
 //!   the draft (a change as any other, saved by Save).
 //! - **Inspect** ([`inspect`]): comparison rows under the waveform, read
 //!   only.
+//! - **A stretch** ([`stretch`]): marked on the waveform and the rows by a
+//!   left-drag or a click on an aligner's word, heard, and dragged onto the
+//!   pill lane to place a word there.
 //! - **Labels** ([`labels`]): what else is heard over a stretch, in rows
 //!   in the pill box under the words, each new one dragged there from the
 //!   palette over it. A right-click on a word or a label
@@ -136,6 +139,8 @@ pub enum Holding {
     Word(Held),
     /// A label in the pill box ([`labels`]).
     Label(labels::Held),
+    /// The stretch marked, carried toward the pill lane ([`stretch`]).
+    Stretch(Box<stretch::Carried>),
 }
 
 /// What Edit Mode is doing: nothing but showing, a word or a label held, a
@@ -221,6 +226,11 @@ pub struct EditMode {
     /// The last press on a word or a line: a second one soon after writes
     /// it.
     clicked: DoubleClick<Target>,
+    /// The stretch marked on the waveform and the rows ([`stretch`]).
+    pub(crate) stretch: Option<stretch::Stretch>,
+    /// While the text of a word dropped from the stretch is written: the
+    /// draft as it was before ([`stretch::Dropped`]).
+    pub(crate) dropped: Option<Box<stretch::Dropped>>,
 }
 
 impl EditMode {
@@ -316,6 +326,7 @@ impl EditMode {
                 let label = self.labels.get(held.label())?;
                 Some((label.start, label.end))
             }
+            Doing::Held(Holding::Stretch(_)) => self.stretch.as_ref().map(|s| s.span()),
             _ => self.carried().map(|(label, _)| (label.start, label.end)),
         }
     }
@@ -357,6 +368,8 @@ pub enum EditAct {
     Inspect(inspect::Act),
     /// The labels in the pill box ([`labels`]).
     Label(labels::LabelAct),
+    /// The stretch marked on the waveform and the rows ([`stretch`]).
+    Stretch(stretch::StretchAct),
     /// `delete`: what is selected taken out, a word or a label.
     Delete,
     /// The versions' list opened or closed (its button in the band).
@@ -429,6 +442,7 @@ impl EditAct {
             | EditAct::UseTake
             | EditAct::Toggle => false,
             EditAct::Label(a) => a.drafts(),
+            EditAct::Stretch(a) => a.drafts(),
             EditAct::Delete
             | EditAct::Audit
             | EditAct::Save
@@ -492,10 +506,11 @@ pub fn listing(state: &State) -> bool {
     edit_mode(state).is_some_and(|e| e.list.is_some())
 }
 
-/// Whether a word is held in Edit Mode: the game's notes follow its drag
-/// without the scoring starting over ([`crate::core::singing::Singing::renote`]).
+/// Whether a word is held in Edit Mode, or the stretch marked carried over
+/// the pill lane: the game's notes follow the draft as it goes without the
+/// scoring starting over ([`crate::core::singing::Singing::renote`]).
 pub fn holding(state: &State) -> bool {
-    edit_mode(state).is_some_and(|e| e.held().is_some())
+    edit_mode(state).is_some_and(|e| e.held().is_some() || e.carrying_stretch())
 }
 
 /// Whether the words the song at `path` shows are as settled or saved: no
@@ -588,6 +603,7 @@ pub mod inspect;
 pub mod labels;
 mod listen;
 pub mod ruler;
+pub mod stretch;
 pub(crate) use listen::Heard;
 use listen::{active_track, listen, seekable};
 pub use listen::{Audition, Clip, Excerpt, Hear};
@@ -652,7 +668,14 @@ pub(crate) fn apply(state: &mut State, op: Op, fx: &mut Vec<Effect>) -> Routed {
             _ => return Routed::Mode,
         }
     } else {
+        let marked = edit_mode(state).is_some_and(|e| e.stretch.is_some());
         match op {
+            // `esc` with a stretch marked: no stretch (nothing carried
+            // placed), Edit Mode left only by the next.
+            Op::Back if marked => {
+                let_go(state);
+                stretch::clear(state);
+            }
             // What is held is let go of first (its drag one change).
             Op::KaraokeEdit | Op::Back => {
                 let_go(state);
@@ -687,7 +710,12 @@ pub(crate) fn act(state: &mut State, what: EditAct, fx: &mut Vec<Effect>) {
         return state.info("Wait for word timing before editing");
     }
     // A press anywhere while a text is written keeps it first.
-    if matches!(what, EditAct::Hold { .. } | EditAct::PressLine(_)) && writing(state) {
+    let press = match &what {
+        EditAct::Hold { .. } | EditAct::PressLine(_) => true,
+        EditAct::Stretch(a) => a.presses(),
+        _ => false,
+    };
+    if press && writing(state) {
         keep(state);
     }
     if matches!(
@@ -709,6 +737,7 @@ pub(crate) fn act(state: &mut State, what: EditAct, fx: &mut Vec<Effect>) {
         EditAct::Listen(clip, hear) => listen(state, clip, hear, fx),
         EditAct::Inspect(a) => inspect::handle(state, a, fx),
         EditAct::Label(a) => labels::act(state, a),
+        EditAct::Stretch(a) => stretch::act(state, a, fx),
         EditAct::Delete => delete(state),
         EditAct::Audit => audit(state, fx),
         EditAct::Save => save(state, fx),
@@ -726,7 +755,7 @@ pub(crate) fn act(state: &mut State, what: EditAct, fx: &mut Vec<Effect>) {
             }
         }
         EditAct::Keep => keep(state),
-        EditAct::Cancel => idle_from(state, |d| matches!(d, Doing::Writing(_))),
+        EditAct::Cancel => words::cancel(state),
     }
 }
 
@@ -737,6 +766,7 @@ fn let_go(state: &mut State) {
     match state.karaoke.edit.as_deref().map(|e| &e.doing) {
         Some(Doing::Held(Holding::Word(_))) => words::drop_held(state),
         Some(Doing::Held(Holding::Label(_))) => labels::drop_held(state),
+        Some(Doing::Held(Holding::Stretch(_))) => stretch::let_go(state, false),
         _ => {}
     }
 }
@@ -832,6 +862,8 @@ fn enter(state: &mut State, fx: &mut Vec<Effect>) {
         detected_read: id,
         doing: Doing::Idle,
         clicked: DoubleClick::default(),
+        stretch: None,
+        dropped: None,
     }));
     k.edit_slide = Some(Slide { on: true, at });
     set_shown(state, &path, shown);
@@ -899,6 +931,7 @@ pub(crate) fn put_back(
     edit.editor.put(lyrics);
     edit.editor.noted = Some(Arc::clone(lyrics));
     edit.doing = Doing::Idle;
+    edit.dropped = None;
     set_shown(state, path, Arc::clone(lyrics));
     true
 }
@@ -959,8 +992,17 @@ pub(crate) fn settle(state: &mut State, fx: &mut Vec<Effect>) {
         takes::settle_list(state);
         return;
     }
-    // What is held is let go of first: its drag is saved too.
+    // What is held is let go of first: its drag is saved too, and a word
+    // dropped from the stretch as it is written.
     let_go(state);
+    if state
+        .karaoke
+        .edit
+        .as_ref()
+        .is_some_and(|e| e.dropped.is_some())
+    {
+        keep(state);
+    }
     let saved = write(state, fx, Hand::Saved);
     close(state);
     if saved {
