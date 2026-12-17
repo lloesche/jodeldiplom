@@ -1222,7 +1222,7 @@ the text as found, which timed again would put it back.
 
 | Key | Edit Mode (in Karaoke mode) |
 |---|---|
-| `E` or `home` (in Karaoke mode) | Edit Mode on: the song paused |
+| `E` or `home` (in Karaoke mode) | Edit Mode on: the song playing or paused as it was |
 | `E` / `home` / `esc` / Done | Edit Mode off (edits not saved: Save, Discard or Keep editing) |
 | drag a word's middle | across: earlier or later; up or down: its pitch |
 | drag a word's end | across: shorter or longer; up or down: that end's pitch (a slide) |
@@ -1927,8 +1927,8 @@ shows one `♪` through each long pause. Only whole: heard from less than
 three seconds before the words (the mode entered there, a seek), there
 is none. A song's end holds the next one for Next; `N` skips to the
 next one, held the same way; `space` pauses, and a song paused in the
-game goes on after the same count-in. A song paused in Edit Mode (or by
-entering it), one paused before Edit Mode came on, and one sought or
+game goes on after the same count-in. A song paused in Edit Mode (entering it neither
+pauses nor plays it), one paused before Edit Mode came on, and one sought or
 scrubbed while paused go on at once, for quick listening. The
 words light up a little before they are sung, `karaoke_lead` in the
 settings file (200 ms by default), so they can be read first; lines move
@@ -1961,7 +1961,7 @@ playback where it is (a count-in under way is called off).
 | `i` / `r` | the next microphone / record 30 s for the echo canceller |
 | hold `p` | the demo sings: a perfect singer in place of the microphone, to show the game off ("AUTO" in the corner); that song's score is no best and its singing is not kept |
 | `b` | switch the story scenes between SHARP's and InfiniSplat's 3D Gaussians |
-| `E` (or `home`) | Edit Mode: the song paused, its lyrics fixed with the mouse (above) |
+| `E` (or `home`) | Edit Mode: the song playing or paused as it was, its lyrics fixed with the mouse (above) |
 | `esc` | back to the tab |
 
 The browser lists folders and files ending in `.flac`, `.wav`, `.aif`,

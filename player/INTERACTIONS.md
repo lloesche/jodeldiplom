@@ -669,9 +669,9 @@ really found, as its workers tell it: never a progress they did not tell.
   leaves the mark as it was. Resume (`space`, `enter`, the button) then
   brings its "3", "2", "1" (`space` during it keeps the song paused, the
   mark kept); without the mark it goes on at once. The song playing again
-  or stopping clears the mark, and so do Edit Mode coming on (its own
-  pause by `E` included) and any seek or scrub (the seek bar, a
-  scrub's hand-back): a pause in
+  or stopping clears the mark, and so do Edit Mode coming on (`E` neither
+  pauses nor plays the song: it plays on or stays paused as it was) and
+  any seek or scrub (the seek bar, a scrub's hand-back): a pause in
   Edit Mode goes on at once, in it and after it is left, and a pause in
   the game, then a seek or a scrub, goes on at once from there. The
   scoring is as for any pause (nothing is heard meanwhile; a seek or a
@@ -680,7 +680,7 @@ really found, as its workers tell it: never a progress they did not tell.
   before the singing comes back after a break while it is on.
   - `a_game_pause_counts_in_on_resume`
   - `a_seek_or_scrub_after_a_game_pause_resumes_at_once`
-  - `edit_mode_pauses_and_resumes_without_a_count_in`
+  - `edit_mode_keeps_the_song_playing_and_resumes_without_a_count_in`
   - `edit_mode_after_a_game_pause_drops_its_count_in`
   - `a_game_pause_still_counts_in_after_leaving_the_mode_and_coming_back`
   - `edit_mode_leaves_no_count_in_on_resume` (unit)
@@ -1537,9 +1537,10 @@ really found, as its workers tell it: never a progress they did not tell.
     `a_word_s_pitch_is_set_and_cleared`,
     `lyrics_put_back_select_the_word_they_change` (`core::lyric_edit`)
 - **K27.** Edit Mode, in Karaoke mode: `E` (shift and `e`; `home` too,
-  where the keyboard has one) pauses the song where it plays and turns it
-  on (`space` there and after it goes on at once, no count-in: K5c); `E`,
-  `home`, `esc` or Done turn it off; with edits not
+  where the keyboard has one) turns it on, the song playing on or paused
+  as it was (`space` pauses it; a pause there goes on at once, there and
+  after it, no count-in: K5c); `E`, `home`, `esc` or Done turn it off,
+  the song again as it was; with edits not
   saved it asks first (Save, Discard, Keep editing; `enter` Saves). On, a
   fog lies over the backdrop, a band of felt along the top holds Inspect,
   the song's versions (a list: below) and what the draft is (undo, redo,
@@ -1625,7 +1626,7 @@ really found, as its workers tell it: never a progress they did not tell.
   keys), its edits not saved are saved and said. A run Edit Mode was on in
   is not sung whole (no medal, no best) however its scoring starts over
   (notes made anew, a seek back); only a new run forgets it.
-  - `shift_e_pauses_the_song_and_turns_edit_mode_on_and_off`,
+  - `shift_e_turns_edit_mode_on_and_off_and_leaves_the_song_playing`,
     `a_word_is_moved_made_longer_and_its_pitch_set_by_dragging`,
     `words_are_selected_taken_out_and_written_and_lines_written`,
     `save_keeps_the_whole_draft_even_if_a_stale_timing_arrives`,

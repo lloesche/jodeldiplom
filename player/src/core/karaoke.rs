@@ -29,7 +29,7 @@
 //!   during its reveal completes it, the next starts the song;
 //! - `p` held, the demo sings ([`super::singing::Demo`]): for showing the
 //!   game off, never a best;
-//! - `E` (or `home`) turns Edit Mode on, the song paused, to fix its lyrics
+//! - `E` (or `home`) turns Edit Mode on, the song as it was, to fix its lyrics
 //!   with the mouse while it is sung ([`edit`]);
 //! - `esc` is the only way out: back to the tab (the voice still at its
 //!   level), playback where it is (a count-in under way is called off).

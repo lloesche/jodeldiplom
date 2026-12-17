@@ -1,7 +1,8 @@
 //! Karaoke mode's Edit Mode: the song's lyrics fixed while it is sung.
 //!
 //! - **In and out:** `E` (shift and `e`, or `home`: [`Op::KaraokeEdit`])
-//!   pauses the song where it plays and turns the mode on ([`EditMode`]);
+//!   turns the mode on ([`EditMode`]), the song playing or paused as it
+//!   was (`space` pauses it);
 //!   `E` (or `home`, `esc`, its Done button) again turns it off at any
 //!   time. With edits not saved it asks first ([`Ask::Leave`]): Save, Discard, or Keep editing. While it
 //!   is on, a fog lies over the backdrop and the voice's waveform, its
@@ -747,8 +748,8 @@ fn idle_from(state: &mut State, what: impl Fn(&Doing) -> bool) {
 }
 
 /// Edit Mode on, on the song the mode is about, its lyrics as shown: the
-/// song paused where it plays (a paused song's count-in called off, and
-/// none when it goes on), the run of the game not sung whole; its takes
+/// song playing or paused as it was (a paused song's count-in called off,
+/// and none when it goes on), the run of the game not sung whole; its takes
 /// and its labels read in the background. A write in flight or failed is
 /// the draft and the labels again (a read overtaken by it left aside:
 /// [`labels::Labels::read`]). Not without lyrics to edit (said).
@@ -780,9 +781,6 @@ fn enter(state: &mut State, fx: &mut Vec<Effect>) {
         }
     };
 
-    if state.playing.state == PlayState::Playing {
-        fx.push(Effect::Engine(Command::Pause));
-    }
     let at = clock_ms(state);
     let k = &mut state.karaoke;
     k.resume_at = None;

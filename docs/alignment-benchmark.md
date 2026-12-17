@@ -250,7 +250,7 @@ A gold check means the player has read or saved a human audit. Switching
 takes leaves that badge alone. Reverting the audit returns it to silver.
 
 Open Karaoke mode and press `E` (shift and `e`; Home works too). Playback
-pauses. Space resumes or pauses without a count-in. Edit Mode shows the
+goes on as it was. Space pauses or resumes without a count-in. Edit Mode shows the
 draft, and the versions button in its band says so.
 
 - Right-click a word pill while paused or stopped to hear its exact interval

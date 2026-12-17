@@ -618,18 +618,35 @@ fn editor_zoom_reset_and_follow_are_independent() {
     assert_eq!(edit(&s).editor, before);
 }
 
-/// `E` (or `home`, where the keyboard has one) pauses a song playing and
-/// turns Edit Mode on, its keys in force before the mode's; `E` again turns
-/// it off; it comes and goes over [`SLIDE_MS`].
+/// `E` (or `home`, where the keyboard has one) turns Edit Mode on, a song
+/// playing going on (no transport command either way), its keys in force
+/// before the mode's; `E` again turns it off; it comes and goes over
+/// [`SLIDE_MS`].
 #[test]
-fn shift_e_pauses_the_song_and_turns_edit_mode_on_and_off() {
+fn shift_e_turns_edit_mode_on_and_off_and_leaves_the_song_playing() {
     let mut s = state();
     s.playing.state = PlayState::Playing;
     for key in [Key::ch('E'), Key::plain(KeyCode::Home)] {
         assert_eq!(lookup(&s, key), Some(Meaning::Op(Op::KaraokeEdit)));
     }
+    let transport = |fx: &[Effect]| {
+        fx.iter().any(|e| {
+            matches!(
+                e,
+                Effect::Engine(
+                    Command::Pause
+                        | Command::Resume
+                        | Command::Stop
+                        | Command::Seek(_)
+                        | Command::Play(_)
+                        | Command::PlayIn { .. }
+                        | Command::PlayAt { .. }
+                )
+            )
+        })
+    };
     let fx = op(&mut s, Op::KaraokeEdit);
-    assert!(fx.contains(&Effect::Engine(Command::Pause)));
+    assert!(!transport(&fx), "{fx:?}");
     assert!(on(&s));
     let ctx = crate::core::keymap::contexts(&s);
     assert_eq!(ctx[..2], [Context::KaraokeEdit, Context::KaraokeMode]);
@@ -639,26 +656,27 @@ fn shift_e_pauses_the_song_and_turns_edit_mode_on_and_off() {
     assert!(shown(&s) > 0.0 && shown(&s) < 1.0 && moving(&s));
     s.drawn_ms = Some(s.now_ms + SLIDE_MS);
     assert_eq!(shown(&s), 1.0);
-    op(&mut s, Op::KaraokeEdit);
+    let fx = op(&mut s, Op::KaraokeEdit);
+    assert!(!transport(&fx), "{fx:?}");
     assert!(!on(&s) && view(&s).is_some_and(|v| !v.on), "going");
     assert_eq!(Scope::shown(&s), None);
 }
 
 /// Edit Mode is for listening: coming on it drops a game pause's count-in,
-/// its own pause (by `E` or in it) sets none, and none is left after it.
+/// a pause in it (`space`) sets none, and none is left after it.
 #[test]
 fn edit_mode_leaves_no_count_in_on_resume() {
     let mut s = state();
     s.karaoke.count_in_on_resume = true;
     op(&mut s, Op::KaraokeEdit);
     assert!(!s.karaoke.count_in_on_resume, "dropped as it comes on");
-    // The engine's word of `E`'s pause.
+    // The engine's word of a pause in Edit Mode.
     s.playing.state = PlayState::Playing;
     update(
         &mut s,
         Action::Engine(jodel_playback::Event::State(PlayState::Paused)),
     );
-    assert!(!s.karaoke.count_in_on_resume, "E's pause sets none");
+    assert!(!s.karaoke.count_in_on_resume, "a pause in it sets none");
     op(&mut s, Op::KaraokeEdit);
     assert!(!on(&s));
     assert!(!s.karaoke.count_in_on_resume, "none after it");

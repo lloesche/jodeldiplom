@@ -239,7 +239,7 @@ pub enum Op {
     KeyUp,
     /// The song in its own key again.
     KeyReset,
-    /// Karaoke mode: Edit Mode on or off (the song paused; leaving it with edits not saved asks first).
+    /// Karaoke mode: Edit Mode on or off (the song playing or paused as it was; leaving it with edits not saved asks first).
     KaraokeEdit,
     /// Karaoke mode's Edit Mode: the word selected taken out of the lyrics.
     KaraokeEditDelete,
