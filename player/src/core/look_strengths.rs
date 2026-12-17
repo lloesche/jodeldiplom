@@ -76,6 +76,23 @@ impl LookStrengthsState {
         self.tracks.entry(path.to_path_buf()).or_default().grid_gen += 1;
     }
 
+    /// Marks `path`'s look strengths as ready at `stamp` (used by display-hint
+    /// hydration and `StatusVerifier` verification).
+    pub(crate) fn mark_ready(&mut self, path: &Path, stamp: LookStrengthStamp) {
+        let entry = self.tracks.entry(path.to_path_buf()).or_default();
+        entry.ready = Some(stamp);
+    }
+
+    /// Clears ready/cached look strengths for `path` while preserving its
+    /// `grid_gen` counter (used on invalidation / corruption / verification
+    /// reporting owed).
+    pub(crate) fn forget(&mut self, path: &Path) {
+        if let Some(entry) = self.tracks.get_mut(path) {
+            entry.ready = None;
+            entry.strengths = None;
+        }
+    }
+
     /// Latest precomputed strengths received from the background worker for
     /// `path`, if any.
     pub(crate) fn get(&self, path: &Path) -> Option<Arc<LookStrengths>> {
@@ -103,7 +120,7 @@ impl LookStrengthsState {
 
     /// Read-only lookup of the theme looks fingerprint: uses the cache when
     /// fresh, otherwise computes zero-alloc without mutating state.
-    fn looks_hash(
+    pub(crate) fn looks_hash(
         &self,
         theme: &'static crate::theme::Theme,
         book: &crate::core::book::LookBook,
@@ -127,7 +144,7 @@ fn active_recipe(state: &State) -> Option<RhythmRecipe> {
         .or_else(|| rhythm_recipe(state))
 }
 
-fn stamp_for(
+pub(crate) fn stamp_for(
     state: &State,
     path: &Path,
     recipe: RhythmRecipe,
@@ -236,6 +253,9 @@ pub(crate) fn want(state: &mut State, fx: &mut Vec<Effect>) {
     let mut keys = Vec::new();
     if let (Some(looks_hash), Some(recipe)) = (looks_hash, recipe) {
         for path in &state.prepared.order {
+            if !(state.verify).is_verified(path, crate::work::status::Domain::Looks) {
+                continue;
+            }
             if !measurable(state, path) {
                 continue;
             }

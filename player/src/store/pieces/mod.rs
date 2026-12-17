@@ -244,11 +244,28 @@ pub enum Kind {
     Fetched,
 }
 
+/// A part of a song's preparation, checked on its own: each worker's (look
+/// strengths are measured apart from the queue's jobs, and are no piece).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Domain {
+    /// Beat analysis, waveforms, stems, their loudness and outlines.
+    Rhythm,
+    /// Lyrics text, word timing, and edits by hand.
+    Lyrics,
+    /// Story plan, pictures, scene parts, 3D splats and their limits.
+    Story,
+    /// Precomputed theme look strengths (`look-strengths.txt`).
+    Looks,
+}
+
 /// A piece of a song: made from its inputs, or fetched.
 #[derive(Clone, Copy, Debug)]
 pub struct Piece {
     /// Its name.
     pub id: PieceId,
+    /// The part of a song's preparation it is of: whose worker makes it,
+    /// and whose check it is checked by.
+    pub domain: Domain,
     /// Its outputs' format.
     pub format: Format,
     /// Its maker.

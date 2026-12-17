@@ -1393,8 +1393,10 @@ fn revert_asks_then_shows_the_song_as_detected_in_edit_mode() {
         &mut s,
         Action::LyricsWritten(path(), WriteAck::Reverted(serial)),
     );
+    // Nothing but the song checked again (what is kept changed).
+    let checked = |e: &Effect| matches!(e, Effect::VerifyUrgent(_));
     assert!(
-        !s.karaoke.written.contains_key(&path()) && fx.is_empty(),
+        !s.karaoke.written.contains_key(&path()) && fx.iter().all(checked),
         "{fx:?}"
     );
     assert_eq!(edit(&s).editor.lyrics, *detected, "the draft as it was");

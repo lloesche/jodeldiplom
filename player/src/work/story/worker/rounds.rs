@@ -20,6 +20,7 @@ pub(super) struct Asked {
     at: Instant,
     pub(super) settle: Duration,
     begun: Option<StorySong>,
+    forgotten: Vec<PathBuf>,
 }
 
 impl Asked {
@@ -33,7 +34,21 @@ impl Asked {
             at: Instant::now(),
             settle,
             begun: None,
+            forgotten: Vec::new(),
         }
+    }
+
+    /// Forgets cached finished/failed status for `path` so the next round
+    /// re-evaluates it (e.g. after runtime corruption or missing extras).
+    pub(super) fn forget(&mut self, path: PathBuf, now: Instant) {
+        self.forgotten.push(path);
+        self.times += 1;
+        self.at = now;
+    }
+
+    /// Drains forgotten paths to clear from [`Tried`].
+    pub(super) fn take_forgotten(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.forgotten)
     }
 
     /// `songs` asked for at `now`, the first `held` to play.
@@ -77,9 +92,13 @@ impl Asked {
 
     /// Whether `song` is still wanted, of the very same lyrics, in the
     /// round under way: none is where the round gives way
-    /// ([`Asked::gives_way`]).
+    /// ([`Asked::gives_way`]). Ignores `extras` changes so clearing `MOODS`
+    /// mid-round never aborts an in-progress story build.
     pub(super) fn still(&self, song: &StorySong) -> bool {
-        self.songs.contains(song) && !self.gives_way()
+        self.songs
+            .iter()
+            .any(|s| s.path == song.path && s.lyrics == song.lyrics)
+            && !self.gives_way()
     }
 
     /// Whether the round under way gives way to the song held to play: one
@@ -89,7 +108,12 @@ impl Asked {
     /// it gives up a song no longer wanted, what it made kept, and the
     /// next begins with the song held.
     fn gives_way(&self) -> bool {
-        self.held && self.songs.first() != self.begun.as_ref()
+        let same_head = match (self.songs.first(), self.begun.as_ref()) {
+            (Some(a), Some(b)) => a.path == b.path && a.lyrics == b.lyrics,
+            (None, None) => true,
+            _ => false,
+        };
+        self.held && !same_head
     }
 }
 
@@ -120,6 +144,13 @@ impl Tried {
         let failed = self.failed.get(&song.path);
         self.finished.get(&song.path) == Some(&song.lyrics)
             || failed.is_some_and(|f| f.lyrics == song.lyrics && now < f.again)
+    }
+
+    /// Forgets any finished/failed record for `path` so the next round
+    /// re-checks it.
+    pub(super) fn forget(&mut self, path: &std::path::Path) {
+        self.finished.remove(path);
+        self.failed.remove(path);
     }
 
     /// `song` finished for its lyrics.

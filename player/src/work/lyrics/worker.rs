@@ -403,6 +403,8 @@ impl LyricsWorker {
             options.timer.is_some(),
             options.songs.is_some().then(Shining::default),
         )));
+        let extras_done: Arc<super::ExtrasDone> =
+            (options.extras_done.clone()).unwrap_or_else(|| Arc::new(|_, _, _| {}));
         let sinks = Arc::new(Sinks {
             deliver: Mutex::new(Box::new(deliver)),
             working: (options.working.clone()).unwrap_or_else(|| Arc::new(|_, _| {})),
@@ -410,6 +412,7 @@ impl LyricsWorker {
             done: (options.done.clone()).unwrap_or_else(|| Arc::new(|_, _| {})),
             written: (options.written.clone()).unwrap_or_else(|| Arc::new(|_, _| {})),
             prepared: (options.prepared.clone()).unwrap_or_else(|| Arc::new(|_, _| {})),
+            extras_done: Arc::clone(&extras_done),
         });
         let audited = (options.audited.clone()).unwrap_or_else(|| Arc::new(|_, _| {}));
         // One LRCLIB for both threads, so they keep to its spacing together.
@@ -430,13 +433,14 @@ impl LyricsWorker {
         if let Some(songs) = options.songs.clone() {
             let queue = Arc::clone(&queue);
             let shone = (options.shone.clone()).unwrap_or_else(|| Arc::new(|_| {}));
+            let extras_done = Arc::clone(&extras_done);
             let custom_stages = options.stages.clone();
             let spawned = thread::Builder::new().name(SHINER.into()).spawn(move || {
                 let stages = match custom_stages.as_deref() {
                     Some(s) => s,
                     None => crate::work::stages::Stages::global(),
                 };
-                prepare_shines(&queue, &songs, &*shone, stages);
+                prepare_shines(&queue, &songs, &*shone, &*extras_done, stages);
             });
             if let Err(e) = spawned {
                 crate::trace::note(format_args!(

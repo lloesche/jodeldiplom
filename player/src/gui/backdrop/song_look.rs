@@ -758,7 +758,7 @@ impl Looks {
             };
             let curves = Curves::new(song.analysis(), song.waveform(), &song.sections, &of.lines);
             let curves_hash =
-                look_strengths::curves_hash(Some(song.analysis()), song.waveform(), &of.lines);
+                look_strengths::curves_hash(song.analysis(), song.waveform(), &of.lines);
             self.curves = Some(Arc::new(SongCurves {
                 of,
                 curves: Arc::new(curves),

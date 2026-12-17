@@ -229,6 +229,7 @@ fn each_input_rebuilds_what_reads_it() {
         "pictures",
         "scene-infinisplat",
         "scene-layers",
+        "scene-preview",
         "scene-sharp",
         "scene-spans",
         "story-plan",
@@ -262,6 +263,7 @@ fn each_input_rebuilds_what_reads_it() {
         "pictures",
         "scene-infinisplat",
         "scene-layers",
+        "scene-preview",
         "scene-sharp",
         "scene-spans",
     ];
@@ -290,47 +292,25 @@ fn each_input_rebuilds_what_reads_it() {
         ("song", "audio-key/1", &audio),
         ("song", "title-artist/1", &story),
         ("song", "length/1", &["scene-spans"]),
-        (
-            "song",
-            "seed-key/1",
-            &[
-                "pictures",
-                "scene-infinisplat",
-                "scene-layers",
-                "scene-sharp",
-                "scene-spans",
-            ],
-        ),
+        ("song", "seed-key/1", &drawn),
         ("model:separator", "weights/1", &separated),
         ("setting:rhythm-recipe", "rhythm-recipe/1", &["analysis"]),
         ("model:speech", "weights/1", &timed),
         ("model:recogniser", "weights/1", &timed),
         ("model:gemma", "weights/1", &story),
-        (
-            "model:image",
-            "weights/1",
-            &[
-                "pictures",
-                "scene-infinisplat",
-                "scene-layers",
-                "scene-sharp",
-                "scene-spans",
-            ],
-        ),
-        (
-            "model:style",
-            "weights/1",
-            &[
-                "pictures",
-                "scene-infinisplat",
-                "scene-layers",
-                "scene-sharp",
-                "scene-spans",
-            ],
-        ),
+        ("model:image", "weights/1", &drawn),
+        ("model:style", "weights/1", &drawn),
         ("model:depth", "weights/1", &["scene-layers"]),
-        ("model:sharp", "weights/1", &["scene-sharp"]),
-        ("model:infinisplat", "weights/1", &["scene-infinisplat"]),
+        (
+            "model:sharp",
+            "weights/1",
+            &["scene-preview", "scene-sharp"],
+        ),
+        (
+            "model:infinisplat",
+            "weights/1",
+            &["scene-infinisplat", "scene-preview"],
+        ),
         ("model:moods", "weights/1", &["moods"]),
         ("setting:karaoke-voice-db", "voice-db/1", &["loudness"]),
     ];
@@ -345,19 +325,14 @@ fn each_input_rebuilds_what_reads_it() {
         (VOCAL_TRACKS, &["vocal-tracks"][..]),
         (ANALYSIS, &["analysis"][..]),
         (STORY_PLAN, &story[..]),
-        (
-            PICTURES,
-            &[
-                "pictures",
-                "scene-infinisplat",
-                "scene-layers",
-                "scene-sharp",
-                "scene-spans",
-            ][..],
-        ),
+        (PICTURES, &drawn[..]),
         (SCENE_LAYERS, &["scene-layers"][..]),
-        (SCENE_SHARP, &["scene-sharp"][..]),
-        (SCENE_INFINISPLAT, &["scene-infinisplat"][..]),
+        (SCENE_SHARP, &["scene-preview", "scene-sharp"][..]),
+        (
+            SCENE_INFINISPLAT,
+            &["scene-infinisplat", "scene-preview"][..],
+        ),
+        (SCENE_PREVIEW, &["scene-preview"][..]),
         (LOUDNESS, &["loudness"][..]),
         (MOODS, &["moods"][..]),
     ] {
@@ -374,6 +349,7 @@ fn each_input_rebuilds_what_reads_it() {
         "pictures",
         "scene-infinisplat",
         "scene-layers",
+        "scene-preview",
         "scene-sharp",
         "scene-spans",
         "shine",
@@ -389,5 +365,59 @@ fn each_input_rebuilds_what_reads_it() {
     assert_eq!(
         sorted(sim.settle()),
         ["alignment-takes", "scene-spans", "shine", "word-timing"]
+    );
+}
+
+/// `SCENE_PREVIEW` commits and stands against `PICTURES` alone or with optional
+/// `SCENE_SHARP`/`SCENE_INFINISPLAT`, and goes stale as an input it is made
+/// from is committed anew.
+#[test]
+fn scene_preview_stands_and_goes_stale_with_its_inputs() {
+    use super::commit;
+    use super::views::SongWorld;
+
+    let dir = jodel_testkit::TempDir::new("pieces-scene-preview");
+    let song = dir.to_path_buf();
+
+    // Commit PICTURES with one scene PNG.
+    let pic_name = "scenes/scene-00.png";
+    durable::write_atomic(&song.join(pic_name), b"png-v1").unwrap();
+    let pic_piece = piece(PICTURES);
+    let pic_digests: Vec<_> = pic_piece
+        .inputs
+        .iter()
+        .map(|_| Some(Digest::Xxh3(Hash::of(b"p1"))))
+        .collect();
+    let mut pic_stage = commit::begin(&song, pic_piece, &pic_digests);
+    assert!(pic_stage.take(pic_name).unwrap());
+    pic_stage.commit().unwrap();
+
+    // Commit SCENE_PREVIEW without optional splats.
+    let preview_piece = piece(SCENE_PREVIEW);
+    let world = SongWorld::of(&song);
+    let digests = check::digests(preview_piece, &world).unwrap();
+    assert!(digests[0].is_some(), "PICTURES required input present");
+    assert!(digests[1].is_none(), "SCENE_SHARP optional absent");
+    assert!(digests[2].is_none(), "SCENE_INFINISPLAT optional absent");
+
+    let mut stage = commit::begin(&song, preview_piece, &digests);
+    stage.write(&PREVIEW_FILE, b"prev01").unwrap();
+    stage.commit().unwrap();
+    assert!(check::standing(preview_piece, &world).unwrap().is_some());
+
+    // Now commit SCENE_SHARP: SCENE_PREVIEW goes stale (its input's digest).
+    let sharp_name = "scenes/scene-00.sharp";
+    durable::write_atomic(&song.join(sharp_name), b"sharp-v1").unwrap();
+    let sharp_piece = piece(SCENE_SHARP);
+    let sharp_digests = check::digests(sharp_piece, &world).unwrap();
+    let mut sharp_stage = commit::begin(&song, sharp_piece, &sharp_digests);
+    assert!(sharp_stage.take(sharp_name).unwrap());
+    sharp_stage.commit().unwrap();
+
+    assert!(
+        check::standing(preview_piece, &SongWorld::of(&song))
+            .unwrap()
+            .is_none(),
+        "new optional SCENE_SHARP input must invalidate SCENE_PREVIEW"
     );
 }

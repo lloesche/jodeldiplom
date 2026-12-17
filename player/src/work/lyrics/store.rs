@@ -16,10 +16,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use jodel_lyrics::sources::read_text;
-use jodel_lyrics::{Found, Lyrics, Source, Track};
+use jodel_lyrics::sources::{found_from, read_text, Texts};
+use jodel_lyrics::{Found, Lyrics, Maker, Source, Track};
 
-use super::finder::still_current;
+use super::finder::still_current_maker;
 use super::WordTimer;
 use crate::store::cache;
 use crate::store::pieces::commit;
@@ -28,6 +28,7 @@ use crate::store::pieces::registry::{
 };
 use crate::store::pieces::views::{SongWorld, TEXT_SCAFFOLD};
 use crate::store::pieces::{check, single, Digest, Output, PieceId, State, Why};
+use crate::work::status::{Extra, Extras};
 
 /// How long "nothing found" is believed before LRCLIB is asked again.
 pub const ASK_AGAIN: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -138,9 +139,9 @@ pub fn store_text_asked(song: &Path, lyrics: &Lyrics, track: Option<&Track>) -> 
 }
 
 /// The "nothing found" record of the song's folder `song` ([`Found::NotFound`] or
-/// [`Found::Instrumental`]), if it is younger than [`ASK_AGAIN`] at
-/// `now` (seconds since 1970).
-pub fn none(song: &Path, now: u64) -> Option<Found> {
+/// [`Found::Instrumental`]) and its expiry timestamp (seconds since 1970), if it
+/// is younger than [`ASK_AGAIN`] at `now`.
+pub(crate) fn none_with_expiry(song: &Path, now: u64) -> Option<(Found, u64)> {
     let text = read(song, "none")?;
     let mut lines = cache::LYRICS_NONE.body(&text)?.lines();
     if lines.next()? != NONE_HEADER {
@@ -151,11 +152,19 @@ pub fn none(song: &Path, now: u64) -> Option<Found> {
     if now.saturating_sub(at) >= ASK_AGAIN.as_secs() {
         return None;
     }
-    match kind {
-        "instrumental" => Some(Found::Instrumental),
-        "not-found" => Some(Found::NotFound),
-        _ => None,
-    }
+    let found = match kind {
+        "instrumental" => Found::Instrumental,
+        "not-found" => Found::NotFound,
+        _ => return None,
+    };
+    Some((found, at.saturating_add(ASK_AGAIN.as_secs())))
+}
+
+/// The "nothing found" record of the song's folder `song` ([`Found::NotFound`] or
+/// [`Found::Instrumental`]), if it is younger than [`ASK_AGAIN`] at
+/// `now` (seconds since 1970).
+pub fn none(song: &Path, now: u64) -> Option<Found> {
+    none_with_expiry(song, now).map(|(found, _)| found)
 }
 
 /// Records of the song's folder `song` that `found` (not lyrics) was the answer at
@@ -190,19 +199,14 @@ fn timing_digests(song: &Path, text: &Lyrics, id: PieceId) -> io::Result<Vec<Opt
     check::digests(piece(id), &SongWorld::of(song).text(text))
 }
 
-/// Our word times kept of the text `text` of the song's folder `song` (the
-/// song's edits by hand, where `edited`), and whether they stand for
-/// `timer`: made from this very text, in this format, by it (by anything
-/// while it cannot run). Made otherwise (an older aligner's), they are kept
-/// and given as they are, standing not: what reads them waits for the
-/// words timed again, never takes the text as found for them. None where
-/// none is kept of this text (or none this player reads); an error where
-/// they cannot be read now. Nothing is deleted.
-pub fn timing(
+/// [`timing`] checked against an explicit active aligner `maker` (`Some` when
+/// the timer is ready, `None` when no timer can run). Read-only: zero writes,
+/// zero audio reads.
+pub(crate) fn timing_with_maker(
     song: &Path,
     text: &Lyrics,
     edited: bool,
-    timer: Option<&dyn WordTimer>,
+    maker: Option<&Maker>,
 ) -> io::Result<Option<(Lyrics, bool)>> {
     let (id, output, before) = timing_file(edited);
     let Some(kept) = single::read(song, id, &output, Some(before))? else {
@@ -238,8 +242,26 @@ pub fn timing(
     if !of_this_text {
         return Ok(None);
     }
-    let stands = made_so && still_current(&timed, timer);
+    let stands = made_so && still_current_maker(&timed, maker);
     Ok(Some((timed, stands)))
+}
+
+/// Our word times kept of the text `text` of the song's folder `song` (the
+/// song's edits by hand, where `edited`), and whether they stand for
+/// `timer`: made from this very text, in this format, by it (by anything
+/// while it cannot run). Made otherwise (an older aligner's), they are kept
+/// and given as they are, standing not: what reads them waits for the
+/// words timed again, never takes the text as found for them. None where
+/// none is kept of this text (or none this player reads); an error where
+/// they cannot be read now. Nothing is deleted.
+pub fn timing(
+    song: &Path,
+    text: &Lyrics,
+    edited: bool,
+    timer: Option<&dyn WordTimer>,
+) -> io::Result<Option<(Lyrics, bool)>> {
+    let maker = timer.filter(|t| t.ready()).map(WordTimer::maker);
+    timing_with_maker(song, text, edited, maker.as_ref())
 }
 
 /// Our word times of a text found kept of the song's folder `song`, of
@@ -442,4 +464,300 @@ fn unsynced(lyrics: &Lyrics) -> Lyrics {
         line.synced = None;
     }
     timed
+}
+
+/// The lyrics of the first file of them beside the song's file at `path`
+/// that reads (its `.lrc`), as the look-up's [`jodel_lyrics::sources::SidecarSource`]
+/// takes them; a few kilobytes of text, the song's own file never read.
+pub fn beside(path: &Path) -> Option<Lyrics> {
+    let bytes =
+        (jodel_lyrics::sources::sidecars(path).iter()).find_map(|file| std::fs::read(file).ok())?;
+    match found_from(Texts::of([read_text(&bytes).as_str()]), Source::Sidecar) {
+        Found::Lyrics(lyrics) => Some(lyrics),
+        _ => None,
+    }
+}
+
+/// Result of checking a song's non-edited lyrics on disk without audio reads
+/// or network calls, shared by every look-up of them ([`super::here`]).
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum LocalLookup {
+    /// Local text (`Tag`, `Sidecar`, or kept `LYRICS_TEXT`), with our standing
+    /// word timing where it stands for `default_aligner`.
+    Found {
+        lyrics: Lyrics,
+        timed: Option<Lyrics>,
+    },
+    /// Unexpired `lyrics.none` record with its expiration Unix timestamp.
+    NoneRecord { found: Found, expires_at: u64 },
+    /// Kept `LYRICS_TEXT` from an older player version (must re-fetch online).
+    Outdated,
+    /// Nothing standing on disk (no text and no unexpired `lyrics.none`).
+    Missing,
+}
+
+/// Fallback for songs whose lyrics live in embedded audio tags (`Source::Tag`):
+/// `Finder` never writes `LYRICS_TEXT` for tag lyrics, only `WORD_TIMING`, so
+/// when `LYRICS_TEXT` and sidecar `.lrc` are absent, a standing `WORD_TIMING`
+/// piece whose source is [`Source::Tag`] and whose aligner matches `maker`
+/// proves the song is already timed and ready without reading the audio file.
+pub(super) fn standing_tag_timing(
+    song: &Path,
+    maker: Option<&Maker>,
+) -> io::Result<Option<Lyrics>> {
+    let Some(kept) = single::read(song, WORD_TIMING, &TIMED, Some(TIMED_BEFORE))? else {
+        return Ok(None);
+    };
+    let Some(timed) = timed_in(&read_text(&kept.bytes)) else {
+        return Ok(None);
+    };
+    if timed.source != Source::Tag {
+        return Ok(None);
+    }
+    if let Some(m) = &kept.manifest {
+        let fmt = piece(WORD_TIMING).format;
+        if m.format.0 != fmt.name || m.format.1 != fmt.version {
+            return Ok(None);
+        }
+    }
+    if !still_current_maker(&timed, maker) {
+        return Ok(None);
+    }
+    Ok(Some(timed))
+}
+
+/// Shared read-only lookup for a song without hand edits (`lyric-edits.txt`
+/// already checked absent): resolves `local_override` (tag/sidecar if already
+/// checked) or kept `LYRICS_TEXT`, checks `WORD_TIMING` against `default_aligner`,
+/// else checks `lyrics.none` against `now` (`ASK_AGAIN` 30-day TTL).
+/// Zero writes, zero audio reads, zero network calls.
+pub(super) fn local_lookup_unedited(
+    song: &Path,
+    now: u64,
+    default_aligner: Option<&Maker>,
+    local_override: Option<Lyrics>,
+) -> io::Result<LocalLookup> {
+    let source = match local_override {
+        Some(lyrics) => Kept::Current(lyrics),
+        None => text(song),
+    };
+    match source {
+        Kept::Current(lyrics) => {
+            let timed = timing_with_maker(song, &lyrics, false, default_aligner)?
+                .filter(|(_, stands)| *stands)
+                .map(|(t, _)| t);
+            let (lyrics, timed) = match timed {
+                Some(t) => {
+                    let (lyrics, t) = super::as_shown(lyrics, t);
+                    (lyrics, Some(t))
+                }
+                None => (lyrics, None),
+            };
+            Ok(LocalLookup::Found { lyrics, timed })
+        }
+        Kept::NotNow(why) => Err(io::Error::other(why)),
+        Kept::Outdated => Ok(LocalLookup::Outdated),
+        Kept::Missing => match none_with_expiry(song, now) {
+            Some((found, expires_at)) => Ok(LocalLookup::NoneRecord { found, expires_at }),
+            None => Ok(LocalLookup::Missing),
+        },
+    }
+}
+
+/// The extras owed beside the lyrics `text` of the song's folder `song`,
+/// timed as `timed` (the edits' where `edited`).
+pub(super) fn extras_owed(
+    song: &Path,
+    text: &Lyrics,
+    timed: Option<&Lyrics>,
+    edited: bool,
+    compare_aligners: &[u32],
+    waveform: Option<&jodel_rhythm::waveform::Waveform>,
+) -> io::Result<Extras> {
+    let shown = timed.unwrap_or(text);
+    let mut mask = Extras::NONE;
+    if !crate::work::shine::is_standing_with(song, shown, waveform)? {
+        mask.insert(Extra::Shine);
+    }
+    if timed.is_some() {
+        match super::tracks::readiness(song)? {
+            None => {}
+            Some(super::tracks::NotPrepared::TracksNotMade) => {
+                mask.insert(Extra::VocalTracks);
+            }
+            Some(super::tracks::NotPrepared::Evidence(_)) => {
+                mask.insert(Extra::VoiceEvidence);
+                mask.insert(Extra::VocalTracks);
+            }
+        }
+    }
+    if !edited && timed.is_some() && !compare_aligners.is_empty() {
+        let have: Vec<u32> = super::versions::standing(song, text)
+            .iter()
+            .filter_map(|t| Some(t.timing.origin.aligner()?.version))
+            .collect();
+        if compare_aligners.iter().any(|v| !have.contains(v)) {
+            mask.insert(Extra::AlignmentTakes);
+        }
+    }
+    Ok(mask)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{edits, Answer};
+    use super::*;
+    use crate::core::LyricsFacts;
+    use crate::core::SettledLyrics;
+    use jodel_lyrics::{Hand, Origin};
+
+    fn sample_text() -> Lyrics {
+        Lyrics::parse_text(
+            "[00:01.00]Hello world\n[00:04.00]Second line\n",
+            Source::Lrclib,
+        )
+    }
+
+    fn timed_by(text: &Lyrics, version: u32) -> Lyrics {
+        let mut timed = text.clone();
+        for (i, line) in timed.lines.iter_mut().enumerate() {
+            let base = (i as f64) * 3.0 + 1.0;
+            for (k, word) in line.words.iter_mut().enumerate() {
+                word.start = Some(base + k as f64 * 0.5);
+                word.end = Some(base + k as f64 * 0.5 + 0.4);
+            }
+        }
+        timed.timing.origin = Origin::Aligner(Maker::new("ctc", version));
+        timed.timing.detail = jodel_lyrics::Detail::Words;
+        timed
+    }
+
+    /// Where the lyrics of the song in `song` stand for the checker at
+    /// `now`, timed by the aligner of `version` (none: none can), the
+    /// comparison aligners `compare` asked for; its file `file` (its
+    /// lyrics' file beside it read).
+    fn stand_at(
+        song: &Path,
+        file: &Path,
+        now: u64,
+        version: Option<u32>,
+        compare: &[u32],
+    ) -> Option<super::super::Stand> {
+        let maker = version.map(|v| Maker::new("ctc", v));
+        let check = super::super::Check {
+            now,
+            maker: maker.as_ref(),
+            compare_aligners: compare,
+            waveform: None,
+        };
+        super::super::stand(song, file, &check).unwrap()
+    }
+
+    #[test]
+    fn audited_edits_stand_whatever_times_the_words() {
+        let dir = jodel_testkit::TempDir::new("lyrics-ready-edits");
+        let song = crate::store::song::SongKey(1).folder(&dir.join("songs"));
+        durable::create_dir_all(&song).unwrap();
+        let mut edited = timed_by(&sample_text(), 1);
+        edited.timing.origin = Origin::Hand {
+            status: Hand::Audited,
+            corrected: None,
+            audit_kept: false,
+        };
+        edits::keep(&song, &edited, Some(180.0), 1_000).unwrap();
+        let lyrics = edits::checked(&song).unwrap().unwrap().lyrics();
+        let answer = Answer::Found {
+            lyrics: lyrics.clone(),
+            timed: Some(lyrics),
+            found: None,
+        };
+        let file = dir.join("song.flac");
+        let ready = stand_at(&song, &file, 2_000, Some(99), &[27]).expect("audited");
+        assert!(ready.audited);
+        assert_eq!(ready.expires_at, None);
+        assert_eq!(ready.settled, SettledLyrics::of(&answer));
+        assert_eq!(ready.settled.how, LyricsFacts::Timed);
+        // Edits never owe comparison alignment takes.
+        assert!(!ready.extras.has(Extra::AlignmentTakes));
+    }
+
+    #[test]
+    fn nothing_found_stands_while_kept_and_nothing_hears_it() {
+        let dir = jodel_testkit::TempDir::new("lyrics-ready-none");
+        let song = crate::store::song::SongKey(2).folder(&dir.join("songs"));
+        durable::create_dir_all(&song).unwrap();
+        let file = dir.join("song.flac");
+        // Nothing kept: owed (an offline answer is never kept).
+        assert_eq!(stand_at(&song, &file, 10_000, None, &[]), None);
+        // "Not found" kept within 30 days: done, but where a timer can
+        // hear the voice instead.
+        let at = 1_000_000u64;
+        store_none(&song, &Found::NotFound, at).unwrap();
+        let before = at + ASK_AGAIN.as_secs() - 1;
+        let ready = stand_at(&song, &file, before, None, &[]).expect("unexpired");
+        assert_eq!(ready.settled, SettledLyrics::of(&Answer::NotFound));
+        assert_eq!(ready.expires_at, Some(at + ASK_AGAIN.as_secs()));
+        assert_eq!(stand_at(&song, &file, before, Some(45), &[]), None, "heard");
+        let after = at + ASK_AGAIN.as_secs();
+        assert_eq!(stand_at(&song, &file, after, None, &[]), None, "expired");
+        // Instrumental stands with a timer too, until it expires.
+        store_none(&song, &Found::Instrumental, at).unwrap();
+        let ready = stand_at(&song, &file, before, Some(45), &[]).expect("instrumental");
+        assert_eq!(ready.settled, SettledLyrics::of(&Answer::Instrumental));
+        assert_eq!(ready.expires_at, Some(at + ASK_AGAIN.as_secs()));
+    }
+
+    #[test]
+    fn a_timing_stands_only_for_the_aligner_that_times_the_words_now() {
+        let dir = jodel_testkit::TempDir::new("lyrics-ready-aligner");
+        let song = crate::store::song::SongKey(3).folder(&dir.join("songs"));
+        durable::create_dir_all(&song).unwrap();
+        let text = sample_text();
+        store_text(&song, &text).unwrap();
+        store_timed(&song, &text, &timed_by(&text, 44)).unwrap();
+        let file = dir.join("song.flac");
+        let ready = stand_at(&song, &file, 100, Some(44), &[27]).expect("same aligner");
+        assert_eq!(ready.settled.how, LyricsFacts::Timed);
+        for extra in [
+            Extra::AlignmentTakes,
+            Extra::VoiceEvidence,
+            Extra::VocalTracks,
+            Extra::Shine,
+        ] {
+            assert!(ready.extras.has(extra), "{extra:?} owed");
+        }
+        assert_eq!(
+            stand_at(&song, &file, 100, Some(45), &[27]),
+            None,
+            "timed again"
+        );
+    }
+
+    #[test]
+    fn lyrics_beside_the_file_and_from_its_tags_are_known_by_their_timing() {
+        let dir = jodel_testkit::TempDir::new("lyrics-sidecar-tag");
+        let songs_dir = dir.join("songs");
+        // A `.lrc` beside the file, timed (no text kept).
+        let song = crate::store::song::SongKey(4).folder(&songs_dir);
+        durable::create_dir_all(&song).unwrap();
+        let file = dir.join("beside.flac");
+        durable::write_atomic(
+            &dir.join("beside.lrc"),
+            b"[00:01.00]Hello sidecar\n[00:03.00]World\n",
+        )
+        .unwrap();
+        let text = beside(&file).expect("its lyrics beside it");
+        store_timed(&song, &text, &timed_by(&text, 44)).unwrap();
+        let ready = stand_at(&song, &file, 100, Some(44), &[]).expect("beside");
+        assert_eq!(ready.settled.how, LyricsFacts::Timed);
+        // From its tags (never read: no text kept, only their timing).
+        let song = crate::store::song::SongKey(5).folder(&songs_dir);
+        durable::create_dir_all(&song).unwrap();
+        let file = dir.join("tagged.flac");
+        let tags = Lyrics::parse_text("Hello tag\nWorld", Source::Tag);
+        store_timed(&song, &tags, &timed_by(&tags, 44)).unwrap();
+        let ready = stand_at(&song, &file, 100, Some(44), &[]).expect("tags");
+        assert_eq!(ready.settled.how, LyricsFacts::Timed);
+        assert_eq!(stand_at(&song, &file, 100, Some(45), &[]), None);
+    }
 }

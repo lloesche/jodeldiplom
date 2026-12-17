@@ -118,6 +118,18 @@ pub fn main() -> ExitCode {
             }
         };
     }
+    if args.list_devices && (args.clean_cache || (!args.clean_diag && !args.data_folder)) {
+        return match cli::device_list() {
+            Ok(text) => {
+                print!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("{BIN}: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.clean_cache || args.clean_diag || args.data_folder {
         let folders = match cli::settings(&args).and_then(|s| cli::folders(&s)) {
             Ok(folders) => folders,
@@ -125,6 +137,19 @@ pub fn main() -> ExitCode {
                 eprintln!("{BIN}: {error}");
                 return ExitCode::FAILURE;
             }
+        };
+        // Guard `--clean-cache` against a running player using the resolved
+        // settings folder.
+        let _only = if args.clean_cache {
+            match single::take(&folders.settings) {
+                single::Start::Running => {
+                    single::say_running(BIN);
+                    return ExitCode::FAILURE;
+                }
+                single::Start::Alone(only) => only,
+            }
+        } else {
+            None
         };
         if args.clean_cache {
             for line in store::dirs::forget_cache(&folders) {
@@ -141,18 +166,6 @@ pub fn main() -> ExitCode {
             println!("{}", folders.data.0.display());
         }
         return ExitCode::SUCCESS;
-    }
-    if args.list_devices {
-        return match cli::device_list() {
-            Ok(text) => {
-                print!("{text}");
-                ExitCode::SUCCESS
-            }
-            Err(error) => {
-                eprintln!("{BIN}: {error}");
-                ExitCode::FAILURE
-            }
-        };
     }
     // One player at a time: held until the player ends.
     let _only = match store::dirs::settings_dir().map(|dir| single::take(&dir)) {

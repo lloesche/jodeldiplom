@@ -201,6 +201,10 @@ pub struct QueueFacts {
     pub told: Option<Arc<StoryTold>>,
     /// Its story's scenes in 3D, as last told.
     pub gaussians: Option<GaussiansTold>,
+    /// Whether all required 3D Gaussians and camera limits are done (set by
+    /// hydration and verification so `◈` lights immediately before lazy
+    /// [`GaussiansTold`] / [`SplatPreview`] payloads load).
+    pub gaussians_done: bool,
 }
 
 impl QueueFacts {
@@ -256,7 +260,10 @@ impl QueueFacts {
                 self.outlines = None;
             }
             Job::Lyrics => self.lyrics = None,
-            Job::Story => (self.story, self.told, self.gaussians) = (None, None, None),
+            Job::Story => {
+                (self.story, self.told, self.gaussians) = (None, None, None);
+                self.gaussians_done = false;
+            }
         }
     }
 }
@@ -748,6 +755,29 @@ pub enum Action {
     /// The playback engine of this start (the app's count of engine
     /// starts) failed and is gone; the app starts another, with the queue.
     EngineGone(u64),
+    /// Read-only background verification result for one queued song
+    /// ([`crate::work::status::StatusVerifier`]).
+    SongVerified(Box<crate::work::status::SongVerified>),
+    /// Visual-only queue row tooltip payloads loaded off the UI thread
+    /// ([`crate::work::status::DisplayPayloadLoader`]).
+    DisplayPayload(Box<crate::work::status::DisplayPayload>),
+    /// A reader found a kept piece of the song broken and removed it
+    /// ([`crate::work::status::corrupt`]): its domain is checked and made
+    /// again (once a run). The piece (none: its look strengths).
+    PieceCorrupt(PathBuf, Option<crate::store::pieces::PieceId>),
+    /// `stems::prune` evicted kept stems for these songs: clears `Rhythm`
+    /// readiness and bumps `verify_gen` for matching queued paths.
+    StemsEvicted(Vec<crate::store::song::SongKey>),
+    /// Non-blocking background extra work completed (`cleared`) or gave up
+    /// (`failed`) for `path` (U2: covers all 6 extras uniformly).
+    ExtrasDone {
+        /// The track's file path.
+        path: PathBuf,
+        /// Extras confirmed standing or freshly persisted on disk.
+        cleared: crate::work::status::Extras,
+        /// Extras that failed or could not run this session.
+        failed: crate::work::status::Extras,
+    },
 }
 
 /// What a folder walk is for: its files put in the queue.
@@ -866,10 +896,34 @@ pub enum Effect {
     /// Give the mixer the voice's curve over the song's words, or end it
     /// ([`crate::core::voice_curve`]).
     VoiceCurve(crate::core::voice_curve::VoiceCurve),
-    /// Get these files ready ahead, in this order, after what is wanted:
-    /// their analysis by the recipe (`None`: none) and their lyrics, into
-    /// the caches; what was asked for before and not started is dropped.
-    Prepare(Vec<PathBuf>, Option<super::RhythmRecipe>),
+    /// Get these files' analyses ready ahead, in this order, by the recipe
+    /// (`None`: none), after what is wanted: those checked and found to owe
+    /// it ([`crate::work::status::StatusVerifier`]); what was asked for
+    /// before and not started is dropped.
+    PrepareRhythm(Vec<PathBuf>, Option<super::RhythmRecipe>),
+    /// Get these files' lyrics (and their extras) ready ahead, in this
+    /// order: those checked and found to owe them.
+    PrepareLyrics(Vec<PathBuf>),
+    /// Priority-1 urgent verification requests (`Now` / `PendingPlay` / `Next`
+    /// / `KaraokeEnter`), preempting P2 and P3.
+    VerifyUrgent(Vec<crate::work::status::VerifyAsk>),
+    /// Priority-2 visible queue row verification requests (latest-only).
+    VerifyVisible(Vec<crate::work::status::VerifyAsk>),
+    /// Priority-3 background full-queue verification pass.
+    VerifyBackground(Vec<crate::work::status::VerifyAsk>),
+    /// Visible queue rows needing lazy visual payloads (`outlines`,
+    /// `lyrics.said`, `StoryTold`, cached `SCENE_PREVIEW`), paired with the
+    /// exact payload bitmask needed for each row.
+    WantDisplayPayloads(Vec<(PathBuf, crate::work::status::Payloads)>),
+    /// A song's check, taken: into the queue status cache (the one thing
+    /// written there: what is kept on disk, as checked).
+    CacheVerified(Box<crate::work::status::SongVerified>),
+    /// The story worker looks at this song's story again (a piece of it was
+    /// found broken), whatever it made of it before.
+    RetryStory(PathBuf),
+    /// The stems of this song stopped as parts while it played: their file
+    /// checked whole, off the app's thread (broken: removed and made again).
+    CheckStems(PathBuf),
     /// Karaoke: use this microphone (input device): the next one (`i`) or
     /// one chosen from the list; kept in the settings.
     ChooseMic(crate::core::mics::MicPick),

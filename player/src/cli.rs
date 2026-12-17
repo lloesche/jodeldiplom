@@ -238,14 +238,17 @@ pub fn app_options(args: &Args) -> Result<AppOptions, String> {
     // read) goes, in the background, once a day old.
     // So do the songs' pieces' outputs no manifest names (a commit cut
     // short: [`crate::store::pieces::commit`]).
-    let mut swept = folders.data.swept();
-    swept.push(folders.settings.clone());
-    let songs_dir = folders.data.songs();
+    // Folder walking happens strictly inside the background sweep thread so
+    // startup performs zero synchronous directory walks.
+    let sweep_data = folders.data.clone();
+    let sweep_settings = folders.settings.clone();
     std::thread::spawn(move || {
+        let mut swept = sweep_data.swept();
+        swept.push(sweep_settings);
         for dir in swept {
             durable::sweep(&dir, durable::STALE);
         }
-        for song in crate::store::song::folders(&songs_dir) {
+        for song in crate::store::song::folders(&sweep_data.songs()) {
             let pieces = &crate::store::pieces::registry::PIECES;
             crate::store::pieces::commit::sweep(&song, pieces, durable::STALE);
         }

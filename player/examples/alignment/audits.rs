@@ -107,6 +107,7 @@ fn paths(songs: &Path) -> std::collections::HashMap<String, PathBuf> {
     let known = cache::SONG_INDEX
         .body(&text)
         .and_then(song::parse_index)
+        .map(|(_, known)| known)
         .unwrap_or_default();
     known
         .into_iter()
@@ -141,7 +142,7 @@ mod tests {
         let mut known = std::collections::HashMap::new();
         let song_key = song::SongKey(u128::from_str_radix(key, 16).unwrap());
         known.insert(PathBuf::from("/music/a.flac"), (7, song_key));
-        let index = song::index_text(&known);
+        let index = song::index_text(&known, None);
         durable::write_atomic(&data.join("songs").join(song::INDEX), index.as_bytes()).unwrap();
         let run = dir.join("run");
         durable::create_dir_all(&run).unwrap();

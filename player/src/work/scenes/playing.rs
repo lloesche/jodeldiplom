@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::{SceneStore, Story};
-use crate::work::outbox::Notify;
+use crate::work::outbox::Outbox;
 use crate::work::Queue;
 
 /// What the thread is asked: the song playing, whether its scenes are
@@ -49,9 +49,10 @@ impl Drop for PlayingStory {
 }
 
 impl PlayingStory {
-    /// Starts the thread: the stories in `store`, `notify` told when the
-    /// song playing's scenes are held.
-    pub fn start(store: SceneStore, notify: Notify) -> PlayingStory {
+    /// Starts the thread: the stories in `store`, `outbox` woken when the
+    /// song playing's scenes are held (and told of what of them is found
+    /// broken as they are read: [`super::prepare`]).
+    pub fn start(store: SceneStore, outbox: Outbox) -> PlayingStory {
         let shared = Arc::new(Shared {
             queue: Queue::new(Asked::default()),
             held: Mutex::new(None),
@@ -59,11 +60,10 @@ impl PlayingStory {
         let thread = Arc::clone(&shared);
         std::thread::Builder::new()
             .name("playing story".into())
-            .spawn(move || work(&thread, &store, &*notify))
+            .spawn(move || work(&thread, &store, &outbox))
             .expect("a thread");
         PlayingStory { shared }
     }
-
     /// The song playing is now the one at `path`: the last one's scenes go
     /// at once (under the queue's lock, so the thread never holds them for
     /// this one), this one's are read where they are wanted.
@@ -115,14 +115,16 @@ impl PlayingStory {
 /// The thread: each song asked for afresh read (its scenes made ready
 /// where they are wanted) and held while it is still the one asked for
 /// (none asked anew since, under the queue's lock).
-fn work(shared: &Shared, store: &SceneStore, notify: &(dyn Fn() + Send + Sync)) {
+fn work(shared: &Shared, store: &SceneStore, outbox: &Outbox) {
+    let notify = outbox.notify();
     while let Some((path, scenes)) = shared.queue.next(|asked| {
         let fresh = std::mem::take(&mut asked.fresh);
         (asked.playing.clone().filter(|_| fresh)).map(|p| (p, asked.scenes))
     }) {
         let described = scenes.then(|| store.scenes_of(&path)).flatten();
+        let told = (path.clone(), outbox.clone());
         let story = described.and_then(|s| {
-            (super::prepare(&s, store))
+            (super::prepare(&s, Some(&told)))
                 .map_err(|why| missed(&path, &why))
                 .ok()
         });
@@ -186,12 +188,14 @@ mod tests {
         let store = SceneStore::new(crate::store::song::Songs::open(dir.join("songs")));
         let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let count = Arc::clone(&told);
-        let playing = PlayingStory::start(
-            store.clone(),
+        let (sent, _) = std::sync::mpsc::channel();
+        let outbox = crate::work::outbox::Outbox::new(
+            sent,
             Arc::new(move || {
                 count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             }),
         );
+        let playing = PlayingStory::start(store.clone(), outbox);
         let told = || told.load(std::sync::atomic::Ordering::SeqCst);
         playing.want(&song);
         drawn(&store, &song);

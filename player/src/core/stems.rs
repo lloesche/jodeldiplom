@@ -334,10 +334,16 @@ pub fn engine_started(state: &mut State, fx: &mut Vec<Effect>) {
 /// The playing track's stems as parts of the output stopped (`reason`): it
 /// is heard as its file from there, whatever the strips say, and it has
 /// none until they are asked for again (another track has its own). The
-/// strips keep their settings.
-pub(crate) fn stopped(state: &mut State, index: usize, reason: &str) {
+/// strips keep their settings. Their file is checked (off this thread):
+/// the track's as the engine plays it, never found by its place in the
+/// queue (an edit above it moves that).
+pub(crate) fn stopped(state: &mut State, index: usize, reason: &str, fx: &mut Vec<Effect>) {
     if !state.desk.parts_failed.contains(&index) {
         state.desk.parts_failed.push(index);
+    }
+    let playing = (state.playing.track.as_ref()).filter(|t| t.index == index);
+    if let Some(track) = playing {
+        fx.push(Effect::CheckStems(track.info.path.clone()));
     }
     state.error(format!(
         "The stems stopped ({reason}); playing the whole mix"

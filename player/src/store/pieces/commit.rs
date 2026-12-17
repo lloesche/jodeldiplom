@@ -17,13 +17,12 @@
 //!
 //! Leftovers (outputs no manifest names, a day old) go with [`sweep`]. A
 //! reader ([`read`]) trusts a piece only through its manifest, each of its
-//! outputs' length and hash checked (once a run while the file's length
-//! and time stay).
+//! outputs there at the length the manifest records; their bytes are not
+//! hashed again on a read: the reader that parses them checks their
+//! structure (and reports one that fails it, [`crate::work::status::corrupt`]).
 
-use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 use super::manifest::{self, Manifest, OutputStamp, DIR};
@@ -97,10 +96,11 @@ pub fn absent(song: &Path, id: PieceId) -> io::Result<bool> {
 }
 
 /// The committed piece `id` of the song's folder `song`: its manifest,
-/// where every output it names is there whole (its length and hash). None
-/// where there is none, or an output is not whole; an error where a file
-/// could not be read now, or the manifest is not one this player reads
-/// (nothing is to be made again for either).
+/// where every output it names is there at the length it records (their
+/// bytes not read: the reader that parses them checks their structure).
+/// None where there is none, or an output is not there whole; an error
+/// where a file could not be read now, or the manifest is not one this
+/// player reads (nothing is to be made again for either).
 pub fn read(song: &Path, id: PieceId) -> io::Result<Option<Manifest>> {
     let m = match found(song, id) {
         Found::Parsed(m) => m,
@@ -109,97 +109,15 @@ pub fn read(song: &Path, id: PieceId) -> io::Result<Option<Manifest>> {
         Found::Failed(e) => return Err(e),
     };
     for o in &m.outputs {
-        if !verified(&song.join(&o.name), o.hash, o.bytes)? {
+        if !sized(&song.join(&o.name), o.bytes)? {
             return Ok(None);
         }
     }
     Ok(Some(m))
 }
 
-/// Maximum number of file hashes kept in [`CHECKED`] so long sessions
-/// cannot grow memory without bound.
-const CHECKED_CAP: usize = 4_096;
-
 /// Chunk size for streaming file hashing in [`hashed`].
 const HASH_CHUNK: usize = 64 * 1024;
-
-#[derive(Clone, Copy)]
-struct CheckedEntry {
-    len: u64,
-    time: SystemTime,
-    hash: Hash,
-    used: u64,
-}
-
-/// Bounded LRU cache of file hashes checked this run, keyed by path.
-struct Checked {
-    entries: HashMap<PathBuf, CheckedEntry>,
-    clock: u64,
-    cap: usize,
-}
-
-impl Checked {
-    fn new(cap: usize) -> Checked {
-        Checked {
-            entries: HashMap::new(),
-            clock: 0,
-            cap,
-        }
-    }
-
-    fn tick(&mut self) -> u64 {
-        self.clock = self.clock.wrapping_add(1);
-        self.clock
-    }
-
-    fn get(&mut self, path: &Path) -> Option<(u64, SystemTime, Hash)> {
-        let tick = self.tick();
-        let entry = self.entries.get_mut(path)?;
-        entry.used = tick;
-        Some((entry.len, entry.time, entry.hash))
-    }
-
-    fn insert(&mut self, path: PathBuf, len: u64, time: SystemTime, hash: Hash) {
-        if self.cap == 0 {
-            return;
-        }
-        let tick = self.tick();
-        if let Some(entry) = self.entries.get_mut(&path) {
-            entry.len = len;
-            entry.time = time;
-            entry.hash = hash;
-            entry.used = tick;
-            return;
-        }
-        if self.entries.len() >= self.cap {
-            // Evict the least recently used quarter (at least 1) in O(N) via
-            // selection so eviction stays amortized O(1) while retaining hot
-            // entries.
-            let drop_count = (self.cap / 4).max(1);
-            let mut order: Vec<u64> = self.entries.values().map(|e| e.used).collect();
-            let nth = drop_count.saturating_sub(1).min(order.len() - 1);
-            let (_, &mut cutoff, _) = order.select_nth_unstable(nth);
-            self.entries.retain(|_, e| e.used > cutoff);
-        }
-        self.entries.insert(
-            path,
-            CheckedEntry {
-                len,
-                time,
-                hash,
-                used: tick,
-            },
-        );
-    }
-
-    #[cfg(test)]
-    fn len(&self) -> usize {
-        self.entries.len()
-    }
-}
-
-/// The hashes checked this run, by file.
-static CHECKED: Mutex<Option<Checked>> = Mutex::new(None);
 
 /// Streams `path` in [`HASH_CHUNK`]-byte pieces and returns its length and
 /// XXH3-128 hash without loading the whole file into memory.
@@ -221,52 +139,24 @@ fn stream_hash(path: &Path) -> io::Result<(u64, Hash)> {
     }
 }
 
-/// Whether the file `path` names (wherever it is now) is `bytes` long and
-/// hashes to `hash`: not where it is not there; an error where it could not
-/// be read now.
-fn verified(path: &Path, hash: Hash, bytes: u64) -> io::Result<bool> {
-    Ok(hashed(path, Some(bytes))?.is_some_and(|(_, h)| h == hash))
-}
-
-/// The length and hash of the file `path` names (wherever it is now),
-/// taken once a run while its length and time stay; none where it is not
-/// there (or, `bytes` given, not that long: not read); an error where it
-/// could not be read now.
-fn hashed(path: &Path, bytes: Option<u64>) -> io::Result<Option<(u64, Hash)>> {
+/// Whether the file `path` names (wherever it is now) exists as a regular file
+/// with exact length `bytes`, without reading its contents.
+fn sized(path: &Path, bytes: u64) -> io::Result<bool> {
     let at = mover::locate(path);
-    let meta = match std::fs::metadata(&at) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        meta => meta?,
-    };
-    let len = meta.len();
-    if bytes.is_some_and(|b| b != len) {
-        return Ok(None);
+    match std::fs::metadata(&at) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Ok(meta) => Ok(meta.is_file() && meta.len() == bytes),
+        Err(e) => Err(e),
     }
-    let time = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-    {
-        let mut checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((was, when, h)) = checked.as_mut().and_then(|c| c.get(&at)) {
-            if (was, when) == (len, time) {
-                return Ok(Some((len, h)));
-            }
-        }
-    }
-    let (actual_len, h) = stream_hash(&at)?;
-    if bytes.is_some_and(|b| b != actual_len) {
-        return Ok(None);
-    }
-    if actual_len == len {
-        remember(at, len, time, h);
-    }
-    Ok(Some((actual_len, h)))
 }
 
-/// Notes the hash `h` of the file at `at`, `len` long, of `time`.
-fn remember(at: PathBuf, len: u64, time: SystemTime, h: Hash) {
-    let mut checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
-    checked
-        .get_or_insert_with(|| Checked::new(CHECKED_CAP))
-        .insert(at, len, time, h);
+/// The length and hash of the file `path` names (wherever it is now); none
+/// where it is not there; an error where it could not be read now.
+fn hashed(path: &Path) -> io::Result<Option<(u64, Hash)>> {
+    match stream_hash(&mover::locate(path)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        read => read.map(Some),
+    }
 }
 
 /// Opens `path` with the minimal access needed to update its modified time
@@ -290,22 +180,7 @@ fn open_for_mtime(path: &Path) -> io::Result<std::fs::File> {
 /// Marks the file `path` names (wherever it is now) as written now: an
 /// output already there whole, taken again, is no leftover for the sweep.
 fn touch(path: &Path) -> io::Result<()> {
-    let at = mover::locate(path);
-    let file = open_for_mtime(&at)?;
-    let now = SystemTime::now();
-    file.set_modified(now)?;
-    // Its hash stays: noted with its new time, so it is not read again.
-    let hash = {
-        let mut checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
-        checked
-            .as_mut()
-            .and_then(|c| c.get(&at))
-            .map(|(len, _, h)| (len, h))
-    };
-    if let (Some((len, h)), Ok(time)) = (hash, file.metadata().and_then(|m| m.modified())) {
-        remember(at, len, time, h);
-    }
-    Ok(())
+    open_for_mtime(&mover::locate(path))?.set_modified(SystemTime::now())
 }
 
 /// Marks the file at `path` (wherever it is now) as written now: a file
@@ -348,12 +223,13 @@ pub fn begin(song: &Path, piece: &Piece, digests: &[Option<Digest>]) -> Staging 
 impl Staging {
     /// Writes `bytes` as the output `output` (named by their hash), where
     /// it goes now while the data folder moves; its path. One there whole
-    /// already is taken again, marked new.
+    /// already (its name is its hash's; its length these bytes') is taken
+    /// again, marked new.
     pub fn write(&mut self, output: &Output, bytes: &[u8]) -> io::Result<PathBuf> {
         let hash = Hash::of(bytes);
         let name = output.name(hash);
         let path = self.song.join(&name);
-        if verified(&path, hash, bytes.len() as u64)? {
+        if sized(&path, bytes.len() as u64)? {
             touch(&path)?;
         } else {
             let to = mover::current(&path);
@@ -386,13 +262,9 @@ impl Staging {
         let (bytes, hash) = match hash {
             Some(hash) => match std::fs::metadata(&at) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
-                meta => {
-                    let meta = meta?;
-                    remember(at, meta.len(), meta.modified()?, hash);
-                    (meta.len(), hash)
-                }
+                meta => (meta?.len(), hash),
             },
-            None => match hashed(&path, None)? {
+            None => match hashed(&path)? {
                 Some(read) => read,
                 None => return Ok(false),
             },
@@ -667,22 +539,29 @@ mod tests {
         assert_eq!(read_now(&song), Some(new));
     }
 
-    /// An output whose bytes are not what the manifest says (damaged,
-    /// changed by hand) leaves the piece not there.
+    /// A read checks each output's length alone: one of another length,
+    /// or gone, leaves the piece not there; one changed at the same length
+    /// is for the reader parsing it to find (its structure). A manifest
+    /// changed by hand (its own hash no longer its text's) is none.
     #[test]
-    fn output_hash_mismatch_makes_the_piece_missing() {
+    fn a_read_checks_the_outputs_lengths_and_the_manifest_whole() {
         let dir = jodel_testkit::TempDir::new("pieces-damaged");
         let song = dir.to_path_buf();
         let m = commit(&song, b"a plan");
         let file = song.join(&m.outputs[0].name);
         std::fs::write(&file, b"a plon").unwrap();
-        // Another time, so the hash is taken again.
-        age(&file, Duration::from_secs(5));
+        assert_eq!(read_now(&song), Some(m.clone()));
+        std::fs::write(&file, b"a plan!").unwrap();
         assert_eq!(read_now(&song), None);
         std::fs::remove_file(&file).unwrap();
         assert_eq!(read_now(&song), None);
+        let m = commit(&song, b"a plan");
+        assert_eq!(read_now(&song), Some(m));
+        let manifest = manifest_path(&song, STORY_PLAN);
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        std::fs::write(&manifest, text.replace("bytes=6", "bytes=7")).unwrap();
+        assert_eq!(read_now(&song), None);
     }
-
     /// The sweep takes only outputs no manifest names: not the committed
     /// one, not a side file, not another file of the song's.
     #[test]
@@ -928,22 +807,12 @@ mod tests {
             durable::write_atomic(&path, payload).unwrap();
             let expected = Hash::of(payload);
             assert_eq!(
-                hashed(&path, None).unwrap(),
+                hashed(&path).unwrap(),
                 Some((payload.len() as u64, expected)),
                 "{name}"
             );
-            assert_eq!(
-                hashed(&path, Some(payload.len() as u64)).unwrap(),
-                Some((payload.len() as u64, expected)),
-                "{name} with length"
-            );
-            assert_eq!(
-                hashed(&path, Some(payload.len() as u64 + 1)).unwrap(),
-                None,
-                "{name} mismatched length"
-            );
         }
-        assert_eq!(hashed(&dir.join("missing.bin"), None).unwrap(), None);
+        assert_eq!(hashed(&dir.join("missing.bin")).unwrap(), None);
     }
 
     /// `touch()` updates modified time without requesting write-data access,
@@ -954,10 +823,6 @@ mod tests {
         let dir = jodel_testkit::TempDir::new("pieces-touch");
         let path = dir.join("output.bin");
         durable::write_atomic(&path, b"payload").unwrap();
-        // Prime CHECKED so we also verify touch keeps the cached entry fresh.
-        let expected = Hash::of(b"payload");
-        assert_eq!(hashed(&path, None).unwrap(), Some((7, expected)));
-
         age(&path, Duration::from_secs(3600));
         let aged = std::fs::metadata(&path).unwrap().modified().unwrap();
 
@@ -995,48 +860,5 @@ mod tests {
         );
         // Clean up readonly flag so TempDir removal succeeds on Windows.
         durable::make_replaceable(&path);
-    }
-
-    /// `Checked` evicts least-recently-used entries and never exceeds its cap.
-    #[test]
-    fn checked_cache_is_bounded_and_evicts_lru() {
-        let now = SystemTime::UNIX_EPOCH;
-        let h = Hash::of(b"x");
-        let mut cache = Checked::new(4);
-        for i in 0..4 {
-            cache.insert(PathBuf::from(format!("p{i}")), 1, now, h);
-        }
-        assert_eq!(cache.len(), 4);
-        // Touch p0 so p1 becomes the least recently used entry.
-        assert!(cache.get(Path::new("p0")).is_some());
-        cache.insert(PathBuf::from("p4"), 1, now, h);
-        assert_eq!(cache.len(), 4);
-        assert!(cache.get(Path::new("p0")).is_some(), "hot entry kept");
-        assert!(cache.get(Path::new("p1")).is_none(), "LRU entry evicted");
-
-        // Stress above cap: size never exceeds cap.
-        for i in 0..500 {
-            cache.insert(PathBuf::from(format!("stress-{i}")), i, now, h);
-            assert!(cache.len() <= 4);
-        }
-
-        // Also verify the global CHECKED static respects CHECKED_CAP.
-        for i in 0..(CHECKED_CAP + 256) {
-            remember(
-                PathBuf::from(format!("/bounded-test/{i}")),
-                i as u64,
-                now,
-                h,
-            );
-        }
-        let len = CHECKED
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .map_or(0, Checked::len);
-        assert!(
-            len <= CHECKED_CAP,
-            "global CHECKED exceeded cap: {len} > {CHECKED_CAP}"
-        );
     }
 }

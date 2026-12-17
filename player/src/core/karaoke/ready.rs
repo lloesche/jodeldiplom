@@ -11,6 +11,7 @@ use std::path::Path;
 use super::{in_mode, lyrics_of, lyrics_wanted, song_index, SongLyrics};
 use crate::core::work::describe_remaining;
 use crate::core::{job_words, Effect, Gpu, Job, LyricsFacts, State, StoryFact};
+use crate::work::status::Domain;
 
 /// Why a song with no story cannot be played in the game.
 pub const NO_STORY: &str = "no story could be made for it (it can be sung with the game off)";
@@ -24,6 +25,10 @@ pub enum NotSingable {
     /// the words of the queue's icons ([`job_words`]). It can be sung as
     /// soon as that is done.
     Preparing(String),
+    /// Prepared as the status cache has it, its files still being checked
+    /// this session ([`crate::work::status::StatusVerifier`]): waited on as
+    /// one being prepared is, [`CHECK_TIMEOUT_MS`] at most.
+    Checking,
     /// Nothing to sing (no lyrics found, an instrumental, the look-up
     /// failed), or nothing to play the game over (no story: [`NO_STORY`]).
     Nothing(&'static str),
@@ -35,6 +40,7 @@ impl NotSingable {
         match self {
             NotSingable::Gpu(why) => why.clone(),
             NotSingable::Preparing(what) => format!("still being prepared: {what}"),
+            NotSingable::Checking => "its files still being checked".to_owned(),
             NotSingable::Nothing(why) => (*why).to_owned(),
         }
     }
@@ -66,6 +72,9 @@ pub fn not_singable(state: &State, index: usize) -> Option<NotSingable> {
     let path = state.queue.paths.get(index)?;
     if let Some(what) = describe_remaining(state, path, needed_to_sing(state)) {
         return Some(NotSingable::Preparing(what));
+    }
+    if checking(state, path) {
+        return Some(NotSingable::Checking);
     }
     match words(state, index, path) {
         Words::Coming => Some(NotSingable::Preparing(job_words(state, path, Job::Lyrics))),
@@ -126,6 +135,34 @@ fn words(state: &State, index: usize, path: &Path) -> Words {
     }
 }
 
+/// How long a song waited for waits on its check at most (from when it is
+/// asked for at once): then it is taken as the status cache has it.
+pub const CHECK_TIMEOUT_MS: u64 = 5_000;
+
+/// Whether `path`, prepared as the status cache has it ([`crate::core::hydrate`]),
+/// is still being checked for what it needs to be sung: not while a worker
+/// is at it (its work tells), nor once it has waited [`CHECK_TIMEOUT_MS`].
+fn checking(state: &State, path: &Path) -> bool {
+    let known = |job| state.verify.is_verified(path, Domain::of_job(job));
+    let waited = |at: &u64| state.now_ms >= at.saturating_add(CHECK_TIMEOUT_MS);
+    state.verify.hinted.contains(path)
+        && !state.working.contains_key(path)
+        && needed_to_sing(state).any(|job| !known(job))
+        && !state.verify.asked.get(path).is_some_and(waited)
+}
+
+/// When the song waited for by Next ([`start_when_ready`]) stops waiting
+/// on its check, where it still does.
+pub(crate) fn check_due(state: &State) -> Option<u64> {
+    let path = state.queue.paths.get(state.karaoke.start_when_ready?)?;
+    let due = state
+        .verify
+        .asked
+        .get(path)?
+        .saturating_add(CHECK_TIMEOUT_MS);
+    (checking(state, path) && state.now_ms < due).then_some(due)
+}
+
 /// The jobs a song must have done to be sung, of those the queue is got
 /// ready by ([`State::preparing`]), in their order: all of them, but the
 /// story only for the game (it is the game's backdrop; plain lyrics
@@ -153,7 +190,7 @@ pub(crate) fn start_when_ready(state: &mut State, fx: &mut Vec<Effect>) {
         return;
     }
     match not_singable(state, index) {
-        Some(NotSingable::Preparing(_)) => {}
+        Some(NotSingable::Preparing(_) | NotSingable::Checking) => {}
         Some(_) => {
             state.karaoke.start_when_ready = None;
             super::refused(state, Some(index));

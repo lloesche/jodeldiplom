@@ -13,6 +13,15 @@ use std::path::{Path, PathBuf};
 use jodel_rhythm::Method;
 
 use super::*;
+
+/// Whether the analysis by `recipe` stands whole in `song` ([`stand`]).
+fn whole(song: &Path, recipe: &RhythmRecipe) -> std::io::Result<bool> {
+    match stand(song, recipe)? {
+        Stand::Kept { whole, .. } => whole,
+        _ => Ok(false),
+    }
+}
+
 use crate::store::pieces::commit::{self, manifest_path};
 use crate::store::pieces::manifest::Manifest;
 use crate::store::pieces::registry::{ANALYSIS, STEMS, STEM_OUTLINES, WAVEFORMS};
@@ -203,17 +212,16 @@ fn stems_kept_without_loudness_owe_it_alone() {
     let (_dir, track, song) = a_song("pieces-loudness-owed");
     stems(&crate::store::stems::writing(&song), &track, 0.5);
     analysed(&track, &song);
-    assert!(stored(&song, &recipe()).is_some());
+    assert!(whole(&song, &recipe()).unwrap());
     let kept = [STEMS, WAVEFORMS, ANALYSIS, STEM_OUTLINES].map(|id| manifest(&song, id));
     std::fs::remove_file(manifest_path(&song, LOUDNESS)).unwrap();
-    assert!(!ready(&song, &recipe()).unwrap());
-    assert!(stored(&song, &recipe()).is_none(), "owed again");
+    assert!(!whole(&song, &recipe()).unwrap());
+    assert!(!whole(&song, &recipe()).unwrap(), "owed again");
     assert!(kept_now(&song).is_some(), "the analysis stands");
     let no_stems = RhythmRecipe {
         stems: false,
         ..recipe()
     };
-    assert!(ready(&song, &no_stems).unwrap());
     assert!(owed::only_loudness(&song, &no_stems).is_none());
     assert!(
         owed::only_loudness(&song, &recipe()).is_some(),
@@ -222,7 +230,7 @@ fn stems_kept_without_loudness_owe_it_alone() {
     let told = std::cell::RefCell::new(Vec::new());
     crate::work::loudness::measure_kept(&song, &|h| told.borrow_mut().push(h)).unwrap();
     assert_eq!(told.into_inner(), [Heard::Measuring, Heard::Stems]);
-    assert!(stored(&song, &recipe()).is_some());
+    assert!(whole(&song, &recipe()).unwrap());
     assert!(owed::only_loudness(&song, &recipe()).is_none());
     assert_eq!(
         [STEMS, WAVEFORMS, ANALYSIS, STEM_OUTLINES].map(|id| manifest(&song, id)),
@@ -243,12 +251,11 @@ fn a_loudness_not_read_now_is_never_measured_again() {
     let text = std::fs::read_to_string(&file).unwrap();
     std::fs::remove_file(&file).unwrap();
     std::fs::create_dir_all(&file).unwrap();
-    assert!(ready(&song, &recipe()).is_err());
-    assert!(stored_now(&song, &recipe()).is_err(), "not now");
+    assert!(whole(&song, &recipe()).is_err());
     assert!(owed::only_loudness(&song, &recipe()).is_none(), "not owed");
     std::fs::remove_dir(&file).unwrap();
     durable::write_atomic(&file, text.as_bytes()).unwrap();
-    assert!(ready(&song, &recipe()).unwrap());
+    assert!(whole(&song, &recipe()).unwrap());
 }
 
 /// A manifest damaged (cut in half): taken as none, never "not now" for

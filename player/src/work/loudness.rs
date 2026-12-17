@@ -42,7 +42,7 @@ use crate::store::pieces::registry::{self, LOUDNESS, LOUDNESS_FILE};
 use crate::store::pieces::views::SongWorld;
 use crate::store::pieces::{check, single};
 use crate::store::song::Songs;
-use crate::work::outbox::Notify;
+use crate::work::outbox::Outbox;
 use crate::work::Latest;
 
 /// A song's loudness as measured.
@@ -137,9 +137,9 @@ pub fn from_text(text: &str) -> Option<Measured> {
 }
 
 /// The loudness kept in the song's folder `song` where it stands by its
-/// manifest (its stems and voice level as now); an error where it cannot be
-/// read now.
-fn kept(song: &Path) -> io::Result<Option<Measured>> {
+/// manifest (its stems and voice level as now), `None` within where it does
+/// not parse (broken); an error where it cannot be read now.
+fn kept(song: &Path) -> io::Result<Option<Option<Measured>>> {
     let world = SongWorld::of(song);
     let Some(kept) = single::standing(
         song,
@@ -151,7 +151,12 @@ fn kept(song: &Path) -> io::Result<Option<Measured>> {
     else {
         return Ok(None);
     };
-    Ok(from_text(&String::from_utf8_lossy(&kept.bytes)))
+    let text = String::from_utf8_lossy(&kept.bytes);
+    // Of another version (a newer player's): not this one's, never broken.
+    if SCHEMA.open(&text).is_some_and(|(v, _)| !SCHEMA.reads(v)) {
+        return Ok(None);
+    }
+    Ok(Some(from_text(&text)))
 }
 
 /// Whether `kept` still says what the karaoke plays of the song: measured
@@ -164,7 +169,7 @@ fn current(kept: &Measured) -> bool {
 /// still says what the karaoke plays ([`current`]); an error where it
 /// cannot be read now (never measured again for that).
 pub fn standing(song: &Path) -> io::Result<Option<Measured>> {
-    Ok(kept(song)?.filter(current))
+    Ok(kept(song)?.flatten().filter(current))
 }
 
 /// `measured` kept in the song's folder `song`, durably: committed as the
@@ -309,10 +314,12 @@ pub struct LoudnessReader(Latest<PathBuf, Found>);
 
 impl LoudnessReader {
     /// A reader of the songs' folders in `songs` (none: nothing kept, so
-    /// nothing read), calling `notify` as each is read.
-    pub fn new(songs: Option<Songs>, notify: Notify) -> LoudnessReader {
+    /// nothing read), telling `outbox` as each is read (and of one kept
+    /// broken: [`crate::work::status::corrupt`]).
+    pub fn new(songs: Option<Songs>, outbox: Outbox) -> LoudnessReader {
+        let notify = outbox.notify();
         LoudnessReader(Latest::new(
-            move || move |path| read(songs.as_ref(), path),
+            move || move |path| read(songs.as_ref(), &outbox, path),
             notify,
         ))
     }
@@ -328,16 +335,26 @@ impl LoudnessReader {
     }
 }
 
-/// `path`'s loudness as kept in its folder in `songs`.
-fn read(songs: Option<&Songs>, path: PathBuf) -> Found {
+/// `path`'s loudness as kept in its folder in `songs`; one kept that does
+/// not parse removed and told to `outbox`.
+fn read(songs: Option<&Songs>, outbox: &Outbox, path: PathBuf) -> Found {
     let folder = songs.and_then(|s| Some(s.folder_of(s.lookup(&path)?)));
-    let course = match folder.as_deref().map(standing) {
-        Some(Ok(Some(m))) => Some(Arc::new(m.course())),
-        Some(Err(e)) => {
+    let course = match folder.as_deref().map(|f| (f, kept(f))) {
+        Some((_, Ok(Some(Some(m))))) if current(&m) => Some(Arc::new(m.course())),
+        Some((folder, Ok(Some(None)))) => {
+            crate::work::status::corrupt(
+                folder,
+                &path,
+                crate::work::status::Broken::Piece(LOUDNESS),
+                outbox,
+            );
+            None
+        }
+        Some((_, Err(e))) => {
             crate::trace::note(format!("loudness: {} not read: {e}", path.display()));
             None
         }
-        Some(Ok(None)) | None => {
+        _ => {
             crate::trace::note(format!("loudness: none kept for {}", path.display()));
             None
         }

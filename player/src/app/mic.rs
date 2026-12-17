@@ -169,14 +169,10 @@ impl MicSession {
             pitch_song: None,
             last_anchors: 0,
             kept: None,
-            keep_saver: KeepSaver::new(outbox),
+            keep_saver: KeepSaver::new(outbox.clone()),
             echo_recording: None,
-            shine: crate::work::shine::ShineReader::new(
-                songs.cloned(),
-                ask_shine,
-                Arc::clone(&notify),
-            ),
-            loudness: crate::work::loudness::LoudnessReader::new(songs.cloned(), notify),
+            shine: crate::work::shine::ShineReader::new(songs.cloned(), ask_shine, outbox.clone()),
+            loudness: crate::work::loudness::LoudnessReader::new(songs.cloned(), outbox),
         }
     }
 

@@ -588,6 +588,7 @@ fn facts(state: &State, path: &Path) -> Vec<Status> {
         outlines,
         told,
         gaussians,
+        gaussians_done,
         ..
     } = facts;
     let key_tip = key.map(|found| match (found, &camelot) {
@@ -651,7 +652,10 @@ fn facts(state: &State, path: &Path) -> Vec<Status> {
                     status(Fact::Pictures, Some(made || told.is_some()), small),
                     status(
                         Fact::Gaussians,
-                        Some(made && gaussians.as_ref().is_some_and(GaussiansTold::whole)),
+                        Some(
+                            made && (gaussians_done
+                                || gaussians.as_ref().is_some_and(GaussiansTold::whole)),
+                        ),
                         gaussians_tip(
                             gaussians.as_ref(),
                             gaussians.as_ref().and_then(|g| g.latest.as_ref()),

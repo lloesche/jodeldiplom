@@ -454,6 +454,7 @@ fn wanted(path: &Path) -> StorySong {
     StorySong {
         path: path.to_owned(),
         lyrics: 1,
+        extras: crate::work::status::Extras::NONE,
     }
 }
 
@@ -492,7 +493,9 @@ fn told(rx: &Receiver<Action>) -> Vec<(PathBuf, String)> {
                 assert_eq!(job, Job::Story);
                 Some((path, if on { "on" } else { "off" }.into()))
             }
-            Action::Ready { path, job, facts } => {
+            Action::Ready {
+                path, job, facts, ..
+            } => {
                 assert_eq!(job, Job::Story);
                 let said = match facts {
                     Some(Facts::Story {
@@ -576,7 +579,7 @@ fn next_round(
         still,
         outbox: out,
         on_drawn: &on_drawn,
-        preview: &|_| None,
+        preview: None,
     };
     let next = round(songs, &ask, tried);
     (drawn.into_inner().unwrap(), next)
@@ -816,6 +819,40 @@ fn a_song_made_is_not_made_again() {
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), before);
     let kept = Scenes::read(&folder).unwrap();
     assert!(kept.scenes.iter().all(|s| s.picture.is_file()));
+}
+
+/// A story the worker made is made as the checker reads it too, its song
+/// built the one way ([`crate::store::song::info`]): also where the song's
+/// info.txt was kept before it said the song's length (read from its
+/// file's headers once, and kept); the worker then makes nothing again.
+#[test]
+fn a_story_made_is_made_as_the_checker_reads_it_without_a_length_kept() {
+    let (_dir, places, paths, _) = setting("checked", 1);
+    let fakes = Fakes::new();
+    let (out, rx) = outbox();
+    let song = [wanted(&paths[0])];
+    assert_eq!(round_of(&song, &fakes, &places, &out), paths);
+    told(&rx);
+    fakes.took();
+    let folder = places.songs.folder(&paths[0]).unwrap();
+    let info = folder.join(crate::store::song::INFO);
+    assert!(std::fs::read_to_string(&info)
+        .unwrap()
+        .contains("Length-Ms: "));
+    // As an older player kept it: no length.
+    durable::write_atomic(&info, b"Title: 00\n").unwrap();
+    let checked = |path: &Path| {
+        let info = crate::store::song::info(&folder, path).expect("its headers");
+        let song = Song::of(&info, path, &lyrics(true, "I"));
+        stand::stand(&folder, Some(&song)).unwrap()
+    };
+    assert!(matches!(checked(&paths[0]), stand::Stand::Made { .. }));
+    assert!(std::fs::read_to_string(&info)
+        .unwrap()
+        .contains("Length-Ms: "));
+    assert!(round_of(&song, &fakes, &places, &out).is_empty());
+    assert_eq!(fakes.took(), Vec::<String>::new(), "nothing made again");
+    assert_eq!(of(&told(&rx), &paths[0]), ["story"]);
 }
 
 /// Lyrics timed anew (other times for its words, a line's words with none
@@ -1122,7 +1159,7 @@ fn each_scene_s_gaussians_are_told_as_they_are_made() {
         still: &|_| true,
         outbox: &out,
         on_drawn: &|_| {},
-        preview: &preview,
+        preview: Some(&preview),
     };
     round(&[wanted(&paths[0])], &ask, &mut Tried::default());
     // As they are made, before it is made: the last told with its pictures
@@ -1185,22 +1222,38 @@ fn a_story_made_before_is_told_with_its_latest_scene_s_preview() {
         still: &|_| true,
         outbox: &out,
         on_drawn: &|_| {},
-        preview: &preview,
+        preview: Some(&preview),
     };
     let song = wanted(&paths[0]);
     round(std::slice::from_ref(&song), &ask, &mut Tried::default());
     let (_, told) = stand::said_of(&song, &ask).expect("its story made");
     let latest = told.latest.expect("a preview of what is kept");
     let scenes = pictures_of(&good());
+    // `ensure_preview` adopts `SCENE_SHARP`/`SCENE_INFINISPLAT` manifests before
+    // committing `SCENE_PREVIEW`, so `load_splat_preview` deterministically
+    // reports `Maker::Sharp` (never mislabeling SHARP as InfiniSplat).
     assert_eq!(
         (latest.maker, latest.index, latest.of),
-        (Maker::InfiniSplat, scenes - 1, scenes)
+        (Maker::Sharp, scenes - 1, scenes)
     );
-    // None drawn: none told, the counts all the same.
+    // Cached `SCENE_PREVIEW` loads from disk even when no live preview renderer
+    // is configured (zero GPU work).
     let none = Ask {
-        preview: &|_| None,
+        preview: None,
         ..ask
     };
+    let (_, told) = stand::said_of(&song, &none).expect("its story made");
+    assert_eq!(
+        told.latest.as_ref().map(|p| (p.maker, p.index, p.of)),
+        Some((Maker::Sharp, scenes - 1, scenes))
+    );
+    // Once `SCENE_PREVIEW` is removed: none told, the counts all the same.
+    let song_folder = places.songs.folder(&paths[0]).unwrap();
+    crate::store::pieces::commit::remove(
+        &song_folder,
+        crate::store::pieces::registry::SCENE_PREVIEW,
+    )
+    .unwrap();
     let (_, told) = stand::said_of(&song, &none).expect("its story made");
     assert!(told.latest.is_none());
     assert_eq!(told.made, [("SHARP", scenes), ("InfiniSplat", scenes)]);
@@ -1914,4 +1967,78 @@ fn each_scene_s_limits_are_measured_with_its_gaussians_and_again_alone() {
     }
     assert!(round_of(&song, &fakes, &places, &out).is_empty());
     assert_eq!(fakes.took(), Vec::<String>::new(), "then nothing more");
+}
+
+/// U2: A song whose story is already made and sitting in `tried.rests` still
+/// runs an extras-only round when `StorySong::extras` owes `SCENE_PREVIEW`,
+/// emitting `Action::ExtrasDone` with `SCENE_PREVIEW` in `cleared` or `failed`.
+#[test]
+fn extras_only_round_runs_preview_for_rested_song_and_emits_extras_done() {
+    use crate::work::status::{Extra, Extras};
+
+    let (_dir, places, paths, _) = setting("extras-preview", 1);
+    let fakes = Fakes::new();
+    let (out, rx) = outbox();
+    let mut tried = Tried::default();
+
+    // First round makes the full story and records the song in `tried.rests`.
+    let base = [wanted(&paths[0])];
+    let _ = round_with(&base, (&fakes, &places, &out), &|_| true, &mut tried);
+    while rx.try_recv().is_ok() {}
+
+    // Second round requests `SCENE_PREVIEW` extra on the rested song with no
+    // preview renderer (`None`): `ensure_preview` still runs and emits `failed`.
+    let mut with_extra = wanted(&paths[0]);
+    with_extra.extras = Extras::of(&[Extra::ScenePreview]);
+    let _ = round_with(
+        std::slice::from_ref(&with_extra),
+        (&fakes, &places, &out),
+        &|_| true,
+        &mut tried,
+    );
+    let actions: Vec<Action> = rx.try_iter().collect();
+    assert!(
+        actions.iter().any(|a| matches!(
+            a,
+            Action::ExtrasDone { path, cleared, failed }
+                if path == &paths[0]
+                    && cleared.is_empty()
+                    && failed.has(Extra::ScenePreview)
+        )),
+        "extras-only round without preview renderer must emit failed SCENE_PREVIEW: {actions:?}"
+    );
+
+    // Third round with a live preview renderer runs `turn_of` (emitting
+    // `Action::Working`), adopts 3D manifests, commits `SCENE_PREVIEW`, and
+    // emits `Action::ExtrasDone { cleared: SCENE_PREVIEW }`.
+    let draw = |_: &scenes::Splatted<'_>| Some(image::RgbaImage::new(2, 1));
+    let ask = Ask {
+        models: &fakes,
+        places: &places,
+        still: &|_| true,
+        outbox: &out,
+        on_drawn: &|_| {},
+        preview: Some(&draw),
+    };
+    let _ = round(&[with_extra], &ask, &mut tried);
+    let actions: Vec<Action> = rx.try_iter().collect();
+    assert!(
+        actions.iter().any(|a| matches!(
+            a,
+            Action::Working { path, job: Job::Story, on: true } if path == &paths[0]
+        )),
+        "ensure_preview must emit Working via turn_of: {actions:?}"
+    );
+    assert!(
+        actions.iter().any(|a| matches!(
+            a,
+            Action::ExtrasDone { path, cleared, failed }
+                if path == &paths[0]
+                    && cleared.has(Extra::ScenePreview)
+                    && failed.is_empty()
+        )),
+        "extras-only round with renderer must emit cleared SCENE_PREVIEW: {actions:?}"
+    );
+    let song_folder = places.songs.folder(&paths[0]).unwrap();
+    assert!(scenes::preview_standing(&song_folder).unwrap());
 }

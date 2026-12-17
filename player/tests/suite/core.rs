@@ -2255,6 +2255,10 @@ fn the_next_track_gets_a_cue_bar_and_zoom_is_shared() {
 fn grid_fixes_change_the_bars_and_are_kept() {
     use jodeldiplom::core::lanes::{self, Block};
     let mut state = common::transition_state(120, 40);
+    // Its songs checked, their work asked for (once).
+    common::checked(&mut state);
+    let now = state.now_ms;
+    update(&mut state, Action::Tick(now));
     let path = state.queue.paths[1].clone();
     let before = block_analysis(&state, Block::Now);
     let fx = op(&mut state, Op::GridLater);

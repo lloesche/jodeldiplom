@@ -40,15 +40,17 @@ pub use describe::{Scene, Scenes, FILE};
 pub(crate) use faces::WEIGHTS as FACES_WEIGHTS;
 pub use faces::{Face, FaceNet};
 pub use job::{
-    gaussians_told, kept_preview, owed, prepare, take_apart, taken_apart, OnSplatted, SceneNets,
-    Splatted, TakenApart, Took,
+    check_3d_owed, check_owed, fixed_preview, gaussians_told, owed, prepare, take_apart,
+    taken_apart, OnSplatted, SceneNets, ScenesOwed, Splatted, TakenApart, Took,
 };
+pub use kept::{commit_preview, load_preview, load_splat_preview, preview_standing};
 pub use models::{GpuNets, SceneModels, DEPTH_BYTES, DEPTH_FILE, DEPTH_SHA256, DEPTH_URL};
 
 pub use derive::{derive, half, Derived, Head};
 pub use playing::PlayingStory;
 pub use store::{
-    from_bytes, parts_file, parts_kept, parts_read, seed_key_now, to_bytes, SceneStore, SEEDS,
+    decode_preview_png, encode_preview_png, from_bytes, parts_file, parts_kept, parts_made,
+    parts_picture_hash, parts_read, seed_key_now, to_bytes, SceneStore, SEEDS,
 };
 
 #[cfg(test)]

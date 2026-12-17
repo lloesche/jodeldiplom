@@ -66,25 +66,32 @@ pub struct Line {
 }
 
 impl Song {
-    /// The song of `info` (its title and artist, else the file's name; its
-    /// length, else the end of its last line) with its `lyrics`' sung
-    /// lines ([`lines_of`]).
-    pub fn of(info: &jodel_playback::TrackInfo, lyrics: &jodel_lyrics::Lyrics) -> Song {
-        let tags = &info.tags;
-        let title = tags.title.clone().unwrap_or_else(|| {
-            (info.path.file_stem())
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        });
+    /// The song at `path` as its `info` has it (its title and artist, else
+    /// the file's name; its length, else the end of its last line) with its
+    /// `lyrics`' sung lines ([`lines_of`]): the one way a song is made, by
+    /// the story's worker and its checker alike.
+    pub fn of(
+        info: &crate::store::song::SongInfo,
+        path: &std::path::Path,
+        lyrics: &jodel_lyrics::Lyrics,
+    ) -> Song {
+        let title = info.title.clone().unwrap_or_else(|| untitled(path));
         let lines = lines_of(lyrics);
         let last = lines.last().map_or(0.0, |l| l.end);
         Song {
             title,
-            artist: tags.artist.clone().unwrap_or_default(),
-            duration: info.duration().map_or(last, |d| d.as_secs_f64().max(last)),
+            artist: info.artist.clone().unwrap_or_default(),
+            duration: info.duration_secs.map_or(last, |d| d.max(last)),
             lines,
         }
     }
+}
+
+/// What a song with no title tag at `path` is called: its file's name.
+pub fn untitled(path: &std::path::Path) -> String {
+    (path.file_stem())
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// The sung lines of `lyrics` with their times: neither breaks nor lines

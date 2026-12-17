@@ -12,6 +12,7 @@ use crate::browser;
 use crate::core::{self, Action, Effect};
 use crate::desk_wiring::Output;
 use crate::store::library::{Answered, Reloaded};
+use crate::work::status::StatusVerifier;
 
 impl App {
     /// Carries out one effect.
@@ -96,9 +97,26 @@ impl App {
                     engine.voice_curve(curve);
                 }
             }
-            Effect::Prepare(paths, recipe) => {
-                self.lyrics.prepare(paths.clone());
-                self.rhythm.prepare(paths, recipe);
+            Effect::PrepareRhythm(paths, recipe) => self.rhythm.prepare(paths, recipe),
+            Effect::PrepareLyrics(paths) => self.lyrics.prepare(paths),
+            Effect::VerifyUrgent(asks) => self.ask_verify(asks, StatusVerifier::set_urgent),
+            Effect::VerifyVisible(asks) => self.ask_verify(asks, StatusVerifier::set_visible),
+            Effect::VerifyBackground(asks) => {
+                self.ask_verify(asks, StatusVerifier::set_background);
+            }
+            Effect::WantDisplayPayloads(asks) => self.dispatch_display_payloads(asks),
+            Effect::CacheVerified(verified) => self.cache_verified(&verified),
+            Effect::RetryStory(path) => {
+                if let Some(stories) = &self.stories {
+                    stories.forget(&path);
+                }
+            }
+            Effect::CheckStems(path) => {
+                // The engine's store checks the file as it opens it (one
+                // broken is removed and told).
+                if let Some(store) = self.stem_store.clone() {
+                    thread::spawn(move || drop(store.open(&path)));
+                }
             }
             Effect::ChooseMic(pick) => self.choose_mic(&pick),
             Effect::ListMics => {
@@ -268,9 +286,12 @@ impl App {
                 self.dispatch(Action::QueueSaved(result));
             }
             Effect::ReadPlaylist { path, how } => {
-                let tracks = crate::store::session::read_playlist(&path, self.songs.as_ref())
-                    .map_err(|e| e.to_string());
-                self.dispatch(Action::PlaylistRead { path, tracks, how });
+                let songs = self.songs.clone();
+                self.outbox.spawn(move || {
+                    let tracks = crate::store::session::read_playlist(&path, songs.as_ref())
+                        .map_err(|e| e.to_string());
+                    Action::PlaylistRead { path, tracks, how }
+                });
             }
             Effect::SaveConfig => {
                 if self.state.config.karaoke_aligners != self.baseline.karaoke_aligners {
@@ -293,6 +314,7 @@ impl App {
                 }
             }
             Effect::Quit => {
+                self.flush_status_cache();
                 if let Some(engine) = &self.engine {
                     let _ = engine.player.stop();
                 }

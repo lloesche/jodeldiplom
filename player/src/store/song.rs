@@ -31,6 +31,10 @@ use xxhash_rust::xxh3::Xxh3;
 pub const SONGS: &str = "songs";
 /// The index's file, in the songs' folder.
 pub const INDEX: &str = "index.txt";
+/// The disposable queue status hint cache, in the songs' folder.
+pub const STATUS_CACHE: &str = "status-cache.bin";
+/// The header prefix of the random 128-bit index id line in [`INDEX`].
+const INDEX_ID_PREFIX: &str = "index-id ";
 
 /// A song's beat analysis ([`cache::ANALYSIS`]).
 pub const BEATS: &str = "beats.txt";
@@ -58,7 +62,8 @@ pub const PIECES: &str = crate::store::pieces::manifest::DIR;
 /// picture's parts (`<picture>.parts`) ([`crate::work::scenes`]).
 pub const SCENES: &str = "scenes";
 /// Its title, artist, album and year from the file's tags, for a person
-/// browsing the folders ([`write_info`]): written once, read by nothing.
+/// browsing the folders, and the title, artist and length its story is made
+/// from ([`info`]): written once its file's headers are read.
 pub const INFO: &str = "info.txt";
 
 /// What every per-song file and folder is named, in its song's folder (the
@@ -129,19 +134,21 @@ pub const SAMPLE: u64 = 64 << 10;
 /// and three samples of [`SAMPLE`] bytes (its first, the one at its
 /// middle, `(size - SAMPLE) / 2`, and its last); of a file under three
 /// samples, of its size and the whole of it. Three small reads, never the
-/// whole file. None when it cannot be read.
-pub fn fingerprint(path: &Path) -> Option<u64> {
+/// whole file. An error where the file cannot be opened or read.
+pub fn fingerprint(path: &Path) -> io::Result<u64> {
     use std::io::{Seek, SeekFrom};
-    let mut file = std::fs::File::open(path).ok()?;
-    let mut quick = Quick::new(file.metadata().ok()?.len());
+    let mut file = std::fs::File::open(path)?;
+    let mut quick = Quick::new(file.metadata()?.len());
     let mut buf = Vec::new();
     for (at, len) in quick.samples.clone() {
-        buf.resize(usize::try_from(len).ok()?, 0);
-        file.seek(SeekFrom::Start(at)).ok()?;
-        file.read_exact(&mut buf).ok()?;
+        let len = usize::try_from(len)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "sample too large"))?;
+        buf.resize(len, 0);
+        file.seek(SeekFrom::Start(at))?;
+        file.read_exact(&mut buf)?;
         quick.feed(at, &buf);
     }
-    Some(quick.hasher.digest())
+    Ok(quick.hasher.digest())
 }
 
 /// A [`fingerprint`] being made of a file of a known size, fed its bytes
@@ -182,7 +189,20 @@ impl Quick {
 }
 /// The songs known: by path, the fingerprint its key was found for, and
 /// the key.
-type Known = HashMap<PathBuf, (u64, SongKey)>;
+pub type Known = HashMap<PathBuf, (u64, SongKey)>;
+
+/// How a song's key known is held to its file ([`Songs::key`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Check {
+    /// As memory has it: nothing looked at.
+    Known,
+    /// Its fingerprint looked at once a run, then trusted.
+    Once,
+    /// Its fingerprint looked at now.
+    Now,
+    /// Held to this fingerprint, taken of the file just now.
+    Quick(u64),
+}
 
 /// A song read whole for its work is kept in memory up to this size;
 /// a larger one is only hashed, and decoded from the disk.
@@ -207,6 +227,10 @@ pub struct Songs(Arc<Inner>);
 
 struct Inner {
     dir: PathBuf,
+    /// Random 128-bit identity persisted in [`INDEX`] and mirrored by
+    /// [`STATUS_CACHE`] so deleting or replacing the index invalidates stale
+    /// status hints automatically.
+    index_id: u128,
     state: Mutex<State>,
     /// Told when a song read for its key is done ([`State::reading`]).
     read: Condvar,
@@ -229,7 +253,38 @@ struct State {
     reading: Vec<PathBuf>,
     /// The index changed since it was last written, and when it was.
     dirty: bool,
+    /// Whether `index_id` has been read from or written to `songs/index.txt`.
+    id_persisted: bool,
     written_at: Option<Instant>,
+}
+
+/// Generates a fresh non-zero random 128-bit index identity without external
+/// dependencies (using OS-seeded [`std::collections::hash_map::RandomState`]
+/// mixed with a monotonic sequence number, timestamp, and process id).
+fn new_index_id() -> u128 {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    let mut seed = [0u8; 40];
+    let a = RandomState::new().build_hasher().finish();
+    let b = RandomState::new().build_hasher().finish();
+    let c = SEQ.fetch_add(1, Ordering::Relaxed);
+    let d = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64);
+    let e = u64::from(std::process::id());
+    seed[0..8].copy_from_slice(&a.to_le_bytes());
+    seed[8..16].copy_from_slice(&b.to_le_bytes());
+    seed[16..24].copy_from_slice(&c.to_le_bytes());
+    seed[24..32].copy_from_slice(&d.to_le_bytes());
+    seed[32..40].copy_from_slice(&e.to_le_bytes());
+    let id = xxhash_rust::xxh3::xxh3_128(&seed);
+    if id == 0 {
+        1
+    } else {
+        id
+    }
 }
 
 impl std::fmt::Debug for Songs {
@@ -240,19 +295,25 @@ impl std::fmt::Debug for Songs {
 
 impl Songs {
     /// The songs' folder `dir`, its index read (where it is now while the
-    /// data folder moves).
+    /// data folder moves). Existing index files without an `index-id` header
+    /// parse cleanly and receive a fresh random 128-bit identity persisted on
+    /// the next write.
     pub fn open(dir: impl Into<PathBuf>) -> Songs {
         let dir = dir.into();
-        let (known, unread) = read_index(&dir);
+        let (known, parsed_id, unread) = read_index(&dir);
         if let Some(why) = unread {
             crate::trace::note(format_args!(
                 "songs: the index in {} not read ({why}): every song read again for its key",
                 dir.display()
             ));
         }
+        let id_persisted = parsed_id.is_some();
+        let index_id = parsed_id.unwrap_or_else(new_index_id);
         Songs(Arc::new(Inner {
+            index_id,
             state: Mutex::new(State {
                 known,
+                id_persisted,
                 ..State::default()
             }),
             dir,
@@ -261,6 +322,26 @@ impl Songs {
             #[cfg(test)]
             after_read: Mutex::new(None),
         }))
+    }
+
+    /// The random 128-bit identity of this songs index, persisted in [`INDEX`]
+    /// and matched by [`STATUS_CACHE`].
+    pub fn index_id(&self) -> u128 {
+        self.0.index_id
+    }
+
+    /// Persists [`index_id`](Self::index_id) into [`INDEX`] if it has not yet
+    /// been written to disk (for example after opening a legacy index without
+    /// an `index-id` header or a fresh library before saving [`STATUS_CACHE`]).
+    pub fn persist_index_id(&self) {
+        {
+            let mut state = self.state();
+            if state.id_persisted {
+                return;
+            }
+            state.dirty = true;
+        }
+        self.flush();
     }
 
     /// The songs' folder.
@@ -279,14 +360,71 @@ impl Songs {
 
     /// The song at `path` carries `key`, found for its file's fingerprint
     /// `quick`, as its queue's entry read from a playlist does (nothing
-    /// looked at now): it is found by it while the fingerprint holds. One
-    /// carried without a fingerprint (a playlist of an older player) is
+    /// looked at now): it is found by it while the fingerprint holds. Only
+    /// inserts/updates `known` when `path` is absent from `known` or its prior
+    /// entry failed fingerprint verification (`failed`), so opening an older
+    /// `.m3u8` never clobbers a fresher `songs/index.txt` entry.
+    /// One carried without a fingerprint (a playlist of an older player) is
     /// read for its key when first used, as one not known is.
     pub fn carry(&self, path: &Path, key: SongKey, quick: Option<u64>) {
         if let Some(quick) = quick {
             let mut state = self.state();
-            state.known.entry(path.to_owned()).or_insert((quick, key));
+            if state.checked.contains_key(path) {
+                return;
+            }
+            if !state.known.contains_key(path) || state.failed.contains(path) {
+                state.known.insert(path.to_owned(), (quick, key));
+                state.failed.remove(path);
+            }
         }
+    }
+
+    /// The key of the song at `path` without reading it whole, as `check`
+    /// says: the one known for it while its file's fingerprint is the one
+    /// known (a fingerprint found another marks it failed, read again for
+    /// its key when its work wants it; the key known stays). None where it
+    /// is not known or its fingerprint failed; an error where its file
+    /// cannot be read now (nothing marked: a file held or a drive gone for
+    /// a moment is not another file).
+    pub fn key(&self, path: &Path, check: Check) -> io::Result<Option<SongKey>> {
+        let (quick, key) = {
+            let state = self.state();
+            let checked = state.checked.get(path).copied();
+            match (check, checked) {
+                (Check::Known | Check::Once, Some(key)) => return Ok(Some(key)),
+                (Check::Known | Check::Once, None) if state.failed.contains(path) => {
+                    return Ok(None)
+                }
+                _ => {}
+            }
+            let Some(&known) = state.known.get(path) else {
+                return Ok(None);
+            };
+            if check == Check::Known {
+                return Ok(Some(known.1));
+            }
+            known
+        };
+        let now = match check {
+            Check::Quick(now) => now,
+            _ => fingerprint(path)?,
+        };
+        let mut state = self.state();
+        if now == quick {
+            state.failed.remove(path);
+            state.checked.insert(path.to_owned(), key);
+            Ok(Some(key))
+        } else {
+            state.checked.remove(path);
+            state.failed.insert(path.to_owned());
+            Ok(None)
+        }
+    }
+
+    /// [`Songs::key`] checked once a run (three small reads; then trusted),
+    /// none where it cannot be read now.
+    pub fn lookup(&self, path: &Path) -> Option<SongKey> {
+        self.key(path, Check::Once).ok().flatten()
     }
 
     /// The key and fingerprint a queue's entry for `path` carries, as
@@ -296,30 +434,6 @@ impl Songs {
             .known
             .get(path)
             .map(|&(quick, key)| (key, quick))
-    }
-
-    /// The key of the song at `path` without reading it: the one known for
-    /// it, where its file's fingerprint is still the one known (checked
-    /// once a run, three small reads; then trusted).
-    pub fn lookup(&self, path: &Path) -> Option<SongKey> {
-        let (quick, key) = {
-            let state = self.state();
-            if let Some(key) = state.checked.get(path) {
-                return Some(*key);
-            }
-            if state.failed.contains(path) {
-                return None;
-            }
-            *state.known.get(path)?
-        };
-        let holds = fingerprint(path)? == quick;
-        let mut state = self.state();
-        if holds {
-            state.checked.insert(path.to_owned(), key);
-        } else {
-            state.failed.insert(path.to_owned());
-        }
-        holds.then_some(key)
     }
 
     /// The key of the song at `path` ([`Songs::lookup`]), else read from
@@ -342,7 +456,9 @@ impl Songs {
     pub fn find_for_work(&self, path: &Path) -> Option<(PathBuf, Input)> {
         let (key, input) = self.find_in(path, true)?;
         let folder = self.folder_of(key);
-        write_info(&folder, path);
+        if folder.is_dir() {
+            info(&folder, path);
+        }
         Some((folder, input))
     }
 
@@ -395,7 +511,7 @@ impl Songs {
         all
     }
 
-    /// Writes [`INFO`] ([`write_info`]) in the folder of every song known
+    /// Writes [`INFO`] ([`info`]) in the folder of every song known
     /// whose folder is there without one: those made before it was written,
     /// as a data folder taken over. A song's file not readable now is left
     /// for a later start.
@@ -403,7 +519,7 @@ impl Songs {
         for (path, key) in self.known() {
             let folder = self.folder_of(key);
             if folder.is_dir() && !folder.join(INFO).exists() {
-                write_info(&folder, &path);
+                info(&folder, &path);
             }
         }
     }
@@ -428,12 +544,14 @@ impl Songs {
                 return;
             }
             state.written_at = Some(Instant::now());
-            index_text(&state.known)
+            index_text(&state.known, Some(self.0.index_id))
         };
         let file = crate::store::mover::current(&self.0.dir.join(INDEX));
         if let Err(e) = durable::write_atomic(&file, text.as_bytes()) {
             self.state().dirty = true;
             crate::trace::note(format_args!("songs: the index not kept: {e}"));
+        } else {
+            self.state().id_persisted = true;
         }
     }
 
@@ -450,39 +568,58 @@ impl Drop for Inner {
         let state = self.state.get_mut().unwrap_or_else(|e| e.into_inner());
         if state.dirty {
             let file = crate::store::mover::current(&self.dir.join(INDEX));
-            let _ = durable::write_atomic(&file, index_text(&state.known).as_bytes());
+            let _ = durable::write_atomic(
+                &file,
+                index_text(&state.known, Some(self.index_id)).as_bytes(),
+            );
         }
     }
 }
 
 /// The index kept in `songs` (where it is now while the data folder
-/// moves), and why it was not read where it was not. It is a cache that
-/// can only cost time: a file that cannot be read, of another version, or
-/// with a line amiss is as none (every song read again for its key).
-fn read_index(songs: &Path) -> (Known, Option<String>) {
+/// moves), its optional 128-bit `index_id`, and why it was not read where it
+/// was not. It is a cache that can only cost time: a file that cannot be read,
+/// of another version, or with a line amiss is as none (every song read again
+/// for its key).
+fn read_index(songs: &Path) -> (Known, Option<u128>, Option<String>) {
     let bytes = match crate::store::mover::read(&songs.join(INDEX)) {
         Ok(bytes) => bytes,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return (Known::new(), None),
-        Err(e) => return (Known::new(), Some(e.to_string())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return (Known::new(), None, None),
+        Err(e) => return (Known::new(), None, Some(e.to_string())),
     };
     let parsed = (std::str::from_utf8(&bytes).ok())
         .and_then(|text| cache::SONG_INDEX.body(text))
         .and_then(parse_index);
     match parsed {
-        Some(known) => (known, None),
-        None => (Known::new(), Some("not an index of this version".into())),
+        Some((id, known)) => (known, id, None),
+        None => (
+            Known::new(),
+            None,
+            Some("not an index of this version".into()),
+        ),
     }
 }
 
-/// The index's lines: `KEY QUICK PATH` (the key in 32 hex figures, the
-/// fingerprint in 16, the path last, as it is), each ended by a new line;
-/// none where a line is amiss (a file cut off ends without one).
-pub fn parse_index(body: &str) -> Option<Known> {
+/// The index's lines read: an optional `index-id <32 hex>` line first (the
+/// index's identity, which the status cache is matched to), then `KEY
+/// QUICK PATH` (the key in 32 hex figures, the fingerprint in 16, the path
+/// last, as it is), each ended by a new line; none where a line is amiss (a
+/// file cut off ends without one).
+pub fn parse_index(body: &str) -> Option<(Option<u128>, Known)> {
     if !body.is_empty() && !body.ends_with('\n') {
         return None;
     }
+    let mut lines = body.lines().peekable();
+    let mut index_id = None;
+    if let Some(hex) = lines.peek().and_then(|l| l.strip_prefix(INDEX_ID_PREFIX)) {
+        if hex.len() != 32 {
+            return None;
+        }
+        index_id = Some(u128::from_str_radix(hex, 16).ok()?);
+        lines.next();
+    }
     let mut known = Known::new();
-    for line in body.lines() {
+    for line in lines {
         let mut parts = line.splitn(3, ' ');
         let (key, quick, path) = (parts.next()?, parts.next()?, parts.next()?);
         if key.len() != 32 || quick.len() != 16 || path.is_empty() {
@@ -494,18 +631,22 @@ pub fn parse_index(body: &str) -> Option<Known> {
             (u64::from_str_radix(quick, 16).ok()?, key),
         );
     }
-    Some(known)
+    Some((index_id, known))
 }
 
-/// The index as its file holds it, its header in front, the songs in the
-/// order of their paths' text; a path with a new line in it is left out
-/// (read again for its key each run).
-pub fn index_text(known: &Known) -> String {
+/// The index as its file holds it ([`parse_index`]), its header in front,
+/// its identity `index_id` (if any), then the songs in the order of their
+/// paths' text; a path with a new line in it is left out (read again for
+/// its key each run).
+pub fn index_text(known: &Known, index_id: Option<u128>) -> String {
+    let mut body = String::new();
+    if let Some(id) = index_id {
+        let _ = writeln!(body, "{INDEX_ID_PREFIX}{id:032x}");
+    }
     let mut lines: Vec<(&PathBuf, &(u64, SongKey))> = (known.iter())
         .filter(|(path, _)| !path.as_os_str().to_string_lossy().contains('\n'))
         .collect();
     lines.sort_by_key(|(path, _)| path.as_os_str().to_string_lossy());
-    let mut body = String::new();
     for (path, (quick, key)) in lines {
         let _ = writeln!(body, "{} {quick:016x} {}", key.hex(), path.display());
     }
@@ -605,32 +746,85 @@ pub fn is_cache(name: &str, dir: &str) -> bool {
     })
 }
 
-/// Writes [`INFO`] in the song's folder `folder` once, from the tags of its
-/// file at `path` (its headers alone): a line each of its title, artist,
-/// album and year that it has. Where it is there already, or the file has
-/// none of them, nothing is written; nothing reads it back, so a failure is
-/// only noted.
-pub fn write_info(folder: &Path, path: &Path) {
-    let file = folder.join(INFO);
-    if file.exists() {
-        return;
-    }
-    let Ok(probed) = jodel_playback::probe_header(path) else {
-        return;
-    };
-    let text = info_text(&probed.tags);
-    if text.is_empty() {
-        return;
-    }
-    if let Err(e) = durable::write_atomic(&file, text.as_bytes()) {
-        crate::trace::note(format_args!("{}: {e}", file.display()));
-    }
+/// What a song's file's headers say that its story is made from
+/// (`crate::core::story::Song::of`): its title, artist and length, as its
+/// folder's [`INFO`] keeps them ([`info`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SongInfo {
+    /// Its title tag, if it has one.
+    pub title: Option<String>,
+    /// Its artist tag, if it has one.
+    pub artist: Option<String>,
+    /// Its length in seconds, to the millisecond, where its headers say.
+    pub duration_secs: Option<f64>,
 }
 
-/// [`INFO`]'s text for `tags`: `Title: …`, `Artist: …`, `Album: …`,
-/// `Year: …`, each it has (the year from a `DATE`, `YEAR`, `TDRC` or `TYER`
-/// tag, its first four figures).
-fn info_text(tags: &jodel_playback::Tags) -> String {
+/// The line of [`INFO`] that says its file's headers were read and kept as
+/// they are: their length in milliseconds, or [`NO_LENGTH`]. A name no
+/// earlier player wrote (theirs, `Duration-Ms:`, kept the tags trimmed):
+/// every older info.txt is read from the headers once more.
+const LENGTH: &str = "Length-Ms: ";
+/// What [`LENGTH`] says of headers that give no length.
+const NO_LENGTH: &str = "none";
+
+/// The [`SongInfo`] of the song at `path` whose folder is `folder`: as its
+/// [`INFO`] keeps it where its file's headers were read for it before (its
+/// [`LENGTH`] line), else its headers read now (never its audio) and kept
+/// there, where its folder is (none is made for it). Each reader of a song's
+/// story takes it from here, so the worker and the checker build the same
+/// song. None where its file's headers cannot be read now.
+pub fn info(folder: &Path, path: &Path) -> Option<SongInfo> {
+    let file = folder.join(INFO);
+    if let Ok(bytes) = crate::store::mover::read(&file) {
+        let text = String::from_utf8_lossy(&bytes);
+        if text.lines().any(|l| l.starts_with(LENGTH)) {
+            return Some(info_of(&text));
+        }
+    }
+    let text = headers_text(path)?;
+    if folder.is_dir() {
+        let file = crate::store::mover::current(&file);
+        if let Err(e) = durable::write_atomic(&file, text.as_bytes()) {
+            crate::trace::note(format_args!("{}: {e}", file.display()));
+        }
+    }
+    Some(info_of(&text))
+}
+
+/// The [`SongInfo`] of the song at `path` read from its file's headers now,
+/// as [`info`] keeps it (nothing kept); none where they cannot be read.
+pub fn headers(path: &Path) -> Option<SongInfo> {
+    headers_text(path).map(|text| info_of(&text))
+}
+
+/// [`INFO`]'s text of the song at `path`'s headers read now.
+fn headers_text(path: &Path) -> Option<String> {
+    let probed = jodel_playback::probe_header(path).ok()?;
+    let ms = (probed.duration()).map(|d| (d.as_secs_f64() * 1000.0).round() as u64);
+    Some(info_text(&probed.tags, ms))
+}
+
+/// The [`SongInfo`] [`INFO`]'s `text` keeps.
+fn info_of(text: &str) -> SongInfo {
+    let mut out = SongInfo::default();
+    for line in text.lines() {
+        if let Some(v) = line.strip_prefix("Title: ") {
+            out.title = Some(unescaped(v));
+        } else if let Some(v) = line.strip_prefix("Artist: ") {
+            out.artist = Some(unescaped(v));
+        } else if let Some(v) = line.strip_prefix(LENGTH) {
+            out.duration_secs = v.parse::<u64>().ok().map(|ms| ms as f64 / 1000.0);
+        }
+    }
+    out
+}
+
+/// [`INFO`]'s text for `tags` and the file's length `duration_ms`: `Title: …`,
+/// `Artist: …`, `Album: …`, `Year: …`, each it has, exactly as its tags have
+/// it, empty or spaces alone too ([`escaped`]; the year from a `DATE`,
+/// `YEAR`, `TDRC` or `TYER` tag, its first four figures), then [`LENGTH`]
+/// (none: [`NO_LENGTH`]).
+fn info_text(tags: &jodel_playback::Tags, duration_ms: Option<u64>) -> String {
     let year = ["date", "year", "tdrc", "tyer"]
         .iter()
         .find_map(|k| tags.get(k))
@@ -644,11 +838,44 @@ fn info_text(tags: &jodel_playback::Tags) -> String {
     ];
     let mut text = String::new();
     for (name, value) in lines {
-        if let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) {
-            let _ = writeln!(text, "{name}: {v}");
+        if let Some(v) = value {
+            let _ = writeln!(text, "{name}: {}", escaped(v));
         }
     }
+    match duration_ms {
+        Some(ms) => writeln!(text, "{LENGTH}{ms}"),
+        None => writeln!(text, "{LENGTH}{NO_LENGTH}"),
+    }
+    .expect("a string takes text");
     text
+}
+
+/// `value` on one line: a backslash, a new line and a return written as
+/// `\\`, `\n` and `\r` ([`unescaped`] reads it back as it was).
+fn escaped(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
+}
+
+/// What [`escaped`] wrote, as it was.
+fn unescaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        out.push(match chars.next() {
+            Some('n') => '\n',
+            Some('r') => '\r',
+            Some(other) => other,
+            None => '\\',
+        });
+    }
+    out
 }
 
 /// Forgets what the player can make again in each song's folder under
@@ -698,8 +925,8 @@ mod tests {
         };
         tags.all.push(("DATE".into(), "2007-07-30".into()));
         assert_eq!(
-            info_text(&tags),
-            "Title: Mr Rock & Roll\nArtist: Amy MacDonald\nAlbum: This Is the Life\nYear: 2007\n"
+            info_text(&tags, Some(192_345)),
+            "Title: Mr Rock & Roll\nArtist: Amy MacDonald\nAlbum:  This Is the Life \nYear: 2007\nLength-Ms: 192345\n"
         );
         // Only what it has; a year that is not one left out.
         let tags = jodel_playback::Tags {
@@ -707,8 +934,63 @@ mod tests {
             all: vec![("TYER".into(), "unknown".into())],
             ..Default::default()
         };
-        assert_eq!(info_text(&tags), "Title: Untitled\n");
-        assert_eq!(info_text(&jodel_playback::Tags::default()), "");
+        assert_eq!(info_text(&tags, None), "Title: Untitled\nLength-Ms: none\n");
+        assert_eq!(
+            info_text(&jodel_playback::Tags::default(), None),
+            "Length-Ms: none\n"
+        );
+    }
+
+    /// A song's title and artist come back from info.txt exactly as its
+    /// tags have them (spaces around them, a new line, nothing but spaces),
+    /// so its story's song is the one the tags made before info.txt was
+    /// read for it (74faaa77's `Song::of` of the probe): the same title and
+    /// artist digest, its plan standing.
+    #[test]
+    fn info_keeps_the_tags_as_the_story_was_planned_by() {
+        use crate::core::story::Song;
+        let path = Path::new("x/01 - Track.flac");
+        let lyrics = jodel_lyrics::Lyrics::parse_text("Hello\n", jodel_lyrics::Source::Unknown);
+        for (title, artist) in [
+            (Some("  Spaced Title "), Some(" X")),
+            (Some("Two\nlines \\ back\\n"), None),
+            (Some("   "), Some("")),
+            (None, Some("Only artist")),
+        ] {
+            let tags = jodel_playback::Tags {
+                title: title.map(Into::into),
+                artist: artist.map(Into::into),
+                ..Default::default()
+            };
+            let kept = info_of(&info_text(&tags, Some(180_000)));
+            let now = Song::of(&kept, path, &lyrics);
+            // As the worker made it from the tags before.
+            let before = Song {
+                title: tags.title.clone().unwrap_or_else(|| "01 - Track".into()),
+                artist: tags.artist.clone().unwrap_or_default(),
+                ..now.clone()
+            };
+            let digest = |s: &Song| crate::store::pieces::views::title_artist(s).digest();
+            assert_eq!(digest(&now), digest(&before), "{title:?} {artist:?}");
+            assert_eq!(kept.duration_secs, Some(180.0));
+        }
+        // An info.txt of an earlier player (trimmed, `Duration-Ms:`) is no
+        // reading of the headers: they are read again, and kept.
+        let dir = jodel_testkit::TempDir::new("song-info-older");
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/formats");
+        let file = dir.join("a.mp3");
+        std::fs::copy(fixtures.join("lossy.mp3"), &file).unwrap();
+        let folder = dir.join("song");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(INFO), "Title: x\nDuration-Ms: 1000\n").unwrap();
+        let read = info(&folder, &file).unwrap();
+        assert_eq!(read.title.as_deref(), Some("Format Test"));
+        let kept = std::fs::read_to_string(folder.join(INFO)).unwrap();
+        assert!(
+            kept.contains(LENGTH) && !kept.contains("Duration-Ms"),
+            "{kept}"
+        );
+        assert_eq!(info(&folder, &file), Some(read), "kept, read as it is");
     }
 
     /// A folder made before its info.txt was written gets one; a song
@@ -774,8 +1056,8 @@ mod tests {
         let mut seen = Vec::new();
         for len in edges {
             std::fs::write(&file, bytes(len)).unwrap();
-            let quick = fingerprint(&file).unwrap_or_else(|| panic!("{len} bytes read"));
-            assert_eq!(fingerprint(&file), Some(quick), "{len} bytes: stable");
+            let quick = fingerprint(&file).unwrap_or_else(|_| panic!("{len} bytes read"));
+            assert_eq!(fingerprint(&file).ok(), Some(quick), "{len} bytes: stable");
             // As a read for the key takes it, the bytes streaming past.
             for keep in [false, true] {
                 assert_eq!(
@@ -802,15 +1084,19 @@ mod tests {
             let mut changed = whole.clone();
             changed[at as usize] ^= 0xff;
             std::fs::write(&file, &changed).unwrap();
-            assert_eq!(fingerprint(&file) != Some(quick), counts, "a byte at {at}");
+            assert_eq!(
+                fingerprint(&file).ok() != Some(quick),
+                counts,
+                "a byte at {at}"
+            );
         }
         // Another size, the samples the same: another.
         let mut longer = whole.clone();
         longer.splice(SAMPLE as usize..SAMPLE as usize, [0u8; 2]);
         longer.truncate(len as usize + 2);
         std::fs::write(&file, &longer).unwrap();
-        assert_ne!(fingerprint(&file), Some(quick));
-        assert_eq!(fingerprint(&dir.join("gone.flac")), None);
+        assert_ne!(fingerprint(&file).ok(), Some(quick));
+        assert!(fingerprint(&dir.join("gone.flac")).is_err());
     }
 
     /// A song is read once for its key: then the index knows it, and knows
@@ -828,7 +1114,7 @@ mod tests {
         let text = std::fs::read_to_string(songs.dir().join(INDEX)).unwrap();
         assert!(text.starts_with("jodeldiplom-cache song-index 2 by "));
         let body = cache::SONG_INDEX.body(&text).unwrap();
-        assert_eq!(parse_index(body).map(|k| k.len()), Some(1));
+        assert_eq!(parse_index(body).map(|(_, k)| k.len()), Some(1));
         // Another run: the index read from its file.
         let again = Songs::open(dir.join("songs"));
         assert_eq!(again.lookup(&song), Some(key));
@@ -882,11 +1168,15 @@ mod tests {
                 None => std::fs::remove_file(&index).unwrap(),
                 Some(bytes) => std::fs::write(&index, bytes).unwrap(),
             }
-            // Another run.
+            // Another run: a damaged or missing index gets a fresh index_id.
             let songs = Songs::open(dir.join("songs"));
             assert_eq!(songs.lookup(&song), None, "not taken from a damaged index");
             assert_eq!(songs.find(&song), Some(key));
-            assert_eq!(std::fs::read(&index).unwrap(), whole, "written whole again");
+            let rewritten = std::fs::read_to_string(&index).unwrap();
+            let body = cache::SONG_INDEX.body(&rewritten).unwrap();
+            let (id, known) = parse_index(body).unwrap();
+            assert_eq!(id, Some(songs.index_id()));
+            assert_eq!(known.get(&song).map(|&(_, k)| k), Some(key));
         }
         // Its bytes changed: another key.
         std::fs::write(&song, b"two").unwrap();
@@ -903,8 +1193,10 @@ mod tests {
         let mut known = Known::new();
         known.insert(PathBuf::from("/m/a.flac"), (1, SongKey(1)));
         known.insert(PathBuf::from("/m/b\n.flac"), (2, SongKey(2)));
-        let text = index_text(&known);
-        let back = parse_index(cache::SONG_INDEX.body(&text).unwrap()).unwrap();
+        let text = index_text(&known, None);
+        let back = parse_index(cache::SONG_INDEX.body(&text).unwrap())
+            .unwrap()
+            .1;
         assert_eq!(back.len(), 1);
         assert!(back.contains_key(Path::new("/m/a.flac")));
     }
@@ -1006,6 +1298,8 @@ mod tests {
             "pieces/scene-sharp.txt",
             "scenes/scene-01.infinisplat",
             "pieces/scene-infinisplat.txt",
+            "preview.0123456789abcdef.png",
+            "pieces/scene-preview.txt",
         ];
         let kept = [
             LYRIC_EDITS,
@@ -1030,5 +1324,173 @@ mod tests {
             assert!(folder.join(name).is_file(), "{name}");
         }
         assert_eq!(folders(&dir), vec![folder]);
+    }
+
+    /// `index_id` persists across runs, parses legacy `index.txt` files without
+    /// an `index-id` header cleanly (generating a fresh random id persisted on
+    /// next write), and changes when the index is deleted.
+    #[test]
+    fn index_id_round_trips_and_upgrades_legacy_index() {
+        let dir = jodel_testkit::TempDir::new("song-index-id");
+        let songs_dir = dir.join("songs");
+        let a = dir.join("a.flac");
+        let b = dir.join("b.flac");
+        std::fs::write(&a, b"alpha").unwrap();
+        std::fs::write(&b, b"beta").unwrap();
+
+        // Legacy index without an `index-id` line parses cleanly.
+        let mut legacy_known = Known::new();
+        legacy_known.insert(a.clone(), (fingerprint(&a).unwrap(), SongKey::of(b"alpha")));
+        durable::create_dir_all(&songs_dir).unwrap();
+        durable::write_atomic(
+            &songs_dir.join(INDEX),
+            index_text(&legacy_known, None).as_bytes(),
+        )
+        .unwrap();
+
+        let songs = Songs::open(&songs_dir);
+        let id = songs.index_id();
+        assert_ne!(id, 0);
+        assert_eq!(
+            songs.key(&a, Check::Known).unwrap(),
+            Some(SongKey::of(b"alpha"))
+        );
+        // Persisted on next write.
+        assert_eq!(songs.find(&b), Some(SongKey::of(b"beta")));
+        songs.flush();
+
+        let reopened = Songs::open(&songs_dir);
+        assert_eq!(reopened.index_id(), id);
+        assert_eq!(
+            reopened.key(&a, Check::Known).unwrap(),
+            Some(SongKey::of(b"alpha"))
+        );
+        assert_eq!(
+            reopened.key(&b, Check::Known).unwrap(),
+            Some(SongKey::of(b"beta"))
+        );
+
+        // Deleting index.txt produces a new distinct index_id.
+        std::fs::remove_file(songs_dir.join(INDEX)).unwrap();
+        let fresh = Songs::open(&songs_dir);
+        assert_ne!(fresh.index_id(), id);
+    }
+
+    /// `Songs::carry` updates stale unchecked entries (clearing `failed` when
+    /// `quick` changes), while never overwriting an entry already verified in
+    /// `checked`.
+    #[test]
+    fn carry_updates_unchecked_entries_and_respects_checked() {
+        let dir = jodel_testkit::TempDir::new("song-carry-update");
+        let songs_dir = dir.join("songs");
+        let track = dir.join("t.flac");
+        std::fs::write(&track, b"v1-bytes").unwrap();
+        let k1 = SongKey::of(b"v1-bytes");
+        let q1 = fingerprint(&track).unwrap();
+
+        // Seed index with v1.
+        let songs = Songs::open(&songs_dir);
+        assert_eq!(songs.find(&track), Some(k1));
+        songs.flush();
+
+        // File is updated on disk to v2; a new run opens stale v1 index.
+        std::fs::write(&track, b"v2-bytes-longer").unwrap();
+        let k2 = SongKey::of(b"v2-bytes-longer");
+        let q2 = fingerprint(&track).unwrap();
+        assert_ne!(q1, q2);
+
+        let songs = Songs::open(&songs_dir);
+        assert_eq!(songs.key(&track, Check::Known).unwrap(), Some(k1));
+        // Stale lookup fails and marks `failed`.
+        assert_eq!(songs.lookup(&track), None);
+        assert_eq!(songs.key(&track, Check::Known).unwrap(), None);
+        // Newer carried `#JODEL` entry replaces stale known and clears `failed`.
+        songs.carry(&track, k2, Some(q2));
+        assert_eq!(songs.key(&track, Check::Known).unwrap(), Some(k2));
+        assert_eq!(songs.lookup(&track), Some(k2));
+
+        // Now `track` is in `checked`: a stale carry must NOT overwrite it.
+        songs.carry(&track, k1, Some(q1));
+        assert_eq!(songs.key(&track, Check::Known).unwrap(), Some(k2));
+        assert_eq!(songs.entry(&track), Some((k2, q2)));
+    }
+
+    /// A key checked `Now` or by a `Quick` fingerprint bypasses `checked`, detect
+    /// mid-session file changes, and never delete the old key from `known`.
+    #[test]
+    fn a_key_checked_now_detects_changes_without_deleting_known() {
+        let dir = jodel_testkit::TempDir::new("song-fp-fresh");
+        let songs = Songs::open(dir.join("songs"));
+        let track = dir.join("t.flac");
+        std::fs::write(&track, b"original").unwrap();
+        let k1 = songs.find(&track).unwrap();
+        let q1 = fingerprint(&track).unwrap();
+        assert_eq!(songs.key(&track, Check::Known).unwrap(), Some(k1));
+        assert_eq!(songs.key(&track, Check::Now).unwrap(), Some(k1));
+
+        // Mutate file mid-session while `track` is in `checked`.
+        std::fs::write(&track, b"modified-audio").unwrap();
+        let q2 = fingerprint(&track).unwrap();
+        assert_ne!(q1, q2);
+        // Cached `lookup` still trusts `checked`, whereas one checked now catches it.
+        assert_eq!(songs.lookup(&track), Some(k1));
+        assert_eq!(songs.key(&track, Check::Now).unwrap(), None);
+        assert_eq!(songs.key(&track, Check::Known).unwrap(), None);
+        // Old entry in `known` is NOT deleted.
+        assert_eq!(songs.entry(&track), Some((k1, q1)));
+
+        // A `Quick` fingerprint matches when given `q1` and rejects `q2`.
+        assert_eq!(songs.key(&track, Check::Quick(q1)).unwrap(), Some(k1));
+        assert_eq!(songs.key(&track, Check::Known).unwrap(), Some(k1));
+        assert_eq!(songs.key(&track, Check::Quick(q2)).unwrap(), None);
+        assert_eq!(songs.key(&track, Check::Known).unwrap(), None);
+        assert_eq!(songs.entry(&track), Some((k1, q1)));
+    }
+
+    /// A key checked `Now` returns `Err` (never inserting into `failed`) on I/O
+    /// errors such as a missing file, one checked `Once` re-checks unchecked
+    /// entries and skips already-checked ones, and `carry` never clobbers a
+    /// fresher non-failed `known` entry from `songs/index.txt`.
+    #[test]
+    fn fingerprint_io_error_ensure_and_carry_preserve_fresher_known() {
+        let dir = jodel_testkit::TempDir::new("song-fp-io-carry");
+        let songs_dir = dir.join("songs");
+        let track = dir.join("t.flac");
+        std::fs::write(&track, b"fresh-audio-v2").unwrap();
+        let k_fresh = SongKey::of(b"fresh-audio-v2");
+        let q_fresh = fingerprint(&track).unwrap();
+
+        let songs = Songs::open(&songs_dir);
+        assert_eq!(songs.find(&track), Some(k_fresh));
+        songs.flush();
+
+        // Reopen fresh session: `track` is in `known` (not `checked`, not `failed`).
+        let songs = Songs::open(&songs_dir);
+        assert_eq!(songs.key(&track, Check::Known).unwrap(), Some(k_fresh));
+
+        // Opening an older playlist must NOT overwrite the fresher `songs/index.txt` entry!
+        let k_stale = SongKey::of(b"stale-audio-v1");
+        songs.carry(&track, k_stale, Some(q_fresh ^ 0xFF));
+        assert_eq!(songs.key(&track, Check::Known).unwrap(), Some(k_fresh));
+        assert_eq!(songs.entry(&track), Some((k_fresh, q_fresh)));
+
+        // `Once` checks disk once (marking `checked`), then trusts `checked`.
+        assert_eq!(songs.key(&track, Check::Once).unwrap(), Some(k_fresh));
+        std::fs::remove_file(&track).unwrap();
+        assert_eq!(
+            songs.key(&track, Check::Once).unwrap(),
+            Some(k_fresh),
+            "already-checked entry skips re-read"
+        );
+
+        // `Now` always reads disk: missing file returns `Err` and
+        // does NOT insert into `failed` (the key known remains).
+        let err = songs.key(&track, Check::Now).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+        assert_eq!(
+            songs.key(&track, Check::Known).unwrap(),
+            Some(k_fresh),
+            "transient I/O error must not poison the key known"
+        );
     }
 }

@@ -31,7 +31,9 @@ pub const FILE: &str = "look-strengths.txt";
 /// The size of a song's picture made small for look guard measurement.
 pub const MEASURED: (usize, usize) = (48, 27);
 
-/// Header prefix and format version of [`FILE`].
+/// What [`FILE`]'s header is named.
+const HEADER_NAME: &str = "jodeldiplom-look-strengths ";
+/// [`FILE`]'s header, with its format's version.
 const HEADER: &str = "jodeldiplom-look-strengths 1";
 
 /// Content-addressed lookup key for a measured strength:
@@ -59,6 +61,32 @@ impl LookStrengths {
     /// The precomputed strength for an exact `(look_hash, picture_hash, curves_hash)` key.
     pub fn get(&self, key: StrengthKey) -> Option<f32> {
         self.entries.get(&key).map(|&(s, _)| s)
+    }
+
+    /// Whether every look in `looks` has a precomputed entry for `curves_hash`
+    /// (matching `picture_hash` when `Some`, or sharing a single common
+    /// `picture_hash` across all required looks when `None`).
+    pub fn covers(&self, looks: &[Look], picture_hash: Option<u64>, curves_hash: u64) -> bool {
+        if looks.is_empty() {
+            return true;
+        }
+        match picture_hash {
+            Some(pic) => looks
+                .iter()
+                .all(|l| self.get((look_hash(l), pic, curves_hash)).is_some()),
+            None => {
+                let first_lk = look_hash(&looks[0]);
+                self.entries
+                    .keys()
+                    .filter(|&&(lk, _, cv)| lk == first_lk && cv == curves_hash)
+                    .map(|&(_, pic, _)| pic)
+                    .any(|pic| {
+                        looks[1..]
+                            .iter()
+                            .all(|l| self.get((look_hash(l), pic, curves_hash)).is_some())
+                    })
+            }
+        }
     }
 
     /// Inserts or updates a strength for `key`. Returns `true` if the stored
@@ -93,38 +121,47 @@ impl LookStrengths {
         out
     }
 
-    /// Parses [`FILE`] text. Returns an empty table on unknown version or
-    /// malformed header, and skips any malformed lines.
-    pub fn from_text(text: &str) -> LookStrengths {
+    /// The table [`FILE`]'s `text` holds ([`Read`]): each line that reads
+    /// taken, one that does not left out (measured again); none where its
+    /// header is not one this player writes.
+    pub fn from_text(text: &str) -> Read {
         let mut lines = text.lines();
-        if lines.next() != Some(HEADER) {
-            return LookStrengths::default();
+        match lines.next() {
+            Some(HEADER) => {}
+            Some(other) if other.starts_with(HEADER_NAME) => return Read::Newer,
+            _ => return Read::Broken,
         }
         let mut out = LookStrengths::default();
         for line in lines {
             let mut parts = line.splitn(5, ' ');
-            let (Some(lk), Some(pic), Some(cv), Some(strength)) =
-                (parts.next(), parts.next(), parts.next(), parts.next())
+            let hex = |p: Option<&str>| p.and_then(|p| u64::from_str_radix(p, 16).ok());
+            let (Some(lk), Some(pic), Some(cv)) =
+                (hex(parts.next()), hex(parts.next()), hex(parts.next()))
             else {
                 continue;
             };
-            let id = parts.next().unwrap_or_default();
-            let (Ok(lk), Ok(pic), Ok(cv), Ok(strength)) = (
-                u64::from_str_radix(lk, 16),
-                u64::from_str_radix(pic, 16),
-                u64::from_str_radix(cv, 16),
-                strength.parse::<f32>(),
-            ) else {
+            let Some(strength) = parts.next().and_then(|s| s.parse::<f32>().ok()) else {
                 continue;
             };
             if strength.is_finite() && (0.0..=1.0).contains(&strength) {
-                out.entries.insert((lk, pic, cv), (strength, id.to_owned()));
+                let id = parts.next().unwrap_or_default().to_owned();
+                out.entries.insert((lk, pic, cv), (strength, id));
             }
         }
-        out
+        Read::Table(out)
     }
 }
 
+/// What a song's [`FILE`] holds.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Read {
+    /// Its table (none kept: an empty one).
+    Table(LookStrengths),
+    /// A newer player's: left as it is, nothing measured into it.
+    Newer,
+    /// Not one this player reads (not text, or another header): broken.
+    Broken,
+}
 /// Content hash of every field of `look` (and [`jodel_looks::GUARD_VERSION`])
 /// that affects `Look::check()` and `guard::strength()`.
 pub fn look_hash(look: &Look) -> u64 {
@@ -178,36 +215,31 @@ pub fn picture_hash(image: &Image) -> u64 {
     h.digest()
 }
 
-/// Content hash of the analysis, waveform, and sung-line inputs that build a
-/// song's `jodel_looks::Curves`.
-pub fn curves_hash(
-    analysis: Option<&Analysis>,
-    waveform: Option<&Waveform>,
-    sung_lines: &[(f64, f64)],
-) -> u64 {
+/// Content hash of the analysis, waveform, and sung lines that build a
+/// song's `jodel_looks::Curves`: the lines only where the waveform has a
+/// melody (playback builds the singing's notes only then).
+pub fn curves_hash(a: &Analysis, waveform: Option<&Waveform>, sung_lines: &[(f64, f64)]) -> u64 {
+    let sung_lines = match waveform.is_some_and(|w| w.melody.is_some()) {
+        true => sung_lines,
+        false => &[],
+    };
     let mut h = Xxh3::new();
     h.update(b"curves-v2\0");
-    match analysis {
+    // `1`: an analysis there (its hash kept as when it could be none).
+    h.update(&[1]);
+    h.update(&a.duration.to_bits().to_le_bytes());
+    h.update(&a.confidence.to_bits().to_le_bytes());
+    h.update(&(a.beats.len() as u64).to_le_bytes());
+    for &b in &a.beats {
+        h.update(&b.to_bits().to_le_bytes());
+    }
+    h.update(&(a.downbeats.len() as u64).to_le_bytes());
+    for &d in &a.downbeats {
+        h.update(&(d as u64).to_le_bytes());
+    }
+    match a.key {
         None => h.update(&[0]),
-        Some(a) => {
-            h.update(&[1]);
-            h.update(&a.duration.to_bits().to_le_bytes());
-            h.update(&a.confidence.to_bits().to_le_bytes());
-            h.update(&(a.beats.len() as u64).to_le_bytes());
-            for &b in &a.beats {
-                h.update(&b.to_bits().to_le_bytes());
-            }
-            h.update(&(a.downbeats.len() as u64).to_le_bytes());
-            for &d in &a.downbeats {
-                h.update(&(d as u64).to_le_bytes());
-            }
-            match a.key {
-                None => h.update(&[0]),
-                Some(k) => {
-                    h.update(&[1, k.class]);
-                }
-            }
-        }
+        Some(k) => h.update(&[1, k.class]),
     }
     match waveform {
         None => h.update(&[0]),
@@ -271,18 +303,26 @@ pub fn built_in_picture() -> &'static (Arc<Image>, u64) {
     })
 }
 
-/// Loads persisted look strengths from a song's folder (empty if missing or
-/// unreadable).
-pub fn load(song: &Path) -> LookStrengths {
+/// What the song's folder `song` keeps of its look strengths ([`Read`]):
+/// none kept, or not read now, is an empty table.
+pub fn read(song: &Path) -> Read {
     let Ok(bytes) = mover::read(&song.join(FILE)) else {
-        return LookStrengths::default();
+        return Read::Table(LookStrengths::default());
     };
-    let Ok(text) = std::str::from_utf8(&bytes) else {
-        return LookStrengths::default();
-    };
-    LookStrengths::from_text(text)
+    match std::str::from_utf8(&bytes) {
+        Ok(text) => LookStrengths::from_text(text),
+        Err(_) => Read::Broken,
+    }
 }
 
+/// The look strengths kept in a song's folder (empty if none, not read, a
+/// newer player's or broken).
+pub fn load(song: &Path) -> LookStrengths {
+    match read(song) {
+        Read::Table(table) => table,
+        Read::Newer | Read::Broken => LookStrengths::default(),
+    }
+}
 /// Persists `strengths` into `song`'s folder atomically via `durable`.
 pub fn save(song: &Path, strengths: &LookStrengths) -> io::Result<()> {
     let path = mover::current(&song.join(FILE));
@@ -362,10 +402,38 @@ pub fn small_picture_of(audio_path: &Path) -> (Arc<Image>, u64) {
     }
 }
 
+/// The curves a song's look strengths are measured against, in their
+/// hash: its `analysis` with its grid fixed by hand (kept in its folder
+/// `song`), its `waveform`, and its `lyrics`' sung lines (where it has a
+/// melody: [`curves_hash`]). The checker's way to them from what it read.
+pub fn curves_of(
+    song: &Path,
+    analysis: &Analysis,
+    waveform: &Waveform,
+    lyrics: Option<&jodel_lyrics::Lyrics>,
+) -> u64 {
+    let gridded = crate::store::grids::load(song).map(|g| g.apply(analysis));
+    let lines = lyrics
+        .map(crate::core::singing::sung_lines_of)
+        .unwrap_or_default();
+    curves_hash(gridded.as_ref().unwrap_or(analysis), Some(waveform), &lines)
+}
+
+/// Whether the look strengths kept in the song's folder `song` cover each
+/// of `looks` for its curves `curves` ([`curves_hash`]) and its picture
+/// `picture` (none: the one picture whatever it is, as the checker, which
+/// reads no audio file, knows it): the one rule of a song's looks
+/// measured, the worker's and the checker's alike.
+pub fn stands(song: &Path, looks: &[Look], picture: Option<u64>, curves: u64) -> bool {
+    match read(song) {
+        Read::Table(table) => table.covers(looks, picture, curves),
+        Read::Newer | Read::Broken => looks.is_empty(),
+    }
+}
 /// Ensures every look in `looks` has a precomputed strength for the song in
 /// `song` (`audio_path`, `analysis`, `waveform`, `sung_lines`), measuring only
 /// missing entries on the calling background thread and persisting atomically
-/// via `durable`.
+/// via `durable`. Propagates any disk persistence error cleanly.
 pub fn prepare(
     song: &Path,
     audio_path: &Path,
@@ -373,7 +441,7 @@ pub fn prepare(
     waveform: Option<&Waveform>,
     sung_lines: &[(f64, f64)],
     looks: &[Look],
-) -> LookStrengths {
+) -> io::Result<LookStrengths> {
     let (picture, pic_hash) = small_picture_of(audio_path);
     prepare_with_picture(
         song,
@@ -392,26 +460,28 @@ fn prepare_with_picture(
     waveform: Option<&Waveform>,
     sung_lines: &[(f64, f64)],
     looks: &[Look],
-) -> LookStrengths {
-    let mut strengths = load(song);
-    if looks.is_empty() {
-        return strengths;
-    }
-    // Playback builds `Singing::notes` only when `waveform.melody` is present,
-    // so curves without a melody always have empty sung lines.
-    let effective_lines = if waveform.and_then(|w| w.melody.as_ref()).is_some() {
-        sung_lines
-    } else {
-        &[]
+) -> io::Result<LookStrengths> {
+    let (mut strengths, broken) = match read(song) {
+        Read::Table(table) => (table, false),
+        // A newer player's: left as it is.
+        Read::Newer => return Ok(LookStrengths::default()),
+        Read::Broken => (LookStrengths::default(), true),
     };
-    let cv_hash = curves_hash(Some(analysis), waveform, effective_lines);
+    let cv_hash = curves_hash(analysis, waveform, sung_lines);
+    // What [stands] reads it by.
+    if !broken && strengths.covers(looks, Some(pic_hash), cv_hash) {
+        return Ok(strengths);
+    }
     let missing: Vec<(u64, &Look)> = looks
         .iter()
         .map(|l| (look_hash(l), l))
         .filter(|&(lk, _)| strengths.get((lk, pic_hash, cv_hash)).is_none())
         .collect();
     if missing.is_empty() {
-        return strengths;
+        if broken {
+            save(song, &strengths)?;
+        }
+        return Ok(strengths);
     }
     let bars: Vec<f64> = analysis
         .downbeats
@@ -421,22 +491,19 @@ fn prepare_with_picture(
     let sections = waveform.map_or_else(Vec::new, |w| {
         crate::gui::backdrop::music::sections(&w.mix, &bars)
     });
-    let curves = Curves::new(analysis, waveform, &sections, effective_lines);
+    let melody = waveform.and_then(|w| w.melody.as_ref()).is_some();
+    let lines = if melody { sung_lines } else { &[] };
+    let curves = Curves::new(analysis, waveform, &sections, lines);
     let mut changed = false;
     for (lk, look) in missing {
         let checked = look.check();
         let s = jodel_looks::guard::strength(&checked, picture, Some(&curves));
         changed |= strengths.insert((lk, pic_hash, cv_hash), s, look.id.clone());
     }
-    if changed {
-        if let Err(e) = save(song, &strengths) {
-            crate::trace::note(format_args!(
-                "look-strengths: {}: not kept: {e}",
-                song.display()
-            ));
-        }
+    if changed || broken {
+        save(song, &strengths)?;
     }
-    strengths
+    Ok(strengths)
 }
 
 /// Cap on the in-memory small-picture cache held by [`LookStrengthsWorker`]
@@ -547,14 +614,23 @@ fn compute_one(
             pair
         }
     };
-    prepare_with_picture(
+    match prepare_with_picture(
         &song,
         (&pic, pic_hash),
         &analysis,
         waveform.as_deref(),
         &sung_lines,
         looks,
-    )
+    ) {
+        Ok(strengths) => strengths,
+        Err(e) => {
+            crate::trace::note(format_args!(
+                "look-strengths: {}: not kept: {e}",
+                song.display()
+            ));
+            load(&song)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -592,17 +668,16 @@ mod tests {
         let song_a = jodel_looks::demo::Song::new(10.0, 120.0);
         let song_b = jodel_looks::demo::Song::new(10.0, 128.0);
         assert_ne!(
-            curves_hash(Some(&song_a.analysis), Some(&song_a.waveform), &[]),
-            curves_hash(Some(&song_b.analysis), Some(&song_b.waveform), &[])
+            curves_hash(&song_a.analysis, Some(&song_a.waveform), &[]),
+            curves_hash(&song_b.analysis, Some(&song_b.waveform), &[])
         );
-        // Sung lines alter the curves hash so strength measurement matches playback.
-        assert_ne!(
-            curves_hash(Some(&song_a.analysis), Some(&song_a.waveform), &[]),
-            curves_hash(
-                Some(&song_a.analysis),
-                Some(&song_a.waveform),
-                &[(1.0, 3.5)]
-            )
+        // Sung lines alter the curves hash only with a melody (as playback
+        // sings only then).
+        let melody = song_a.waveform.melody.is_some();
+        assert_eq!(
+            melody,
+            curves_hash(&song_a.analysis, Some(&song_a.waveform), &[])
+                != curves_hash(&song_a.analysis, Some(&song_a.waveform), &[(1.0, 3.5)])
         );
     }
 
@@ -623,7 +698,8 @@ mod tests {
             Some(&demo.waveform),
             &lines,
             std::slice::from_ref(&look),
-        );
+        )
+        .unwrap();
         assert_eq!(strengths.len(), 1);
         let (_, grey_h) = grey_picture();
         let effective = if demo.waveform.melody.is_some() {
@@ -634,7 +710,7 @@ mod tests {
         let key = (
             look_hash(&look),
             *grey_h,
-            curves_hash(Some(&demo.analysis), Some(&demo.waveform), effective),
+            curves_hash(&demo.analysis, Some(&demo.waveform), effective),
         );
         let measured = strengths.get(key).expect("strength measured");
         assert!((0.0..=1.0).contains(&measured));
@@ -642,5 +718,97 @@ mod tests {
 
         // Reloading returns the exact persisted value.
         assert_eq!(load(&song_dir).get(key), Some(measured));
+    }
+
+    #[test]
+    fn stands_follows_grid_edits_missing_looks_and_the_picture() {
+        let dir = jodel_testkit::TempDir::new("look-strengths-ready");
+        let song_dir = crate::store::song::SongKey(42).folder(&dir.join("songs"));
+        durable::create_dir_all(&song_dir).unwrap();
+        let audio = dir.join("missing.wav");
+
+        let recipe = crate::core::RhythmRecipe {
+            methods: vec![jodel_rhythm::Method::Flux],
+            stems: false,
+        };
+        let mut demo = jodel_looks::demo::Song::new(12.0, 120.0);
+        demo.analysis.methods = vec![jodel_rhythm::Method::Flux];
+        demo.analysis.stems = false;
+        crate::work::rhythm::store(&song_dir, &demo.analysis, &demo.waveform).unwrap();
+
+        let looks = jodel_looks::presets::all();
+        let look_a = looks[0].clone();
+        let look_b = looks[1].clone();
+        let ready = |looks: &[Look], picture: Option<u64>| {
+            let (a, w) = crate::work::rhythm::load(&song_dir, &recipe).unwrap();
+            stands(
+                &song_dir,
+                looks,
+                picture,
+                curves_of(&song_dir, &a, &w, None),
+            )
+        };
+        // Nothing kept yet: owed.
+        assert!(!ready(std::slice::from_ref(&look_a), None));
+        // Measured: done whatever the picture, and for the grey one.
+        let (kept_a, kept_w) = crate::work::rhythm::load(&song_dir, &recipe).unwrap();
+        let one = std::slice::from_ref(&look_a);
+        prepare(&song_dir, &audio, &kept_a, Some(&kept_w), &[], one).unwrap();
+        assert!(ready(one, None));
+        let (_, grey_h) = grey_picture();
+        assert!(ready(one, Some(*grey_h)));
+        assert!(!ready(one, Some(grey_h.wrapping_add(1))));
+        // A look not measured yet: owed.
+        assert!(!ready(&[look_a.clone(), look_b], None));
+        // A grid fixed by hand: other curves, owed.
+        let mut shifted_beats = kept_a.beats.clone();
+        if let Some(first) = shifted_beats.first_mut() {
+            *first += 0.15;
+        }
+        let grid = crate::core::grid::Grid {
+            beats: shifted_beats,
+            downbeats: kept_a.downbeats.clone(),
+        };
+        crate::store::grids::save(&song_dir, &grid).unwrap();
+        assert!(
+            !ready(one, None),
+            "grid.txt edit must invalidate curves_hash"
+        );
+    }
+
+    /// A line that does not read is left out (measured again), the rest
+    /// kept; a newer player's file is left as it is; only a file that is not
+    /// one of them is broken.
+    #[test]
+    fn a_bad_line_costs_that_line_alone() {
+        let good = "0000000000000011 0000000000000022 0000000000000033 0.500000 noir";
+        let text = format!("{HEADER}\n{good}\nnot a line\n0 0 0 7.0 too strong\n");
+        let Read::Table(table) = LookStrengths::from_text(&text) else {
+            panic!("read");
+        };
+        assert_eq!(table.len(), 1);
+        assert_eq!(table.get((0x11, 0x22, 0x33)), Some(0.5));
+        let newer = format!("{HEADER_NAME}2\n{good}\n");
+        assert_eq!(LookStrengths::from_text(&newer), Read::Newer);
+        assert_eq!(LookStrengths::from_text("something else\n"), Read::Broken);
+    }
+    #[test]
+    fn prepare_propagates_save_error() {
+        let dir = jodel_testkit::TempDir::new("look-strengths-save-err");
+        let song_dir = dir.join("song");
+        // Block look-strengths.txt with a directory so durable::write_atomic fails.
+        durable::create_dir_all(&song_dir.join(FILE)).unwrap();
+        let audio = dir.join("missing.wav");
+        let demo = jodel_looks::demo::Song::new(12.0, 120.0);
+        let look = jodel_looks::presets::all()[0].clone();
+        let res = prepare(
+            &song_dir,
+            &audio,
+            &demo.analysis,
+            Some(&demo.waveform),
+            &[],
+            std::slice::from_ref(&look),
+        );
+        assert!(res.is_err(), "save error must be propagated, not swallowed");
     }
 }

@@ -21,7 +21,7 @@ use jodel_rhythm::waveform::Waveform;
 
 use crate::core::shine::Reference;
 use crate::store::song::Songs;
-use crate::work::outbox::Notify;
+use crate::work::outbox::Outbox;
 use crate::work::Latest;
 
 /// Asks a song's preparation to measure its phrases for the words the
@@ -74,17 +74,18 @@ pub struct ShineReader(Latest<Made, Found>);
 impl ShineReader {
     /// A reader of the songs' folders in `songs` (none: nothing kept, so
     /// nothing read), asking preparation by `ask` for a song with none kept
-    /// for its notes, calling `notify` as each is read.
-    pub fn new(songs: Option<Songs>, ask: Ask, notify: Notify) -> ShineReader {
+    /// for its notes, telling `outbox` as each is read (and of one kept
+    /// broken: [`crate::work::status::corrupt`]).
+    pub fn new(songs: Option<Songs>, ask: Ask, outbox: Outbox) -> ShineReader {
+        let notify = outbox.notify();
         ShineReader(Latest::new(
             move || {
                 let mut seen = Seen::default();
-                move |made| read(songs.as_ref(), &*ask, made, &mut seen)
+                move |made| read(songs.as_ref(), &*ask, &outbox, made, &mut seen)
             },
             notify,
         ))
     }
-
     /// The reference wanted for `path`'s notes made from `lyrics` (settled
     /// or saved: what preparation may be asked to measure) and `waveform`,
     /// preparation having told the song sung's kept `kept` times (asked
@@ -145,7 +146,13 @@ impl Seen {
 /// for these: [`Seen`]). None for words not timed word by word, nothing
 /// read nor asked; one that cannot be read now is not asked for (nothing
 /// is measured again for that).
-pub(crate) fn read(songs: Option<&Songs>, ask: &Asking<'_>, made: Made, seen: &mut Seen) -> Found {
+pub(crate) fn read(
+    songs: Option<&Songs>,
+    ask: &Asking<'_>,
+    outbox: &Outbox,
+    made: Made,
+    seen: &mut Seen,
+) -> Found {
     let path = &made.path;
     let none = |made| Found {
         made,
@@ -169,8 +176,8 @@ pub(crate) fn read(songs: Option<&Songs>, ask: &Asking<'_>, made: Made, seen: &m
         return none(made);
     };
     let key = super::key(&made.lyrics, &made.waveform);
-    let reference = match super::standing(&song, &key) {
-        Ok(Some(r)) => {
+    let reference = match super::standing_checked(&song, &key) {
+        Ok(super::StandingCheck::Standing(r)) => {
             crate::trace::note(format_args!(
                 "shine: {} phrases of {} to shine on, as prepared",
                 r.shining(),
@@ -178,7 +185,19 @@ pub(crate) fn read(songs: Option<&Songs>, ask: &Asking<'_>, made: Made, seen: &m
             ));
             Some(Arc::new(r))
         }
-        Ok(None) if seen.ask(&made) => {
+        Ok(super::StandingCheck::Corrupt) => {
+            crate::work::status::corrupt(
+                &song,
+                path,
+                crate::work::status::Broken::Piece(crate::store::pieces::registry::SHINE),
+                outbox,
+            );
+            if seen.ask(&made) {
+                ask(path, Arc::clone(&made.lyrics), Arc::clone(&made.waveform));
+            }
+            None
+        }
+        Ok(super::StandingCheck::Missing) if seen.ask(&made) => {
             crate::trace::note(format_args!(
                 "shine: {} not prepared for its words as shown: asked of its preparation",
                 path.display()
@@ -186,7 +205,7 @@ pub(crate) fn read(songs: Option<&Songs>, ask: &Asking<'_>, made: Made, seen: &m
             ask(path, Arc::clone(&made.lyrics), Arc::clone(&made.waveform));
             None
         }
-        Ok(None) => None,
+        Ok(super::StandingCheck::Missing) => None,
         Err(e) => {
             crate::trace::note(format_args!(
                 "shine: {}: its yardstick could not be read now: {e}",

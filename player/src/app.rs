@@ -45,6 +45,7 @@ use crate::work::rhythm::{GpuLookup, RhythmWorker};
 mod effects;
 mod frame;
 pub mod mic;
+mod status;
 #[cfg(test)]
 mod tests;
 
@@ -248,6 +249,9 @@ pub struct App {
     /// Karaoke mode holding the GPU's card, as its stages are told
     /// ([`crate::work::stages::sing`], [`core::karaoke::holds_the_card`]).
     singing: Option<crate::work::stages::Singing<'static>>,
+    /// The queue status cache, its checker and the display payloads
+    /// ([`status::StatusSubsystem`]).
+    status: status::StatusSubsystem,
 }
 
 /// The steps of the player's start ([`App::start`]), in order, as the
@@ -296,7 +300,7 @@ impl App {
         let began = Instant::now();
         let (tx, rx) = mpsc::channel();
         let outbox = Outbox::new(tx, options.notify.clone());
-        let details = DetailsWorker::new(16, outbox.clone());
+        let details = DetailsWorker::with_songs(16, outbox.clone(), options.songs.clone());
         let gpu_lookup = if options.gpu_known.is_some() {
             None
         } else {
@@ -351,6 +355,14 @@ impl App {
             let shone = outbox.clone();
             lyrics_options.shone = Some(Arc::new(move |path: &Path| {
                 shone.send(Action::ShinePrepared(path.to_owned()));
+            }));
+            let extras_done = outbox.clone();
+            lyrics_options.extras_done = Some(Arc::new(move |path: &Path, cleared, failed| {
+                extras_done.send(Action::ExtrasDone {
+                    path: path.to_owned(),
+                    cleared,
+                    failed,
+                });
             }));
             let answers = outbox.clone();
             let worker =
@@ -417,7 +429,7 @@ impl App {
         // playing's are made ready there.
         let scenes = (options.songs.clone()).map(crate::work::scenes::SceneStore::new);
         let playing_story =
-            (scenes.clone()).map(|s| crate::work::scenes::PlayingStory::start(s, outbox.notify()));
+            (scenes.clone()).map(|s| crate::work::scenes::PlayingStory::start(s, outbox.clone()));
         let scene_store = scenes.clone();
         // A model gone or damaged while the player runs is said on the
         // status line.
@@ -487,6 +499,17 @@ impl App {
         // The karaoke reads the shine's yardsticks in, and asks their
         // preparation for one not kept.
         let shine_asker = lyrics.shine_asker();
+        let lyrics_timer = options.lyrics.as_ref().and_then(|l| l.timer.clone());
+        let has_asr_model = options
+            .data
+            .as_ref()
+            .is_some_and(|d| crate::work::lyrics::models::asr_model_path(&d.0).is_some());
+        let status = status::StatusSubsystem::new(
+            options.songs.as_ref(),
+            &outbox,
+            lyrics_timer,
+            has_asr_model,
+        );
         let mut app = App {
             state,
             engine: None,
@@ -501,7 +524,7 @@ impl App {
                 outbox.clone(),
             ),
             art: ArtWorker::new(options.notify.clone()),
-            outbox,
+            outbox: outbox.clone(),
             rx,
             devices: options.devices.clone(),
             saved: options.saved.clone(),
@@ -516,10 +539,8 @@ impl App {
             position_at: options.clock.now(),
             last_drawn: None,
             clicks: None,
-            stem_store: options
-                .songs
-                .as_ref()
-                .map(|songs| crate::store::stems::Store::shared(songs.clone())),
+            stem_store: (options.songs.as_ref())
+                .map(|songs| crate::store::stems::Store::shared(songs.clone(), outbox.clone())),
             search: None,
             spectrum: SpectrumGate::new(),
             prep_art: ArtWorker::new(options.notify.clone()),
@@ -540,6 +561,7 @@ impl App {
                 options.data.as_ref().map(|d| d.0.clone()),
             ),
             singing: None,
+            status,
         };
         app.state.data_dir = options.data.as_ref().map(|d| d.0.clone());
         // The delays kept, from beside the settings.
@@ -572,6 +594,14 @@ impl App {
             app.state.queue.cursor = session.current.unwrap_or(0);
             let load = core::queue::session(&mut app.state, session.queue);
             app.engine_command(load);
+            app.follow_status();
+            let mut fx = Vec::new();
+            core::work::prepare(&mut app.state, &mut fx);
+            core::work::want_verify(&mut app.state, &mut fx);
+            core::work::want_display_payloads(&mut app.state, &mut fx);
+            for effect in fx {
+                app.run(effect);
+            }
         }
         for note in notes {
             app.dispatch(Action::Failed(note));
@@ -658,6 +688,7 @@ impl App {
             Action::EngineGone(_) => true,
             _ => false,
         };
+        self.pre_hydrate_incoming(&action);
         self.take_in(&action);
         let started = Instant::now();
         let what =
@@ -749,6 +780,7 @@ impl App {
             self.state.info(format!("Word preview: {why}"));
         }
         self.session.note(&self.state, self.clock.now());
+        self.follow_status();
         // The songs' keys: only the queue's kept.
         let karaoke = &mut self.state.karaoke;
         if karaoke.keys.len() > self.state.queue.paths.len() {
@@ -851,6 +883,7 @@ impl App {
     /// anything arrived.
     pub fn pump(&mut self) -> bool {
         self.session.save_when_due(&self.state, &self.clock);
+        self.flush_status_cache_if_due();
         let mut any = false;
         while let Ok(action) = self.rx.try_recv() {
             any = true;
@@ -1064,6 +1097,8 @@ impl App {
     /// Saves any in-progress singing take and the session, and stops playback
     /// and the workers cleanly.
     pub fn shutdown(&mut self) {
+        self.flush_status_cache();
+        self.status.stop_writing();
         self.mic.save_kept(&self.state, true);
         self.mic.shutdown();
         self.session.save(&self.state);

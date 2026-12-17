@@ -25,6 +25,9 @@ pub struct SceneStore {
 
 const MAGIC: &[u8; 4] = b"JDLS";
 
+/// The most bytes the text metadata at the head of a `.parts` file takes.
+const MOST_META: usize = 16 * 1024;
+
 /// What a song's pictures' seeds are drawn from where it is not its key,
 /// in its scenes' folder: the key its scenes were drawn under before songs
 /// had folders of their own, so they are not
@@ -101,6 +104,70 @@ pub fn parts_file(picture: &Path) -> PathBuf {
 /// now while the data folder moves), where made as this player makes them.
 pub fn parts_kept(picture: &Path, hash: &str) -> Option<Derived> {
     parts_read(picture, hash).ok().flatten()
+}
+
+/// Reads only the `JDLS` header and metadata section (~200 bytes) of the
+/// `.parts` file beside `picture`, returning the canonical `picture` hash it
+/// was built for when the header is valid, made by a version in [`READS`], and
+/// followed by a non-empty nearness payload (zero PNG decoding, zero PNG reads).
+/// Returns `Ok(None)` when absent or invalid; `Err` on unreadable I/O error.
+pub fn parts_picture_hash(picture: &Path) -> std::io::Result<Option<String>> {
+    use std::io::Read;
+    let file = crate::store::mover::locate(&parts_file(picture));
+    let mut file = match std::fs::File::open(file) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let mut head = [0u8; 9];
+    if file.read_exact(&mut head).is_err() {
+        return Ok(None);
+    }
+    let Some(len) = cache::first_len(&head, MAGIC, &cache::SCENE_PARTS) else {
+        return Ok(None);
+    };
+    if len > MOST_META {
+        return Ok(None);
+    }
+    let mut meta = vec![0u8; len];
+    if file.read_exact(&mut meta).is_err() {
+        return Ok(None);
+    }
+    let mut next_len = [0u8; 4];
+    if file.read_exact(&mut next_len).is_err() || u32::from_le_bytes(next_len) == 0 {
+        return Ok(None);
+    }
+    let Ok(meta) = std::str::from_utf8(&meta) else {
+        return Ok(None);
+    };
+    let field = |name: &str| {
+        meta.lines()
+            .find_map(|l| l.strip_prefix(name)?.strip_prefix(' '))
+    };
+    if !field("made").is_some_and(|m| READS.contains(&m)) {
+        return Ok(None);
+    }
+    Ok(field("picture").map(str::to_owned))
+}
+
+/// Whether the parts kept beside `picture` were made for `hash` by a version
+/// [`READS`] reads: checks only the `JDLS` header, metadata section, and the
+/// presence of the nearness payload (zero PNG decoding).
+/// An error where the file is there but cannot be read now.
+pub fn parts_made(picture: &Path, hash: &str) -> std::io::Result<bool> {
+    Ok(parts_picture_hash(picture)?.as_deref() == Some(hash))
+}
+
+/// Encodes a cached 3D preview image as PNG bytes in memory.
+pub fn encode_preview_png(picture: &image::RgbaImage) -> Vec<u8> {
+    crate::work::picture::codec::png(|c| picture.write_to(c, image::ImageFormat::Png))
+}
+
+/// Decodes a cached 3D preview PNG back into an RGBA image.
+pub fn decode_preview_png(bytes: &[u8]) -> Option<image::RgbaImage> {
+    image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+        .ok()
+        .map(|img| img.to_rgba8())
 }
 
 /// [`parts_kept`], an error where their file is there but cannot be read

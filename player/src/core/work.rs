@@ -3,6 +3,17 @@
 //! ready (its stories made once their lyrics are settled), and how far
 //! each file is.
 
+#[cfg(test)]
+mod tests;
+mod verify;
+
+pub(crate) use verify::{
+    apply_done, ask_unread_again, display_payload, extras_done, invalidate_domain, piece_corrupt,
+    recheck, settings_changed, song_verified, stems_evicted, unread_due, want_display_payloads,
+    want_verify, worked,
+};
+pub use verify::{hydrate, VerifyState};
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -12,6 +23,7 @@ use crate::core::{
     karaoke, look_strengths, prep, Effect, Facts, Gpu, Heard, Job, ListKind, QueueFacts, Rhythm,
     RhythmRecipe, Rhythmed, Screen, Side, State, Took, RHYTHM_AHEAD,
 };
+use crate::work::status::{Domain, Extras};
 
 /// The files on screen whose details are not known yet.
 pub fn visible_missing(state: &State) -> Vec<PathBuf> {
@@ -181,7 +193,9 @@ pub(crate) fn rhythm(
 /// Gets the whole queue ready ahead when it or the track playing changed:
 /// from the track playing (or the current one) to the end, then from the
 /// start; analysed by the recipe in force (none while the tempo is off)
-/// and their lyrics looked up and timed, into the caches.
+/// and their lyrics looked up and timed, into the caches: to each worker
+/// only the songs checked this session and found to owe its work
+/// ([`crate::work::status::StatusVerifier`]), clean ones never.
 pub(crate) fn prepare(state: &mut State, fx: &mut Vec<Effect>) {
     let recipe = if state.config.bpm {
         // Stems on and the GPU still being looked for: not yet.
@@ -204,24 +218,53 @@ pub(crate) fn prepare(state: &mut State, fx: &mut Vec<Effect>) {
         .min(paths.len());
     let order = || paths[from..].iter().chain(&paths[..from]);
     let old = &state.prepared;
-    if old.recipe == recipe && old.order.len() == paths.len() && old.order.iter().eq(order()) {
-        return;
-    }
-    let order: Vec<PathBuf> = order().cloned().collect();
-    // Another recipe: the analyses made by the last are not this one's.
-    if state.prepared.recipe != recipe {
-        for jobs in state.ready.values_mut() {
-            jobs.retain(|j| *j != Job::Rhythm);
+    let order_changed =
+        !(old.recipe == recipe && old.order.len() == paths.len() && old.order.iter().eq(order()));
+    if order_changed {
+        let next_order: Vec<PathBuf> = order().cloned().collect();
+        // Another recipe: the analyses made by the last are not this one's
+        // (not at the start, the first recipe found: hints from the status
+        // cache are this one's).
+        if state.prepared.recipe != recipe && !state.prepared.order.is_empty() {
+            for jobs in state.ready.values_mut() {
+                jobs.retain(|j| *j != Job::Rhythm);
+            }
+            for facts in state.facts.values_mut() {
+                facts.forget(Job::Rhythm);
+            }
         }
-        for facts in state.facts.values_mut() {
-            facts.forget(Job::Rhythm);
-        }
+        state.verify.bump_bg_epoch();
+        state.prepared.order = next_order;
+        state.prepared.recipe.clone_from(&recipe);
     }
-    state.prepared.order.clone_from(&order);
-    state.prepared.recipe.clone_from(&recipe);
-    fx.push(Effect::Prepare(order, recipe));
+    // The songs checked whose `job`, or one of its extras, is owed.
+    let owed = |job: Job| -> Vec<PathBuf> {
+        let domain = Domain::of_job(job);
+        (state.prepared.order.iter())
+            .filter(|p| {
+                let extras = state.verify.extras_owed.get(*p);
+                state.verify.is_verified(p, domain)
+                    && (!job_done(state, p, job)
+                        || extras.is_some_and(|e| e.overlaps(domain.extras())))
+            })
+            .cloned()
+            .collect()
+    };
+    let rhythm_owed = if recipe.is_some() {
+        owed(Job::Rhythm)
+    } else {
+        Vec::new()
+    };
+    let lyrics_owed = owed(Job::Lyrics);
+    if rhythm_owed != state.prepared.rhythm_order || order_changed {
+        state.prepared.rhythm_order.clone_from(&rhythm_owed);
+        fx.push(Effect::PrepareRhythm(rhythm_owed, recipe));
+    }
+    if lyrics_owed != state.prepared.lyrics_order {
+        state.prepared.lyrics_order.clone_from(&lyrics_owed);
+        fx.push(Effect::PrepareLyrics(lyrics_owed));
+    }
 }
-
 /// [`crate::core::Action::Working`]: a worker started (`on`) or stopped
 /// `job` for `path`.
 pub(crate) fn working(state: &mut State, path: PathBuf, job: Job, on: bool) {
@@ -244,6 +287,9 @@ pub(crate) fn heard(state: &mut State, path: PathBuf, part: &Heard) {
         Heard::Told(t) => state.facts.entry(path).or_default().told = Some(Arc::clone(t)),
         Heard::Gaussians(g) => {
             let facts = state.facts.entry(path).or_default();
+            if g.whole() {
+                facts.gaussians_done = true;
+            }
             facts.gaussians = Some(g.clone().after(facts.gaussians.as_ref()));
         }
         Heard::Separating(_)
@@ -257,12 +303,13 @@ pub(crate) fn heard(state: &mut State, path: PathBuf, part: &Heard) {
 /// [`crate::core::Action::Ready`]: `job` is done for `path`, with what it
 /// found, as its facts make of it ([`QueueFacts::take`]): still to come
 /// (its why kept), or stale (dropped); another result than before makes
-/// every job made from it ([`Job::needs`]) one still to come.
-pub(crate) fn ready(state: &mut State, path: PathBuf, job: Job, facts: Option<Facts>) {
+/// every job made from it ([`Job::needs`]) one still to come. Whether it
+/// was taken (not stale).
+pub(crate) fn ready(state: &mut State, path: PathBuf, job: Job, facts: Option<Facts>) -> bool {
     let known = state.facts.entry(path.clone()).or_default();
     let took = facts.map_or(Took::Done, |f| known.take(f));
     if took == Took::Stale {
-        return;
+        return false;
     }
     let jobs = state.ready.entry(path).or_default();
     // What it found is kept meanwhile: a story stays shown while it is
@@ -275,51 +322,71 @@ pub(crate) fn ready(state: &mut State, path: PathBuf, job: Job, facts: Option<Fa
     if took != Took::StillToCome && !jobs.contains(&job) {
         jobs.push(job);
     }
+    true
 }
 
-/// A song wanted for a story: its file, and which lyrics it is of (their
-/// fingerprint, [`crate::core::SettledLyrics::print`]), so lyrics settled
-/// otherwise (edited, timed anew) ask for it again.
+/// A song wanted for a story: its file, which lyrics it is of (their
+/// fingerprint, [`crate::core::SettledLyrics::print`]), and any non-blocking
+/// story extras (`MOODS`, `SCENE_PREVIEW`) still owed for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StorySong {
     /// Its file.
     pub path: PathBuf,
     /// Its lyrics' fingerprint.
     pub lyrics: u64,
+    /// Non-blocking story extras (`MOODS` | `SCENE_PREVIEW`) still owed (U2).
+    pub extras: Extras,
 }
 
 /// The songs whose stories are wanted, where stories are made
 /// ([`State::preparing`]): the songs got ready ([`crate::core::Prepared::order`]: from
 /// the one playing to the end, then from the start) whose lyrics are
-/// settled, in that order, each with its lyrics' fingerprint.
-fn stories_wanted(state: &State) -> impl Iterator<Item = (&PathBuf, u64)> {
+/// settled, in that order, each with its lyrics' fingerprint and owed story
+/// extras.
+fn stories_wanted(state: &State) -> impl Iterator<Item = (&PathBuf, u64, Extras)> {
     let made = state.prepares(Job::Story);
+    let story = Domain::Story.extras();
     (state.prepared.order.iter())
-        .filter(move |path| made && job_done(state, path, Job::Lyrics))
-        .map(|path| {
+        .filter(move |path| {
+            let extras = state.verify.extras_owed.get(*path).copied();
+            made && job_done(state, path, Job::Lyrics)
+                && state.verify.is_verified(path, Domain::Story)
+                && (!job_done(state, path, Job::Story) || extras.is_some_and(|e| e.overlaps(story)))
+        })
+        .map(move |path| {
             let lyrics = state.facts.get(path).map_or(0, QueueFacts::lyrics_print);
-            (path, lyrics)
+            let extras = state
+                .verify
+                .extras_owed
+                .get(path)
+                .copied()
+                .unwrap_or_default();
+            (path, lyrics, extras.within(story))
         })
 }
-
 /// Asks for the stories wanted ([`stories_wanted`]) when they changed:
-/// other songs, or other lyrics of one, or the first of them held to play
-/// ([`State::pending_play`]) or no more. The song held is first in the
+/// other songs, other lyrics or owed extras of one, or the first of them held
+/// to play ([`State::pending_play`]) or no more. The song held is first in the
 /// order got ready, its story wanted once its lyrics are settled as any
 /// other's.
 pub(crate) fn want_stories(state: &mut State, fx: &mut Vec<Effect>) {
     let pending = state.pending_play.as_ref().map(|p| &p.path);
     let held = stories_wanted(state)
         .next()
-        .is_some_and(|(path, _)| Some(path) == pending);
-    let asked = state.prepared.stories.iter().map(|s| (&s.path, s.lyrics));
+        .is_some_and(|(path, _, _)| Some(path) == pending);
+    let asked = state
+        .prepared
+        .stories
+        .iter()
+        .map(|s| (&s.path, s.lyrics, s.extras));
     if held == state.prepared.held && stories_wanted(state).eq(asked) {
         return;
     }
     let songs: Vec<StorySong> = stories_wanted(state)
-        .map(|(path, lyrics)| StorySong {
+        .map(|(path, lyrics, extras)| StorySong {
             path: path.clone(),
             lyrics,
+            extras,
         })
         .collect();
     state.prepared.stories.clone_from(&songs);

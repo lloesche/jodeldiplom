@@ -197,10 +197,13 @@ strengths), `moods.<hash>.txt` (CLAP2-S moods), `story.<hash>.txt` with
 its model log `story.model.txt` (and the one before), `scenes/` (the
 scenes drawn, `scenes/scenes.<hash>.txt`, each picture's depth and heads
 beside it as `<picture>.parts`, and its 3D Gaussians as `<picture>.sharp`
-and `<picture>.infinisplat`), and `info.txt`: the song's title,
-artist, album and year from its tags, written once when the song is first
-prepared, so a person browsing the folders knows whose folder it is (the
-player never reads it). A song is checked against its key by its
+and `<picture>.infinisplat`), `preview.<hash>.png` (the scenes'
+thumbnail for the queue, rendered ahead), and `info.txt`: the song's title, artist, album
+and year exactly as its tags have them, and its length (`Length-Ms:`),
+written once when the song is first prepared. A person browsing the folders
+knows from it whose folder it is, and the story and its check read the song
+from it rather than the music file (an `info.txt` without `Length-Ms:`, an
+older player's, is written anew from the tags once). A song is checked against its key by its
 file's quick fingerprint: its size and three 64 KB samples (its start,
 middle and end; a file under 192 KB whole), three small reads. A song in
 the queue carries its key and fingerprint: the session and the saved
@@ -226,6 +229,21 @@ bytes kept, up to 512 MB, and decoded from (a larger song is hashed as it
 streams by, and decoded from the disk), going with the work and dropped
 when it no longer needs them: none are ever kept for a song in the queue
 or between songs.
+
+A queue shows each song's preparation at once from `songs/status-cache.bin`,
+a hint of what was found made when the song was last checked (by its key,
+and by the settings it was made under). The hint only shows: nothing is
+started or skipped on it. A checker on its own thread looks at each song's
+pieces (their manifests and lengths, the same rule each worker keeps for
+"done"), the song playing or about to first, then the ones in view, then the
+rest of the queue; only what it finds is written to the cache (whole, on a
+thread of its own, through `durable`), and only then is a song's owed work
+sent to the workers. A piece a reader finds broken (it does not decode) is
+removed alone and made again, once a run; a file that cannot be read now is
+left as it is and checked again shortly. Karaoke on a song shown made but not
+checked yet waits for its check up to 5 s, then goes by the hint. The cache
+is as disposable as the index: unreadable, of another version or of another
+index, it is read as empty, and `--clean-cache` forgets it.
 
 Both are decided once, when the player starts, and every part of it is
 given them: a player started with `--config FILE` keeps its session,

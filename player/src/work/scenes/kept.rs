@@ -13,11 +13,14 @@ use std::path::{Path, PathBuf};
 
 use super::splats::Maker;
 use super::{parts_file, parts_read, picture_hash, Scenes};
+use crate::core::prep::SplatPreview;
 use crate::store::mover;
-use crate::store::pieces::registry::SCENE_LAYERS;
+use crate::store::pieces::registry::{
+    self, PICTURES, PREVIEW_FILE, SCENE_LAYERS, SCENE_PREVIEW, SCENE_SHARP,
+};
 use crate::store::pieces::views::SongWorld;
 use crate::store::pieces::PieceId;
-use crate::store::pieces::{check, commit};
+use crate::store::pieces::{check, commit, single};
 
 /// The folder of the song whose scenes are `scenes`: their pictures' folder's.
 pub fn song_folder(scenes: &Scenes) -> Option<PathBuf> {
@@ -27,7 +30,7 @@ pub fn song_folder(scenes: &Scenes) -> Option<PathBuf> {
 
 /// A file of the song's folder `folder` as a manifest names it: relative to
 /// the folder, `/` between the names.
-fn relative(folder: &Path, file: &Path) -> Option<String> {
+pub(super) fn relative(folder: &Path, file: &Path) -> Option<String> {
     let rel = file.strip_prefix(folder).ok()?;
     let parts: Vec<String> = (rel.components())
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
@@ -130,4 +133,81 @@ pub fn adopt(folder: &Path, pictures: &[PathBuf]) -> io::Result<()> {
         commit(folder, pictures, Some("scene parts kept before manifests"))?;
     }
     Ok(())
+}
+
+/// Commits `picture` as the song's pre-rendered 3D scene preview piece
+/// ([`SCENE_PREVIEW`]) in `folder` via [`commit::begin`] +
+/// [`commit::Staging::write`]. Returns `Ok(false)` if required inputs
+/// (`PICTURES`) are not yet committed.
+pub fn commit_preview(folder: &Path, picture: &image::RgbaImage) -> io::Result<bool> {
+    let piece = registry::piece(SCENE_PREVIEW);
+    let digests = check::digests(piece, &SongWorld::of(folder))?;
+    if check::wanting(piece, &digests).is_some() {
+        return Ok(false);
+    }
+    let png = super::encode_preview_png(picture);
+    let mut staging = commit::begin(folder, piece, &digests);
+    staging.write(&PREVIEW_FILE, &png)?;
+    staging.commit().map(|_| true)
+}
+
+/// Read-only check whether the song's cached [`SCENE_PREVIEW`] piece stands in
+/// `folder` ([`commit::read`]: manifest self-hash, output byte length, and
+/// cross-manifest input digests for `PICTURES`, optional
+/// `SCENE_SHARP`, and optional `SCENE_INFINISPLAT` — zero PNG decoding).
+pub fn preview_standing(folder: &Path) -> io::Result<bool> {
+    Ok(check::standing(registry::piece(SCENE_PREVIEW), &SongWorld::of(folder))?.is_some())
+}
+
+/// Reads and decodes the standing [`SCENE_PREVIEW`] PNG from `folder` (verified
+/// against its manifest and current picture/splat inputs via
+/// [`single::standing`], zero GPU work). Returns `Ok(None)` when absent, stale,
+/// or undecodable.
+pub fn load_preview(folder: &Path) -> io::Result<Option<image::RgbaImage>> {
+    let Some(kept) = single::standing(
+        folder,
+        registry::piece(SCENE_PREVIEW),
+        &PREVIEW_FILE,
+        None,
+        &SongWorld::of(folder),
+    )?
+    else {
+        return Ok(None);
+    };
+    Ok(super::decode_preview_png(&kept.bytes))
+}
+
+/// Loads the cached [`SCENE_PREVIEW`] PNG from `folder` wrapped as a
+/// [`SplatPreview`] using the fixed deterministic maker rule (`Sharp` when
+/// `SCENE_SHARP` has outputs, else `InfiniSplat`, last scene), with zero GPU
+/// work.
+pub fn load_splat_preview(
+    folder: &Path,
+    scenes: Option<&Scenes>,
+) -> io::Result<Option<SplatPreview>> {
+    let Some(picture) = load_preview(folder)? else {
+        return Ok(None);
+    };
+    let maker = if commit::read(folder, SCENE_SHARP)?.is_some_and(|m| !m.outputs.is_empty()) {
+        Maker::Sharp
+    } else {
+        Maker::InfiniSplat
+    };
+    let of = scenes
+        .map(|s| s.scenes.len())
+        .or_else(|| {
+            commit::read(folder, PICTURES)
+                .ok()
+                .flatten()
+                .map(|m| m.outputs.len())
+        })
+        .unwrap_or(1)
+        .max(1);
+    let index = of.saturating_sub(1);
+    Ok(Some(SplatPreview {
+        maker,
+        index,
+        of,
+        picture: std::sync::Arc::new(picture),
+    }))
 }

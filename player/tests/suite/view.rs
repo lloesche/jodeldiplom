@@ -931,6 +931,12 @@ fn the_queue_is_got_ready_ahead_and_its_icons_light_up_in_turn() {
     let paths = state.queue.paths.clone();
     let current = state.playing.track.as_ref().unwrap().index;
     state.prepared = Prepared::default();
+    // Every song checked (none of their lyrics kept).
+    for path in &paths {
+        state
+            .verify
+            .mark(path, jodeldiplom::work::status::Domains::ALL);
+    }
     let fx = update(&mut state, Action::Tick(1));
     let order: Vec<PathBuf> = paths[current..]
         .iter()
@@ -938,13 +944,17 @@ fn the_queue_is_got_ready_ahead_and_its_icons_light_up_in_turn() {
         .cloned()
         .collect();
     let prepared = fx.iter().find_map(|e| match e {
-        Effect::Prepare(p, recipe) => Some((p.clone(), recipe.is_some())),
+        Effect::PrepareLyrics(p) => Some(p.clone()),
         _ => None,
     });
-    assert_eq!(prepared, Some((order, true)));
+    assert_eq!(prepared, Some(order));
+    assert!(fx
+        .iter()
+        .any(|e| matches!(e, Effect::PrepareRhythm(_, Some(_)))));
     // Nothing changed: not again.
     let fx = update(&mut state, Action::Tick(2));
-    assert!(!fx.iter().any(|e| matches!(e, Effect::Prepare(..))));
+    let again = |e: &Effect| matches!(e, Effect::PrepareLyrics(..) | Effect::PrepareRhythm(..));
+    assert!(!fx.iter().any(again));
     // A worker at work on a track, then done.
     let busy = paths[current + 1].clone();
     for job in [Job::Rhythm, Job::Lyrics] {

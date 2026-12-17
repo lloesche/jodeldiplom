@@ -21,7 +21,7 @@ use crate::core::story::{same, Song};
 use crate::store::cache::STORY_PLAN as SCHEMA;
 use crate::store::mover;
 use crate::store::pieces::registry::{
-    LYRICS_TEXT, PICTURES, SCENE_LAYERS, SCENE_SPANS, STORY_PLAN,
+    LYRICS_TEXT, PICTURES, SCENE_LAYERS, SCENE_PREVIEW, SCENE_SPANS, STORY_PLAN,
 };
 use crate::store::pieces::views::{lines, SongWorld, SUNG_LINES};
 use crate::store::pieces::{self, check, commit, view, Digest, Manifest, Source, State, Why};
@@ -319,7 +319,12 @@ pub fn purge(folder: &Path) -> io::Result<()> {
     let makers = &Maker::ALL;
     // Downstream first: no manifest is left naming what is gone.
     let gaussians = makers.iter().map(|m| m.piece());
-    for id in gaussians.chain([SCENE_LAYERS, SCENE_SPANS, PICTURES, STORY_PLAN]) {
+    for id in [SCENE_PREVIEW].into_iter().chain(gaussians).chain([
+        SCENE_LAYERS,
+        SCENE_SPANS,
+        PICTURES,
+        STORY_PLAN,
+    ]) {
         commit::remove(folder, id)?;
     }
     let scenes = folder.join(crate::store::song::SCENES);

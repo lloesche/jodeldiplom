@@ -286,6 +286,18 @@ fn write_journal(settings: &Path, entries: &[Entry]) -> io::Result<()> {
     durable::write_atomic(&file, text.as_bytes())
 }
 
+/// Deletes any disposable status hint cache in `from` so the old folder
+/// empties cleanly without risking a same-disk rename clobber over newer
+/// writes in `to`.
+fn remove_old_status_cache(from: &Path, to: &Path) {
+    if from != to {
+        let status = Data(from.to_path_buf())
+            .songs()
+            .join(crate::store::song::STATUS_CACHE);
+        let _ = fs::remove_file(&status);
+    }
+}
+
 /// Writes `moves` into the journal (those whose folder is there, not
 /// already in it), and registers them for [`current`] and [`locate`]:
 /// from now on, what is written goes where it goes.
@@ -306,6 +318,9 @@ pub fn begin(settings: &Path, moves: &[(PathBuf, PathBuf)]) -> io::Result<()> {
             register(from, to);
         }
     }
+    for (from, to) in all.iter().chain(moves) {
+        remove_old_status_cache(from, to);
+    }
     Ok(())
 }
 
@@ -313,10 +328,14 @@ pub fn begin(settings: &Path, moves: &[(PathBuf, PathBuf)]) -> io::Result<()> {
 /// an earlier run) for [`current`] and [`locate`], leaving the journal as
 /// it is.
 pub fn resume(settings: &Path) {
-    for (from, to) in journal(settings) {
+    let all = journal(settings);
+    for (from, to) in &all {
         if from != to {
-            register(&from, &to);
+            register(from, to);
         }
+    }
+    for (from, to) in &all {
+        remove_old_status_cache(from, to);
     }
 }
 
@@ -1198,5 +1217,44 @@ mod tests {
         register(&a, &b);
         assert_eq!(current(&a.join("f")), b.join("f"));
         assert_eq!(current(&b.join("f")), b.join("f"));
+    }
+
+    /// `mover::begin` removes `old/songs/status-cache.bin` before enumeration
+    /// so the old folder still empties cleanly and never clobbers a newer cache
+    /// written into the destination.
+    #[test]
+    fn begin_deletes_old_status_cache_and_empties_source_folder() {
+        let dir = temp("status-cache");
+        let settings = dir.join("settings");
+        let (from, to) = (dir.join("old"), dir.join("new"));
+        let old_songs = Data(from.clone()).songs();
+        let new_songs = Data(to.clone()).songs();
+        fs::create_dir_all(&old_songs).unwrap();
+        fs::write(
+            old_songs.join(crate::store::song::STATUS_CACHE),
+            b"old-hint",
+        )
+        .unwrap();
+        fs::write(old_songs.join(crate::store::song::INDEX), b"idx").unwrap();
+
+        begin(&settings, &[(from.clone(), to.clone())]).unwrap();
+        assert!(
+            !old_songs.join(crate::store::song::STATUS_CACHE).exists(),
+            "old status-cache.bin deleted before enumeration"
+        );
+
+        // Simulate App writing a fresh status cache into `current`.
+        let dest_cache = current(&old_songs.join(crate::store::song::STATUS_CACHE));
+        assert_eq!(dest_cache, new_songs.join(crate::store::song::STATUS_CACHE));
+        durable::create_dir_all(&new_songs).unwrap();
+        durable::write_atomic(&dest_cache, b"fresh-hint").unwrap();
+
+        finish(&settings);
+        assert!(!from.exists(), "old folder emptied and pruned");
+        assert_eq!(fs::read(&dest_cache).unwrap(), b"fresh-hint");
+        assert_eq!(
+            fs::read(new_songs.join(crate::store::song::INDEX)).unwrap(),
+            b"idx"
+        );
     }
 }

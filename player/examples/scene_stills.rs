@@ -52,11 +52,11 @@ use jodeldiplom::gui::backdrop::skybox;
 use jodeldiplom::gui::backdrop::splats::{self, gpu::SHARE};
 use jodeldiplom::gui::backdrop::{BackdropFrame, Cue, Visualiser};
 use jodeldiplom::gui::present::Offscreen;
-use jodeldiplom::store::song::{Songs, SCENES};
+use jodeldiplom::store::song::SCENES;
 use jodeldiplom::theme::Theme;
 use jodeldiplom::work::scenes::cloud::{cloud as make_cloud, Cloud, GpuSplat};
 use jodeldiplom::work::scenes::splats::Maker;
-use jodeldiplom::work::scenes::{picture_hash, prepare, SceneStore, Scenes};
+use jodeldiplom::work::scenes::{picture_hash, prepare, Scenes};
 
 /// How long the scene's Gaussians may take to be read.
 const READ_WAIT: Duration = Duration::from_secs(60);
@@ -331,11 +331,9 @@ fn main() {
     std::env::set_var("JODELDIPLOM_TRACE", &trace);
 
     // The story as the player makes it ready (its parts read from beside
-    // the pictures: the store's songs are only asked for a folder, never
-    // here).
+    // the pictures).
     let scenes = Scenes::read(&folder.join(SCENES)).expect("the song's scenes");
-    let store = SceneStore::new(Songs::open(&out));
-    let story = prepare(&scenes, &store).expect("the scenes made ready");
+    let story = prepare(&scenes, None).expect("the scenes made ready");
     let song = song_of(&folder);
     let showing = Showing::new(Arc::clone(&story), song.as_ref());
     let Some(index) = index else {

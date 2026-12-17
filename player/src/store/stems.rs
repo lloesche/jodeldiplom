@@ -19,6 +19,7 @@ use crate::store::pieces::registry::{self, STEMS, STEMS_FILE};
 use crate::store::pieces::views::SongWorld;
 use crate::store::pieces::{check, Hash, State};
 use crate::store::song::Songs;
+use crate::work::status::Broken;
 
 /// How much the stems may take on disk, at most (a four-minute song takes
 /// about 60 to 120 MB).
@@ -88,8 +89,7 @@ pub fn standing(song: &Path) -> io::Result<Option<StemFile>> {
         }
         Found::Failed(e) => return Err(e),
     };
-    let digests = check::digests(registry::piece(STEMS), &SongWorld::of(song))?;
-    if check::judge(registry::piece(STEMS), Some(&m), &digests) != State::Current {
+    if !judged_current(song, &m)? {
         return Ok(None);
     }
     let Some(o) = m.outputs.first() else {
@@ -107,6 +107,22 @@ pub fn standing(song: &Path) -> io::Result<Option<StemFile>> {
             Ok(None)
         }
         Err(e) => Err(e),
+    }
+}
+
+/// Whether the stems' manifest `m` in the song's folder `song` is this
+/// player's for the song as it is now (made of it by this separator).
+fn judged_current(song: &Path, m: &crate::store::pieces::Manifest) -> io::Result<bool> {
+    let digests = check::digests(registry::piece(STEMS), &SongWorld::of(song))?;
+    Ok(check::judge(registry::piece(STEMS), Some(m), &digests) == State::Current)
+}
+
+/// Whether the song's folder `song` has its stems committed as this player
+/// makes them now (their file, then, is to open as such).
+fn current(song: &Path) -> bool {
+    match commit::found(song, STEMS) {
+        Found::Parsed(m) => judged_current(song, &m).unwrap_or(false),
+        _ => false,
     }
 }
 
@@ -305,8 +321,9 @@ pub fn open(song: &Path) -> Option<StemFile> {
 }
 
 /// Deletes the least recently used stems files in the songs' folders in
-/// `songs` until they take `budget` bytes at most.
-pub fn prune(songs: &Path, budget: u64) {
+/// `songs` until they take `budget` bytes at most. Returns the [`SongKey`]s
+/// whose stems were evicted so the app can invalidate in-memory readiness.
+pub fn prune(songs: &Path, budget: u64) -> Vec<crate::store::song::SongKey> {
     let songs = &crate::store::mover::current(songs);
     let mut files: Vec<(SystemTime, u64, PathBuf)> = crate::store::song::folders(songs)
         .into_iter()
@@ -317,6 +334,7 @@ pub fn prune(songs: &Path, budget: u64) {
         .collect();
     let mut total: u64 = files.iter().map(|f| f.1).sum();
     files.sort_by_key(|f| f.0);
+    let mut evicted = Vec::new();
     for (_, len, song) in files {
         if total <= budget {
             break;
@@ -330,29 +348,59 @@ pub fn prune(songs: &Path, budget: u64) {
         };
         if gone {
             total -= len;
+            if let Some(key) = song
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|hex| u128::from_str_radix(hex, 16).ok())
+                .map(crate::store::song::SongKey)
+            {
+                evicted.push(key);
+            }
         }
     }
+    evicted
 }
 
 /// The engine's way to the kept stems: a song's found by its key as its
-/// queue's entry or the index has it, never by reading the song.
+/// queue's entry or the index has it, never by reading the song. Stems
+/// whose file is kept but does not open as one (its head, end or index
+/// broken) are removed and told ([`crate::work::status::corrupt`]); one
+/// that cannot be opened now (held by another, say) is left as it is.
 pub struct Store {
     songs: Songs,
+    outbox: crate::work::outbox::Outbox,
 }
 
 impl Store {
-    /// The store over `songs`, for the engine.
-    pub fn shared(songs: Songs) -> Arc<dyn StemStore> {
-        Arc::new(Store { songs })
+    /// The store over `songs`, for the engine, telling `outbox` of stems
+    /// found broken.
+    pub fn shared(songs: Songs, outbox: crate::work::outbox::Outbox) -> Arc<dyn StemStore> {
+        Arc::new(Store { songs, outbox })
     }
 }
 
 impl StemStore for Store {
     fn open(&self, path: &Path) -> Option<StemFile> {
-        open(&self.songs.folder_of(self.songs.lookup(path)?))
+        let folder = self.songs.folder_of(self.songs.lookup(path)?);
+        let file = crate::store::mover::locate(&file_in(&folder));
+        match StemFile::open(&file) {
+            Ok(opened) => {
+                let _ = commit::mark_new(&file);
+                Some(opened)
+            }
+            Err(e) => {
+                let broken = matches!(
+                    e.kind(),
+                    io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof
+                );
+                if broken && current(&folder) {
+                    crate::work::status::corrupt(&folder, path, Broken::Piece(STEMS), &self.outbox);
+                }
+                None
+            }
+        }
     }
 }
-
 #[cfg(test)]
 #[expect(
     clippy::disallowed_methods,
@@ -508,5 +556,49 @@ mod tests {
             "stems::open should refresh mtime: before={before:?}, after={after:?}"
         );
         drop(opened);
+    }
+
+    /// The engine's store removes stems kept that do not open as stems
+    /// (broken), and tells of it; stems that cannot be opened now (here a
+    /// folder where their file goes) are left as they are, nothing told.
+    #[test]
+    fn only_broken_stems_are_removed_by_the_engine_s_store() {
+        let dir = jodel_testkit::TempDir::new("stems-store-broken");
+        let track = dir.join("song.flac");
+        fs::write(&track, b"a track").unwrap();
+        let songs = Songs::open(dir.join("songs"));
+        let song = songs.folder(&track).unwrap();
+        let separated = || {
+            let mut keeping =
+                Keeping::create(&writing(&song), &track, 44_100, "a test").expect("made");
+            let frames = vec![0.25f32; 4096];
+            let stem = [&frames[..], &frames[..]];
+            keeping
+                .push(jodel_playback::stems::PerStem([stem; 4]))
+                .unwrap();
+            keeping.finish().unwrap();
+        };
+        let (tx, told) = std::sync::mpsc::channel();
+        let store = Store::shared(songs, crate::work::outbox::Outbox::new(tx, Arc::new(|| {})));
+        separated();
+        assert!(store.open(&track).is_some());
+        let file = file_in(&song);
+        let whole = fs::read(&file).unwrap();
+        fs::remove_file(&file).unwrap();
+        fs::create_dir(&file).unwrap();
+        assert!(store.open(&track).is_none());
+        assert!(commit::found(&song, STEMS).is_parsed(), "nothing removed");
+        assert!(told.try_recv().is_err(), "nothing told");
+        fs::remove_dir(&file).unwrap();
+        let mut garbage = whole.clone();
+        garbage[..8].copy_from_slice(b"garbage!");
+        fs::write(&file, &garbage).unwrap();
+        assert!(store.open(&track).is_none());
+        assert!(!commit::found(&song, STEMS).is_parsed(), "removed");
+        assert!(!file.exists(), "its file too");
+        match told.try_recv() {
+            Ok(crate::core::Action::PieceCorrupt(path, Some(STEMS))) => assert_eq!(path, track),
+            other => panic!("told {other:?}"),
+        }
     }
 }

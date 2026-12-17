@@ -57,22 +57,36 @@ pub fn from_text(text: &str, stems: u64) -> Option<StemOutlines> {
     Some(StemOutlines { levels })
 }
 
+/// The song's outlines kept in its folder `song` where they stand for the
+/// stems kept there now (read-only: never makes or writes outlines); an error
+/// where the stems metadata or outlines manifest cannot be read now.
+pub fn standing(song: &Path) -> std::io::Result<Option<StemOutlines>> {
+    let stems = crate::store::mover::locate(&crate::store::stems::file_in(song));
+    let size = match std::fs::metadata(&stems) {
+        Ok(m) => m.len(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let piece = registry::piece(STEM_OUTLINES_PIECE);
+    let world = SongWorld::of(song);
+    let Some(kept) = single::standing(song, piece, &OUTLINES_FILE, None, &world)? else {
+        return Ok(None);
+    };
+    Ok(from_text(&String::from_utf8_lossy(&kept.bytes), size))
+}
+
 /// The song's outlines in its folder `song` (whose stems are kept): read
 /// where they are kept for these stems, else made and kept (none: its
 /// stems not kept, or not read).
 pub fn of(song: &Path) -> Option<StemOutlines> {
+    // Kept: where they stand. Not read now: not made again for that.
+    if let Some(found) = standing(song).ok()? {
+        return Some(found);
+    }
     let stems = crate::store::mover::locate(&crate::store::stems::file_in(song));
     let size = std::fs::metadata(&stems).ok()?.len();
     let piece = registry::piece(STEM_OUTLINES_PIECE);
     let world = SongWorld::of(song);
-    // Kept: where they stand (made for these stems, of the waveforms as
-    // they are now). Not read now: not made again for that.
-    let kept = single::standing(song, piece, &OUTLINES_FILE, None, &world).ok()?;
-    if let Some(kept) = kept {
-        if let Some(found) = from_text(&String::from_utf8_lossy(&kept.bytes), size) {
-            return Some(found);
-        }
-    }
     let digests = check::digests(piece, &world).ok()?;
     let wave = single::read(song, WAVEFORMS, &WAVE_FILE, None).ok()?;
     let from_wave = wave.and_then(|k| Waveform::from_bytes(&k.bytes));

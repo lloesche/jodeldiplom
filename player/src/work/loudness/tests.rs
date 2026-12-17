@@ -274,12 +274,18 @@ fn voice_level_remeasures_only_loudness() {
 #[test]
 fn the_reader_reads_the_course_kept() {
     let (_dir, songs, track, folder) = a_song("loudness-read");
-    assert!(read(Some(&songs), track.clone()).course.is_none());
+    assert!(
+        read(Some(&songs), &crate::work::outbox::quiet(), track.clone())
+            .course
+            .is_none()
+    );
     stems(&folder, &track, [0.1, 0.0, 0.0, 0.0]);
     let (m, _) = measured(&folder);
-    let found = read(Some(&songs), track.clone());
+    let found = read(Some(&songs), &crate::work::outbox::quiet(), track.clone());
     assert_eq!(found.path, track);
     let kept = from_text(&to_text(&m)).unwrap();
     assert_eq!(found.course.as_deref(), Some(&kept.course()));
-    assert!(read(None, track).course.is_none());
+    assert!(read(None, &crate::work::outbox::quiet(), track)
+        .course
+        .is_none());
 }

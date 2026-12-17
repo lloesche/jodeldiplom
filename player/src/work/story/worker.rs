@@ -94,8 +94,9 @@
 //! any more (damaged) is let go as it is read, and drawn again alone.
 
 mod cut;
+mod extras;
 mod rounds;
-mod stand;
+pub mod stand;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -123,12 +124,15 @@ use crate::work::scenes::{
     self, GpuNets, OnSplatted, SceneModels, SceneStore, Scenes, Splatted, TakenApart,
 };
 use crate::work::stages::{Stage, Stages};
+use crate::work::status::{Extra, Extras};
 use crate::work::story_models::StoryModels;
 use crate::work::{song_name, Queue};
 use cut::{cut, gaussians, limits};
+use extras::{emit_extras_done, ensure_preview, hear_all};
 use rounds::Asked;
 pub use rounds::{Next, Tried};
 use stand::{said_of, stands_of};
+pub use stand::{story_payload, Stand};
 
 /// What is told as a song's story's scenes are taken apart, and again as
 /// each camera model's Gaussians of them are made: the song playing's
@@ -577,9 +581,13 @@ impl StoryWorker {
                 // A round once one is due and the queue has settled
                 // ([`Asked::round_due`]).
                 let (mut seen, mut next, mut tried) = (0, Next::Wait, Tried::default());
-                while let Some(songs) =
-                    thread.next_by(|a: &mut Asked| a.round_due(next, &mut seen, Instant::now()))
-                {
+                while let Some((songs, forgotten)) = thread.next_by(|a: &mut Asked| {
+                    a.round_due(next, &mut seen, Instant::now())
+                        .map(|songs| (songs, a.take_forgotten()))
+                }) {
+                    for path in forgotten {
+                        tried.forget(&path);
+                    }
                     let still = |song: &StorySong| !thread.stopped() && thread.lock().still(song);
                     let ask = Ask {
                         models: &*models,
@@ -587,7 +595,7 @@ impl StoryWorker {
                         still: &still,
                         outbox: &outbox,
                         on_drawn: &*on_drawn,
-                        preview: &*preview,
+                        preview: Some(&*preview),
                     };
                     next = round(&songs, &ask, &mut tried);
                 }
@@ -604,7 +612,17 @@ impl StoryWorker {
     pub fn want(&self, songs: Vec<StorySong>, held: bool) {
         self.asked.change(|a| a.ask(songs, held, Instant::now()));
     }
+
+    /// Forgets cached finished/failed state for `path` so the next round
+    /// re-checks it (e.g. after runtime corruption).
+    pub fn forget(&self, path: &Path) {
+        self.asked
+            .change(|a| a.forget(path.to_path_buf(), Instant::now()));
+    }
 }
+
+/// Callback drawing one scene's Gaussians for the preparation view and queue tooltip.
+pub type PreviewFn = dyn Fn(&Splatted<'_>) -> Option<image::RgbaImage>;
 
 /// What a round works with: the models, where the stories are kept,
 /// whether a song is still wanted, where its news go, what is told of
@@ -620,8 +638,9 @@ pub struct Ask<'a> {
     pub outbox: &'a Outbox,
     /// Told of each song finished.
     pub on_drawn: &'a dyn Fn(&Path),
-    /// Draws each scene's Gaussians' preview as they are made ([`Preview`]).
-    pub preview: &'a dyn Fn(&Splatted<'_>) -> Option<image::RgbaImage>,
+    /// Draws each scene's Gaussians' preview as they are made ([`Preview`]),
+    /// or `None` when no preview renderer is configured (e.g. headless/tests).
+    pub preview: Option<&'a PreviewFn>,
 }
 
 /// Where a song's story stands in a round: to be planned, drawn (its
@@ -670,13 +689,41 @@ const AHEAD: usize = ENCODED_AHEAD_MB << 20;
 pub fn round(songs: &[StorySong], ask: &Ask, tried: &mut Tried) -> Next {
     let now = Instant::now();
     ask.models.anew();
-    let looked: Vec<&StorySong> = (songs.iter())
-        .filter(|s| !tried.rests(s, now) && (ask.still)(s))
+    let active: Vec<&StorySong> = songs.iter().filter(|s| (ask.still)(s)).collect();
+    let looked: Vec<&StorySong> = active
+        .iter()
+        .copied()
+        .filter(|s| !tried.rests(s, now))
+        .collect();
+    // Songs whose moods should be checked: any non-resting song plus any
+    // previously-finished song explicitly asking for `MOODS` via `extras` (U2).
+    let mood_songs: Vec<&StorySong> = active
+        .iter()
+        .copied()
+        .filter(|s| !tried.rests(s, now) || s.extras.has(Extra::Moods))
         .collect();
     // The moods first, before the look below marks the songs whose story is
     // already made as finished: theirs are heard too.
     if ask.models.hears() {
-        hear_all(ask, &looked);
+        hear_all(ask, &mood_songs);
+    } else {
+        for song in &mood_songs {
+            if song.extras.has(Extra::Moods) {
+                emit_extras_done(
+                    ask.outbox,
+                    &song.path,
+                    Extras::NONE,
+                    Extras::of(&[Extra::Moods]),
+                );
+            }
+        }
+    }
+    // Previously-finished songs that only owe `SCENE_PREVIEW` get their cached
+    // preview generated even though `tried.rests` skips full story checks (U2).
+    for song in &active {
+        if tried.rests(song, now) && song.extras.has(Extra::ScenePreview) && (ask.still)(song) {
+            ensure_preview(ask, song);
+        }
     }
     let mut stands = Songs::new();
     for song in looked.into_iter().filter(|s| (ask.still)(s)) {
@@ -862,124 +909,6 @@ fn draw(ask: &Ask, tried: &mut Tried, song: &StorySong, stand: Stands) -> Option
     }
 }
 
-/// The moods of `songs` heard, each still wanted when its turn comes
-/// ([`hear`]): the next song's audio read on a thread of its own while this
-/// one's is heard on the GPU, so the reading (most of a song's time) does
-/// not stand between the songs.
-fn hear_all(ask: &Ask, songs: &[&StorySong]) {
-    let places = ask.places;
-    std::thread::scope(|scope| {
-        let read = |song: &StorySong| {
-            let path = song.path.clone();
-            std::thread::Builder::new()
-                .name("moods reader".into())
-                .spawn_scoped(scope, move || to_hear(places, &path))
-                .expect("a thread")
-        };
-        // A cleared queue must also stop the read-ahead decoder.
-        let mut next = songs
-            .first()
-            .filter(|s| (ask.still)(s))
-            .map(|&song| read(song));
-        for (i, &song) in songs.iter().enumerate() {
-            let audio = next.take().and_then(|r| r.join().unwrap_or(None));
-            next = songs
-                .get(i + 1)
-                .filter(|s| (ask.still)(s))
-                .map(|&song| read(song));
-            if let Some(audio) = audio {
-                if (ask.still)(song) {
-                    hear(ask, song, audio);
-                }
-            }
-        }
-    });
-}
-
-/// A song's audio read for its moods ([`to_hear`]).
-struct ToHear {
-    /// The song's folder.
-    folder: PathBuf,
-    /// Where the audio came from, for the model log.
-    source: &'static str,
-    /// The song mono at the model's rate.
-    audio: Vec<f32>,
-    /// When its reading began.
-    started: Instant,
-}
-
-/// The audio of the song at `path` for its moods where none stand for it
-/// in its folder: its kept stems, else its file. None where its moods are
-/// kept, or it cannot be read now (noted in the trace, nothing more: a
-/// round after hears it).
-fn to_hear(places: &Places, path: &Path) -> Option<ToHear> {
-    let name = song_name(path);
-    let not_now = |why: String| {
-        crate::trace::note(format_args!("moods: {name}: none now: {why}"));
-        None
-    };
-    let Some(folder) = places.songs.folder(path) else {
-        return not_now("its file could not be read".into());
-    };
-    match crate::work::moods::kept(&folder) {
-        Ok(Some(_)) => return None,
-        Ok(None) => {}
-        Err(e) => return not_now(format!("its moods could not be read: {e}")),
-    }
-    let started = Instant::now();
-    let source = match crate::store::stems::is_kept(&folder) {
-        true => "its stems",
-        false => "its file",
-    };
-    match crate::work::moods::audio_of(Some(&folder), path) {
-        Ok(audio) => Some(ToHear {
-            folder,
-            source,
-            audio,
-            started,
-        }),
-        Err(e) => not_now(format!("{source} could not be read: {e}")),
-    }
-}
-
-/// The moods' turn for `song`, its audio read ([`to_hear`]): heard window
-/// by window, each batch told ([`Story::Moods`]); kept with its model log.
-/// Moods not heard now are noted in the trace, nothing more: a round after
-/// hears them.
-fn hear(ask: &Ask, song: &StorySong, read: ToHear) {
-    let name = song_name(&song.path);
-    let not_now = |why: String| crate::trace::note(format_args!("moods: {name}: none now: {why}"));
-    let ToHear {
-        folder,
-        source,
-        audio,
-        started,
-    } = read;
-    // Read while the song before was heard: that may have been this same
-    // song, queued twice.
-    if matches!(crate::work::moods::kept(&folder), Ok(Some(_))) {
-        return;
-    }
-    let of = crate::work::moods::windows(audio.len()).len();
-    let begun = Story::Moods(Arc::new(MoodsSoFar::of(0, of, &[])));
-    let heard = turn(ask, song, Stage::Moods, Some(begun), |tell| {
-        let mut said = |done, of, so_far: &[crate::work::moods::Summary]| {
-            tell(Story::Moods(Arc::new(MoodsSoFar::of(done, of, so_far))));
-        };
-        let mut model = |clips: &[Patches]| ask.models.moods(clips);
-        crate::work::moods::listen(&audio, &mut model, &mut said)
-    });
-    let moods = match heard {
-        Ok(moods) => moods,
-        Err(e) => return not_now(e),
-    };
-    let log = crate::work::moods::log_text(&moods, source, started.elapsed());
-    crate::work::moods::log(&folder, &log);
-    if let Err(e) = crate::work::moods::store(&folder, &moods) {
-        not_now(format!("not kept: {e}"));
-    }
-}
-
 /// What the status line says where the graphics driver computes the/// pictures' fast attention wrongly.
 const DRIVER_NOTE: &str = "The graphics driver gets part of the fast picture drawing wrong, \
      so pictures are drawn the slower way. Updating the graphics driver fixes it.";
@@ -1072,11 +1001,20 @@ fn not_now(ask: &Ask, tried: &mut Tried, song: &StorySong, why: String) {
     told(ask, song, StoryFact::NotNow(why));
 }
 
-/// `song`'s story told ready with `fact`; made, its pictures told before
-/// it ([`tell_pictures`]).
+/// `song`'s story told ready with `fact`; made, its fixed-maker 3D preview
+/// piece (`SCENE_PREVIEW`) is ensured and its pictures told before it
+/// ([`tell_pictures`]).
 fn told(ask: &Ask, song: &StorySong, fact: StoryFact) {
     if fact == StoryFact::Made {
+        ensure_preview(ask, song);
         tell_pictures(ask, song);
+    } else if fact == StoryFact::NoStory && song.extras.has(Extra::ScenePreview) {
+        emit_extras_done(
+            ask.outbox,
+            &song.path,
+            Extras::of(&[Extra::ScenePreview]),
+            Extras::NONE,
+        );
     }
     ask.outbox.send(Action::Ready {
         path: song.path.clone(),

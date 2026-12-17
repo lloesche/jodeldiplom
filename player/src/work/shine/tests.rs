@@ -279,11 +279,23 @@ fn the_karaoke_reads_what_preparation_kept_and_never_measures() {
         kept: 0,
     };
     let mut seen = reader::Seen::default();
-    let found = reader::read(Some(&song.songs), &ask, made(&song.lyrics), &mut seen);
+    let found = reader::read(
+        Some(&song.songs),
+        &ask,
+        &crate::work::outbox::quiet(),
+        made(&song.lyrics),
+        &mut seen,
+    );
     assert!(found.reference.is_none());
     // Read again for the same notes (preparation told something else): not
     // asked twice.
-    let again = reader::read(Some(&song.songs), &ask, made(&song.lyrics), &mut seen);
+    let again = reader::read(
+        Some(&song.songs),
+        &ask,
+        &crate::work::outbox::quiet(),
+        made(&song.lyrics),
+        &mut seen,
+    );
     assert!(again.reference.is_none());
     {
         let asked = asked.lock().unwrap();
@@ -293,13 +305,25 @@ fn the_karaoke_reads_what_preparation_kept_and_never_measures() {
     }
     assert!(song.shine_manifest().is_none(), "nothing measured nor kept");
     prepare::keep(&song.folder, &song.lyrics, None, &|| false).unwrap();
-    let found = reader::read(Some(&song.songs), &ask, made(&song.lyrics), &mut seen);
+    let found = reader::read(
+        Some(&song.songs),
+        &ask,
+        &crate::work::outbox::quiet(),
+        made(&song.lyrics),
+        &mut seen,
+    );
     assert_eq!(found.reference.map(|r| r.phrases.len()), Some(2));
     assert_eq!(asked.lock().unwrap().len(), 1, "nothing asked");
     let mut lines = Lyrics::clone(&song.lyrics);
     lines.timing.detail = Detail::Lines;
     let lines = Arc::new(lines);
-    let found = reader::read(Some(&song.songs), &ask, made(&lines), &mut seen);
+    let found = reader::read(
+        Some(&song.songs),
+        &ask,
+        &crate::work::outbox::quiet(),
+        made(&lines),
+        &mut seen,
+    );
     assert!(found.reference.is_none());
     assert_eq!(asked.lock().unwrap().len(), 1, "nothing asked for lines");
 }
@@ -326,7 +350,9 @@ fn a_shine_told_kept_is_read_in_again_for_the_song_sung() {
         let asks = Arc::clone(&asks);
         Arc::new(move |_: &Path, _, _| *asks.lock().unwrap() += 1)
     };
-    let mut reader = ShineReader::new(Some(song.songs.clone()), ask, notify);
+    let (sent, _) = std::sync::mpsc::channel();
+    let outbox = crate::work::outbox::Outbox::new(sent, notify);
+    let mut reader = ShineReader::new(Some(song.songs.clone()), ask, outbox);
     let wait = Duration::from_secs(30);
     let mut want = |state: &State| {
         let kept = state.karaoke.shine_kept;

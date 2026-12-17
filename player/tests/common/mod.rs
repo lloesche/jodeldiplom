@@ -1038,3 +1038,13 @@ pub fn singable(state: &mut State) {
         );
     }
 }
+
+/// Every queued song checked this session (as the app's status checker
+/// does before anything is got ready for it): its work scheduled as owed.
+pub fn checked(state: &mut State) {
+    for path in state.queue.paths.clone() {
+        state
+            .verify
+            .mark(&path, jodeldiplom::work::status::Domains::ALL);
+    }
+}

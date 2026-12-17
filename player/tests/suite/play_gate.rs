@@ -34,11 +34,10 @@ fn engine(fx: &[Effect]) -> Vec<Command> {
         .collect()
 }
 
-fn prepare_order(fx: &[Effect]) -> Option<Vec<PathBuf>> {
-    fx.iter().rev().find_map(|e| match e {
-        Effect::Prepare(order, _) => Some(order.clone()),
-        _ => None,
-    })
+/// The order the queue is got ready in (the songs checked owing work are
+/// asked for in it).
+fn prepare_order(state: &State) -> Option<Vec<PathBuf>> {
+    Some(state.prepared.order.clone())
 }
 
 fn want_rhythm(fx: &[Effect]) -> Option<Vec<PathBuf>> {
@@ -115,6 +114,7 @@ fn gated_state(jobs: &[Job], story_mode: bool) -> (State, Vec<PathBuf>) {
     state.queue.paths = paths.clone();
     state.side = Side::Queue;
     common::fit(&mut state, 120, 40);
+    common::checked(&mut state);
     // Sync initial preparation recipe so pre-marked ready tracks keep Job::Rhythm.
     update(&mut state, Action::Tick(0));
     (state, paths)
@@ -140,7 +140,7 @@ fn unprepared_track_is_held_prioritized_and_auto_starts_when_ready() {
         })
     );
     assert_eq!(
-        prepare_order(&fx).as_deref(),
+        prepare_order(&state).as_deref(),
         Some(&[paths[2].clone(), paths[0].clone(), paths[1].clone()][..]),
         "waiting track moves to the front of preparation priority"
     );
@@ -189,9 +189,8 @@ fn unprepared_track_is_held_prioritized_and_auto_starts_when_ready() {
         engine(&fx).contains(&Command::Play(2)),
         "auto-starts once final prep job finishes: {fx:?}"
     );
-    // Held no more: its story asked for as any other's.
-    let fx = update(&mut state, Action::Tick(later + 1));
-    assert_eq!(want_stories(&fx), Some((vec![paths[2].clone()], false)));
+    // Held no more, its story made: no longer asked for.
+    assert_eq!(want_stories(&fx), Some((vec![], false)));
 }
 
 #[test]
@@ -320,7 +319,7 @@ fn transitions_do_not_arm_or_skip_mix_into_unprepared_next_track() {
         })
     );
     assert_eq!(
-        prepare_order(&fx).as_deref().and_then(|v| v.first()),
+        prepare_order(&state).as_deref().and_then(|v| v.first()),
         Some(&next)
     );
 
@@ -362,7 +361,7 @@ fn queue_advance_holds_at_end_for_unprepared_next_track_and_releases_when_ready(
     let started = track_started(&state, 0);
     update(&mut state, started);
     update(&mut state, Action::Engine(Event::State(PlayState::Playing)));
-    let fx = update(&mut state, Action::Engine(Event::Held { index: 1 }));
+    update(&mut state, Action::Engine(Event::Held { index: 1 }));
     assert_eq!(
         state.pending_play,
         Some(PendingPlay {
@@ -371,7 +370,7 @@ fn queue_advance_holds_at_end_for_unprepared_next_track_and_releases_when_ready(
         })
     );
     assert_eq!(
-        prepare_order(&fx).as_deref().and_then(|v| v.first()),
+        prepare_order(&state).as_deref().and_then(|v| v.first()),
         Some(&paths[1])
     );
 

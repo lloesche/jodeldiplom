@@ -47,3 +47,10 @@ impl Outbox {
         Arc::clone(&self.notify)
     }
 }
+
+/// Tests: an outbox nothing reads (what is sent to it is dropped).
+#[cfg(test)]
+pub(crate) fn quiet() -> Outbox {
+    let (tx, _) = std::sync::mpsc::channel();
+    Outbox::new(tx, Arc::new(|| {}))
+}

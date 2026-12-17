@@ -68,7 +68,7 @@ pub mod versions;
 pub mod web;
 mod worker;
 
-pub use finder::{detected, track_of, Finder};
+pub use finder::{detected, here, stand, track_of, Check, Finder, Here, Stand};
 pub use worker::LyricsWorker;
 
 use web::{Http, Web};
@@ -185,6 +185,10 @@ pub struct Options {
     /// phrases, the shine's yardstick, measured now (what the karaoke reads
     /// in: [`crate::work::shine::ShineReader`]).
     pub shone: Option<Arc<Shone>>,
+    /// Told when background lyrics extra work (`SHINE`, `VOICE_EVIDENCE`,
+    /// `VOCAL_TRACKS`, `ALIGNMENT_TAKES`) clears or gives up on extras for a
+    /// song (U2).
+    pub extras_done: Option<Arc<ExtrasDone>>,
     /// The GPU's stages whose Karaoke mode the shine's preparation waits
     /// out (none: the process's, [`crate::work::stages::Stages::global`]).
     pub stages: Option<Arc<crate::work::stages::Stages>>,
@@ -192,6 +196,11 @@ pub struct Options {
 
 /// Told that a song's shine's yardstick was kept.
 pub type Shone = dyn Fn(&Path) + Send + Sync;
+
+/// Told when background lyrics extra work finishes (`cleared`) or gives up
+/// (`failed`) on non-blocking extras for a song (U2).
+pub type ExtrasDone =
+    dyn Fn(&Path, crate::work::status::Extras, crate::work::status::Extras) + Send + Sync;
 
 /// Told what a song's preparation of its vocal tracks came to: kept, or
 /// given up on this run (why).
@@ -231,6 +240,7 @@ impl Options {
             written: None,
             prepared: None,
             shone: None,
+            extras_done: None,
             stages: None,
         }
     }
@@ -250,27 +260,39 @@ pub fn settled(options: &Options, path: &Path) -> Result<Option<Lyrics>, String>
     };
     let track = (options.probe)(path).ok_or("its file could not be read")?;
     let (answer, edited, _) = finder.lookup(&track, store::now(), &|_| false, &|_| {});
+    let song = options.songs.as_ref().and_then(|s| s.folder(path));
+    made_from(&answer, song.as_deref(), edited)
+}
+
+/// What a song's story and look strengths are made from, of its lyrics'
+/// `answer` (its edits by hand where `edited`), its folder `song`: our word
+/// times; a timing kept of this very text but made otherwise (an older
+/// aligner's: what is made from them waits on the words timed again, never
+/// takes the text as found meanwhile); else the text as found. None where
+/// it has none, why not where they cannot be read now.
+pub(crate) fn made_from(
+    answer: &Answer,
+    song: Option<&Path>,
+    edited: bool,
+) -> Result<Option<Lyrics>, String> {
     match answer {
         Answer::Found {
             timed: Some(timed), ..
-        } => Ok(Some(timed)),
-        // A timing kept of this very text but made otherwise (an older
-        // aligner's): what is made from the lyrics waits on the words
-        // timed again, never takes the text as found meanwhile.
+        } => Ok(Some(timed.clone())),
         Answer::Found { lyrics, .. } => {
-            let song = options.songs.as_ref().and_then(|s| s.folder(path));
             let kept = match song {
-                Some(song) => store::timing(&song, &lyrics, edited, None)
+                Some(song) => store::timing(song, lyrics, edited, None)
                     .map_err(|e| format!("its timing could not be read: {e}"))?,
                 None => None,
             };
-            Ok(Some(kept.map_or(lyrics, |(timed, _)| timed)))
+            Ok(Some(
+                kept.map_or_else(|| lyrics.clone(), |(timed, _)| timed),
+            ))
         }
         Answer::Instrumental | Answer::NotFound => Ok(None),
-        Answer::Failed(why) => Err(why),
+        Answer::Failed(why) => Err(why.clone()),
     }
 }
-
 /// Times the words of lyrics against a track's voice.
 pub trait WordTimer: Send + Sync {
     /// Whether it can run now (its model is there, or can be fetched).

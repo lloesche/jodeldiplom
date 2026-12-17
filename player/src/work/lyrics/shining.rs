@@ -39,10 +39,11 @@ use jodel_lyrics::{Detail, Lyrics};
 use jodel_rhythm::waveform::Waveform;
 
 use super::worker::Wanted;
-use super::{Answer, Shone};
+use super::{Answer, ExtrasDone, Shone};
 use crate::store::song::Songs;
 use crate::work::shine::prepare::{self, Kept};
 use crate::work::stages::Stages;
+use crate::work::status::{Extra, Extras};
 use crate::work::{Lane as Ask, Lanes, Queue};
 
 /// The shine's preparation thread's name.
@@ -336,9 +337,16 @@ impl Shining {
 /// once it lets go. What cannot be now is noted, its words held for its
 /// analysis; one that panics is noted, and the thread goes on. It ends
 /// with its worker.
-pub(super) fn prepare_shines(queue: &Queue<Wanted>, songs: &Songs, shone: &Shone, stages: &Stages) {
+pub(super) fn prepare_shines(
+    queue: &Queue<Wanted>,
+    songs: &Songs,
+    shone: &Shone,
+    extras_done: &ExtrasDone,
+    stages: &Stages,
+) {
     let next = |w: &mut Wanted| w.shining.as_mut()?.next();
     let cut = || stages.sung();
+    let shine = Extras::of(&[Extra::Shine]);
     loop {
         stages.wait_unsung();
         let Some((path, words)) = queue.next(next) else {
@@ -355,17 +363,25 @@ pub(super) fn prepare_shines(queue: &Queue<Wanted>, songs: &Songs, shone: &Shone
         let outcome = match kept {
             Ok(Ok(Kept::Measured)) => {
                 shone(&path);
+                extras_done(&path, shine, Extras::NONE);
                 Ok(Outcome::Stands)
             }
             Ok(Ok(Kept::Stood)) => {
                 if words.asked() {
                     shone(&path);
                 }
+                extras_done(&path, shine, Extras::NONE);
                 Ok(Outcome::Stands)
             }
             Ok(Ok(Kept::Cut)) => Err(None),
-            Ok(Err(why)) => Err(Some(why)),
-            Err(_) => Err(Some("measuring it panicked".to_owned())),
+            Ok(Err(why)) => {
+                extras_done(&path, Extras::NONE, shine);
+                Err(Some(why))
+            }
+            Err(_) => {
+                extras_done(&path, Extras::NONE, shine);
+                Err(Some("measuring it panicked".to_owned()))
+            }
         };
         queue.change(|w| {
             if let Some(s) = w.shining.as_mut() {

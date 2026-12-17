@@ -473,6 +473,11 @@ pub fn lines_now(state: &State, t: f64) -> Vec<LyricLine> {
         };
         return heading(&format!("{} {said}: {what}", text::spinner(state)));
     }
+    if let (true, Some(karaoke::NotSingable::Checking)) =
+        (karaoke::waiting(state), karaoke::not_singable(state, index))
+    {
+        return heading(&format!("{} Checking its files", text::spinner(state)));
+    }
     match karaoke::lyrics_of(state, index) {
         Some(karaoke::SongLyrics::Found { shown, .. }) => {
             let sung: Vec<&jodel_lyrics::Line> =

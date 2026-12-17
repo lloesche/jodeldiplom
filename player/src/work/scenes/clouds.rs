@@ -15,11 +15,12 @@
 //! with its limits where they are measured ([`super::limits`]).
 
 use std::borrow::Cow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use super::cloud::{cloud, Cloud};
 use super::splats::{Maker, Splats};
+use crate::work::outbox::Outbox;
 
 /// What a story's thread shares with it: the scene asked for, what was
 /// read for it (none: none kept), whether the thread runs, whether the
@@ -62,6 +63,8 @@ pub struct Clouds {
     maker: Maker,
     sources: Vec<(PathBuf, String)>,
     shared: Arc<Shared>,
+    /// The song and where to tell of Gaussians found broken.
+    told: Option<(PathBuf, Outbox)>,
 }
 
 impl std::fmt::Debug for Clouds {
@@ -93,7 +96,16 @@ impl Clouds {
             maker,
             sources,
             shared: Arc::default(),
+            told: None,
         }
+    }
+
+    /// With Gaussians found broken as they are read (made for their picture,
+    /// as their head says, but not whole) removed and told to `outbox`, for
+    /// the song at `path` ([`crate::work::status::corrupt`]).
+    pub fn telling(mut self, path: PathBuf, outbox: Outbox) -> Clouds {
+        self.told = Some((path, outbox));
+        self
     }
 
     /// Scene `wanted` read where it is not yet (on the story's thread,
@@ -110,9 +122,10 @@ impl Clouds {
         if !state.running && wanted.is_some_and(|i| i < self.sources.len()) {
             let (maker, sources) = (self.maker, self.sources.clone());
             let shared = Arc::clone(&self.shared);
+            let told = self.told.clone();
             let started = std::thread::Builder::new()
                 .name("story gaussians".into())
-                .spawn(move || work(&shared, maker, &sources));
+                .spawn(move || work(&shared, maker, &sources, told.as_ref()));
             match started {
                 Ok(_) => state.running = true,
                 // Drawn as pictures.
@@ -156,7 +169,12 @@ impl Clouds {
 
 /// The story's thread: the scene asked for read where it is not (as the
 /// backdrop draws it), until the story is gone.
-fn work(shared: &Shared, maker: Maker, sources: &[(PathBuf, String)]) {
+fn work(
+    shared: &Shared,
+    maker: Maker,
+    sources: &[(PathBuf, String)],
+    told: Option<&(PathBuf, Outbox)>,
+) {
     loop {
         let index = {
             let state = shared.state();
@@ -174,8 +192,19 @@ fn work(shared: &Shared, maker: Maker, sources: &[(PathBuf, String)]) {
             state.read = state.wanted.map(|i| (i, None));
             continue;
         };
-        // With the limits measured of them, where kept.
-        let read = (maker.kept(picture, hash))
+        // With the limits measured of them, where kept. Kept for this
+        // picture (their head says so) but not read whole: broken. One that
+        // cannot be read now is not.
+        let read = maker.read(picture, hash);
+        if let (Ok(None), Some((path, outbox))) = (&read, told) {
+            let folder = picture.parent().and_then(Path::parent);
+            if let (Ok(true), Some(folder)) = (maker.made(picture, hash), folder) {
+                let file = maker.file(picture);
+                let broken = crate::work::status::Broken::Member(maker.piece(), &file);
+                crate::work::status::corrupt(folder, path, broken, outbox);
+            }
+        }
+        let read = (read.ok().flatten())
             .map(|s| as_drawn(maker, s))
             .and_then(|s| cloud(&s))
             .map(|c| Cloud {

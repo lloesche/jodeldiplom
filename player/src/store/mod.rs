@@ -33,5 +33,6 @@ pub mod pieces;
 pub mod scores;
 pub mod session;
 pub mod song;
+pub mod status;
 pub mod stems;
 pub mod writer;

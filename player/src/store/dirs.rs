@@ -208,14 +208,22 @@ impl Folders {
         self.settings.join("queues")
     }
 
-    /// The data folders of these settings: the one in use, and the one a
-    /// move written down in the settings folder's journal is still taking
-    /// it from ([`crate::store::mover`]).
+    /// The data folders of these settings: the one in use, and every folder
+    /// that a chain of moves in the settings folder's journal is still taking
+    /// it from ([`crate::store::mover`]), guarded against cycles.
     fn every_data(&self) -> Vec<Data> {
+        let moves = crate::store::mover::journal(&self.settings);
         let mut all = vec![self.data.clone()];
-        for (from, to) in crate::store::mover::journal(&self.settings) {
-            if to == self.data.0 && from != to {
-                all.push(Data(from));
+        let mut seen = std::collections::HashSet::new();
+        seen.insert(self.data.0.clone());
+        let mut queue = std::collections::VecDeque::new();
+        queue.push_back(self.data.0.clone());
+        while let Some(target) = queue.pop_front() {
+            for (from, to) in &moves {
+                if *to == target && seen.insert(from.clone()) {
+                    all.push(Data(from.clone()));
+                    queue.push_back(from.clone());
+                }
             }
         }
         all
@@ -240,10 +248,15 @@ pub fn forget_cache(folders: &Folders) -> Vec<String> {
         .iter()
         .map(|data| {
             let songs = data.songs();
-            let mut count = crate::store::song::forget_caches(&songs);
-            // The index too: a cache that only saves reading a song again.
+            // Delete status-cache.bin and index.txt first so an interrupted
+            // clean never leaves stale hints or index entries pointing at
+            // partially deleted song folders.
+            let mut count = usize::from(
+                std::fs::remove_file(songs.join(crate::store::song::STATUS_CACHE)).is_ok(),
+            );
             count +=
                 usize::from(std::fs::remove_file(songs.join(crate::store::song::INDEX)).is_ok());
+            count += crate::store::song::forget_caches(&songs);
             format!(
                 "Forgot {count} files of the songs' analyses, stems, lyrics, loudness, shine, \
                  stories and scenes' parts in {}",
@@ -355,5 +368,58 @@ mod tests {
         ] {
             assert!(swept.contains(&dir), "{}", dir.display());
         }
+    }
+
+    /// `forget_cache` removes `status-cache.bin` and `index.txt` across all
+    /// chained `moving.txt` hops and terminates cleanly if the journal has a
+    /// cycle.
+    #[test]
+    fn clean_cache_follows_chained_moves_and_guards_cycles() {
+        let dir = jodel_testkit::TempDir::new("forget-chained");
+        let settings = dir.join("settings");
+        let a = Data(dir.join("a"));
+        let b = Data(dir.join("b"));
+        let c = Data(dir.join("c"));
+        let unrelated = Data(dir.join("other"));
+        for d in [&a, &b, &c, &unrelated] {
+            let song = SongKey(2).folder(&d.songs());
+            std::fs::create_dir_all(&song).unwrap();
+            std::fs::write(song.join(BEATS), b"beats").unwrap();
+            std::fs::write(d.songs().join(crate::store::song::INDEX), b"idx").unwrap();
+            std::fs::write(d.songs().join(crate::store::song::STATUS_CACHE), b"hint").unwrap();
+        }
+        // Chained journal A -> B -> C plus a cycle C -> A.
+        durable::create_dir_all(&settings).unwrap();
+        let journal = format!(
+            "{}\t{}\n{}\t{}\n{}\t{}\n",
+            a.0.display(),
+            b.0.display(),
+            b.0.display(),
+            c.0.display(),
+            c.0.display(),
+            a.0.display(),
+        );
+        std::fs::write(settings.join(crate::store::mover::JOURNAL), journal).unwrap();
+
+        let folders = Folders {
+            settings,
+            data: c.clone(),
+        };
+        let said = forget_cache(&folders);
+        assert_eq!(said.len(), 3, "{said:?}");
+        assert!(
+            said.iter().all(|l| l.starts_with("Forgot 3 files")),
+            "{said:?}"
+        );
+        for d in [&a, &b, &c] {
+            assert!(!d.songs().join(crate::store::song::STATUS_CACHE).exists());
+            assert!(!d.songs().join(crate::store::song::INDEX).exists());
+            assert!(!SongKey(2).folder(&d.songs()).join(BEATS).exists());
+        }
+        // Unrelated folder is untouched.
+        assert!(unrelated
+            .songs()
+            .join(crate::store::song::STATUS_CACHE)
+            .is_file());
     }
 }

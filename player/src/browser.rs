@@ -563,17 +563,18 @@ fn read_comments(data: &[u8], header: &mut FlacHeader) {
 /// demuxer's headers ([`jodel_playback::probe_header`]: rate, length, tags
 /// from ID3v2, MP4 atoms or Vorbis comments).
 pub fn quick_details(path: &Path) -> Details {
+    quick_details_with_songs(path, None)
+}
+
+/// [`quick_details`], the file's quick fingerprint held to the one `songs`
+/// knows for it beside (where it knows one), so a file replaced is found
+/// at once.
+fn quick_details_with_songs(path: &Path, songs: Option<&crate::store::song::Songs>) -> Details {
     let flac = path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("flac"));
-    if !flac {
-        return match jodel_playback::probe_header(path) {
-            Ok(info) => Details::from_info(&info),
-            Err(error) => Details::unreadable(error.to_string()),
-        };
-    }
-    match read_flac_header(path) {
-        Ok(header) => Details {
+    let details = match flac.then(|| read_flac_header(path)) {
+        Some(Ok(header)) => Details {
             chip: format!("FLAC {}", khz_short(header.rate)),
             title: header.title,
             artist: header.artist,
@@ -581,10 +582,19 @@ pub fn quick_details(path: &Path) -> Details {
                 .then(|| header.total_frames as f64 / f64::from(header.rate)),
             error: None,
         },
-        Err(_) => read_details(path),
+        Some(Err(_)) => read_details(path),
+        None => match jodel_playback::probe_header(path) {
+            Ok(info) => Details::from_info(&info),
+            Err(error) => Details::unreadable(error.to_string()),
+        },
+    };
+    if let Some(songs) = songs.filter(|s| s.entry(path).is_some()) {
+        if let Ok(quick) = crate::store::song::fingerprint(path) {
+            let _ = songs.key(path, crate::store::song::Check::Quick(quick));
+        }
     }
+    details
 }
-
 /// Reads file details on background threads, most recently wanted first.
 ///
 /// [`DetailsWorker::want`] replaces what is wanted: files no longer wanted
@@ -600,13 +610,24 @@ pub struct DetailsWorker {
 impl DetailsWorker {
     /// Starts `threads` readers that send [`Action::Details`] to `outbox`.
     pub fn new(threads: usize, outbox: Outbox) -> DetailsWorker {
+        DetailsWorker::with_songs(threads, outbox, None)
+    }
+
+    /// Starts `threads` readers that send [`Action::Details`] to `outbox` and
+    /// fold visible-row quick fingerprint verification into `songs` (zero extra
+    /// file opens on FLAC).
+    pub fn with_songs(
+        threads: usize,
+        outbox: Outbox,
+        songs: Option<crate::store::song::Songs>,
+    ) -> DetailsWorker {
         let queue = Arc::new(Queue::new(VecDeque::<PathBuf>::new()));
         let threads = (0..threads.max(1))
             .map(|_| {
-                let (queue, outbox) = (Arc::clone(&queue), outbox.clone());
+                let (queue, outbox, songs) = (Arc::clone(&queue), outbox.clone(), songs.clone());
                 thread::spawn(move || {
                     while let Some(path) = queue.next(VecDeque::pop_front) {
-                        let details = quick_details(&path);
+                        let details = quick_details_with_songs(&path, songs.as_ref());
                         if !outbox.send(Action::Details(path, details)) {
                             return;
                         }

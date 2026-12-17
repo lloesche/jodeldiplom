@@ -42,6 +42,7 @@ use crate::core::{Action, Facts, Heard, Job, RhythmFacts, RhythmRecipe, Rhythmed
 use crate::store::song::Songs;
 use crate::work::outbox::Outbox;
 use crate::work::stages::{self, Stage};
+use crate::work::status::Broken;
 use crate::work::{Lane as Ask, Lanes, Queue};
 
 mod report;
@@ -51,9 +52,7 @@ mod kept;
 mod owed;
 #[cfg(test)]
 mod tests_pieces;
-pub use kept::{
-    adopt, cache_key, from_text, kept, load, ready, store, stored, stored_now, to_text, waveform,
-};
+pub use kept::{adopt, cache_key, from_text, kept, load, stand, store, to_text, waveform, Stand};
 pub(crate) use kept::{beats_text, parse_beats};
 
 /// The seconds of a track the key is found from (a long mix is not held
@@ -695,17 +694,30 @@ fn tell_ready(
 /// (in its folder `song`) where there is one, and any precomputed look
 /// strengths cheaply loaded from disk (never probing audio or running
 /// shaders on the fast cache-loading thread).
-fn rhythmed(analysis: Analysis, waveform: Waveform, song: Option<&Path>) -> Arc<Rhythmed> {
+fn rhythmed(
+    analysis: Analysis,
+    waveform: Waveform,
+    song: Option<&Path>,
+    path: &Path,
+    outbox: &Outbox,
+) -> Arc<Rhythmed> {
     let found = Rhythmed::new(analysis, Some(waveform));
     let fixed = song.and_then(crate::store::grids::load);
     let found = match fixed {
         Some(grid) => found.with_grid(&grid),
         None => found,
     };
-    let strengths = song.map_or_else(
-        crate::work::look_strengths::LookStrengths::default,
-        crate::work::look_strengths::load,
-    );
+    let strengths = match song {
+        Some(song) => match crate::work::look_strengths::read(song) {
+            crate::work::look_strengths::Read::Table(table) => table,
+            crate::work::look_strengths::Read::Newer => Default::default(),
+            crate::work::look_strengths::Read::Broken => {
+                crate::work::status::corrupt(song, path, Broken::Looks, outbox);
+                Default::default()
+            }
+        },
+        None => crate::work::look_strengths::LookStrengths::default(),
+    };
     Arc::new(found.with_look_strengths(Arc::new(strengths)))
 }
 
@@ -746,40 +758,81 @@ fn load_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Songs>) {
         let song = song.as_deref();
         // What was kept before manifests taken over; what is not read now
         // is not analysed now either.
-        let read = song.map(|s| take_over(s).and_then(|()| kept(s, &recipe)));
-        if let Some(Err(why)) = &read {
-            let not_now = Err(format!("its analysis could not be read now: {why}"));
-            if lane == Ask::Now && !outbox.send(Action::Rhythm(path.clone(), recipe, not_now)) {
-                return;
-            }
-            continue;
-        }
-        let read = read.and_then(Result::ok).flatten();
-        if lane == Ask::Now {
-            if let Some((analysis, waveform)) = read {
-                // Ready once its stems and their loudness are kept too
-                // (else getting it ready ahead separates them, or measures
-                // the loudness of those kept).
-                let whole = song.map_or(!recipe.stems, |s| ready(s, &recipe).unwrap_or(false));
-                let facts = analysis.clone();
-                let found = rhythmed(analysis, waveform, song);
-                if !outbox.send(Action::Rhythm(path.clone(), recipe, Ok(found)))
-                    || (whole && !tell_ready(&path, Some(&facts), song, outbox))
-                {
+        let read = song.map(|s| take_over(s).and_then(|()| stand(s, &recipe)));
+        let stood = match read {
+            None => Stand::Owed,
+            Some(Ok(stood)) => stood,
+            Some(Err(why)) => {
+                let not_now = Err(format!("its analysis could not be read now: {why}"));
+                if lane == Ask::Now && !outbox.send(Action::Rhythm(path.clone(), recipe, not_now)) {
                     return;
                 }
                 continue;
             }
-            to_analyse(path);
-        } else if let Some(analysis) = song.and_then(|s| stored(s, &recipe)) {
-            if !tell_ready(&path, Some(&analysis), song, outbox) {
-                return;
+        };
+        match (stood, song) {
+            (
+                Stand::Kept {
+                    analysis, whole, ..
+                },
+                Some(_),
+            ) if lane == Ask::Ahead && matches!(whole, Ok(true)) => {
+                if !tell_ready(&path, Some(&analysis), song, outbox) {
+                    return;
+                }
             }
-        } else if cache.is_some() {
-            // Not kept, or kept but not read (damaged): analysed again.
-            to_analyse(path);
+            // Its stems or their loudness not read now: neither ready nor
+            // owed (nothing separated nor measured again for that).
+            (
+                Stand::Kept {
+                    whole: Err(why), ..
+                },
+                _,
+            ) if lane == Ask::Ahead => {
+                not_read(&path, &why);
+            }
+            (
+                Stand::Kept {
+                    analysis,
+                    waveform,
+                    whole,
+                },
+                _,
+            ) if lane == Ask::Now => {
+                // Ready once its stems and their loudness are kept too
+                // (else getting it ready ahead separates them, or measures
+                // the loudness of those kept); its beats played meanwhile,
+                // those not read now too.
+                let whole = whole.unwrap_or_else(|why| not_read(&path, &why));
+                let found = rhythmed(*analysis.clone(), *waveform, song, &path, outbox);
+                if !outbox.send(Action::Rhythm(path.clone(), recipe, Ok(found)))
+                    || (whole && !tell_ready(&path, Some(&analysis), song, outbox))
+                {
+                    return;
+                }
+            }
+            (stood, song) => {
+                if let (Stand::Broken(piece), Some(song)) = (stood, song) {
+                    crate::work::status::corrupt(song, &path, Broken::Piece(piece), outbox);
+                }
+                // Not kept, broken, or wanting its stems: analysed (ahead
+                // only with a cache).
+                if lane == Ask::Now || cache.is_some() {
+                    to_analyse(path);
+                }
+            }
         }
     }
+}
+
+/// The stems or loudness of the song at `path` not read now (`why`): noted,
+/// and so not ready (nor owed).
+fn not_read(path: &Path, why: &std::io::Error) -> bool {
+    crate::trace::note(format_args!(
+        "beats: {}: its stems or their loudness could not be read now: {why}",
+        path.display()
+    ));
+    false
 }
 
 /// Outcome of [`analyse`]: the analysis result and whether the caller should
@@ -882,7 +935,10 @@ fn analyse(
                 return None;
             }
             if let Some(songs) = cache.filter(|_| recipe.stems) {
-                crate::store::stems::prune(songs.dir(), crate::store::stems::BUDGET);
+                let evicted = crate::store::stems::prune(songs.dir(), crate::store::stems::BUDGET);
+                if !evicted.is_empty() {
+                    let _ = outbox.send(Action::StemsEvicted(evicted));
+                }
             }
             Ok((analysis, listened.waveform))
         }
@@ -916,54 +972,51 @@ fn analyse_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Songs>)
         let (song, input) = (song.as_deref(), input.unwrap_or_default());
         // What was kept before manifests taken over; what is not read now
         // is not analysed now either (nothing separated again for that).
-        if let Some(Err(why)) = song.map(|s| take_over(s).and_then(|()| stored_now(s, &recipe))) {
-            drop(input);
-            let not_now = Err(format!("its analysis could not be read now: {why}"));
-            if !outbox.send(Action::Rhythm(path, recipe, not_now)) {
-                return;
-            }
-            continue;
-        }
-        let outcome = if lane == Ask::Ahead {
-            // Kept and read; else (not kept, or damaged) analysed again.
-            match song.and_then(|s| stored(s, &recipe)) {
-                Some(analysis) => {
-                    drop(input);
-                    tell_ready(&path, Some(&analysis), song, outbox).then_some(None)
+        let stood = match song.map(|s| take_over(s).and_then(|()| stand(s, &recipe))) {
+            None => Stand::Owed,
+            Some(Ok(stood)) => stood,
+            Some(Err(why)) => {
+                drop(input);
+                let not_now = Err(format!("its analysis could not be read now: {why}"));
+                if !outbox.send(Action::Rhythm(path, recipe, not_now)) {
+                    return;
                 }
-                None => match analyse((&path, input), &recipe, outbox, cache, song) {
-                    None => None,
-                    Some(Analysed {
-                        result: res,
-                        tell_ready: should_tell,
-                    }) => {
-                        let analysis = res.as_ref().ok().map(|(a, _)| a);
-                        (!should_tell || tell_ready(&path, analysis, song, outbox)).then_some(None)
-                    }
-                },
+                continue;
             }
-        } else {
-            match song.and_then(|s| load(s, &recipe)) {
-                Some(found) => {
-                    drop(input);
-                    // Ready once its stems and their loudness are kept too
-                    // (getting it ready ahead sees to them).
-                    let whole = song.is_some_and(|s| ready(s, &recipe).unwrap_or(false));
-                    (!whole || tell_ready(&path, Some(&found.0), song, outbox))
-                        .then_some(Some(Ok(found)))
+        };
+        let outcome = match stood {
+            // Kept whole, or (wanted now) kept, its stems still to come
+            // (getting it ready ahead sees to them): told as it is.
+            Stand::Kept {
+                whole: Err(why), ..
+            } if lane == Ask::Ahead => {
+                drop(input);
+                not_read(&path, &why);
+                Some(None)
+            }
+            Stand::Kept {
+                analysis,
+                waveform,
+                whole,
+            } if matches!(whole, Ok(true)) || lane == Ask::Now => {
+                drop(input);
+                let whole = whole.unwrap_or_else(|why| not_read(&path, &why));
+                let told = !whole || tell_ready(&path, Some(&analysis), song, outbox);
+                let found = (lane == Ask::Now).then_some(Ok((*analysis, *waveform)));
+                told.then_some(found)
+            }
+            // Not kept, or kept but broken or wanting its stems: analysed.
+            _ => match analyse((&path, input), &recipe, outbox, cache, song) {
+                None => None,
+                Some(Analysed {
+                    result: res,
+                    tell_ready: should_tell,
+                }) => {
+                    let analysis = res.as_ref().ok().map(|(a, _)| a);
+                    let told = !should_tell || tell_ready(&path, analysis, song, outbox);
+                    told.then_some((lane == Ask::Now).then_some(res))
                 }
-                None => match analyse((&path, input), &recipe, outbox, cache, song) {
-                    None => None,
-                    Some(Analysed {
-                        result: res,
-                        tell_ready: should_tell,
-                    }) => {
-                        let analysis = res.as_ref().ok().map(|(a, _)| a);
-                        (!should_tell || tell_ready(&path, analysis, song, outbox))
-                            .then_some(Some(res))
-                    }
-                },
-            }
+            },
         };
         let result = match outcome {
             // The app is gone.
@@ -971,7 +1024,8 @@ fn analyse_wanted(queue: &Queue<Wanted>, outbox: &Outbox, cache: Option<&Songs>)
             Some(None) => continue,
             Some(Some(result)) => result,
         };
-        let result = result.map(|(analysis, waveform)| rhythmed(analysis, waveform, song));
+        let result =
+            result.map(|(analysis, waveform)| rhythmed(analysis, waveform, song, &path, outbox));
         if !outbox.send(Action::Rhythm(path, recipe, result)) {
             return;
         }
@@ -1236,7 +1290,14 @@ mod tests {
         let [(_, key)] = songs.known()[..] else {
             panic!("one song known");
         };
-        assert!(stored(&songs.folder_of(key), &recipe).is_some());
+        let stood = stand(&songs.folder_of(key), &recipe);
+        assert!(matches!(
+            stood,
+            Ok(Stand::Kept {
+                whole: Ok(true),
+                ..
+            })
+        ));
     }
 
     /// Dropped while both its threads wait, the worker ends them both:

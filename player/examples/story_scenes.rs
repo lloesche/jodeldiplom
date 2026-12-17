@@ -80,7 +80,7 @@ fn main() {
     let Ok(TakenApart::All(took)) = taken else {
         panic!("taken apart: {taken:?}");
     };
-    let story = prepare(&found, &store()).expect("made ready");
+    let story = prepare(&found, None).expect("made ready");
     let all = started.elapsed().as_secs_f64();
     drop(nets);
     let name = |p: &Path| {
@@ -103,7 +103,9 @@ fn main() {
     }
     println!("{} scenes ready in {all:.1} s", story.scenes.len());
     // As the player: the song playing's story made ready, and held.
-    let playing = PlayingStory::start(store(), Arc::new(|| {}));
+    let (sent, _) = std::sync::mpsc::channel();
+    let outbox = jodeldiplom::work::outbox::Outbox::new(sent, Arc::new(|| {}));
+    let playing = PlayingStory::start(store(), outbox);
     playing.want(&song);
     let started = Instant::now();
     let held = loop {

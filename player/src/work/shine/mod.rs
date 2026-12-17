@@ -103,14 +103,87 @@ fn words_text(lyrics: &Lyrics) -> String {
     text
 }
 
+/// A song's reference as kept ([`standing_checked`]).
+pub enum StandingCheck {
+    /// Kept for the key asked.
+    Standing(Reference),
+    /// None kept, one for another key, or one of another version.
+    Missing,
+    /// A committed one that does not parse (broken).
+    Corrupt,
+}
+
+/// The reference measured for `key` kept in the song's folder `song`: kept,
+/// none (or another key's), or a committed one broken; an error where it
+/// cannot be read now. Nothing is measured nor written.
+pub fn standing_checked(song: &Path, key: &str) -> io::Result<StandingCheck> {
+    let Some(kept) = single::read(song, SHINE, &SHINE_FILE, None)? else {
+        return Ok(StandingCheck::Missing);
+    };
+    let text = String::from_utf8_lossy(&kept.bytes);
+    // A newer player's (or an older one's, made again): left as it is.
+    if SCHEMA.open(&text).is_some_and(|(v, _)| !SCHEMA.reads(v)) {
+        return Ok(StandingCheck::Missing);
+    }
+    let broken = || match kept.manifest {
+        Some(_) => StandingCheck::Corrupt,
+        None => StandingCheck::Missing,
+    };
+    let Some((first, rest)) = SCHEMA.body(&text).and_then(|b| b.split_once('\n')) else {
+        return Ok(broken());
+    };
+    if first != format!("{FOR} {key}") {
+        return Ok(StandingCheck::Missing);
+    }
+    Ok(Reference::from_text(rest).map_or_else(broken, StandingCheck::Standing))
+}
+
 /// The reference measured for `key` kept in the song's folder `song`, where
 /// there is one of this version; an error where it cannot be read now.
 /// Nothing is measured nor written.
 pub fn standing(song: &Path, key: &str) -> io::Result<Option<Reference>> {
-    let Some(kept) = single::read(song, SHINE, &SHINE_FILE, None)? else {
-        return Ok(None);
+    Ok(match standing_checked(song, key)? {
+        StandingCheck::Standing(r) => Some(r),
+        StandingCheck::Missing | StandingCheck::Corrupt => None,
+    })
+}
+/// Whether the shine yardstick for `lyrics` stands on disk in `song`
+/// (read-only: never measures or writes). Returns `Ok(true)` for lyrics not
+/// timed word by word (line-timed or untimed lyrics have no shine).
+pub fn is_standing(song: &Path, lyrics: &Lyrics) -> io::Result<bool> {
+    is_standing_with(song, lyrics, None)
+}
+
+/// Like [`is_standing`], reusing a caller-supplied `waveform` when already
+/// loaded in memory so `beats.wave` is never read more than once per song.
+pub fn is_standing_with(
+    song: &Path,
+    lyrics: &Lyrics,
+    waveform: Option<&Waveform>,
+) -> io::Result<bool> {
+    if lyrics.timing.detail != jodel_lyrics::Detail::Words {
+        return Ok(true);
+    }
+    let owned;
+    let waveform = match waveform {
+        Some(w) => w,
+        None => {
+            let Some(w) = crate::work::rhythm::waveform(song)? else {
+                return Ok(false);
+            };
+            owned = w;
+            &owned
+        }
     };
-    Ok(from_text(key, &String::from_utf8_lossy(&kept.bytes)))
+    let Some(melody) = waveform.melody.as_ref() else {
+        return Ok(false);
+    };
+    let key = key(lyrics, waveform);
+    let Some(reference) = standing(song, &key)? else {
+        return Ok(false);
+    };
+    let notes = crate::core::singing::Notes::new(lyrics, melody);
+    Ok(reference.fits(&notes))
 }
 
 /// `reference`, measured for `key`, kept in the song's folder `song`,

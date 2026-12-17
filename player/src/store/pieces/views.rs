@@ -154,7 +154,11 @@ pub(crate) fn weights(name: &str) -> Option<Digest> {
             return Some(Digest::Xxh3(*hash));
         }
         // Built into the player: its bytes.
-        "faces" => return Some(Digest::Xxh3(Hash::of(crate::work::scenes::FACES_WEIGHTS))),
+        "faces" => {
+            static FACES: std::sync::OnceLock<Hash> = std::sync::OnceLock::new();
+            let hash = FACES.get_or_init(|| Hash::of(crate::work::scenes::FACES_WEIGHTS));
+            return Some(Digest::Xxh3(*hash));
+        }
         // Packed here from its checkpoint: the checkpoint's sums and the
         // packing's version.
         "recogniser" => return Some(recogniser_digest(&crate::work::lyrics::models::SHIPPED)),
@@ -414,6 +418,26 @@ pub const PICTURE_HASHES: View = View {
                 .collect();
             ViewBytes::new(&PICTURE_HASHES)
                 .texts("pictures", &hashes)
+                .digest()
+        }))
+    },
+};
+
+/// A splat set piece's outputs' names and hashes, in order, as its manifest
+/// has them; absent where that maker's splats are not kept.
+pub const SPLAT_HASHES: View = View {
+    name: "splat-hashes",
+    version: 1,
+    of: |w, from| {
+        let Source::Piece(id) = from else {
+            return Ok(None);
+        };
+        Ok(commit::read(w.folder, id)?.map(|m| {
+            let hashes: Vec<String> = (m.outputs.iter())
+                .map(|o| format!("{} {}", o.name, o.hash))
+                .collect();
+            ViewBytes::new(&SPLAT_HASHES)
+                .texts("splats", &hashes)
                 .digest()
         }))
     },

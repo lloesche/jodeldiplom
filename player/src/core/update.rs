@@ -22,6 +22,7 @@ use crate::core::{
     help, queue, settings, work, Action, Effect, Gpu, NowTrack, Placing, Screen, Side, State,
     SEEK_STEP,
 };
+use crate::work::status::{Domain, Extra, Extras};
 
 /// Applies `action` to `state` and returns the work to carry out.
 pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
@@ -155,6 +156,7 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
             viewport::tick(state);
             karaoke::tick(state, &mut fx);
             preview::tick(state, &mut fx);
+            work::ask_unread_again(state);
             if state.message.as_ref().is_some_and(|m| m.until_ms <= now) {
                 state.message = None;
             }
@@ -186,13 +188,14 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
         Action::JumpTo { dir, select } => browse::jump_to(state, dir, select, &mut fx),
         Action::Devices(result) => settings::devices(state, result),
         Action::Mics(result) => super::mics::listed(state, result),
-        Action::Engine(event) => engine_event(state, event),
+        Action::Engine(event) => engine_event(state, event, &mut fx),
         Action::Rhythm(path, recipe, result) => work::rhythm(state, path, recipe, result),
-        Action::Gpu(name) => {
-            state.gpu = Gpu::Present(name);
-        }
+        Action::Gpu(name) => state.gpu = Gpu::Present(name),
         Action::Lyrics(path, answer) => karaoke::lyrics_arrived(state, path, answer),
-        Action::LyricsWritten(path, ack) => karaoke::lyrics_written(state, &path, ack),
+        Action::LyricsWritten(path, ack) => {
+            work::apply_done(state, &path, Domain::Lyrics);
+            karaoke::lyrics_written(state, &path, ack);
+        }
         Action::KaraokeEdit(what) => karaoke::edit::act(state, what, &mut fx),
         Action::EditRead(read) => karaoke::edit::takes::read(state, *read),
         Action::LabelsSeen(seen) => karaoke::edit::labels::seen(state, seen),
@@ -212,28 +215,71 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
             ..
         } if !state.config.story_mode => {}
         Action::Working { path, job, on } => {
+            work::worked(state, &path, on);
             super::prep::working(state, &path, job, on);
             work::working(state, path, job, on);
         }
         Action::TracksPrepared(path, outcome) => {
+            let tracks = Extras::of(&[Extra::VoiceEvidence, Extra::VocalTracks]);
+            let (cleared, failed) = match outcome {
+                Ok(()) => (tracks, Extras::NONE),
+                Err(_) => (Extras::NONE, tracks),
+            };
+            work::extras_done(state, &path, cleared, failed);
             karaoke::edit::inspect::prepared(state, &path, outcome, &mut fx)
         }
-        Action::ShinePrepared(path) => karaoke::shine_prepared(state, &path),
+        Action::ShinePrepared(path) => {
+            let shine = Extras::of(&[Extra::Shine]);
+            work::extras_done(state, &path, shine, Extras::NONE);
+            karaoke::shine_prepared(state, &path)
+        }
         Action::LookStrengths {
             path,
             stamp,
             strengths,
-        } => super::look_strengths::take(state, path, stamp, strengths),
+        } => {
+            work::apply_done(state, &path, Domain::Looks);
+            super::look_strengths::take(state, path, stamp, strengths);
+        }
         Action::Heard { path, part } => {
             super::prep::heard(state, &path, &part);
             work::heard(state, path, &part);
         }
-        Action::Audited { path, audited } => state.facts.entry(path).or_default().audited = audited,
+        Action::Audited { path, audited } => {
+            work::recheck(state, &path);
+            state.facts.entry(path).or_default().audited = audited;
+        }
         Action::Ready { path, job, facts } => {
-            if job == super::Job::Rhythm {
-                fx.push(Effect::Analysed(path.clone()));
+            if work::ready(state, path.clone(), job, facts) {
+                work::apply_done(state, &path, Domain::of_job(job));
+                if job == super::Job::Rhythm {
+                    fx.push(Effect::Analysed(path));
+                }
             }
-            work::ready(state, path, job, facts)
+        }
+        Action::ExtrasDone {
+            path,
+            cleared,
+            failed,
+        } => {
+            work::extras_done(state, &path, cleared, failed);
+            check_details = false;
+        }
+        Action::SongVerified(verified) => {
+            work::song_verified(state, *verified, &mut fx);
+            check_details = false;
+        }
+        Action::DisplayPayload(payload) => {
+            work::display_payload(state, *payload);
+            check_details = false;
+        }
+        Action::PieceCorrupt(path, piece) => {
+            work::piece_corrupt(state, path, piece, &mut fx);
+            check_details = false;
+        }
+        Action::StemsEvicted(keys) => {
+            work::stems_evicted(state, &keys);
+            check_details = false;
         }
         Action::Failed(text) => state.error(text),
         Action::LibraryChanged(fresh) => state.take_library(*fresh),
@@ -263,8 +309,10 @@ pub fn update(state: &mut State, action: Action) -> Vec<Effect> {
     super::shader_tab::settle(state);
     super::story_tab::settle(state, &mut fx);
     work::prepare(state, &mut fx);
+    work::want_verify(state, &mut fx);
     work::want_stories(state, &mut fx);
     super::look_strengths::want(state, &mut fx);
+    work::want_display_payloads(state, &mut fx);
     super::play_gate::settle(state, &mut fx);
     karaoke::start_when_ready(state, &mut fx);
     if check_details {
@@ -361,7 +409,12 @@ fn is_input(action: &Action) -> bool {
         | Action::LooksChanged(_)
         | Action::StoryRead(..)
         | Action::MoodsRead(..)
-        | Action::Info(_) => false,
+        | Action::Info(_)
+        | Action::SongVerified(_)
+        | Action::DisplayPayload(_)
+        | Action::PieceCorrupt(..)
+        | Action::StemsEvicted(_)
+        | Action::ExtrasDone { .. } => false,
     }
 }
 
@@ -658,7 +711,7 @@ fn back(state: &mut State, fx: &mut Vec<Effect>) {
     }
 }
 
-fn engine_event(state: &mut State, event: Event) {
+fn engine_event(state: &mut State, event: Event, fx: &mut Vec<Effect>) {
     let playing = &mut state.playing;
     match event {
         Event::QueueChanged { queue, current } => queue::engine_changed(state, queue, current),
@@ -781,7 +834,7 @@ fn engine_event(state: &mut State, event: Event) {
         Event::Notice { message, .. } => state.info(message),
         Event::Transition(t) => draft::transition_event(state, t),
         // The stems as parts of the output stopped: the file plays on.
-        Event::PartsStopped { index, reason } => super::stems::stopped(state, index, &reason),
+        Event::PartsStopped { index, reason } => super::stems::stopped(state, index, &reason, fx),
         Event::QueueEnded => state.info("End of the queue"),
         Event::Held { index } => {
             if karaoke::in_mode(state) {

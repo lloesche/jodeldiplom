@@ -160,6 +160,7 @@ pub(crate) fn edit(state: &mut State, edit: Edit, fx: &mut Vec<Effect>) {
         }
     }
     state.hold_for = state.hold_for.and_then(|row| edit.row_after(row));
+    state.verify.bump_bg_epoch();
     play_gate::queue_edited(state, &edit);
     play_gate::sync_hold(state, fx);
     // The row the edit has heard next, whether or not anything plays yet (a
@@ -199,6 +200,7 @@ pub(crate) fn put_back(
     if let Some(first) = first {
         browse::set_cursor(state, Side::Queue, first);
     }
+    state.verify.bump_bg_epoch();
     play_gate::sync_queue(state);
     play_gate::sync_hold(state, fx);
     fx.push(Effect::Engine(Command::Arrange(list)));
@@ -235,6 +237,7 @@ pub(crate) fn started_row(state: &State, index: usize, path: &Path) -> usize {
 pub(crate) fn session(state: &mut State, paths: Vec<PathBuf>) -> Command {
     state.queue.paths.clone_from(&paths);
     state.queue.pending += 1;
+    state.verify.bump_bg_epoch();
     Command::Load(paths)
 }
 
@@ -294,6 +297,7 @@ pub(crate) fn engine_changed(state: &mut State, queue: Vec<PathBuf>, current: Op
     state.queue.current = current;
     let cursor = state.queue.cursor;
     browse::set_cursor(state, Side::Queue, cursor);
+    state.verify.bump_bg_epoch();
     play_gate::sync_queue(state);
 }
 

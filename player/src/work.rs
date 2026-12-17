@@ -35,6 +35,7 @@ pub mod rhythm;
 pub mod scenes;
 pub mod shine;
 pub mod stages;
+pub mod status;
 pub mod story;
 pub mod story_models;
 #[cfg(test)]

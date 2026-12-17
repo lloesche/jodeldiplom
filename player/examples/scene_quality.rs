@@ -29,10 +29,10 @@ use jodeldiplom::core::story_limits::{Axis, THRESHOLD};
 use jodeldiplom::core::story_tab::{Orbit, WIDEST};
 use jodeldiplom::gui::backdrop::splats::gpu::{SplatScene, SplatStage};
 use jodeldiplom::gui::backdrop::splats::quality::Measurer;
-use jodeldiplom::store::song::{Songs, SCENES};
+use jodeldiplom::store::song::SCENES;
 use jodeldiplom::work::scenes::cloud::{cloud as make_cloud, Cloud};
 use jodeldiplom::work::scenes::splats::Maker;
-use jodeldiplom::work::scenes::{picture_hash, prepare, SceneStore, Scenes};
+use jodeldiplom::work::scenes::{picture_hash, prepare, Scenes};
 
 /// A half float's value.
 fn half(h: u16) -> f32 {
@@ -181,7 +181,7 @@ fn main() {
     });
     let stills = args.iter().any(|a| a == "--stills");
     if args.iter().any(|a| a == "--keep") {
-        return keep(&folder, &out, maker, only.as_deref());
+        return keep(&folder, maker, only.as_deref());
     }
     let dolly: f32 = after("--dolly").map_or(0.0, |d| d.parse().expect("--dolly: a number"));
     // Shots asked for: turn (game units), tip (degrees), move in.
@@ -201,8 +201,7 @@ fn main() {
         .collect();
     std::fs::create_dir_all(&out).expect("the output folder");
     let scenes = Scenes::read(&folder.join(SCENES)).expect("the song's scenes");
-    let store = SceneStore::new(Songs::open(&out));
-    let story = prepare(&scenes, &store).expect("the scenes made ready");
+    let story = prepare(&scenes, None).expect("the scenes made ready");
     let held_gpu = jodel_testkit::gpu::gpu().expect("a GPU");
     let (device, queue) = &*held_gpu;
     let gpu = (device, queue);
@@ -303,15 +302,14 @@ fn main() {
 /// `maker`'s Gaussians measured as story preparation measures them, kept,
 /// read back as karaoke reads them, and karaoke's move checked against
 /// them frame by frame (see the top).
-fn keep(folder: &std::path::Path, out: &std::path::Path, maker: Maker, only: Option<&[usize]>) {
+fn keep(folder: &std::path::Path, maker: Maker, only: Option<&[usize]>) {
     use jodeldiplom::gui::backdrop::preview::SplatPreviews;
     use jodeldiplom::gui::backdrop::pulse::{GROW_MOST, THUMP_MOST};
     use jodeldiplom::gui::backdrop::scenes::{camera, progress, way};
     use jodeldiplom::gui::backdrop::splats::{orbit_of_camera, plan, shot, within};
     use jodeldiplom::work::scenes::limits::{self, Measuring};
     let scenes = Scenes::read(&folder.join(SCENES)).expect("the song's scenes");
-    let store = SceneStore::new(Songs::open(out));
-    let story = prepare(&scenes, &store).expect("the scenes made ready");
+    let story = prepare(&scenes, None).expect("the scenes made ready");
     let mut previews = SplatPreviews::default();
     let (mut took, mut measured) = (Vec::new(), 0usize);
     for (index, scene) in scenes.scenes.iter().enumerate() {

@@ -70,8 +70,8 @@ pub use show::Show;
 /// The songs after the one sung that Karaoke gets ready ahead: their
 /// titles shown, their lyrics looked up.
 pub const SONGS_AHEAD: usize = 2;
-pub(crate) use ready::start_when_ready;
-pub use ready::{no_karaoke, not_singable, NotSingable, NO_STORY};
+pub(crate) use ready::{check_due, start_when_ready};
+pub use ready::{no_karaoke, not_singable, NotSingable, CHECK_TIMEOUT_MS, NO_STORY};
 pub(crate) use result::ended;
 pub use result::{clock_ms, result_motion, result_now, result_shown};
 
@@ -637,7 +637,8 @@ fn refused(state: &mut State, index: Option<usize>) -> bool {
         Some(i) => not_singable(state, i),
         None => no_karaoke(state),
     };
-    let Some(not) = not else {
+    // Still being checked: waited on where it is started, never refused.
+    let Some(not) = not.filter(|n| *n != NotSingable::Checking) else {
         return false;
     };
     let why = not.why();
@@ -760,11 +761,20 @@ fn start(state: &mut State, fx: &mut Vec<Effect>) {
                 state.info("Nothing to sing: queue some songs first");
                 return;
             };
-            if let Some(NotSingable::Preparing(what)) = not_singable(state, index) {
-                let title = super::shown_title(state, &state.queue.paths[index]);
-                state.info(format!(
-                    "{title} starts as soon as it is prepared (still to come: {what})"
-                ));
+            let title = || super::shown_title(state, &state.queue.paths[index]);
+            let waits = match not_singable(state, index) {
+                Some(NotSingable::Preparing(what)) => Some(format!(
+                    "{} starts as soon as it is prepared (still to come: {what})",
+                    title()
+                )),
+                Some(NotSingable::Checking) => Some(format!(
+                    "{} starts as soon as its files are checked",
+                    title()
+                )),
+                _ => None,
+            };
+            if let Some(said) = waits {
+                state.info(said);
                 state.karaoke.start_when_ready = Some(index);
                 return;
             }

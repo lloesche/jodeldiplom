@@ -41,7 +41,8 @@ fn after(args: &[String], flag: &str) -> PathBuf {
 /// The song of the file `path`, its lyrics as the data folder keeps them
 /// (our word times, else the text with its source's times), read only.
 fn song_of(path: &Path, data: &Data) -> Song {
-    let info = jodel_playback::source::probe(path).expect("the song's file");
+    // Its headers read (nothing kept: read only).
+    let info = jodeldiplom::store::song::headers(path).expect("the song's file");
     let songs = jodeldiplom::store::song::Songs::open(data.songs());
     let key = songs.lookup(path).expect("a song the index knows");
     let folder = songs.folder_of(key);
@@ -62,7 +63,7 @@ fn song_of(path: &Path, data: &Data) -> Song {
         source: source.clone(),
         timing: Default::default(),
     });
-    Song::of(&info, &lyrics)
+    Song::of(&info, path, &lyrics)
 }
 
 fn main() {

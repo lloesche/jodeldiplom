@@ -5,7 +5,7 @@
 //! behind them), drawn off screen ([`Offscreen`]: the window's passes) the
 //! moment a maker has made them ([`draw`]), or, for a story made in an
 //! earlier run, once as the queue is told of it
-//! (`crate::work::scenes::kept_preview`).
+//! (`crate::work::scenes::fixed_preview`).
 //!
 //! It is drawn on the story worker's thread ([`SplatPreviews`]), from what
 //! that holds in memory right after making them ([`Splatted`]: the

@@ -16,7 +16,7 @@ use crate::store::cache;
 use crate::store::pieces::registry::piece;
 use crate::store::pieces::registry::{ANALYSIS, BEATS_FILE, WAVEFORMS, WAVE_FILE};
 use crate::store::pieces::views::SongWorld;
-use crate::store::pieces::{check, single};
+use crate::store::pieces::{check, single, PieceId};
 
 /// What made an analysis, `vVERSION METHODS`: the analysis version and the
 /// methods (and `+stems` where the cues listened to stems). Kept in the
@@ -269,37 +269,65 @@ pub fn store(song: &Path, analysis: &Analysis, waveform: &Waveform) -> std::io::
     )
 }
 
-/// The analysis by `recipe` kept whole in the song's folder `song` (read
-/// once, without its waveform: the waveform there, and with stems the
-/// stems themselves beside it and their loudness, [`ready`]); while the
-/// data folder moves, in either place ([`crate::store::mover::locate`]).
-/// An error where it cannot be read now.
-pub fn stored_now(song: &Path, recipe: &RhythmRecipe) -> io::Result<Option<Analysis>> {
-    let Some(analysis) = analysis_kept(song, recipe)? else {
-        return Ok(None);
-    };
-    let whole = waveform_kept(song, recipe)?.is_some() && ready(song, recipe)?;
-    Ok(whole.then_some(analysis))
+/// Where a song's analysis by a recipe stands in its folder ([`stand`]).
+pub enum Stand {
+    /// Not kept (or kept by another recipe): to be analysed.
+    Owed,
+    /// A piece standing by its manifest whose bytes do not parse: broken.
+    Broken(PieceId),
+    /// Kept, with its waveform; `whole` where what the recipe asks beside
+    /// them is kept too (its stems and their loudness): nothing is owed.
+    Kept {
+        /// The analysis.
+        analysis: Box<Analysis>,
+        /// Its waveform.
+        waveform: Box<Waveform>,
+        /// Whether the stems and their loudness are kept too: an error
+        /// where they cannot be read now (the analysis is still there).
+        whole: io::Result<bool>,
+    },
 }
 
-/// Whether the song in its folder `song`, its analysis by `recipe` kept,
-/// is ready as far as the analysis's worker goes: nothing more without
-/// stems; with them, the stems kept ([`crate::store::stems::is_kept`]) and
-/// their loudness as the karaoke plays them beside them
-/// ([`crate::work::loudness::standing`]). An error where the loudness
-/// cannot be read now: neither ready nor owed (nothing measured for it).
-pub fn ready(song: &Path, recipe: &RhythmRecipe) -> io::Result<bool> {
+/// Where the analysis by `recipe` stands in the song's folder `song` (while
+/// the data folder moves, in either place: [`crate::store::mover::locate`]):
+/// the one rule of a song's analysis done, the worker's and the checker's
+/// alike. Read only. An error where it cannot be read now (neither done nor
+/// owed: nothing analysed for that); its stems' or their loudness's not
+/// read now is told within ([`Stand::Kept`]).
+pub fn stand(song: &Path, recipe: &RhythmRecipe) -> io::Result<Stand> {
+    let world = SongWorld::of(song).recipe(recipe);
+    let Some(kept) = single::standing(song, piece(ANALYSIS), &BEATS_FILE, None, &world)? else {
+        return Ok(Stand::Owed);
+    };
+    let key = cache_key(&recipe.methods, recipe.stems);
+    let Some(analysis) = from_text(&key, &String::from_utf8_lossy(&kept.bytes)) else {
+        return Ok(Stand::Broken(ANALYSIS));
+    };
+    let Some(kept) = single::standing(song, piece(WAVEFORMS), &WAVE_FILE, None, &world)? else {
+        return Ok(Stand::Owed);
+    };
+    let Some(waveform) = Waveform::from_bytes(&kept.bytes) else {
+        return Ok(Stand::Broken(WAVEFORMS));
+    };
+    Ok(Stand::Kept {
+        analysis: Box::new(analysis),
+        waveform: Box::new(waveform),
+        whole: whole(song, recipe),
+    })
+}
+
+/// Whether what `recipe` asks beside a song's analysis kept in its folder
+/// `song` is kept too: nothing without stems; with them, the stems
+/// ([`crate::store::stems::standing`]) and their loudness as the karaoke
+/// plays them ([`crate::work::loudness::standing`]). Their outlines are no
+/// part of it: made as the song is told ready, from the stems kept.
+fn whole(song: &Path, recipe: &RhythmRecipe) -> io::Result<bool> {
     if !recipe.stems {
         return Ok(true);
     }
-    Ok(crate::store::stems::is_kept(song) && crate::work::loudness::standing(song)?.is_some())
+    Ok(crate::store::stems::standing(song)?.is_some()
+        && crate::work::loudness::standing(song)?.is_some())
 }
-
-/// [`stored_now`], none where it cannot be read now.
-pub fn stored(song: &Path, recipe: &RhythmRecipe) -> Option<Analysis> {
-    stored_now(song, recipe).ok().flatten()
-}
-
 /// Fixed pre-manifest file names retired when every song folder migrated to
 /// piece manifests. Removed cleanly when a song folder is touched in
 /// preparation so old files do not linger on disk.
@@ -341,6 +369,17 @@ mod tests {
     use jodel_rhythm::waveform::Lane;
 
     use super::*;
+
+    /// Whether the analysis by `recipe` stands whole in `song`.
+    pub(crate) fn stored(song: &Path, recipe: &RhythmRecipe) -> bool {
+        matches!(
+            stand(song, recipe),
+            Ok(Stand::Kept {
+                whole: Ok(true),
+                ..
+            })
+        )
+    }
 
     #[test]
     fn an_analysis_round_trips_through_its_text_under_its_key_only() {
@@ -423,10 +462,10 @@ mod tests {
         let (back, back_wave) = load(&song, &recipe(&[Method::Network])).unwrap();
         assert_eq!(back.beats, a.beats);
         assert_eq!(back_wave, wave);
-        assert!(stored(&song, &recipe(&[Method::Network])).is_some());
+        assert!(stored(&song, &recipe(&[Method::Network])));
         // Other methods, or stems: analysed afresh.
         assert!(load(&song, &recipe(&Method::ALL)).is_none());
-        assert!(stored(&song, &recipe(&Method::ALL)).is_none());
+        assert!(!stored(&song, &recipe(&Method::ALL)));
         let with_stems = RhythmRecipe {
             stems: true,
             ..recipe(&[Method::Network])
@@ -486,8 +525,7 @@ mod tests {
             let song = crate::store::song::Songs::open(data.songs())
                 .folder(&track)
                 .unwrap();
-            stored(&song, &recipe).is_some()
-                && load(&song, &recipe).is_some_and(|(b, _)| b.beats == a.beats)
+            stored(&song, &recipe) && load(&song, &recipe).is_some_and(|(b, _)| b.beats == a.beats)
         };
         assert!(found(&old) && found(&new), "while it moves");
         crate::store::mover::finish(&settings);
@@ -530,5 +568,61 @@ mod tests {
         assert!(!song.join("leftover.moving").exists());
         assert!(song.join("beats.deadbeef.txt").exists());
         assert!(song.join("lyrics.lrc").exists());
+    }
+
+    #[test]
+    fn a_stand_asks_the_recipes_stems_and_their_loudness_never_their_outlines() {
+        let dir = jodel_testkit::TempDir::new("rhythm-stand");
+        let track = dir.join("track.wav");
+        fs::write(&track, b"audio-bytes").unwrap();
+        let songs = crate::store::song::Songs::open(dir.join("songs"));
+        let song = songs.folder(&track).unwrap();
+        let recipe = |stems| RhythmRecipe {
+            methods: vec![Method::Flux],
+            stems,
+        };
+        let mut a = Analysis {
+            beats: vec![0.5, 1.0, 1.5, 2.0, 2.5],
+            methods: vec![Method::Flux],
+            ..Analysis::default()
+        };
+        let wave = Waveform {
+            mix: Lane {
+                peak: vec![10, 20, 30],
+                rms: vec![5, 10, 15],
+            },
+            stems: None,
+            melody: None,
+        };
+        assert!(matches!(stand(&song, &recipe(false)).unwrap(), Stand::Owed));
+        // A file kept before manifests stays: reading deletes nothing.
+        durable::create_dir_all(&song).unwrap();
+        fs::write(song.join("beats.txt"), b"legacy").unwrap();
+        store(&song, &a, &wave).unwrap();
+        assert!(stored(&song, &recipe(false)));
+        assert!(song.join("beats.txt").exists(), "read only");
+        assert!(matches!(stand(&song, &recipe(true)).unwrap(), Stand::Owed));
+        // With stems: whole once they and their loudness are kept, their
+        // outlines or not (those are made as the song is told ready).
+        let stems = crate::store::stems::writing(&song);
+        let keeping = crate::store::stems::Keeping::create(&stems, &track, 44_100, "a test");
+        keeping.expect("made").finish().unwrap();
+        a.stems = true;
+        store(&song, &a, &wave).unwrap();
+        assert!(!stored(&song, &recipe(true)), "no loudness yet");
+        crate::work::loudness::Feed::new().keep(&song);
+        assert!(stored(&song, &recipe(true)));
+        assert!(crate::work::outlines::standing(&song).unwrap().is_none());
+        // A damaged analysis is told broken, never taken.
+        let manifest = crate::store::pieces::commit::read(&song, ANALYSIS)
+            .unwrap()
+            .unwrap();
+        let file = song.join(&manifest.outputs[0].name);
+        let len = fs::metadata(&file).unwrap().len() as usize;
+        fs::write(&file, vec![b'x'; len]).unwrap();
+        assert!(matches!(
+            stand(&song, &recipe(true)).unwrap(),
+            Stand::Broken(ANALYSIS)
+        ));
     }
 }

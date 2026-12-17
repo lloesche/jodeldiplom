@@ -299,7 +299,7 @@ fn preparing_in(song: &SungSong, stages: &Arc<Stages>) -> (Arc<Queue<Wanted>>, R
         let shone = move |p: &Path| {
             let _ = tx.send(p.to_owned());
         };
-        prepare_shines(&thread_queue, &songs, &shone, &stages);
+        prepare_shines(&thread_queue, &songs, &shone, &|_, _, _| {}, &stages);
     });
     (queue, told)
 }
@@ -435,7 +435,13 @@ fn a_draft_saved_shines_as_the_karaoke_shows_it_after_the_save() {
     };
     let key = crate::work::shine::key(&shown, &waveform);
     let mut seen = crate::work::shine::reader::Seen::default();
-    let _ = crate::work::shine::reader::read(Some(&song.songs), &ask, made(), &mut seen);
+    let _ = crate::work::shine::reader::read(
+        Some(&song.songs),
+        &ask,
+        &crate::work::outbox::quiet(),
+        made(),
+        &mut seen,
+    );
     let begun = Instant::now();
     while crate::work::shine::standing(&song.folder, &key)
         .unwrap()
@@ -444,7 +450,13 @@ fn a_draft_saved_shines_as_the_karaoke_shows_it_after_the_save() {
         assert!(begun.elapsed() < MEASURED, "measured in time");
         told.recv_timeout(MEASURED).expect("told in time");
     }
-    let read = crate::work::shine::reader::read(Some(&song.songs), &ask, made(), &mut seen);
+    let read = crate::work::shine::reader::read(
+        Some(&song.songs),
+        &ask,
+        &crate::work::outbox::quiet(),
+        made(),
+        &mut seen,
+    );
     assert!(read.reference.is_some(), "the reader finds it");
     queue.stop();
 }

@@ -5,11 +5,12 @@
 
 use super::views::{
     AUDIO_KEY, EVIDENCE_BYTES, FIRST_LINES, LENGTH, LINE_STARTS, MELODY, NAMES, PICTURE_HASHES,
-    PROMPTS, RHYTHM_RECIPE, SEED_KEY, STEMS_BYTES, STEM_LEVELS, SUNG_LINES, SUNG_WORDS,
-    TEXT_SCAFFOLD, TITLE_ARTIST, TRACK_QUERY, VOCAL_BYTES, VOICE_DB, WEIGHTS,
+    PROMPTS, RHYTHM_RECIPE, SEED_KEY, SPLAT_HASHES, STEMS_BYTES, STEM_LEVELS, SUNG_LINES,
+    SUNG_WORDS, TEXT_SCAFFOLD, TITLE_ARTIST, TRACK_QUERY, VOCAL_BYTES, VOICE_DB, WEIGHTS,
 };
 use super::{
-    no_params, Cost, Format, Input, Kind, Maker, Output, Outputs, Piece, PieceId, Source, View,
+    no_params, Cost, Domain, Format, Input, Kind, Maker, Output, Outputs, Piece, PieceId, Source,
+    View,
 };
 use crate::store::cache;
 
@@ -53,6 +54,8 @@ pub const SCENE_LAYERS: PieceId = PieceId("scene-layers");
 pub const SCENE_SHARP: PieceId = PieceId("scene-sharp");
 /// The pictures as InfiniSplat's 3D Gaussians.
 pub const SCENE_INFINISPLAT: PieceId = PieceId("scene-infinisplat");
+/// The pre-rendered scene splat preview thumbnail for queue tooltips.
+pub const SCENE_PREVIEW: PieceId = PieceId("scene-preview");
 /// The original singer's phrases.
 pub const SHINE: PieceId = PieceId("shine");
 /// The loudness as the karaoke plays it.
@@ -83,6 +86,8 @@ pub const OUTLINES_FILE: Output = Output::file("stems.outlines", "txt");
 pub const TIMED: Output = Output::file("lyrics.timed", "lrc");
 /// The word timing of the song's edits by hand.
 pub const EDITED: Output = Output::file("lyrics.edited", "lrc");
+/// The pre-rendered scene splat preview thumbnail.
+pub const PREVIEW_FILE: Output = Output::file("preview", "png");
 
 const fn input(from: Source, view: View) -> Input {
     Input {
@@ -157,9 +162,10 @@ fn evidence_params() -> Vec<u8> {
 }
 
 /// Every piece, upstream first.
-pub static PIECES: [Piece; 19] = [
+pub static PIECES: [Piece; 20] = [
     Piece {
         id: STEMS,
+        domain: Domain::Rhythm,
         format: Format {
             name: "stems",
             version: jodel_playback::stem_file::FORMAT,
@@ -179,6 +185,7 @@ pub static PIECES: [Piece; 19] = [
     },
     Piece {
         id: ANALYSIS,
+        domain: Domain::Rhythm,
         format: Format::of(cache::ANALYSIS),
         maker: Maker {
             name: "jodel-rhythm",
@@ -199,6 +206,7 @@ pub static PIECES: [Piece; 19] = [
     },
     Piece {
         id: WAVEFORMS,
+        domain: Domain::Rhythm,
         format: Format::of(cache::WAVEFORM),
         maker: Maker {
             name: "waveform",
@@ -221,6 +229,7 @@ pub static PIECES: [Piece; 19] = [
     },
     Piece {
         id: STEM_OUTLINES,
+        domain: Domain::Rhythm,
         format: Format::of(cache::STEM_OUTLINES),
         maker: Maker {
             name: "stem-outlines",
@@ -238,6 +247,7 @@ pub static PIECES: [Piece; 19] = [
     },
     Piece {
         id: LYRICS_TEXT,
+        domain: Domain::Lyrics,
         format: Format::of(cache::LYRICS_TEXT),
         maker: Maker {
             name: "lrclib",
@@ -256,6 +266,7 @@ pub static PIECES: [Piece; 19] = [
     },
     Piece {
         id: VOICE_EVIDENCE,
+        domain: Domain::Lyrics,
         format: Format::of(cache::VOICE_EVIDENCE),
         maker: Maker {
             name: "voice-evidence",
@@ -284,6 +295,7 @@ pub static PIECES: [Piece; 19] = [
     },
     Piece {
         id: VOCAL_TRACKS,
+        domain: Domain::Lyrics,
         format: Format::of(cache::VOCAL_TRACKS),
         maker: Maker {
             name: "vocal-tracks",
@@ -300,6 +312,7 @@ pub static PIECES: [Piece; 19] = [
     },
     Piece {
         id: WORD_TIMING,
+        domain: Domain::Lyrics,
         format: Format::of(cache::LYRICS_TIMED),
         maker: Maker {
             name: "jodel-lyrics",
@@ -321,6 +334,7 @@ pub static PIECES: [Piece; 19] = [
     },
     Piece {
         id: ALIGNMENT_TAKES,
+        domain: Domain::Lyrics,
         format: Format::of(cache::ALIGNMENT_TAKE),
         maker: Maker {
             name: "alignment-takes",
@@ -347,6 +361,7 @@ pub static PIECES: [Piece; 19] = [
     },
     Piece {
         id: EDITED_TIMING,
+        domain: Domain::Lyrics,
         format: Format::of(cache::LYRICS_EDITED),
         maker: Maker {
             name: "jodel-lyrics",
@@ -373,6 +388,7 @@ pub static PIECES: [Piece; 19] = [
     },
     Piece {
         id: STORY_PLAN,
+        domain: Domain::Story,
         format: Format::of(cache::STORY_PLAN),
         maker: Maker {
             name: "story",
@@ -397,6 +413,7 @@ pub static PIECES: [Piece; 19] = [
     },
     Piece {
         id: PICTURES,
+        domain: Domain::Story,
         format: Format {
             name: "png",
             version: 1,
@@ -425,6 +442,7 @@ pub static PIECES: [Piece; 19] = [
     },
     Piece {
         id: SCENE_SPANS,
+        domain: Domain::Story,
         format: Format::of(cache::STORY_SCENES),
         maker: Maker {
             name: "spans",
@@ -455,6 +473,7 @@ pub static PIECES: [Piece; 19] = [
     },
     Piece {
         id: SCENE_LAYERS,
+        domain: Domain::Story,
         format: Format::of(cache::SCENE_PARTS),
         maker: Maker {
             name: "scenes",
@@ -478,6 +497,7 @@ pub static PIECES: [Piece; 19] = [
     },
     Piece {
         id: SCENE_SHARP,
+        domain: Domain::Story,
         format: Format::of(cache::SCENE_SPLATS),
         maker: Maker {
             name: "sharp",
@@ -500,6 +520,7 @@ pub static PIECES: [Piece; 19] = [
     },
     Piece {
         id: SCENE_INFINISPLAT,
+        domain: Domain::Story,
         format: Format::of(cache::SCENE_SPLATS),
         maker: Maker {
             name: "infinisplat",
@@ -521,7 +542,32 @@ pub static PIECES: [Piece; 19] = [
         about: "each picture as InfiniSplat's 3D Gaussians",
     },
     Piece {
+        id: SCENE_PREVIEW,
+        domain: Domain::Story,
+        format: Format {
+            name: "scene-preview",
+            version: 1,
+        },
+        maker: Maker {
+            name: "preview",
+            version: 1,
+            params: no_params,
+        },
+        inputs: &[
+            input(Source::Piece(PICTURES), PICTURE_HASHES),
+            optional(Source::Piece(SCENE_SHARP), SPLAT_HASHES),
+            optional(Source::Piece(SCENE_INFINISPLAT), SPLAT_HASHES),
+        ],
+        outputs: Outputs::Files(&[PREVIEW_FILE]),
+        kind: Kind::Derived(Cost::Gpu),
+        sides: &[],
+        before: &[],
+        committed: true,
+        about: "the pre-rendered scene preview thumbnail for the queue",
+    },
+    Piece {
         id: SHINE,
+        domain: Domain::Lyrics,
         format: Format::of(cache::SHINE),
         maker: Maker {
             name: "shine",
@@ -546,6 +592,7 @@ pub static PIECES: [Piece; 19] = [
     },
     Piece {
         id: LOUDNESS,
+        domain: Domain::Rhythm,
         format: Format::of(cache::LOUDNESS),
         maker: Maker {
             name: "loudness",
@@ -566,6 +613,7 @@ pub static PIECES: [Piece; 19] = [
     },
     Piece {
         id: MOODS,
+        domain: Domain::Story,
         format: Format::of(cache::MOODS),
         maker: Maker {
             name: "moods",

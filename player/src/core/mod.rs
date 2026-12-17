@@ -61,7 +61,7 @@ pub mod transition;
 mod update;
 pub mod voice_curve;
 pub mod voice_time;
-mod work;
+pub(crate) mod work;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -85,7 +85,7 @@ pub use play_gate::PendingPlay;
 pub use settings::{list_window, FolderPick, FolderRow, SettingsList, SettingsState};
 pub use update::update;
 pub use work::{
-    job_done, job_words, readiness, still_to_do, visible_missing, Readiness, StorySong,
+    hydrate, job_done, job_words, readiness, still_to_do, visible_missing, Readiness, StorySong,
 };
 
 use crate::browser::{Details, Entry};
@@ -660,13 +660,17 @@ pub struct RhythmRecipe {
 }
 
 /// What the files of the queue were last asked to be got ready by
-/// ([`Effect::Prepare`]).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// ([`Effect::PrepareRhythm`], [`Effect::PrepareLyrics`], [`Effect::WantStories`]).
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Prepared {
     /// The files, from the one playing on, round the queue.
     pub order: Vec<PathBuf>,
     /// The analysis's recipe; `None`: no analysis (the tempo is off).
     pub recipe: Option<RhythmRecipe>,
+    /// The songs whose analyses were last asked for (checked, owing them).
+    pub rhythm_order: Vec<PathBuf>,
+    /// The songs whose lyrics were last asked for (checked, owing them).
+    pub lyrics_order: Vec<PathBuf>,
     /// The songs whose stories were last asked for, in order
     /// ([`Effect::WantStories`]).
     pub stories: Vec<StorySong>,
@@ -908,6 +912,8 @@ pub struct State {
     /// What the songs' work found as it went, for the queue's captions
     /// and the preparation view ([`prep`]).
     pub prep: prep::Prep,
+    /// What this session knows of the songs' kept work ([`work::VerifyState`]).
+    pub verify: work::VerifyState,
 }
 
 impl State {
@@ -964,18 +970,20 @@ impl State {
     }
 
     /// When the soonest thing is due ([`State::now_ms`] clock): changed
-    /// settings to send, a paused song's count-in, a preview to start
-    /// (Ctrl held long enough), Karaoke mode's controls to fade out, its
+    /// settings to send, a paused song's count-in, a song waited for no
+    /// longer waiting on its check, a preview to start (Ctrl held long enough), Karaoke mode's controls to fade out, its
     /// pointer to hide.
     pub fn due(&self) -> Option<u64> {
         [
             self.settings_due,
             self.karaoke.resume_at,
+            karaoke::check_due(self),
             self.preview.due,
             karaoke::controls::due(self),
             karaoke::pointer::due(self),
             self.active_ease_due(),
             prep::due(self),
+            work::unread_due(self),
         ]
         .into_iter()
         .flatten()
@@ -1054,6 +1062,7 @@ impl State {
             separate_stems: true,
             look_strengths: LookStrengthsState::default(),
             prep: prep::Prep::default(),
+            verify: work::VerifyState::default(),
         }
     }
 

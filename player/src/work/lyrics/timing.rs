@@ -24,6 +24,7 @@ use super::{Answer, Done, Probe, Told, WordTimer, Working, TOO_LITTLE_HEARD};
 use crate::core::prep::{Origin, Preview, Words};
 use crate::core::{LyricsFacts, SettledLyrics};
 use crate::store::song::Songs;
+use crate::work::status::{Extra, Extras};
 use crate::work::{Lane, Queue};
 
 /// A song's words to time: a text found, or one edited by hand.
@@ -149,6 +150,8 @@ pub(super) struct Sinks {
     pub(super) written: Arc<super::Written>,
     /// Told that a song's vocal tracks are kept, whole and current.
     pub(super) prepared: Arc<super::Prepared>,
+    /// Told when background extra work clears or gives up on extras (U2).
+    pub(super) extras_done: Arc<super::ExtrasDone>,
 }
 
 /// Takes each answer, with its track's path.
@@ -283,10 +286,16 @@ pub(super) fn time_words(
             Some(Task::Gather(path, lane)) => {
                 // Told where kept now, and every outcome of an ask for now
                 // (the inspector waits on it); given up on, kept for the run.
+                // Uniformly emits `extras_done` for both Now and Ahead lanes (U2).
                 let prepared = &*sinks.prepared;
+                let gathered = Extras::of(&[Extra::VoiceEvidence, Extra::VocalTracks]);
                 match keep_evidence(timer, songs, &path) {
-                    Ok(kept) if kept || lane == Lane::Now => prepared(&path, Ok(())),
-                    Ok(_) => {}
+                    Ok(kept) => {
+                        if kept || lane == Lane::Now {
+                            prepared(&path, Ok(()));
+                        }
+                        (sinks.extras_done)(&path, gathered, Extras::NONE);
+                    }
                     Err(gave_up) => {
                         crate::trace::note(format_args!(
                             "lyrics: {}: its vocal tracks not prepared this run: {}",
@@ -298,12 +307,18 @@ pub(super) fn time_words(
                         if lane == Lane::Now {
                             prepared(&path, Err(why));
                         }
+                        (sinks.extras_done)(&path, Extras::NONE, gathered);
                     }
                 }
                 continue;
             }
             Some(Task::Compare(path, text)) => {
-                compare(queue, songs, &path, &text);
+                let takes = Extras::of(&[Extra::AlignmentTakes]);
+                if compare(queue, songs, &path, &text) {
+                    (sinks.extras_done)(&path, takes, Extras::NONE);
+                } else {
+                    (sinks.extras_done)(&path, Extras::NONE, takes);
+                }
                 continue;
             }
             None => return,
@@ -532,12 +547,12 @@ fn hear(
     });
 }
 /// Times the text `text` of `path` by each aligner compared
-/// ([`Wanted::compare`]) on its evidence as kept ([`compare_on`]). What
-/// fails is noted, nothing more: the song's own timing never waits on it
-/// nor is touched.
-fn compare(queue: &Queue<Wanted>, songs: Option<&Songs>, path: &Path, text: &Lyrics) {
+/// ([`Wanted::compare`]) on its evidence as kept ([`compare_on`]). Returns
+/// `true` when every compared aligner's take now stands on disk, `false` when
+/// evidence is absent or any aligner failed.
+fn compare(queue: &Queue<Wanted>, songs: Option<&Songs>, path: &Path, text: &Lyrics) -> bool {
     let Some(song) = songs.and_then(|s| s.folder(path)) else {
-        return;
+        return false;
     };
     let aligners = queue.lock().compare.clone();
     if let Err(e) = compare_on(&song, text, &aligners) {
@@ -545,7 +560,16 @@ fn compare(queue: &Queue<Wanted>, songs: Option<&Songs>, path: &Path, text: &Lyr
             "lyrics: {}: not compared: {e}",
             path.display()
         ));
+        return false;
     }
+    if aligners.is_empty() {
+        return true;
+    }
+    let have: Vec<u32> = versions::standing(&song, text)
+        .iter()
+        .filter_map(|t| Some(t.timing.origin.aligner()?.version))
+        .collect();
+    aligners.iter().all(|a| have.contains(&a.version()))
 }
 
 /// Times the text `text` of the song's folder `song` by each of

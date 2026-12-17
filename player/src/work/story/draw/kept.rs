@@ -96,26 +96,39 @@ impl Drawing {
     }
 
     /// Whether the piece `id` stands as this drawing has it (the pictures:
-    /// every one of the plan's named, in order).
-    fn stands(&self, id: PieceId) -> bool {
+    /// every one of the plan's named, in order); propagates I/O errors.
+    pub(crate) fn stands_checked(&self, id: PieceId) -> io::Result<bool> {
         let piece = piece(id);
-        let Ok(Some(m)) = commit::read(&self.song_folder, id) else {
-            return false;
+        let Some(m) = commit::read(&self.song_folder, id)? else {
+            return Ok(false);
         };
-        let Ok(now) = check::digests(piece, &self.world()) else {
-            return false;
-        };
+        let now = check::digests(piece, &self.world())?;
         let current = check::judge(piece, Some(&m), &now);
         let whole = id != PICTURES
             || (m.outputs.iter().map(|o| o.name.as_str()))
                 .eq(self.picture_names().iter().map(String::as_str));
-        current == State::Current && whole
+        Ok(current == State::Current && whole)
+    }
+
+    /// Whether the piece `id` stands as this drawing has it (the pictures:
+    /// every one of the plan's named, in order).
+    fn stands(&self, id: PieceId) -> bool {
+        self.stands_checked(id).unwrap_or(false)
+    }
+
+    /// Read-only check whether it is drawn: every picture in its folder and
+    /// committed, and its spans committed as this plan and the song's timing
+    /// have them; propagates I/O errors.
+    pub(crate) fn drawn_checked(&self) -> io::Result<bool> {
+        Ok(self.to_encode() == 0
+            && self.stands_checked(PICTURES)?
+            && self.stands_checked(SCENE_SPANS)?)
     }
 
     /// Whether it is drawn: every picture in its folder and committed, and
     /// its spans committed as this plan and the song's timing have them.
     pub fn drawn(&self) -> bool {
-        self.to_encode() == 0 && self.stands(PICTURES) && self.stands(SCENE_SPANS)
+        self.drawn_checked().unwrap_or(false)
     }
 
     /// The drawing step's last write (every picture in its folder before):

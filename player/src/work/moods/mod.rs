@@ -450,6 +450,15 @@ pub fn audio_of(song: Option<&Path>, path: &Path) -> Result<Vec<f32>, String> {
     Ok(heard)
 }
 
+/// Whether the moods kept in the song's folder `song` stand by their manifest
+/// (read-only: never decodes or re-scores the windows' embeddings); an error
+/// where the manifest cannot be read now.
+pub fn is_standing(song: &Path) -> std::io::Result<bool> {
+    let piece = registry::piece(MOODS);
+    let world = SongWorld::of(song);
+    Ok(check::standing(piece, &world)?.is_some())
+}
+
 /// The moods kept in the song's folder `song`, where they stand by their
 /// manifest (made by this maker's version, from this song and this model);
 /// an error where they cannot be read now.

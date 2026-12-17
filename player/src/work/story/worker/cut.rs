@@ -12,7 +12,7 @@ use std::sync::Arc;
 use super::{finish, not_now, tell_pictures, turn, turn_of, Ask, Stands, Tried};
 use crate::core::prep::{SplatPreview, Story};
 use crate::core::{Action, GaussiansTold, Heard, StoryFact, StorySong};
-use crate::work::scenes::camera::{CameraModel, CAMERAS};
+use crate::work::scenes::camera::CameraModel;
 use crate::work::scenes::splats::Maker;
 use crate::work::scenes::{self, limits, Scenes, Splatted, TakenApart};
 use crate::work::song_name;
@@ -79,30 +79,19 @@ pub(super) fn owed(
     scenes: Scenes,
     after: Option<Maker>,
 ) -> Result<Option<Stands>, String> {
-    let from = match after {
-        None => 0,
-        Some(m) => (CAMERAS.iter().position(|c| c.maker == m)).map_or(CAMERAS.len(), |k| k + 1),
-    };
-    for maker in CAMERAS[from..].iter().map(|c| c.maker) {
-        let label = maker.label();
-        match scenes::owed(maker, &scenes) {
-            Ok(false) => {}
-            Ok(true) => {
-                ask.models.makes(maker)?;
-                return Ok(Some(Stands::Gaussians(maker, scenes)));
-            }
-            Err(e) => {
-                return Err(format!(
-                    "its scenes could not be read for {label}'s 3D: {e}"
-                ))
-            }
+    match scenes::check_3d_owed(&scenes, after) {
+        Ok(None) => Ok(None),
+        Ok(Some(scenes::ScenesOwed::Gaussians(maker))) => {
+            ask.models.makes(maker)?;
+            Ok(Some(Stands::Gaussians(maker, scenes)))
         }
+        Ok(Some(scenes::ScenesOwed::Limits)) => {
+            ask.models.measures()?;
+            Ok(Some(Stands::Limits(scenes)))
+        }
+        Ok(Some(scenes::ScenesOwed::Cut)) => Ok(Some(Stands::Cut(scenes))),
+        Err(e) => Err(format!("its scenes could not be read for 3D: {e}")),
     }
-    if limits::any_owed(&scenes) {
-        ask.models.measures()?;
-        return Ok(Some(Stands::Limits(scenes)));
-    }
-    Ok(None)
 }
 
 /// `song`'s `scenes` on after the turn of `after` ([`owed`]): on to the
@@ -327,12 +316,16 @@ impl<'a> Telling<'a> {
     /// previewed, and told; the next scene begun told where one is left.
     fn made(&mut self, made: &Splatted<'_>) {
         self.measure(made);
-        let latest = (self.ask.preview)(made).map(|picture| SplatPreview {
-            maker: made.maker,
-            index: made.index,
-            of: made.of,
-            picture: Arc::new(picture),
-        });
+        let latest = self
+            .ask
+            .preview
+            .and_then(|draw| draw(made))
+            .map(|picture| SplatPreview {
+                maker: made.maker,
+                index: made.index,
+                of: made.of,
+                picture: Arc::new(picture),
+            });
         self.told.made_one(made.maker, latest);
         let path = &self.song.path;
         self.ask.outbox.send(Action::Heard {

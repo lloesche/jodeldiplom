@@ -297,6 +297,7 @@ fn every_queued_song_is_wanted_for_its_story_once_its_lyrics_are_settled() {
     state.preparing = vec![Job::Rhythm, Job::Lyrics, Job::Story];
     state.ready.clear();
     state.karaoke.lyrics.clear();
+    common::checked(&mut state);
     let paths = state.queue.paths.clone();
     let n = paths.len();
     assert!(n >= 3, "a queue of a few songs");
@@ -493,6 +494,7 @@ fn a_prepared_song_whose_lyrics_are_not_read_in_is_as_they_were_settled() {
 fn story_mode_keeps_results_committed_during_cancellation() {
     use jodeldiplom::core::{Facts, GaussiansTold, Heard, SettingsRow, StoryFact, StoryTold};
     let mut state = prepared_tab();
+    common::checked(&mut state);
     let song = karaoke::song_index(&state).unwrap();
     let path = state.queue.paths[song].clone();
     let row = SettingsRow::all()
@@ -547,6 +549,7 @@ fn story_mode_cancels_the_queue_without_disabling_the_game_or_losing_facts() {
     use jodeldiplom::core::{prep::StoryStand, SettingsRow, StoryFact};
     use jodeldiplom::view::list::{Body, Fact, Pane};
     let mut state = prepared_tab();
+    common::checked(&mut state);
     let song = karaoke::song_index(&state).unwrap();
     let path = state.queue.paths[song].clone();
     let row = SettingsRow::all()
