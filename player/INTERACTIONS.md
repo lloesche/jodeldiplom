@@ -1544,9 +1544,19 @@ really found, as its workers tell it: never a progress they did not tell.
   saved it asks first (Save, Discard, Keep editing; `enter` Saves). On, a
   fog lies over the backdrop, a band of felt along the top holds Inspect,
   the song's versions (a list: below) and what the draft is (undo, redo,
-  Revert, Save, Done),
-  and under it the voice stem's waveform with its melody and its words
-  scrolls with the song; both slide in from the top and out again. Next
+  Revert, Save, Done) and, while the song is the one loaded, where the
+  playhead is: its time to the tenth and its bar (`1:03.1 · bar 34`; the
+  time alone without bars; in a window under 560 points wide it stands in
+  the place of what the draft is), and under it the voice stem's waveform
+  with its melody and its words scrolls with the song; both slide in from
+  the top and out again. A ruler lies along the top of the waveform, in
+  Edit Mode and in Inspect alike, by the same time map: the bars' numbers
+  (the song's rhythm analysis, counted from 1, a tick at each bar's start)
+  and the times (`m:ss`, `m:ss.s` zoomed far in), as many as keep apart at
+  the zoom and the width: every 1, 2, 4, 8 … bars and every tenth of a
+  second up to every ten minutes, small ticks between; a time that would
+  meet a bar's number gives way to it. With the tempo off, or the song not
+  analysed yet, times only: no bar is made up. Next
   and the score do not show. A press on a word's bubble selects it (ringed
   in the accent) and holds it: its middle dragged across moves it in time,
   up or down moves its whole pitch by whole semitones; an end dragged

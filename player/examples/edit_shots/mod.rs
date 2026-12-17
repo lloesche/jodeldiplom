@@ -406,7 +406,20 @@ pub fn edit_shots(theme: &'static Theme) -> Vec<(&'static str, State)> {
     );
     let mut ask = base.clone();
     jodeldiplom::core::update(&mut ask, Action::Op(Op::KaraokeEdit));
+    // The ruler zoomed all the way out and all the way in (Inspect's
+    // zoom), and with the tempo off: times only, no bars.
+    let zoomed = |by: f64| {
+        let mut s = base.clone();
+        act(&mut s, EditAct::Inspect(Act::Zoom(by)));
+        s
+    };
+    let (ruler_out, ruler_in) = (zoomed(-64.0), zoomed(64.0));
+    let mut no_tempo = base.clone();
+    no_tempo.config.bpm = false;
     vec![
+        ("karaoke-edit-ruler-out", ruler_out),
+        ("karaoke-edit-ruler-in", ruler_in),
+        ("karaoke-edit-ruler-no-tempo", no_tempo),
         ("karaoke-edit", base),
         ("karaoke-edit-inspector", inspector),
         ("karaoke-edit-inspector-tracks", tracks),

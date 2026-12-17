@@ -5,7 +5,9 @@
 //! - along the top, a band of felt ([`bar`]): Inspect, the song's versions
 //!   ([`versions`]: the draft or a take shown read only, their list under
 //!   it) and what the draft is, Use this while a take shows, undo and redo,
-//!   Revert, Save and Done;
+//!   Revert, Save and Done, and where the playhead is (its time and bar);
+//! - at its foot, over the waveform, the ruler ([`ruler`]: the bars'
+//!   numbers and the times, Inspect open or not);
 //! - under it, the voice's waveform with its melody and its words, scrolling
 //!   with the song ([`strip`]: the Karaoke tab's voice lane, drawn by the
 //!   window's lanes); both slide in from the top as it comes on and out as
@@ -20,6 +22,7 @@
 use iced::mouse::Cursor;
 pub(crate) mod inspect;
 mod labels;
+mod ruler;
 use iced::widget::{column, container, mouse_area, opaque, pin, row, text, Row, Space, Stack};
 use iced::{Alignment, Color, Element, Fill, Padding, Rectangle, Size, Widget as _};
 
@@ -39,7 +42,8 @@ use crate::gui::window::Message;
 pub const FIELD: &str = "karaoke-edit-field";
 /// The band's height, in points: a small button and its air.
 pub const BAR: f32 = look::height::SMALL_CONTROL + 2.0 * space::S;
-/// The air over the band and between it and the waveform, in points.
+/// The air over the band and between it and the waveform, in points (the
+/// ruler lies in it and over the foot of the band's felt: [`ruler::RULER`]).
 const AIR: f32 = space::S;
 /// How opaque the band's felt is.
 const FELT: f32 = 0.9;
@@ -149,8 +153,12 @@ pub fn view<'a>(
     let axis = stage.axis();
     let rows = stage.inspect_rows(state);
     let panels = inspect::Panels::of(state, (size, stage.scale()), &rows);
+    // The ruler under the band, over the waveform, Inspect open or not.
+    let ruler =
+        (axis.as_ref()).and_then(|a| ruler::ruler(state, &panels, a, (size.width, shown.shown)));
     let panel = axis.and_then(|axis| inspect::panel(state, (&panels, size.width), &rows, axis));
     let mut layers: Vec<Element<'a, Message>> = vec![bar(state, &shown, size, panels.is_open())];
+    layers.extend(ruler);
     layers.extend(panel);
     layers.extend(labels::palette(state, (stage, &panels), size));
     if let Some(field) = field(&shown, stage, size) {
@@ -219,6 +227,22 @@ fn bar<'a>(state: &State, shown: &EditShown, size: Size, inspecting: bool) -> El
         true => widgets::secondary("Done"),
         false => widgets::secondary("Done").key(key(Op::KaraokeEdit)),
     };
+    // What the draft is and where the playhead is (its time and its bar:
+    // [`edit::ruler::playhead`]), both giving way first in a narrow window:
+    // there the playhead in the place of what the draft is.
+    let quiet = |s: String, font| {
+        text(s)
+            .size(size::CAPTION)
+            .font(font)
+            .color(tone(look::dim_ink()))
+            .wrapping(text::Wrapping::None)
+            .ellipsis(text::Ellipsis::End)
+    };
+    let playhead = edit::ruler::playhead(state);
+    let (said, playhead) = match (narrow, playhead) {
+        (true, Some(at)) => (quiet(at, look::font::numbers()), None),
+        (_, at) => (quiet(said, look::font::body()), at),
+    };
     let title = row![
         Element::from(
             inspect
@@ -228,17 +252,14 @@ fn bar<'a>(state: &State, shown: &EditShown, size: Size, inspecting: bool) -> El
                 .on_press(act(EditAct::Inspect(edit::inspect::Act::Toggle)))
         ),
         versions(state, shown, idle),
-        // What the draft is gives way first in a narrow window.
-        text(said)
-            .size(size::CAPTION)
-            .font(look::font::body())
-            .color(tone(look::dim_ink()))
-            .wrapping(text::Wrapping::None)
-            .ellipsis(text::Ellipsis::End)
-            .width(Fill),
+        said.width(Fill),
     ]
     .spacing(space::M)
     .align_y(Alignment::Center);
+    let title = match playhead {
+        Some(at) => title.push(quiet(at, look::font::numbers()).boxed()),
+        None => title,
+    };
     let (undo, redo) = (shown.steps.undo, shown.steps.redo);
     let small = |b: button::Button<'a, Message>, id: &'static str, then: Option<Message>| {
         let b = b.small().opacity(a).id(id);

@@ -1093,11 +1093,16 @@ sung: **Edit Mode** (`E`, that is shift and `e`, or `home`;
 `core::karaoke::edit`, its model `core::lyric_edit`). `E` pauses the
 song where it plays (`space` goes on at once there and after, no
 count-in), lays a fog over the backdrop and slides in, along the top, a
-band of felt (Inspect, the song's versions and what the draft is, undo,
-redo, Revert, Save and Done) and under
-it the voice stem's waveform with its melody and its words, scrolling with
-the song (the Karaoke tab's voice lane). The word bubbles on the lane take
-the mouse:
+band of felt (Inspect, the song's versions and what the draft is, where
+the playhead is, its time and its bar, undo, redo, Revert, Save and Done)
+and under it the voice stem's waveform with its melody and its words,
+scrolling with the song (the Karaoke tab's voice lane). Along its top a
+ruler says where in the song it is, in Edit Mode and Inspect alike: the
+bars' numbers from the song's rhythm analysis and the times, as many as
+keep apart at the zoom (every 1, 2, 4 … bars, every tenth of a second up
+to every ten minutes; `core::karaoke::edit::ruler` chooses them, one
+widget draws them). With the tempo off or the song not analysed yet it
+shows times only. The word bubbles on the lane take the mouse:
 
 - drag a bubble's middle across: the word moves in time; up or down: its
   whole pitch moves by whole semitones;

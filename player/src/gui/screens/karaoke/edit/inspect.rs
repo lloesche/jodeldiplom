@@ -59,6 +59,9 @@ pub struct Panels {
     /// The waveform's lane: its top (as far in as Edit Mode is) and its
     /// height.
     wave: (f32, f32),
+    /// The ruler's top, over the waveform (and its felt), as far in as
+    /// Edit Mode is ([`super::ruler`]).
+    ruler: f32,
     /// Where the waveform's and the rows' lanes run across, on whole
     /// pixels: each shows its grid's span over them ([`Axis::grid`]), so
     /// each moment is where the time map has it.
@@ -163,6 +166,7 @@ impl Panels {
         let x1 = whole(size.width - space::XL, scale).max(x0 + 1. / scale);
         Panels {
             wave: (top - lift, high),
+            ruler: top - lift - super::ruler::RULER,
             lanes: (x0, x1),
             names: space::XL,
             bottom: top + high + AIR,
@@ -178,6 +182,11 @@ impl Panels {
     /// The waveform's lane: its top and its height.
     pub(super) fn wave(&self) -> (f32, f32) {
         self.wave
+    }
+
+    /// The ruler's top, over the waveform.
+    pub(super) fn ruler_y(&self) -> f32 {
+        self.ruler
     }
 
     /// Where the waveform's and the rows' lanes run across.
@@ -285,6 +294,7 @@ impl Open {
         );
         Panels {
             wave: (wave_y, down(lifted + pad + high) - wave_y),
+            ruler: lifted - super::ruler::RULER,
             lanes: (x0, x1),
             names,
             bottom,

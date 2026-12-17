@@ -587,6 +587,7 @@ fn set_shown(state: &mut State, path: &Path, lyrics: Arc<Lyrics>) {
 pub mod inspect;
 pub mod labels;
 mod listen;
+pub mod ruler;
 pub(crate) use listen::Heard;
 use listen::{active_track, listen, seekable};
 pub use listen::{Audition, Clip, Excerpt, Hear};
