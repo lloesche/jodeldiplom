@@ -1016,12 +1016,15 @@ pub fn queue_with_facts() -> State {
 }
 
 /// Every song in the queue can be sung: there is a GPU, each song is
-/// fully prepared (every job it is got ready by done) and has its lyrics:
-/// found, as they are (kept for whichever karaoke comes to want).
+/// fully prepared (every job it is got ready by done, and [`checked`], so
+/// a window's status checker leaves the made-up songs as they are) and has
+/// its lyrics: found, as they are (kept for whichever karaoke comes to
+/// want).
 pub fn singable(state: &mut State) {
     use jodel_lyrics::{Lyrics, Source};
     use jodeldiplom::core::karaoke::SongLyrics;
     use jodeldiplom::work::lyrics::Answer;
+    checked(state);
     if !matches!(state.gpu, jodeldiplom::core::Gpu::Present(_)) {
         state.gpu = jodeldiplom::core::Gpu::Present("Test GPU".into());
     }

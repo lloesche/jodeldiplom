@@ -290,7 +290,7 @@ impl Gui {
     /// up): the next tick draws it whole.
     pub fn show(&mut self, state: State) {
         if let Phase::Running(app) = &mut self.phase {
-            app.state = state;
+            app.show(state);
             self.paint.dirty = true;
         }
     }

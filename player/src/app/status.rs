@@ -249,6 +249,19 @@ impl App {
         }
     }
 
+    /// `state` shown as it is (the shots' and the screens' tests'): taken
+    /// as made under its own settings, so what its checks are made of is
+    /// recorded from it and none of its songs is checked again for it.
+    pub(crate) fn show(&mut self, state: core::State) {
+        self.state = state;
+        let made = self.made_of();
+        self.status.stamps = self.stamps_of(&made);
+        if let Some(verifier) = &self.status.verifier {
+            verifier.set_config(self.verify_config(&made));
+        }
+        self.status.made_of = Some(made);
+    }
+
     /// Hints for the queued songs not given theirs yet; the play gate
     /// settled on them.
     fn hydrate_queue(&mut self) {
