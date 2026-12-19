@@ -28,8 +28,9 @@ pub use pass::{takes_linear, Blend, StagePass};
 
 use super::shapes::liquid::{amplitude, GROW};
 
-/// The atlas's width and height, in pixels.
-pub const ATLAS: u32 = 2048;
+/// The atlas's width and height, in pixels: a lyric row as wide as a 4K
+/// window lets it be (at the lines' largest size) goes in whole.
+pub const ATLAS: u32 = 4096;
 
 /// The window's numbers as the stage's and the bursts' shaders read them
 /// (`screen`, [`SCREEN_WGSL`]): the frame's size, whether it takes linear

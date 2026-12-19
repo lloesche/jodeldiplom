@@ -7,7 +7,8 @@
 //! stepping back while it is on ([`still_to_sing`]). They are plain, the
 //! part sung in the theme's accent, on a soft pill of the theme's ground
 //! felt as wide as the widest line shown (one piece, whatever moves, as
-//! solid as the line most in its place). As the song starts or waits, its
+//! solid as the line most in its place); a line too long for the window
+//! wraps onto rows between its words. As the song starts or waits, its
 //! heading in their places: its title, its artist, and a third, smaller
 //! row under them for a note (the song being prepared) or the warning on
 //! lyrics heard by machine, in the warning's colour, the felt reaching
@@ -29,6 +30,14 @@ const LINES: (f32, f32) = (0.68, 0.78);
 /// The felt round the lines reaches over and under them, a share of the
 /// line sung's size.
 const FELT_PAD: f32 = 0.5;
+/// How wide a line may be, a share of the window's width: a longer one
+/// wraps onto rows.
+const ROOM: f32 = 0.84;
+/// How far a wrapped line's rows are apart, a share of its size.
+const ROW: f32 = 1.15;
+/// The least share of their size wrapped lyrics are made to fit the room
+/// over them.
+const LEAST_FIT: f32 = 0.6;
 
 /// The lines' size in the window's `h` (pixels high): the line sung's.
 fn big(h: f32) -> f32 {
@@ -112,7 +121,138 @@ struct Placed<'a> {
     shows: f32,
 }
 
+/// A row of a line as it is drawn: its text, where it starts in the line
+/// (characters in), and how wide it is at the lines' size.
+struct Row {
+    text: String,
+    from: usize,
+    width: f32,
+}
+
+/// A row of a line placed: the line, the row, the line's own top and the
+/// row's, its size (a share of the line sung's) and how much of it shows.
+struct Run<'a> {
+    line: &'a LyricLine,
+    row: Row,
+    from: f32,
+    top: f32,
+    scale: f32,
+    alpha: f32,
+}
+
+/// The lines laid in rows ([`Stage::wrap`]).
+struct Laid<'a> {
+    runs: Vec<Run<'a>>,
+    /// How much taller the lyrics are for their wrapped rows (as far as
+    /// each shows).
+    more: f32,
+    /// The widest row (as far as it shows), and how far the lyrics and the
+    /// heading show.
+    widest: f32,
+    lyric: f32,
+    heading: f32,
+}
+
 impl Stage {
+    /// `placed` laid in rows no wider than `room` at `big` ([`Stage::rows`]),
+    /// the lyrics at `fit` of their size: each row of a line under the one
+    /// before, the lines under a wrapped one moved down by as much as it
+    /// grew (as far as it shows).
+    fn wrap<'a>(&mut self, placed: &[Placed<'a>], big: f32, room: f32, fit: f32) -> Laid<'a> {
+        let mut runs: Vec<Run> = Vec::new();
+        let mut wraps: Vec<(f32, f32)> = Vec::new();
+        let (mut widest, mut lyric, mut heading) = (0.0f32, 0.0f32, 0.0f32);
+        for p in placed {
+            let alpha = p.alpha * p.line.alpha as f32;
+            if alpha <= 0.01 {
+                continue;
+            }
+            // The heading keeps its rows (made smaller where too long).
+            let head = p.line.kind.heading();
+            let size = if head { p.scale } else { p.scale * fit };
+            let rows = match head {
+                true => self.rows(&p.line.text, big, f32::INFINITY),
+                false => self.rows(&p.line.text, big, room / size),
+            };
+            let longest = rows.iter().map(|r| r.width).fold(0.0, f32::max);
+            let scale = size * (room / (longest * size).max(1.0)).min(1.0);
+            widest = widest.max(longest * scale * alpha.min(1.0).sqrt());
+            let shows = p.shows * p.line.alpha.clamp(0.0, 1.0) as f32;
+            match head {
+                true => heading = heading.max(shows),
+                false => lyric = lyric.max(shows),
+            }
+            let step = big * scale * ROW;
+            if !head {
+                wraps.push((p.top, (rows.len() - 1) as f32 * step * shows));
+            }
+            for (k, row) in rows.into_iter().enumerate() {
+                runs.push(Run {
+                    line: p.line,
+                    row,
+                    from: p.top,
+                    top: p.top + k as f32 * step,
+                    scale,
+                    alpha,
+                });
+            }
+        }
+        for run in &mut runs {
+            run.top += (wraps.iter())
+                .filter(|(top, _)| *top < run.from)
+                .map(|(_, more)| more)
+                .sum::<f32>();
+        }
+        Laid {
+            runs,
+            more: wraps.iter().map(|w| w.1).sum(),
+            widest,
+            lyric,
+            heading,
+        }
+    }
+
+    /// `text` at `px` as rows no wider than `room` where it can be broken
+    /// between its words: as few as fit, each about as long as the others
+    /// (the breaks at the gaps nearest even shares of its width). Text that
+    /// fits, or has no gap, is one row.
+    fn rows(&mut self, text: &str, px: f32, room: f32) -> Vec<Row> {
+        let whole = self.measure(Face::LINE, text, px);
+        let n = (whole / room.max(1.0)).ceil().max(1.0) as usize;
+        // Where it may break: at the start of each run of spaces between
+        // words, with its width up to there.
+        let gaps: Vec<(usize, f32)> = (text.char_indices())
+            .filter(|&(i, c)| {
+                c == ' ' && i > 0 && !text[..i].ends_with(' ') && !text[i..].trim().is_empty()
+            })
+            .map(|(i, _)| (i, self.measure(Face::LINE, &text[..i], px)))
+            .collect();
+        let mut cuts: Vec<usize> = Vec::new();
+        for k in 1..n.min(gaps.len() + 1) {
+            let goal = whole * k as f32 / n as f32;
+            let after = |&&(i, _): &&(usize, f32)| cuts.last().is_none_or(|&c| i > c);
+            let nearest = (gaps.iter().filter(after))
+                .min_by(|a, b| (a.1 - goal).abs().total_cmp(&(b.1 - goal).abs()));
+            if let Some(&(i, _)) = nearest {
+                cuts.push(i);
+            }
+        }
+        let mut rows = Vec::new();
+        let mut start = 0;
+        for end in cuts.into_iter().chain([text.len()]) {
+            let part = &text[start..end];
+            let from = text[..start].chars().count();
+            let width = self.measure(Face::LINE, part, px);
+            rows.push(Row {
+                text: part.to_owned(),
+                from,
+                width,
+            });
+            start = end + text[end..].len() - text[end..].trim_start().len();
+        }
+        rows
+    }
+
     /// Draws `picture`'s line sung and the next into `out`, in the window's
     /// `area`, the line sung in the lyric treatment `effects` have on it.
     pub(super) fn lines(
@@ -213,28 +353,48 @@ impl Stage {
         // on, as wide as the widest shown (as far as it shows), as solid as
         // the line most in its place, round the lyrics' band or the
         // heading's rows (between the two as one gives way to the other).
-        let mut runs = Vec::new();
-        let (mut widest, mut lyric, mut heading) = (0.0f32, 0.0f32, 0.0f32);
-        for p in placed {
-            let alpha = p.alpha * p.line.alpha as f32;
-            if alpha <= 0.01 {
-                continue;
+        // A line too long for the room wraps onto rows of about even
+        // length, the panel growing by as much (as far as it shows): down
+        // into the room over the progress, then up to the lane's glass;
+        // past that the lyrics are made smaller to fit, and so is a row still
+        // too long (one long word). A row is never wider than the atlas
+        // holds at its size, so none is made smaller to go into it.
+        // The room under the lines: over the progress's ring, or as the
+        // controls' bar comes up, over it.
+        let floor = super::meter::ring_top((x, y, w, h)) - big * 0.2;
+        let floor = floor + (room + pad - floor).min(0.0) * coming;
+        let spare = (floor - pad - band((x, y, w, h)).1).max(0.0) + highest;
+        let room = (w * ROOM).min((super::gpu::ATLAS - 16) as f32);
+        // The rows' growth goes as their size: made smaller by as much as
+        // it is too tall (again where that leaves it a row more), never
+        // below [`LEAST_FIT`] (the rest then reaching down).
+        let mut fit = 1.0;
+        let mut laid = self.wrap(&placed, big, room, fit);
+        for _ in 0..3 {
+            if laid.more <= spare + 0.5 || fit <= LEAST_FIT {
+                break;
             }
-            // Smaller where it would not fit.
-            let width = self.measure(Face::LINE, &p.line.text, big);
-            let scale = p.scale * (w * 0.84 / (width * p.scale).max(1.0)).min(1.0);
-            widest = widest.max(width * scale * alpha.min(1.0).sqrt());
-            let shows = p.shows * p.line.alpha.clamp(0.0, 1.0) as f32;
-            match p.line.kind.heading() {
-                true => heading = heading.max(shows),
-                false => lyric = lyric.max(shows),
-            }
-            runs.push((p.line, p.top, scale, alpha, width));
+            fit = (fit * spare / laid.more).max(LEAST_FIT);
+            laid = self.wrap(&placed, big, room, fit);
         }
+        let Laid {
+            mut runs,
+            more,
+            widest,
+            lyric,
+            heading,
+            ..
+        } = laid;
         if runs.is_empty() {
             return;
         }
+        // Down into the room over the progress first, then up.
+        let lift = (more - (spare - highest)).clamp(0.0, highest);
+        for run in runs.iter_mut().filter(|r| !r.line.kind.heading()) {
+            run.top -= lift;
+        }
         let band = band((x, y, w, h));
+        let band = (band.0 - lift, band.1 + more - lift);
         let t = heading / (heading + lyric).max(1e-6);
         let (top, bottom) = (
             band.0 + (head - band.0) * t,
@@ -261,26 +421,37 @@ impl Stage {
         .seed(super::shapes::made::role::LYRICS);
         out.push(super::shapes::made::instance(&pill.piece(), unit));
         let ink = |c: Color, a: f32| [c.r, c.g, c.b, a];
-        for (line, ty, scale, alpha, width) in runs {
-            let lw = width * scale;
+        for Run {
+            line,
+            row,
+            top: ty,
+            scale,
+            alpha,
+            ..
+        } in runs
+        {
+            let lw = row.width * scale;
             let lx = x + (w - lw) / 2.0;
             // Where Edit Mode takes a press on it (the line sung and the
-            // next, as they stand).
+            // next, as they stand: each of its rows).
             if let (Some(id), LineKind::Current | LineKind::Next) = (line.id, line.kind) {
                 if alpha > 0.5 {
                     let high = big * scale * 1.3;
                     self.edit_line(id, [lx - pad, ty - pad * 0.25, lx + lw + pad, ty + high]);
                 }
             }
-            // A line running right to left is sung from its right.
+            // A line running right to left is sung from its right; a row
+            // fills as far as the line's fill reaches into it.
             let rtl = crate::gui::bidi::rtl_line(&line.text);
+            let text = &row.text;
             let split = if line.kind == LineKind::Current {
                 let n = line.text.chars().count();
                 let at = line.fill.clamp(0.0, 1.0) * n as f64;
+                let at = (at - row.from as f64).clamp(0.0, text.chars().count() as f64);
                 let whole = at.floor() as usize;
-                let before: String = line.text.chars().take(whole).collect();
+                let before: String = text.chars().take(whole).collect();
                 let mut sx = self.measure(Face::LINE, &before, big);
-                if let Some(c) = line.text.chars().nth(whole) {
+                if let Some(c) = text.chars().nth(whole) {
                     let wide = self.measure(Face::LINE, &c.to_string(), big);
                     sx += (at - whole as f64) as f32 * wide;
                 }
@@ -301,7 +472,7 @@ impl Stage {
             let run = self.text(
                 out,
                 Face::LINE,
-                &line.text,
+                text,
                 (big, scale),
                 (lx, ty),
                 split,
@@ -538,6 +709,76 @@ mod tests {
             assert_eq!(fx::Treat::of(coming), None);
         }
     }
+    /// A line too long for the window wraps onto rows at its size (none
+    /// made smaller), at any window size: each row inside the window, the
+    /// line coming under its last row, the felt round them all; the part
+    /// sung fills its first row before its second. A line that fits stays
+    /// one row.
+    #[test]
+    fn a_long_line_wraps_at_any_window_size() {
+        let long =
+            "Only hall of fame I'll be inducted in is the alcohol of fame on the wall of (shame)";
+        let next = "You fags think it's all a game 'til I walk a flock of flames";
+        for (w, h) in [
+            (1280.0, 720.0),
+            (1920.0, 1080.0),
+            (2560.0, 1440.0),
+            (3840.0, 2160.0),
+        ] {
+            let area = (0.0, 0.0, w, h);
+            let texts = |out: &[Instance]| -> Vec<Instance> {
+                out.iter().filter(|i| i.is(Shape::Text)).copied().collect()
+            };
+            let short = vec![line("Shine on tonight", LineKind::Current, 0.25, 0)];
+            let one = texts(&drawn_of((&short, &short), 1.0, area));
+            assert_eq!(one.len(), 1, "{w}x{h}");
+            let lines = vec![
+                line(long, LineKind::Current, 0.25, 1),
+                line(next, LineKind::Next, 0.0, 2),
+            ];
+            let out = drawn_of((&lines, &lines), 1.0, area);
+            let runs = texts(&out);
+            let high = |i: &Instance| i.quad[3] - i.quad[1];
+            let sung: Vec<&Instance> = runs.iter().filter(|i| i.params[1].is_finite()).collect();
+            assert!(sung.len() >= 2, "{w}x{h}: wrapped: {runs:?}");
+            for r in &sung {
+                assert!(
+                    high(r) >= LEAST_FIT * high(&one[0]) - 1.0,
+                    "{w}x{h}: near its size"
+                );
+                assert!(r.quad[0] >= 0.0 && r.quad[2] <= w, "{w}x{h}: inside: {r:?}");
+            }
+            // The part sung (a quarter) in the first row only.
+            assert!(sung[0].params[1] > sung[0].quad[0], "{w}x{h}");
+            assert!(sung[1].params[1] <= sung[1].quad[0] + 4.0, "{w}x{h}");
+            let coming = runs.iter().filter(|i| i.params[1] == f32::NEG_INFINITY);
+            let last = sung.iter().map(|i| i.quad[3]).fold(0.0, f32::max);
+            let lowest = coming.map(|i| i.quad[3]).fold(0.0, f32::max);
+            assert!(
+                coming_below(&runs, last),
+                "{w}x{h}: the next under the last row"
+            );
+            let felt = out.iter().find(|i| !i.is(Shape::Text)).expect("the felt");
+            assert!(felt.quad[3] >= lowest, "{w}x{h}: the felt round them");
+            // Grown short of the lane's glass and of the progress under it.
+            let bottom = felt.shape[1] + felt.shape[3];
+            let ring = super::super::meter::ring_top(area);
+            assert!(
+                bottom <= ring,
+                "{w}x{h}: {felt:?} over the progress at {ring}"
+            );
+            let glass = super::super::Lane::new(area, 0.0).glass(area).rect()[3];
+            assert!(sung[0].quad[1] >= glass, "{w}x{h}: under the lane");
+        }
+    }
+
+    /// Whether every line coming in `runs` starts below `y`.
+    fn coming_below(runs: &[Instance], y: f32) -> bool {
+        (runs.iter())
+            .filter(|i| i.params[1] == f32::NEG_INFINITY)
+            .all(|i| i.quad[1] >= y - 1.0)
+    }
+
     /// A line running right to left is sung from its right: a quarter of
     /// it sung, its split lies in its right half and its run is filled
     /// from its right; a line running left to right, the other way.

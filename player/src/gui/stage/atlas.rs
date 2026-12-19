@@ -6,6 +6,10 @@ use std::collections::HashMap;
 use super::super::big_text::{BigText, Face};
 use super::gpu::{AtlasUpload, ATLAS};
 
+/// How many times text wider than the atlas is made smaller to fit
+/// ([`Atlas::place`]); once is nearly always enough.
+const SHRINKS: usize = 4;
+
 /// Text in a face at a size (a quarter pixel's steps).
 type Key = (Face, String, u32);
 
@@ -50,12 +54,21 @@ impl Atlas {
         }
         let (mut w, mut h, mut coverage) = big.coverage(text, px);
         let mut made = 1.0;
-        if w.max(h) > ATLAS as usize {
-            made = (ATLAS - 8) as f32 / w.max(h) as f32;
+        // Made smaller until it fits: measured again each time, as its
+        // glyphs at the smaller size are not quite in proportion (kept by
+        // the whole pixel, as made at the first size that rounds to it).
+        for _ in 0..SHRINKS {
+            if w.max(h) <= ATLAS as usize {
+                break;
+            }
+            made *= (ATLAS - 8) as f32 / w.max(h) as f32;
             (w, h, coverage) = big.coverage(text, px * made);
         }
         let (w, h) = (w as u32, h as u32);
         if w > ATLAS || h > ATLAS {
+            crate::trace::note(format_args!(
+                "stage: text left out, {w}×{h} at {px} px still wider than the atlas: {text}"
+            ));
             return None;
         }
         let next_shelf = self.pen.0 + w > ATLAS;
@@ -123,8 +136,35 @@ mod tests {
         let mut big = BigText::default();
         let mut atlas = Atlas::default();
         let line = "Makes you feel like every corner is black and white tonight";
-        let p = atlas.place(&mut big, line, 120.0).unwrap();
+        let p = atlas.place(&mut big, line, 240.0).unwrap();
         assert!(p.made < 1.0, "{p:?}");
         assert!(p.rect.2 <= ATLAS && p.rect.2 > ATLAS / 2, "{p:?}");
+    }
+
+    /// A line made smaller to fit still fits where its glyphs at the size
+    /// it is made at come out wider than in proportion: glyphs are kept by
+    /// the whole pixel, as made at the first size asked that rounds to it
+    /// (Rap God's longest line at 75 px is made at 48.7, its glyphs kept
+    /// from 49.4). Never left out, whatever sizes came before.
+    #[test]
+    fn a_line_made_smaller_always_fits() {
+        let line =
+            "Only hall of fame I'll be inducted in is the alcohol of fame on the wall of (shame)";
+        let mut big = BigText::of(Face::LINE);
+        big.measure(line, 49.4);
+        let p = Atlas::default().place(&mut big, line, 75.0);
+        assert!(p.is_some_and(|p| p.rect.2 <= ATLAS), "{p:?}");
+        for q in 120..1200 {
+            let px = q as f32 / 4.0;
+            // Its glyphs kept from a little larger than the size it is made
+            // smaller to.
+            let mut big = BigText::of(Face::LINE);
+            let wide = big.measure(line, px) + 4.0;
+            let smaller = (px * (ATLAS - 8) as f32 / wide).round();
+            let mut big = BigText::of(Face::LINE);
+            big.measure(line, smaller + 0.49);
+            let p = Atlas::default().place(&mut big, line, px);
+            assert!(p.is_some(), "left out at {px} px");
+        }
     }
 }
