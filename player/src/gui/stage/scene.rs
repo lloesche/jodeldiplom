@@ -292,7 +292,12 @@ mod tests {
                     assert!(!inside, "{w}x{h}: {t:?} in {glass:?}");
                 }
                 let under: Vec<&&Instance> = texts.iter().filter(|t| t.quad[1] >= panel).collect();
-                assert_eq!(under.len(), in_panel, "{w}x{h}: {:?}", picture.lines);
+                // (A line may wrap onto rows in a narrow window.)
+                assert!(
+                    (in_panel..=in_panel + 1).contains(&under.len()),
+                    "{w}x{h}: {:?}",
+                    picture.lines
+                );
                 // All of them on the panel's felt.
                 let felt = all()
                     .find(|i| i.is(Shape::Felt) && i.shape[1] > panel)

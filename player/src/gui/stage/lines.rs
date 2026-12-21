@@ -32,9 +32,12 @@ const LINES: (f32, f32) = (0.68, 0.78);
 const FELT_PAD: f32 = 0.5;
 /// How wide a line may be, a share of the window's width: a longer one
 /// wraps onto rows.
-const ROOM: f32 = 0.84;
+const ROOM: f32 = 0.6;
 /// How far a wrapped line's rows are apart, a share of its size.
 const ROW: f32 = 1.15;
+/// Where a row's letters are in its drawn box: how far in from its top and
+/// its bottom, shares of its height.
+const INK: (f32, f32) = (0.1, 0.05);
 /// The least share of their size wrapped lyrics are made to fit the room
 /// over them.
 const LEAST_FIT: f32 = 0.6;
@@ -184,7 +187,10 @@ impl Stage {
             }
             let step = big * scale * ROW;
             if !head {
-                wraps.push((p.top, (rows.len() - 1) as f32 * step * shows));
+                // How much taller (or, made smaller, shorter) than its own
+                // row at its size.
+                let grew = rows.len() as f32 * step - big * p.scale * ROW;
+                wraps.push((p.top, grew * shows));
             }
             for (k, row) in rows.into_iter().enumerate() {
                 runs.push(Run {
@@ -403,23 +409,25 @@ impl Stage {
         let most = heading.max(lyric);
         let ui = &effects.theme.ui;
         let unit = super::shapes::made::unit(h);
-        let half = (
-            (widest / 2.0 + big * 1.3).min(w * 0.48),
-            (bottom - top) / 2.0 + pad,
-        );
-        let pill = super::shapes::made::felt_at(
-            (x + w / 2.0, (top + bottom) / 2.0),
-            half,
-            half.1,
-            Color {
-                a: 0.84 * most.min(1.0),
-                ..ui.ground
-            },
-            unit,
-        )
-        .height(0.35)
-        .seed(super::shapes::made::role::LYRICS);
-        out.push(super::shapes::made::instance(&pill.piece(), unit));
+        let (middle, round) = ((top + bottom) / 2.0, (bottom - top) / 2.0 + pad);
+        let ground = Color {
+            a: 0.84 * most.min(1.0),
+            ..ui.ground
+        };
+        let pill = |reach: f32| {
+            let felt = super::shapes::made::felt_at(
+                (x + w / 2.0, middle),
+                (reach.min(w * 0.49), round),
+                round,
+                ground,
+                unit,
+            );
+            let felt = felt.height(0.35).seed(super::shapes::made::role::LYRICS);
+            super::shapes::made::instance(&felt.piece(), unit)
+        };
+        // The felt goes under the rows; how wide, once they are laid.
+        let felt = out.len();
+        out.push(pill(widest / 2.0 + big * 1.3));
         let ink = |c: Color, a: f32| [c.r, c.g, c.b, a];
         for Run {
             line,
@@ -487,6 +495,28 @@ impl Stage {
                 }
             }
         }
+        // As wide as each row's letters need where they lie in the pill's
+        // round ends (a tall pill's ends reach far in), as far as it shows.
+        let cover = crate::gui::big_text::COVER_PAD as f32;
+        let reach = (out[felt + 1..].iter())
+            .filter(|i| i.is(super::gpu::Shape::Text))
+            .map(|t| {
+                let size = t.quad[3] - t.quad[1] - 2.0 * cover;
+                let ink = (
+                    t.quad[1] + cover + size * INK.0,
+                    t.quad[3] - cover - size * INK.1,
+                );
+                let dy = (ink.0 - middle).abs().max((ink.1 - middle).abs());
+                let inward = round - (round * round - dy * dy).max(0.0).sqrt();
+                let centre = x + w / 2.0;
+                let wide = (t.quad[0] + cover - centre)
+                    .abs()
+                    .max((t.quad[2] - cover - centre).abs());
+                // (The line coming is drawn at three quarters: all there.)
+                (wide + big * 0.5 + inward) * (t.color[3] / 0.75).clamp(0.0, 1.0).sqrt()
+            })
+            .fold(widest / 2.0 + big * 1.3, f32::max);
+        out[felt] = pill(reach);
     }
 }
 
@@ -769,6 +799,53 @@ mod tests {
             );
             let glass = super::super::Lane::new(area, 0.0).glass(area).rect()[3];
             assert!(sung[0].quad[1] >= glass, "{w}x{h}: under the lane");
+        }
+    }
+
+    /// A wrapped line with a long line coming under it (Rap God's): no row
+    /// wider than the room, and every row's letters lie inside the pill (its round ends
+    /// too), at any window size.
+    #[test]
+    fn every_row_lies_inside_the_pill() {
+        let sung = "Packin' a MAC in the back of the Ac', backpack rap crap, yap-yap, yackity-yack";
+        let next = "And at the exact same time, I attempt these lyrical acrobat stunts while I'm practicin' that";
+        for (w, h) in [
+            (1280.0, 720.0),
+            (1920.0, 1080.0),
+            (2560.0, 1440.0),
+            (3840.0, 2160.0),
+        ] {
+            let area = (0.0, 0.0, w, h);
+            let lines = vec![
+                line(sung, LineKind::Current, 0.6, 1),
+                line(next, LineKind::Next, 0.0, 2),
+            ];
+            let out = drawn_of((&lines, &lines), 1.0, area);
+            let texts: Vec<&Instance> = out.iter().filter(|i| i.is(Shape::Text)).collect();
+            let pad = crate::gui::big_text::COVER_PAD as f32;
+            for t in &texts {
+                let wide = t.quad[2] - t.quad[0] - 2.0 * pad;
+                assert!(wide <= w * ROOM + 1.0, "{w}x{h}: a row {wide} wide");
+            }
+            let felt = out.iter().find(|i| i.is(Shape::Felt)).expect("the felt");
+            let [cx, cy, hx, hy] = felt.shape;
+            for t in &texts {
+                let size = t.quad[3] - t.quad[1] - 2.0 * pad;
+                let top = t.quad[1] + pad + size * 0.15;
+                let bottom = t.quad[3] - pad - size * 0.1;
+                for (x, y) in [t.quad[0] + pad, t.quad[2] - pad]
+                    .into_iter()
+                    .flat_map(|x| [(x, top), (x, bottom)])
+                {
+                    let dy = (y - cy).abs();
+                    let across = (hx - hy) + (hy * hy - dy * dy).max(0.0).sqrt();
+                    assert!(
+                        dy <= hy && (x - cx).abs() <= across,
+                        "{w}x{h}: ({x}, {y}) outside the pill {:?}",
+                        felt.shape
+                    );
+                }
+            }
         }
     }
 
